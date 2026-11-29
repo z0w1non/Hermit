@@ -64,7 +64,7 @@ namespace hermit
             return response.body;
         }
 
-        std::string list_tg_openai_models(const config& cfg, const public_api::http_executor& executor)
+        std::string list_openai_models(const config& cfg, const public_api::http_executor& executor)
         {
             public_api::http_transport_options options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -76,18 +76,27 @@ namespace hermit
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
             const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const bool is_textgen{ cfg.llm.backend_name == "tg" };
             if (!response_json.is_object() || response_json.value("object", std::string{}) != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
                 {
-                    return model.is_object() && model.contains("id") && model.at("id").is_string()
-                        && model.contains("object") && model.at("object").is_string()
+                    return model.is_object() && model.contains("id") && model.at("id").is_string() && !model.at("id").get<std::string>().empty()
+                        && (!model.contains("object") || model.at("object").is_string());
+                }))
+            {
+                hermit::throw_exception(command_line_exception{} << error_info::description{
+                    "OpenAI-compatible model list response must contain a list object with string model IDs" });
+            }
+            if (is_textgen && !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
+                {
+                    return model.contains("object") && model.at("object").is_string()
                         && model.contains("created") && model.at("created").is_number()
                         && model.contains("owned_by") && model.at("owned_by").is_string();
                 }))
             {
                 hermit::throw_exception(command_line_exception{} << error_info::description{
-                    "Text Generation Web UI OpenAI model list response must contain a list object with valid model data" });
+                    "Text Generation Web UI OpenAI model entries must contain object, created, and owned_by fields" });
             }
             return response.body;
         }
@@ -729,6 +738,40 @@ namespace hermit
             {
                 hermit::throw_exception(command_line_exception{} << error_info::description{
                     "Text Generation Web UI moderation response must contain results with flagged, categories, and category_scores" });
+            }
+            return response.body;
+        }
+
+        std::string create_tg_image_generation(const config& cfg, const public_api::http_executor& executor)
+        {
+            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string()
+                || body.at("prompt").get_ref<const std::string&>().empty())
+            {
+                hermit::throw_exception(command_line_exception{} << error_info::description{
+                    "Text Generation Web UI image generation requires a non-empty prompt" });
+            }
+            public_api::http_transport_options options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            public_api::http_request_data request{ public_api::make_http_request_data(
+                cfg.llm.host, cfg.llm.port, "/v1/images/generations", body.dump(), std::move(options)) };
+            request.content_type = "application/json";
+            const public_api::http_response_data response{ executor(request) };
+            public_api::ensure_success(response);
+            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            if (!response_json.is_object() || !response_json.contains("created") || !response_json.at("created").is_number_integer()
+                || !response_json.contains("data") || !response_json.at("data").is_array()
+                || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& image)
+                {
+                    return !image.is_object()
+                        || !((image.contains("b64_json") && image.at("b64_json").is_string())
+                            || (image.contains("url") && image.at("url").is_string()));
+                }))
+            {
+                hermit::throw_exception(command_line_exception{} << error_info::description{
+                    "Text Generation Web UI image generation response must contain created and image data" });
             }
             return response.body;
         }

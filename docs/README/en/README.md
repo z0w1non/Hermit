@@ -184,7 +184,7 @@ Hermit.exe generate --backend ollama --llm-model "llama3.2:latest" --llm-mode ch
 Hermit.exe embeddings create --backend ollama --llm-model "embeddinggemma" --llm-embedding-input "first text" "second text" --llm-embedding-options '{"truncate":false,"dimensions":256}'
 ```
 
-List models with `models list`. LM Studio uses `/api/v1/models`; llama.cpp and vLLM use `/v1/models`; Ollama uses `/api/tags`; and Text Generation Web UI uses its admin route `/v1/internal/model/list`. Override the route with `--llm-models-target`.
+List models with `models list`. LM Studio uses `/api/v1/models`; llama.cpp and vLLM use `/v1/models`; Ollama uses `/api/tags`; and Text Generation Web UI uses its admin route `/v1/internal/model/list`. Use `models openai-list --backend tg|lmstudio` to query the OpenAI-compatible `/v1/models` endpoint and validate its list envelope and model IDs. When `--llm-api-key` is set, the request uses Bearer authentication. Override the `models list` route with `--llm-models-target`.
 
 ```powershell
 Hermit.exe models list --backend lmstudio
@@ -192,6 +192,8 @@ Hermit.exe models list --backend llama-cpp
 Hermit.exe models list --backend vllm --llm-api-key "token"
 Hermit.exe models list --backend ollama
 Hermit.exe models list --backend tg --llm-admin-key "admin-token"
+Hermit.exe models openai-list --backend tg --llm-api-key "api-token"
+Hermit.exe models openai-list --backend lmstudio --llm-api-key "api-token"
 ```
 
 Ollama model details, running models, and server version are available through `models show`, `models running`, and `models version`. Model lifecycle commands accept JSON objects through `--llm-model-action-options`.
@@ -317,9 +319,10 @@ Hermit.exe server stop --process-executable koboldcpp.exe
 
 ## Documentation
 
+- [Development plan](../../DEVELOPMENT_PLAN.md): requirement progress, execution order, and held items
 - [Specification](../../SPECIFICATION.md): implemented CLI options, defaults, macro syntax, file handling, and dependencies
 - [Backend Web API coverage ledger](../../BACKEND_WEB_API_COVERAGE.md): API inventory and implementation/test status
-- [Issue tracker](../../ISSUES.md): known issues, priorities, and next steps
+- [Issue tracker](../../ISSUES.md): known issues, priorities, status, and next actions
 - [Build and test instructions](../../../.agents/skills/hermit-build-test/SKILL.md)
 
 ## License

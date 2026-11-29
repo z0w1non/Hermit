@@ -386,7 +386,7 @@ namespace hermit
                     if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
                     return 0;
                 }
-                const std::string response{ cfg.command_mode == CommandMode::kListTgOpenAiModels ? llm::list_tg_openai_models(cfg, executor)
+                const std::string response{ cfg.command_mode == CommandMode::kListOpenAiModels ? llm::list_openai_models(cfg, executor)
                     : cfg.command_mode == CommandMode::kListModels ? llm::list_models(cfg, executor)
                     : cfg.command_mode == CommandMode::kListRunningModels ? llm::list_running_models(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetOllamaVersion ? llm::get_ollama_version(cfg, executor)

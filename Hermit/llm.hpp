@@ -17,7 +17,7 @@ namespace hermit
     {
         void read_paragraphs_file(config& cfg);
         std::string list_models(const config& cfg, const public_api::http_executor& executor);
-        std::string list_tg_openai_models(const config& cfg, const public_api::http_executor& executor);
+        std::string list_openai_models(const config& cfg, const public_api::http_executor& executor);
         std::string get_kc_info(const config& cfg, const public_api::http_executor& executor);
         std::string list_running_models(const config& cfg, const public_api::http_executor& executor);
         std::string get_ollama_version(const config& cfg, const public_api::http_executor& executor);
@@ -39,6 +39,7 @@ namespace hermit
         std::string create_lmstudio_systemone(const config&, const public_api::http_executor&);
         std::string create_vllm_batch_chat(const config&, const public_api::http_executor&);
         std::string create_tg_moderations(const config&, const public_api::http_executor&);
+        std::string create_tg_image_generation(const config&, const public_api::http_executor&);
         std::string check_tg_health(const config&, const public_api::http_executor&);
         std::string get_tg_model_info(const config&, const public_api::http_executor&);
         std::string manage_tg_model(const config&, const public_api::http_executor&);

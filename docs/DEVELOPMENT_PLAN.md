@@ -1,0 +1,54 @@
+# 開発計画
+
+## 役割
+
+本書は要求別の進捗と横断的な作業順を管理します。個別課題の次アクションは [`ISSUES.md`](ISSUES.md)、REQ-005 の operation ごとの調査・実装状態は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) を正本とします。以下は両台帳の詳細を複製せず、作業の進行順と完了判定を示します。
+
+| 情報 | 正本 |
+| --- | --- |
+| 要求の目的・規範的要件・受け入れ条件 | [`REQUIREMENTS.md`](REQUIREMENTS.md) |
+| 要求別の進捗と要求横断の作業順 | 本書 |
+| 課題の優先度・状態・証拠・直近の次アクション・課題単位の検証 | [`ISSUES.md`](ISSUES.md) |
+| REQ-005 の API route/operation、版・availability、実装/専用テスト対応 | [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) |
+| マクロの製品方針・判定ゲート・現在段階 | [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) |
+| parser grammar 段階と公開/実験境界 | [`MACRO_PARSER_REDEVELOPMENT.md`](MACRO_PARSER_REDEVELOPMENT.md) |
+| 実装・調査で再利用する観測、根拠、採否 | [`DEVELOPMENT_KNOWLEDGE.md`](DEVELOPMENT_KNOWLEDGE.md) |
+| 現行の実装仕様、CLI、設定、構成 | [`SPECIFICATION.md`](SPECIFICATION.md) |
+| build 性能測定方法と比較結果 | [`../build-profile/README.md`](../build-profile/README.md) |
+
+同じ事実が複数資料に必要な場合は、正本以外では短い要約とリンクだけを置きます。食い違いを見つけた場合は正本を基準に修正し、要求本文の解釈が変わる場合はユーザーの指示を待ちます。
+
+## 要求別の進捗
+
+| 要求 | 状態 | 参照先 |
+| --- | --- | --- |
+| REQ-001 | 開発手順へ反映済み | 要求の権限・開発規則はルート [`AGENTS.md`](../AGENTS.md)。 |
+| REQ-002 | 継続 | [`ISS-027`](ISSUES.md)、[`PARSER_TEMPLATE_BOUNDARY.md`](PARSER_TEMPLATE_BOUNDARY.md)、[`build-profile/`](../build-profile/)。 |
+| REQ-003 | 継続 | `ISSUES.md` のテスト課題と変更時の回帰検証。 |
+| REQ-004 | 継続 | `ISS-027` と `build-profile/` の比較記録。 |
+| REQ-005 | 進行中 | [`ISS-030`](ISSUES.md) を参照。vLLM Responses API はユーザー指示により保留中。保留中も対象範囲として記録し、再開指示まで実装しない。 |
+
+## 実行順
+
+1. **現在の検証を確定する:** `ISS-030` の次アクションに記された全件 test を実行し、終了コード・件数を記録する。実行方法は `AGENTS.md` と `hermit-build-test` 手順に従う。
+2. **inventory を進める:** 次の backend・operation 群と調査範囲は coverage 台帳の「次の棚卸し」を使う。各行に公式根拠、版、method/path、入力・出力、availability を記録する。
+3. **不足 operation を実装する:** coverage 台帳で未対応・未検証の operation を一群ずつ選び、`ISS-030` の次アクションを更新する。汎用 request forwarding のみでは operation 固有の対応済みとしない。
+4. **各変更を検証・同期する:** 対応する正常系・境界値・失敗系の contract test、Release x64 差分 Build、focused test、全件 test を実施する。公開 CLI や責務が変わるときは README と仕様書も同期する。
+5. **可変 API を閉じる:** 上流版、起動 flag、モデル、extension/custom route、streaming、WebSocket ごとに提供条件と未検証範囲を記録する。実 server smoke test と loopback contract test の結果を区別する。
+6. **完了を判定する:** REQ-005 の対象 operation 全件に公式根拠・契約・実装・専用回帰 test があり、可変条件を説明できることを確認する。保留中の operation を含め未対応・未検証が残る間は要求を完了にしない。
+
+この順序は要求の優先度や受け入れ条件を変更しません。直近の一作業は課題台帳、operation ごとの詳細作業は API 台帳から選び、計画と台帳に同じ作業リストを二重管理しないでください。
+
+## REQ-002〜004 の継続課題
+
+- `ISS-025`: suffix の重複修正に対する保存出力・標準出力の回帰 test が未追加です。追加後、issue 単位の検証結果を `ISSUES.md` に記録します。
+- `ISS-027`: 比較可能な節目に `/Bt+` 付き Release x64 full Rebuild を測定し、詳細と比較結果を `build-profile/` に記録します。
+- `ISS-038`: C++ 命名規則は新規・修正対象へ段階適用します。独立した一括改名作業は作りません。
+- `ISS-026` / `ISS-028`: 責務分割時に依存を再走査し、PDB 競合が再発した場合に限って保持 process と設定を調べます。
+
+## 更新ルール
+
+- 要求本文を変更せず、進捗のみを本書で更新します。
+- issue の状態と一つの直近アクションは `ISSUES.md`、API operation の次の棚卸しと個別対応は coverage 台帳で更新します。
+- macro/parser の判断・詳細は各専門資料、技術上の観測は `DEVELOPMENT_KNOWLEDGE.md`、現行実装仕様は `SPECIFICATION.md` に記録します。
+- 資料を更新した後は、他資料の要約が正本と矛盾していないこと、同じ履歴や作業キューを複製していないことを確認します。

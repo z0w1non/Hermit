@@ -271,8 +271,19 @@ TEST(parse_command_line, configures_textgen_openai_model_list)
     commandline_args args{ "Hermit.exe", "models", "openai-list", "--backend", "tg", "--llm-api-key", "api-token" };
     hermit::config cfg;
     EXPECT_EQ(hermit::command_line::parse(args.argc(), args.argv(), cfg), hermit::command_line::parse_result::success);
-    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListTgOpenAiModels);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListOpenAiModels);
     EXPECT_EQ(cfg.llm.port, "5000");
+    EXPECT_EQ(cfg.llm.api_key, "api-token");
+}
+
+TEST(parse_command_line, configures_lmstudio_openai_model_list)
+{
+    commandline_args args{ "Hermit.exe", "models", "openai-list", "--backend", "lmstudio", "--llm-api-key", "api-token" };
+    hermit::config cfg;
+    EXPECT_EQ(hermit::command_line::parse(args.argc(), args.argv(), cfg), hermit::command_line::parse_result::success);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListOpenAiModels);
+    EXPECT_EQ(cfg.llm.backend_name, "lmstudio");
+    EXPECT_EQ(cfg.llm.port, "1234");
     EXPECT_EQ(cfg.llm.api_key, "api-token");
 }
 
@@ -453,6 +464,22 @@ TEST(parse_command_line, configures_tg_moderations_create)
     EXPECT_EQ(cfg.llm.port, "5000");
     commandline_args unsupported{ "Hermit.exe", "moderations", "create", "--backend", "vllm",
         "--llm-api-options", R"({"input":"hello"})" };
+    hermit::config unsupported_cfg;
+    EXPECT_EQ(hermit::command_line::parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
+        hermit::command_line::parse_result::program_options_error);
+}
+
+TEST(parse_command_line, configures_tg_image_generation)
+{
+    commandline_args args{ "Hermit.exe", "images", "generate", "--backend", "tg",
+        "--llm-api-options", R"({"prompt":"blue square"})" };
+    hermit::config cfg;
+    EXPECT_EQ(hermit::command_line::parse(args.argc(), args.argv(), cfg), hermit::command_line::parse_result::success);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateTgImageGeneration);
+    EXPECT_EQ(cfg.llm.backend_name, "tg");
+    EXPECT_EQ(cfg.llm.port, "5000");
+    commandline_args unsupported{ "Hermit.exe", "images", "generate", "--backend", "vllm",
+        "--llm-api-options", R"({"prompt":"blue square"})" };
     hermit::config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
         hermit::command_line::parse_result::program_options_error);

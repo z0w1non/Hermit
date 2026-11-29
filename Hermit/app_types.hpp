@@ -16,7 +16,7 @@ namespace hermit
     enum class CommandMode
     {
         kTg, kKc, kLmStudio, kLlamaCpp, kVllm, kOllama, kSd, kSb, kCu, kListModels, kListRunningModels, kShowModel, kGetOllamaVersion,
-        kManageOllamaModel, kManageLmStudioModel, kListTgOpenAiModels, kCreateLmStudioChat, kCreateLmStudioResponse, kCreateLmStudioDecision,
+        kManageOllamaModel, kManageLmStudioModel, kListOpenAiModels, kCreateLmStudioChat, kCreateLmStudioResponse, kCreateLmStudioDecision,
         kCreateLmStudioMessages, kCreateLmStudioSystemone, kCreateVllmBatchChat, kCreateTgModerations, kCreateTgImageGeneration, kCheckTgHealth,
         kGetTgModelInfo, kManageTgModel, kStopTgGeneration, kGetTgLogits, kCreateTgChatPrompt, kGetKcInfo,
         kListTgLoras, kManageTgLoras,

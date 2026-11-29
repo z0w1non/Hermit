@@ -1175,9 +1175,56 @@ TEST(llm_backend_parameters, forwards_textgen_audio_transcription_and_image_gene
     EXPECT_EQ(nlohmann::json::parse(image_response.body).at("data").size(), 1U);
 }
 
+TEST(llm_backend_parameters, validates_textgen_image_generation_request_and_response)
+{
+    hermit::config cfg;
+    cfg.llm.host = "textgen-host";
+    cfg.llm.port = "5000";
+    cfg.llm.api_key = "test-token";
+    cfg.llm.api_options = R"({"prompt":"blue square","negative_prompt":"text","size":"512x512","steps":4,"cfg_scale":1.5,"image_seed":7,"batch_size":2,"batch_count":1,"response_format":"b64_json","user":"test"})";
+    cfg.timeout_connect = 3;
+    cfg.timeout_request = 8;
+    const hermit::public_api::http_executor executor{ [](const hermit::public_api::http_request_data& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::http_method::post);
+        EXPECT_EQ(request.target, "/v1/images/generations");
+        EXPECT_EQ(request.host, "textgen-host");
+        EXPECT_EQ(request.port, "5000");
+        EXPECT_EQ(request.options.authorization, "Bearer test-token");
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 8 });
+        EXPECT_EQ(request.content_type, "application/json");
+        const nlohmann::json body{ nlohmann::json::parse(request.body) };
+        EXPECT_EQ(body.at("prompt"), "blue square");
+        EXPECT_EQ(body.at("batch_size"), 2);
+        EXPECT_EQ(body.at("response_format"), "b64_json");
+        return hermit::public_api::http_response_data{ 200,
+            R"({"created":1730000000,"data":[{"b64_json":"aW1hZ2U="},{"url":"https://example.invalid/image.png"}]})",
+            "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::create_tg_image_generation(cfg, executor));
+
+    for (const std::string& options : { "{}", R"({"prompt":""})", R"({"prompt":1})" })
+    {
+        cfg.llm.api_options = options;
+        EXPECT_THROW(hermit::llm::create_tg_image_generation(cfg, executor), hermit::command_line_exception);
+    }
+    cfg.llm.api_options = R"({"prompt":"blue square"})";
+    for (const std::string& response_body : { R"({"data":[]})", R"({"created":0,"data":[{}]})",
+        R"({"created":0,"data":[{"b64_json":1}]})" })
+    {
+        const hermit::public_api::http_executor invalid_executor{ [&response_body](const hermit::public_api::http_request_data&)
+        {
+            return hermit::public_api::http_response_data{ 200, response_body, "application/json" };
+        } };
+        EXPECT_THROW(hermit::llm::create_tg_image_generation(cfg, invalid_executor), hermit::command_line_exception);
+    }
+}
+
 TEST(llm_backend_parameters, validates_textgen_openai_model_list_schema)
 {
     hermit::config cfg;
+    cfg.llm.backend_name = "tg";
     cfg.llm.host = "textgen-host";
     cfg.llm.port = "5000";
     cfg.llm.api_key = "test-token";
@@ -1190,12 +1237,12 @@ TEST(llm_backend_parameters, validates_textgen_openai_model_list_schema)
             R"({"object":"list","data":[{"id":"model-a","object":"model","created":0,"owned_by":"user"}]})",
             "application/json", false };
     } };
-    EXPECT_NO_THROW(hermit::llm::list_tg_openai_models(cfg, valid_executor));
+    EXPECT_NO_THROW(hermit::llm::list_openai_models(cfg, valid_executor));
     const hermit::public_api::http_executor empty_executor{ [](const hermit::public_api::http_request_data&)
     {
         return hermit::public_api::http_response_data{ 200, R"({"object":"list","data":[]})", "application/json", false };
     } };
-    EXPECT_NO_THROW(hermit::llm::list_tg_openai_models(cfg, empty_executor));
+    EXPECT_NO_THROW(hermit::llm::list_openai_models(cfg, empty_executor));
 
     for (const std::string& body : std::vector<std::string>{
         R"({"object":"list","data":[{"id":"model-a"}]})", R"({"data":[]})" })
@@ -1204,7 +1251,49 @@ TEST(llm_backend_parameters, validates_textgen_openai_model_list_schema)
         {
             return hermit::public_api::http_response_data{ 200, body, "application/json", false };
         } };
-        EXPECT_THROW(hermit::llm::list_tg_openai_models(cfg, invalid_executor), hermit::command_line_exception);
+        EXPECT_THROW(hermit::llm::list_openai_models(cfg, invalid_executor), hermit::command_line_exception);
+    }
+}
+
+TEST(llm_backend_parameters, lists_lmstudio_models_through_openai_compatible_endpoint)
+{
+    hermit::config cfg;
+    cfg.llm.backend_name = "lmstudio";
+    cfg.llm.host = "lmstudio-host";
+    cfg.llm.port = "1234";
+    cfg.llm.api_key = "test-token";
+    cfg.timeout_connect = 3;
+    cfg.timeout_request = 8;
+    const std::string body{ R"({"object":"list","data":[{"id":"publisher/model"}]})" };
+    const hermit::public_api::http_executor executor{ [&body](const hermit::public_api::http_request_data& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::http_method::get);
+        EXPECT_EQ(request.target, "/v1/models");
+        EXPECT_EQ(request.host, "lmstudio-host");
+        EXPECT_EQ(request.port, "1234");
+        EXPECT_TRUE(request.body.empty());
+        EXPECT_EQ(request.options.authorization, "Bearer test-token");
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 8 });
+        return hermit::public_api::http_response_data{ 200, body, "application/json", false };
+    } };
+
+    EXPECT_EQ(hermit::llm::list_openai_models(cfg, executor), body);
+
+    const hermit::public_api::http_executor empty_executor{ [](const hermit::public_api::http_request_data&)
+    {
+        return hermit::public_api::http_response_data{ 200, R"({"object":"list","data":[]})", "application/json", false };
+    } };
+    EXPECT_NO_THROW(hermit::llm::list_openai_models(cfg, empty_executor));
+
+    for (const std::string& invalid_body : std::vector<std::string>{
+        R"({"data":[]})", R"({"object":"list","data":[{}]})", R"({"object":"list","data":[{"id":""}]})" })
+    {
+        const hermit::public_api::http_executor invalid_executor{ [&invalid_body](const hermit::public_api::http_request_data&)
+        {
+            return hermit::public_api::http_response_data{ 200, invalid_body, "application/json", false };
+        } };
+        EXPECT_THROW(hermit::llm::list_openai_models(cfg, invalid_executor), hermit::command_line_exception);
     }
 }
 

@@ -546,7 +546,7 @@ namespace hermit
                     << "  Hermit generate --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama|sd|sb|cu> [options]\n"
                     << "  Hermit server <start|stop> [options]\n"
                     << "  Hermit models list --backend <lmstudio|llama-cpp|vllm|ollama|tg> [options]\n"
-                    << "  Hermit models openai-list --backend tg [options]\n"
+                    << "  Hermit models openai-list --backend <tg|lmstudio> [options]\n"
                     << "  Hermit models show --backend ollama --llm-model <model> [options]\n"
                     << "  Hermit models running --backend ollama [options]\n"
                     << "  Hermit models version --backend ollama [options]\n"
@@ -701,10 +701,11 @@ namespace hermit
                     if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/v1/internal/model/list";
                     cfg.command_mode = CommandMode::kListModels;
                 }
-                else if (action == "openai-list" && cfg.llm.backend_name == "tg")
+                else if (action == "openai-list" && (cfg.llm.backend_name == "tg" || cfg.llm.backend_name == "lmstudio"))
                 {
-                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
-                    cfg.command_mode = CommandMode::kListTgOpenAiModels;
+                    const std::string default_port{ cfg.llm.backend_name == "tg" ? "5000" : "1234" };
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? default_port : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kListOpenAiModels;
                 }
                 else if (action == "list" && cfg.llm.backend_name == "lmstudio")
                 {

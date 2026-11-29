@@ -120,6 +120,12 @@ Text Generation Web UI の moderations endpoint は `moderations create` で使�
 Hermit.exe moderations create --backend tg --llm-api-options '{"input":"Example text to classify"}'
 ```
 
+Text Generation Web UI の画像生成は `images generate` で利用できます。`prompt` は必須です。API の任意パラメーターは JSON のまま渡せます。応答の `created` と `data`、各画像の `b64_json` または `url` を検証して JSON を出力します。
+
+```powershell
+Hermit.exe images generate --backend tg --llm-api-options '{"prompt":"A blue square","size":"512x512","steps":20,"response_format":"b64_json"}'
+```
+
 Text Generation Web UI の API 稼働状態は `health check` で確認できます。API key を指定した場合は Bearer token で送信します。
 
 ```powershell
@@ -269,7 +275,7 @@ Ollama の埋め込み API は `POST /api/embed` です。複数テキストは 
 Hermit.exe embeddings create --backend ollama --llm-model "embeddinggemma" --llm-embedding-input "first text" "second text" --llm-embedding-options '{"truncate":false,"dimensions":256}'
 ```
 
-ローカル LLM server のモデル一覧は `models list` で取得できます。LM Studio はネイティブ REST [`/api/v1/models`](https://lmstudio.ai/docs/developer/rest/list)、llama.cpp と vLLM は OpenAI 互換 [`/v1/models`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)、Ollama は [`/api/tags`](https://docs.ollama.com/api/tags)、Text Generation Web UI は admin route `/v1/internal/model/list` を使用します。vLLM の model endpoint は [公式 vLLM server utilities](https://docs.vllm.ai/en/stable/api/vllm/benchmarks/serve/) でも使われています。応答 JSON を標準出力へそのまま出力し、host/port、認証 key、`--llm-models-target` で接続先を上書きできます。TG では `--llm-admin-key` が admin API key を指定します。省略すると `--llm-api-key` を使います。
+ローカル LLM server のモデル一覧は `models list` で取得できます。LM Studio はネイティブ REST [`/api/v1/models`](https://lmstudio.ai/docs/developer/rest/list)、llama.cpp と vLLM は OpenAI 互換 [`/v1/models`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)、Ollama は [`/api/tags`](https://docs.ollama.com/api/tags)、Text Generation Web UI は admin route `/v1/internal/model/list` を使用します。vLLM の model endpoint は [公式 vLLM server utilities](https://docs.vllm.ai/en/stable/api/vllm/benchmarks/serve/) でも使われています。OpenAI 互換 endpoint は `models openai-list --backend tg|lmstudio` でも呼び出せます。これは一覧 envelope と model ID を検証します。`--llm-api-key` が設定されていれば Bearer token で認証します。応答 JSON を標準出力へそのまま出力し、host/port、認証 key、`--llm-models-target` で接続先を上書きできます。TG の `models list` では `--llm-admin-key` が admin API key を指定します。省略すると `--llm-api-key` を使います。
 
 ```powershell
 Hermit.exe models list --backend lmstudio
@@ -278,6 +284,7 @@ Hermit.exe models list --backend vllm --llm-api-key "token"
 Hermit.exe models list --backend ollama
 Hermit.exe models list --backend tg --llm-admin-key "admin-token"
 Hermit.exe models openai-list --backend tg --llm-api-key "api-token"
+Hermit.exe models openai-list --backend lmstudio --llm-api-key "api-token"
 Hermit.exe embeddings create --backend tg --llm-prompt "text to embed" --llm-api-key "api-token"
 ```
 
@@ -590,9 +597,10 @@ Hermit.exe server stop --process-executable koboldcpp.exe
 
 ## 詳細資料
 
+- [開発計画](docs/DEVELOPMENT_PLAN.md): 要求ごとの進捗、作業順、保留事項
 - [技術仕様書](docs/SPECIFICATION.md): 実装済み CLI オプション、既定値、マクロ構文、ファイル処理、依存関係
 - [バックエンド Web API 対応表](docs/BACKEND_WEB_API_COVERAGE.md): 対象 API の棚卸しと実装・テスト状況
-- [課題一覧](docs/ISSUES.md): 既知の問題、優先順位、次の作業
+- [課題一覧](docs/ISSUES.md): 既知課題の優先順位、状態、次アクション
 - [ビルドとテストの手順](.agents/skills/hermit-build-test/SKILL.md)
 
 ## ライセンス
