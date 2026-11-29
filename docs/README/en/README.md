@@ -131,7 +131,21 @@ File paths are relative to `--path-base`. Use `/` as the path separator. Text-fi
 
 ## Backend setup and examples
 
-Install and start each backend separately. Configure Hermit's host and port to match the server.
+Start the server, then run `generate` with its model and connection settings. Choose an example below; replace the port if you changed the server default.
+
+| Backend | Server setup | Default port | Minimal example |
+| --- | --- | ---: | --- |
+| text-generation-webui (`tg`) | Enable API in startup settings | 5000 | `Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prompt-file prompt` |
+| KoboldCpp (`kc`) | Start as an API server | 5001 | `Hermit.exe generate --backend kc --llm-host localhost --llm-port 5001 --llm-prompt-file prompt` |
+| LM Studio | Start Local Server and load a model | 1234 | `Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| llama.cpp server | Start server with a loaded model | 8080 | `Hermit.exe generate --backend llama-cpp --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| vLLM | Start the OpenAI-compatible API server | 8000 | `Hermit.exe generate --backend vllm --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| Ollama | Start Ollama and pull a model | 11434 | `Hermit.exe generate --backend ollama --llm-model "llama3.2:latest" --llm-mode chat-completions --llm-prompt-file prompt` |
+| Stable Diffusion WebUI (`sd`) | Enable API at startup | 7860 | `Hermit.exe generate --backend sd --sd-prompt "sky" --sd-output-file image.png` |
+| Style-Bert-VITS2 (`sb`) | Start the API server | 5001 | `Hermit.exe generate --backend sb --sb-model-name "amitaro" --sb-speaker-id 0 --sb-language JP --sb-text "Hello" --sb-output-file speech.wav` |
+| ComfyUI (`cu`) | Save an API workflow as JSON and start ComfyUI | 8188 | `Hermit.exe generate --backend cu --cu-prompt-file workflow.json --cu-output-directory output` |
+
+For text generation, replace `--llm-prompt-file prompt` with `--llm-prompt "Your question"` to pass a prompt directly. If you use a file, create `prompt.txt` in the working directory. The sections below provide server commands and additional embedding and management examples.
 
 ### text-generation-webui (`tg`)
 
@@ -143,16 +157,16 @@ Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prom
 
 ### KoboldCpp (`kc`)
 
-Start KoboldCpp as an API server, for example:
+Start KoboldCpp as an API server on the default port 5001, for example:
 
 ```bat
-koboldcpp.exe --model models/model.gguf --usecuda --port 5000
+koboldcpp.exe --model models/model.gguf --usecuda --port 5001
 ```
 
 Then run Hermit:
 
 ```powershell
-Hermit.exe generate --backend kc --llm-host localhost --llm-port 5000 --llm-prompt-file prompt --llm-output-file output
+Hermit.exe generate --backend kc --llm-host localhost --llm-port 5001 --llm-prompt-file prompt --llm-output-file output
 ```
 
 For image input, use a vision-capable KoboldCpp model and configuration, then set `--llm-mode chat-completions` and `--llm-image-file`.
@@ -234,16 +248,52 @@ Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high det
 Hermit.exe generate --backend sd --sd-host localhost --sd-port 7860 --sd-steps 30 --sd-prompt "sky" --sd-output-file "{{datetime}}.png"
 ```
 
-The `sd-api` command covers progress, interrogation, interrupt/skip, Extras, PNG info, options, model and extension lists, refresh operations, embedding/hypernetwork operations, memory and script information, checkpoint unload/reload, and arbitrary HTTP requests. Runtime OpenAPI routes can be listed with `sd-api routes`. Streaming and WebSocket are not supported. The WebUI must be started with API support enabled. The default port is 7860.
+
+#### Image generation and image operations
+
+Pass extra txt2img / img2img fields with `--sd-generation-options`. Values in this JSON object override matching command options. Image operations take Base64 image data in the `--sd-api-options` JSON object.
 
 ```powershell
-Hermit.exe sd-api routes
-Hermit.exe sd-api request --sd-api-method GET --sd-api-path /internal/ping
-Hermit.exe sd-api options-set --sd-api-options '{"samples_save":false}'
+Hermit.exe sd-api progress
 Hermit.exe sd-api interrogate --sd-api-options '{"image":"<base64>","model":"clip"}'
-Hermit.exe sd-api interrupt
+Hermit.exe sd-api extra-single-image --sd-api-options '{"image":"<base64>","upscaler_1":"R-ESRGAN 4x+","upscaling_resize":2}'
+Hermit.exe sd-api png-info --sd-api-options '{"image":"<base64-png>"}'
 ```
 
+`interrogate` accepts `clip` or `deepdanbooru`. Use `extra-batch-images` to process multiple images. Generation example:
+
+```powershell
+Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high detail","custom_extension_field":{"enabled":true}}'
+```
+
+#### Settings, models, and extensions
+
+`options` / `options-set` read and update WebUI settings. Commands such as `samplers`, `sd-models`, and `extensions` return lists provided by the server. The `refresh-*` commands reload the corresponding list. Embedding and hypernetwork creation or training require JSON fields supported by your WebUI version.
+
+```powershell
+Hermit.exe sd-api options
+Hermit.exe sd-api options-set --sd-api-options '{"samples_save":false}'
+Hermit.exe sd-api samplers
+Hermit.exe sd-api sd-models
+Hermit.exe sd-api extensions
+Hermit.exe sd-api refresh-checkpoints
+Hermit.exe sd-api create-embedding --sd-api-options '{"<server-specific fields>":"<value>"}'
+```
+
+#### Status and HTTP APIs
+
+`memory` reports RAM / VRAM use; `scripts` and `script-info` return script information. `unload-checkpoint` and `reload-checkpoint` unload and reload the current checkpoint. `pending-tasks`, `internal-progress`, `quicksettings-hint`, `ping`, `profile-startup`, and `sysinfo` commands call A1111 UI internal APIs. Run `sd-api routes` to inspect routes available on the running server.
+
+```powershell
+Hermit.exe sd-api memory
+Hermit.exe sd-api scripts
+Hermit.exe sd-api unload-checkpoint
+Hermit.exe sd-api reload-checkpoint
+Hermit.exe sd-api routes
+Hermit.exe sd-api request --sd-api-method GET --sd-api-path /internal/ping
+```
+
+Generic `request` and `stream` accept a method, path, body, and headers. Pass JSON with `--sd-api-options`; raw / multipart data with `--sd-api-body-file` and `--sd-api-content-type`; and extra headers with `--sd-api-headers`. Text, JSON, and XML responses print as text; other responses write bytes to stdout. `stream` forwards received chunks as they arrive. WebSocket is unsupported. The `server-kill`, `server-restart`, and `server-stop` commands require `--api-server-stop` at WebUI startup.
 `--sd-seed-resize-from-h/w` applies to both generation modes. Use `--sd-img2img-seed-resize-from-h/w` for img2img-specific values; a value of `-1` inherits the common setting.
 
 ### Style-Bert-VITS2 (`sb`)

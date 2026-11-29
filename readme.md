@@ -217,28 +217,43 @@ Hermit.exe generate --backend kc --llm-host localhost --llm-port 5000 --llm-prom
 
 ## バックエンドの準備と実行例
 
-各バックエンドは別途インストールして起動してください。Hermit 側の通信先は、バックエンドの起動ポートに合わせます。
+まず、利用するサーバーを起動し、モデルと接続先を指定して `generate` を実行します。下表から使うバックエンドの例へ進んでください。ポートはサーバー側の設定を変更した場合、その値に置き換えます。
+
+| バックエンド | サーバーの準備 | 標準ポート | 最小の実行例 |
+| --- | --- | ---: | --- |
+| text-generation-webui (`tg`) | 起動設定で API を有効化 | 5000 | `Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prompt-file prompt` |
+| KoboldCpp (`kc`) | API サーバーとして起動 | 5001 | `Hermit.exe generate --backend kc --llm-host localhost --llm-port 5001 --llm-prompt-file prompt` |
+| LM Studio | Local Server を起動し、モデルをロード | 1234 | `Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| llama.cpp server | server を起動し、モデルをロード | 8080 | `Hermit.exe generate --backend llama-cpp --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| vLLM | OpenAI 互換 API server を起動 | 8000 | `Hermit.exe generate --backend vllm --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| Ollama | Ollama を起動し、モデルを取得 | 11434 | `Hermit.exe generate --backend ollama --llm-model "llama3.2:latest" --llm-mode chat-completions --llm-prompt-file prompt` |
+| Stable Diffusion WebUI (`sd`) | 起動引数で API を有効化 | 7860 | `Hermit.exe generate --backend sd --sd-prompt "sky" --sd-output-file image.png` |
+| Style-Bert-VITS2 (`sb`) | API server を起動 | 5001 | `Hermit.exe generate --backend sb --sb-model-name "amitaro" --sb-speaker-id 0 --sb-language JP --sb-text "こんにちは" --sb-output-file speech.wav` |
+| ComfyUI (`cu`) | API workflow を JSON に保存して起動 | 8188 | `Hermit.exe generate --backend cu --cu-prompt-file workflow.json --cu-output-directory output` |
+
+テキスト生成では `--llm-prompt-file prompt` の代わりに `--llm-prompt "質問"` を使えます。ファイルを使う場合は作業ディレクトリに `prompt.txt` を用意してください。以降では、起動コマンドや埋め込み・管理操作などの追加例をバックエンドごとに説明します。
+
 
 ### text-generation-webui (`tg`)
 
 text-generation-webui の起動設定で API を有効にし、サーバーを起動します。
 
 ```powershell
-Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prompt-file prompt --llm-output-file output
+Hermit.exe generate --backend tg --llm-host localhost --llm-port 5001 --llm-prompt-file prompt --llm-output-file output
 ```
 
 ### KoboldCpp (`kc`)
 
-KoboldCpp を API サーバーとして起動します。以下は Windows バッチの例です。
+KoboldCpp を API サーバーとして起動します。以下は既定ポート 5001 を使う Windows バッチの例です。
 
 ```bat
-koboldcpp.exe --model models/model.gguf --usecuda --port 5000
+koboldcpp.exe --model models/model.gguf --usecuda --port 5001
 ```
 
 Hermit から利用します。
 
 ```powershell
-Hermit.exe generate --backend kc --llm-host localhost --llm-port 5000 --llm-prompt-file prompt --llm-output-file output
+Hermit.exe generate --backend kc --llm-host localhost --llm-port 5001 --llm-prompt-file prompt --llm-output-file output
 ```
 
 画像入力を使う場合は KoboldCpp の vision 対応設定とモデルを用意し、`--llm-mode chat-completions` と `--llm-image-file` を指定します。
@@ -281,6 +296,8 @@ Ollama の埋め込み API は `POST /api/embed` です。複数テキストは 
 ```powershell
 Hermit.exe embeddings create --backend ollama --llm-model "embeddinggemma" --llm-embedding-input "first text" "second text" --llm-embedding-options '{"truncate":false,"dimensions":256}'
 ```
+
+#### モデル一覧と状態確認
 
 ローカル LLM server のモデル一覧は `models list` で取得できます。LM Studio はネイティブ REST [`/api/v1/models`](https://lmstudio.ai/docs/developer/rest/list)、llama.cpp と vLLM は OpenAI 互換 [`/v1/models`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)、Ollama は [`/api/tags`](https://docs.ollama.com/api/tags)、Text Generation Web UI は admin route `/v1/internal/model/list` を使用します。LM Studio 0.3.6+ の旧 REST v0 [`/api/v0/models`](https://lmstudio.ai/docs/developer/rest/endpoints) も `--llm-models-target` で選択でき、応答内のモデル情報を検証します。`models show --backend lmstudio --llm-model <model>` は旧 REST v0 から指定モデルの詳細を取得します。vLLM の model endpoint は [公式 vLLM server utilities](https://docs.vllm.ai/en/stable/api/vllm/benchmarks/serve/) でも使われています。OpenAI 互換 endpoint は `models openai-list --backend tg|lmstudio` でも呼び出せます。これは一覧 envelope と model ID を検証します。`--llm-api-key` が設定されていれば Bearer token で認証します。応答 JSON を標準出力へそのまま出力し、host/port、認証 key、`--llm-models-target` で接続先を上書きできます。TG の `models list` では `--llm-admin-key` が admin API key を指定します。省略すると `--llm-api-key` を使います。
 
@@ -342,6 +359,8 @@ Hermit.exe models push --backend ollama --llm-model-action-options '{"model":"ac
 Hermit.exe models delete --backend ollama --llm-model-action-options '{"model":"custom-assistant"}'
 ```
 
+#### Tokenization と生成制御
+
 Text Generation Web UI の token count は `/v1/internal/token-count` を使います。`--llm-api-key` を指定すると Bearer token を送ります。llama.cpp server と Text Generation Web UI の tokenization API は `tokenize encode` と `tokenize decode` で呼び出せます。llama.cpp は `/tokenize`・`/detokenize`、TG は `/v1/internal/encode`・`/v1/internal/decode` を使用します。`--llm-tokenize-options` は llama.cpp 用です。TG encode は `text` を送り、token ID と length を受け取り、decode は token ID 配列を送り、text を受け取ります。
 
 ```powershell
@@ -369,6 +388,8 @@ Hermit.exe generation logprobs --backend kc --llm-api-options '{"genkey":"reques
 ```
 
 `generation logprobs` は `/api/extra/last_logprobs` を読み出します。`genkey` を省略すると最新の generation を、指定するとその request の結果を取得します。generation request 側で `"logprobs": true` を有効にしてください。
+
+#### KoboldCpp の追加 API
 
 KoboldCpp optional API は汎用 `backend-api request` から呼び出せます。以下の route は各機能を有効にした server で利用できます。request JSON は API の field 名をそのまま指定します。
 
@@ -440,48 +461,52 @@ Hermit.exe backend-api request --backend kc --llm-api-method GET --llm-api-path 
 Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high detail","custom_extension_field":{"enabled":true}}'
 ```
 
-生成のほかに、progress・interrogate・interrupt・skip・Extras upscaling・PNG 情報・options API・model/sampler/extension 一覧・refresh API・embedding/hypernetwork の作成と学習 API・memory/script 情報・checkpoint の unload/reload API を呼び出せます。画像データは Base64 で `--sd-api-options` の JSON object に渡します。`interrogate` の model は `clip` または `deepdanbooru` です。`options` は設定を取得し、`options-set` は JSON object で設定を更新します。`create-embedding`、`create-hypernetwork`、`train-embedding`、`train-hypernetwork` は非空 JSON object をそのまま各 API へ転送します。request field は WebUI の版や設定で変わるため、使用中サーバーに対応する値を指定してください。`cmd-flags`、`samplers`、`schedulers`、`upscalers`、`latent-upscale-modes`、`sd-models`、`sd-vae`、`hypernetworks`、`face-restorers`、`realesrgan-models`、`prompt-styles`、`embeddings` はサーバーが提供する一覧 JSON を出力します。`refresh-embeddings`、`refresh-checkpoints`、`refresh-vae` は各モデル一覧を再読込します。`memory` は RAM/VRAM 使用量を、`scripts` と `script-info` は script 名と API metadata を、`extensions` は extension metadata を返します。`unload-checkpoint` は現在の model weights を解放し、`reload-checkpoint` は現在の model を device へ戻します。`pending-tasks`、`internal-progress`、`quicksettings-hint`、`ping`、`profile-startup`、`sysinfo`、`sysinfo-download` は A1111 UI 内部 API を呼び出します。`routes` は `/openapi.json` を取得し、稼働中 WebUI と拡張機能が登録した OpenAPI routes を確認できます。汎用 `request` は method/path と任意 body、Content-Type、header を指定します。JSON body は `--sd-api-options`、binary/raw body（multipart を含む）は `--sd-api-body-file` で渡し、後者では `--sd-api-content-type` を指定してください。追加 header は `--sd-api-headers` に JSON string map で渡せます。Content-Length、Transfer-Encoding、Host、Connection、Content-Type header は個別 option と矛盾するため header map では指定できません。Content-Type が text または JSON/XML の応答はテキストとして表示し、その他の型は bytes を標準出力へ書きます。`stream` は同じ method/path/body/header 構成を使い、受信 HTTP chunk をそのまま標準出力へ逐次転送します。`sd-api stream --sd-api-method POST --sd-api-path /extension/events --sd-api-options '{"stream":true}'` のように SSE route を呼び出せます。WebSocket は未対応です。`server-kill`、`server-restart`、`server-stop` は A1111 の起動時に `--api-server-stop` が指定されている場合に使えるサーバー制御 API です。
+
+#### 画像生成と画像操作
+
+txt2img / img2img の追加 API fields は `--sd-generation-options` で指定します。同じ key が通常オプションにもある場合、JSON 側が優先されます。画像を入力する操作では、画像を Base64 にして `--sd-api-options` の JSON object に含めます。
 
 ```powershell
-Hermit.exe sd-api progress --sd-api-options '{"skip_current_image":true}'
-Hermit.exe sd-api routes
-Hermit.exe sd-api request --sd-api-method GET --sd-api-path /internal/ping
-Hermit.exe sd-api request --sd-api-method POST --sd-api-path /extension/custom --sd-api-options '{"value":1}'
-Hermit.exe sd-api stream --sd-api-method POST --sd-api-path /extension/events --sd-api-options '{"stream":true}'
-Hermit.exe sd-api request --sd-api-method POST --sd-api-path /upload/image --sd-api-body-file upload.multipart --sd-api-content-type "multipart/form-data; boundary=hermit-boundary" --sd-api-headers '{"Authorization":"Bearer <token>"}'
-Hermit.exe sd-api pending-tasks
-Hermit.exe sd-api internal-progress --sd-api-options '{"id_task":"task-id","live_preview":false}'
-Hermit.exe sd-api quicksettings-hint
-Hermit.exe sd-api sysinfo-download > sysinfo.json
+Hermit.exe sd-api progress
 Hermit.exe sd-api interrogate --sd-api-options '{"image":"<base64>","model":"clip"}'
-Hermit.exe sd-api interrupt
-Hermit.exe sd-api skip
 Hermit.exe sd-api extra-single-image --sd-api-options '{"image":"<base64>","upscaler_1":"R-ESRGAN 4x+","upscaling_resize":2}'
-Hermit.exe sd-api extra-batch-images --sd-api-options '{"imageList":[{"name":"input.png","data":"<base64>"}],"upscaling_resize":2}'
 Hermit.exe sd-api png-info --sd-api-options '{"image":"<base64-png>"}'
-Hermit.exe sd-api options
-Hermit.exe sd-api options-set --sd-api-options '{"samples_save":false}'
-Hermit.exe sd-api create-embedding --sd-api-options '{"<server-specific fields>":"<value>"}'
-Hermit.exe sd-api create-hypernetwork --sd-api-options '{"<server-specific fields>":"<value>"}'
-Hermit.exe sd-api train-embedding --sd-api-options '{"<server-specific fields>":"<value>"}'
-Hermit.exe sd-api train-hypernetwork --sd-api-options '{"<server-specific fields>":"<value>"}'
-Hermit.exe sd-api samplers
-Hermit.exe sd-api sd-models
-Hermit.exe sd-api embeddings
-Hermit.exe sd-api refresh-embeddings
-Hermit.exe sd-api refresh-checkpoints
-Hermit.exe sd-api refresh-vae
-Hermit.exe sd-api memory
-Hermit.exe sd-api scripts
-Hermit.exe sd-api script-info
-Hermit.exe sd-api extensions
-Hermit.exe sd-api unload-checkpoint
-Hermit.exe sd-api reload-checkpoint
-Hermit.exe sd-api server-kill
-Hermit.exe sd-api server-restart
-Hermit.exe sd-api server-stop
 ```
 
+`interrogate` の `model` は `clip` または `deepdanbooru` です。`extra-batch-images` は複数画像をまとめて処理します。生成設定の例:
+
+```powershell
+Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high detail","custom_extension_field":{"enabled":true}}'
+```
+
+#### 設定・モデル・拡張機能
+
+`options` / `options-set` は WebUI 設定の取得・更新、`samplers` / `sd-models` / `extensions` などはサーバーが提供する一覧の取得に使います。`refresh-checkpoints`、`refresh-vae`、`refresh-embeddings` は対応する一覧を再読み込みします。embedding / hypernetwork の作成・学習には、WebUI の版に合った JSON fields が必要です。
+
+```powershell
+Hermit.exe sd-api options
+Hermit.exe sd-api options-set --sd-api-options '{"samples_save":false}'
+Hermit.exe sd-api samplers
+Hermit.exe sd-api sd-models
+Hermit.exe sd-api extensions
+Hermit.exe sd-api refresh-checkpoints
+Hermit.exe sd-api create-embedding --sd-api-options '{"<server-specific fields>":"<value>"}'
+```
+
+#### 状態確認と HTTP API
+
+`memory` は RAM / VRAM 使用量、`scripts` / `script-info` は script 情報を返します。`unload-checkpoint` / `reload-checkpoint` は現在の checkpoint を解放・再ロードします。`pending-tasks`、`internal-progress`、`quicksettings-hint`、`ping`、`profile-startup`、`sysinfo` 系は A1111 UI 内部 API です。利用可能な route は `sd-api routes` で確認できます。
+
+```powershell
+Hermit.exe sd-api memory
+Hermit.exe sd-api scripts
+Hermit.exe sd-api unload-checkpoint
+Hermit.exe sd-api reload-checkpoint
+Hermit.exe sd-api routes
+Hermit.exe sd-api request --sd-api-method GET --sd-api-path /internal/ping
+```
+
+汎用 `request` と `stream` では method・path・body・header を指定できます。JSON は `--sd-api-options`、raw / multipart body は `--sd-api-body-file` と `--sd-api-content-type`、追加 header は `--sd-api-headers` に渡します。応答は text / JSON / XML ならテキスト、それ以外は標準出力へ bytes で出力します。`stream` は受信 chunk を逐次転送します。WebSocket は未対応です。`server-kill`、`server-restart`、`server-stop` の使用には、WebUI 起動時の `--api-server-stop` が必要です。
 API 操作は [バックエンド API 対応表](docs/BACKEND_WEB_API_COVERAGE.md) に記録しています。
 
 WebUI 起動引数で API を有効にします。ポートは WebUI の設定に合わせてください。
