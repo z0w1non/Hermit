@@ -1869,7 +1869,6 @@ TEST(llm_backend_parameters, forwards_documented_koboldcpp_route_aliases_without
         { "POST", "/chat/completions", R"({"model":"m","messages":[{"role":"user","content":"hello"}]})", true },
         { "POST", "/responses", R"({"model":"m","input":"hello"})", true },
         { "GET", "/models", "", false },
-        { "POST", "/audio/transcriptions", R"({"audio_data":"AQID","language":"en"})", true },
         { "POST", "/audio/speech", R"({"model":"m","input":"hello","voice":"alloy"})", true },
         { "GET", "/audio/voices", "", false },
         { "POST", "/images/generations", R"({"prompt":"hello"})", false },
@@ -2079,8 +2078,7 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
         { "/v1/completions", R"({"model":"koboldcpp/model","prompt":"hello"})" },
         { "/v1/chat/completions", R"({"model":"koboldcpp/model","messages":[{"role":"user","content":"hello"}]})" },
         { "/v1/responses", R"({"model":"koboldcpp/model","input":"hello"})" },
-        { "/v1/embeddings", R"({"model":"koboldcpp/embeddings","input":["hello"],"encoding_format":"base64"})" },
-        { "/v1/audio/transcriptions", R"({"audio_data":"AQID","language":"en","prompt":"greeting"})" },
+        { "/v1/embeddings", R"({"model":"koboldcpp/embeddings","input":"hello","encoding_format":"base64"})" },
         { "/v1/audio/speech", R"({"model":"tts","input":"hello","response_format":"mp3"})" }
     };
     for (const auto& [path, expected_body] : protected_json_routes)
@@ -2099,9 +2097,42 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
         EXPECT_EQ(hermit::llm::make_api_request(cfg, executor).status_code, 200) << path;
     }
 
+    cfg.llm.api_method = "POST";
+    cfg.llm.api_content_type = "multipart/form-data; boundary=audio";
+    cfg.llm.api_options.clear();
+    cfg.llm.api_body_file = "audio-form.bin";
+    const std::string transcription_body{
+        "--audio\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+        + std::string{ "\x52\x49\x46\x46", 4 } + "\r\n--audio\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1"
+        "\r\n--audio\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen"
+        "\r\n--audio\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\ngreeting"
+        "\r\n--audio\r\nContent-Disposition: form-data; name=\"transcript\"\r\n\r\nhello"
+        "\r\n--audio\r\nContent-Disposition: form-data; name=\"return_timestamps\"\r\n\r\ntrue\r\n--audio--\r\n" };
+    const hermit::filesystem::file_reader audio_reader{ [&transcription_body](const std::filesystem::path&, std::ios::openmode)
+    {
+        return transcription_body;
+    } };
+    for (const std::string& path : { "/v1/audio/transcriptions", "/audio/transcriptions" })
+    {
+        cfg.llm.api_path = path;
+        const hermit::public_api::http_executor transcription_executor{ [&transcription_body, &path](const hermit::public_api::http_request_data& request)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::http_method::post);
+            EXPECT_EQ(request.target, path);
+            EXPECT_EQ(request.content_type, "multipart/form-data; boundary=audio");
+            EXPECT_EQ(request.options.authorization, "Bearer server-password");
+            EXPECT_EQ(request.body, transcription_body);
+            return hermit::public_api::http_response_data{ 200, R"({"text":"hello","words":[{"word":"hello","start":0,"end":1}]})", "application/json" };
+        } };
+        const hermit::public_api::http_response_data response{ hermit::llm::make_api_request(cfg, transcription_executor, audio_reader) };
+        EXPECT_EQ(response.body, R"({"text":"hello","words":[{"word":"hello","start":0,"end":1}]})") << path;
+    }
+
     cfg.llm.api_method = "GET";
     cfg.llm.api_path = "/v1/models";
     cfg.llm.api_options.clear();
+    cfg.llm.api_body_file.clear();
+    cfg.llm.api_content_type = "application/json";
     cfg.llm.api_key.clear();
     const hermit::public_api::http_executor public_get_executor{ [](const hermit::public_api::http_request_data& request)
     {
@@ -2118,12 +2149,33 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
         EXPECT_EQ(request.method, hermit::public_api::http_method::get);
         EXPECT_EQ(request.target, "/v1/audio/voices");
         EXPECT_FALSE(request.options.authorization.has_value());
-        return hermit::public_api::http_response_data{ 200, R"({"voices":[{"voice_id":"alloy"}]})", "application/json" };
+        return hermit::public_api::http_response_data{ 200, R"({"status":"ok","voices":["alloy","random"]})", "application/json" };
     } };
-    EXPECT_EQ(hermit::llm::make_api_request(cfg, voices_executor).status_code, 200);
+    EXPECT_EQ(hermit::llm::make_api_request(cfg, voices_executor).body, R"({"status":"ok","voices":["alloy","random"]})");
+
+    cfg.llm.api_method = "POST";
+    cfg.llm.api_path = "/v1/audio/speech";
+    cfg.llm.api_key = "server-password";
+    cfg.llm.api_options = R"({"model":"tts","input":"hello","voice":"alloy","response_format":"mp3"})";
+    cfg.llm.api_content_type = "application/json";
+    const std::string speech_bytes{ "\x49\x44\x33", 3 };
+    const hermit::public_api::http_executor speech_executor{ [&speech_bytes](const hermit::public_api::http_request_data& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::http_method::post);
+        EXPECT_EQ(request.target, "/v1/audio/speech");
+        EXPECT_EQ(request.options.authorization, "Bearer server-password");
+        EXPECT_EQ(nlohmann::json::parse(request.body).at("response_format"), "mp3");
+        return hermit::public_api::http_response_data{ 200, speech_bytes, "audio/mpeg", true };
+    } };
+    const hermit::public_api::http_response_data speech_response{ hermit::llm::make_api_request(cfg, speech_executor) };
+    EXPECT_EQ(speech_response.body, speech_bytes);
+    EXPECT_EQ(speech_response.content_type, "audio/mpeg");
+    EXPECT_TRUE(speech_response.is_binary);
 
     cfg.llm.api_method = "POST";
     cfg.llm.api_path = "/v1/images/generations";
+    cfg.llm.api_key.clear();
+    cfg.llm.api_options.clear();
     cfg.llm.api_options = R"({"prompt":"a blue square","size":"512x512","response_format":"b64_json"})";
     const hermit::public_api::http_executor public_post_executor{ [](const hermit::public_api::http_request_data& request)
     {
@@ -2131,7 +2183,7 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
         EXPECT_EQ(request.target, "/v1/images/generations");
         EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_EQ(nlohmann::json::parse(request.body).at("response_format"), "b64_json");
-        return hermit::public_api::http_response_data{ 200, R"({"data":[{"b64_json":"aW1hZ2U="}]})", "application/json" };
+        return hermit::public_api::http_response_data{ 200, R"({"created":1710000000,"data":[{"b64_json":"aW1hZ2U="}]})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::make_api_request(cfg, public_post_executor).status_code, 200);
 
@@ -2141,8 +2193,12 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
     cfg.llm.api_content_type = "multipart/form-data; boundary=edit";
     const hermit::filesystem::file_reader reader{ [](const std::filesystem::path&, std::ios::openmode)
     {
-        return std::string{ "--edit\r\nContent-Disposition: form-data; name=\"image\"; filename=\"source.png\"\r\n\r\n" }
-            + std::string{ "\x89PNG", 4 } + "\r\n--edit--\r\n";
+        return std::string{ "--edit\r\nContent-Disposition: form-data; name=\"image\"; filename=\"source.png\"\r\nContent-Type: image/png\r\n\r\n" }
+            + std::string{ "\x89PNG", 4 } + "\r\n--edit\r\nContent-Disposition: form-data; name=\"mask\"; filename=\"mask.png\"\r\nContent-Type: image/png\r\n\r\n"
+            + std::string{ "\x89PNG", 4 } + "\r\n--edit\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nedit this"
+            "\r\n--edit\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nkcpp"
+            "\r\n--edit\r\nContent-Disposition: form-data; name=\"size\"\r\n\r\n512x512"
+            "\r\n--edit\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\nb64_json\r\n--edit--\r\n";
     } };
     const hermit::public_api::http_executor edit_executor{ [](const hermit::public_api::http_request_data& request)
     {
@@ -2150,9 +2206,12 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
         EXPECT_EQ(request.content_type, "multipart/form-data; boundary=edit");
         EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_NE(request.body.find(std::string{ "\x89PNG", 4 }), std::string::npos);
-        return hermit::public_api::http_response_data{ 200, R"({"data":[{"b64_json":"ZWRpdGVk"}]})", "application/json" };
+        EXPECT_NE(request.body.find("name=\"prompt\""), std::string::npos);
+        EXPECT_NE(request.body.find("name=\"mask\""), std::string::npos);
+        EXPECT_NE(request.body.find("name=\"response_format\""), std::string::npos);
+        return hermit::public_api::http_response_data{ 200, R"({"created":1710000000,"data":[{"b64_json":"ZWRpdGVk"}]})", "application/json" };
     } };
-    EXPECT_EQ(hermit::llm::make_api_request(cfg, edit_executor, reader).status_code, 200);
+    EXPECT_EQ(hermit::llm::make_api_request(cfg, edit_executor, reader).body, R"({"created":1710000000,"data":[{"b64_json":"ZWRpdGVk"}]})");
 
     cfg.llm.api_path = "/images/edits";
     const hermit::public_api::http_executor edit_alias_executor{ [](const hermit::public_api::http_request_data& request)
@@ -2161,9 +2220,70 @@ TEST(llm_backend_parameters, forwards_koboldcpp_openai_routes_with_route_specifi
         EXPECT_EQ(request.content_type, "multipart/form-data; boundary=edit");
         EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_NE(request.body.find(std::string{ "\x89PNG", 4 }), std::string::npos);
-        return hermit::public_api::http_response_data{ 200, R"({"data":[{"b64_json":"ZWRpdGVk"}]})", "application/json" };
+        EXPECT_NE(request.body.find("name=\"prompt\""), std::string::npos);
+        return hermit::public_api::http_response_data{ 200, R"({"created":1710000000,"data":[{"b64_json":"ZWRpdGVk"}]})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::make_api_request(cfg, edit_alias_executor, reader).status_code, 200);
+}
+
+TEST(llm_backend_parameters, streams_koboldcpp_openai_routes_with_their_sse_framing)
+{
+    hermit::config cfg;
+    cfg.llm.backend_name = "kc";
+    cfg.llm.host = "kobold-host";
+    cfg.llm.port = "5001";
+    cfg.llm.api_key = "server-password";
+    cfg.timeout_connect = 3;
+    cfg.timeout_request = 8;
+    struct stream_case
+    {
+        std::string path;
+        std::string request_body;
+        std::vector<std::string> chunks;
+    };
+    const std::vector<stream_case> routes{
+        { "/v1/completions", R"({"model":"kcpp","prompt":"hello","stream":true})",
+            { "data: {\"id\":\"cmpl-1\",\"object\":\"text_completion\",\"choices\":[{\"text\":\" world\",\"index\":0,\"finish_reason\":null}]}\n\n",
+                "data: [DONE]\n\n" } },
+        { "/v1/chat/completions", R"({"model":"kcpp","messages":[{"role":"user","content":"hello"}],"stream":true})",
+            { "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"world\"},\"index\":0,\"finish_reason\":null}]}\n\n",
+                "data: [DONE]\n\n" } },
+        { "/v1/responses", R"({"model":"kcpp","input":"hello","stream":true})",
+            { "event: response.created\ndata: {\"type\":\"response.created\"}\n\n",
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"world\"}\n\n",
+                "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n" } }
+    };
+    for (const stream_case& route : routes)
+    {
+        cfg.llm.api_method = "POST";
+        cfg.llm.api_path = route.path;
+        cfg.llm.api_options = route.request_body;
+        cfg.llm.api_content_type = "application/json";
+        std::string received;
+        const hermit::public_api::http_stream_executor executor{ [&route](const hermit::public_api::http_request_data& request,
+            const hermit::public_api::http_stream_handler& handler)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::http_method::post);
+            EXPECT_EQ(request.target, route.path);
+            EXPECT_EQ(nlohmann::json::parse(request.body), nlohmann::json::parse(route.request_body));
+            EXPECT_EQ(request.content_type, "application/json");
+            EXPECT_EQ(request.options.authorization, "Bearer server-password");
+            EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
+            EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 8 });
+            for (const std::string& chunk : route.chunks) EXPECT_TRUE(handler(chunk));
+            return hermit::public_api::http_stream_response_data{ 200, "text/event-stream" };
+        } };
+        const hermit::public_api::http_stream_handler handler{ [&received](std::string_view chunk)
+        {
+            received.append(chunk);
+            return true;
+        } };
+        const hermit::public_api::http_stream_response_data response{ hermit::llm::StreamApiRequest(cfg, executor, handler) };
+        std::string expected;
+        for (const std::string& chunk : route.chunks) expected += chunk;
+        EXPECT_EQ(response.content_type, "text/event-stream") << route.path;
+        EXPECT_EQ(received, expected) << route.path;
+    }
 }
 
 TEST(llm_backend_parameters, forwards_koboldcpp_anthropic_and_ollama_compatibility_routes)

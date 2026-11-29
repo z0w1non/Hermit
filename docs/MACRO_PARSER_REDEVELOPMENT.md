@@ -33,11 +33,11 @@ Qi の各 rule はこの順序と責務に合わせて構成し、rule の属性
 
 Statement AST と `if`、`while`、複合文は過去の実験として保持する。式は評価結果を文字列展開し、statement 実験では副作用の後に空文字列を返す。statement 実験は式 statement (`expression;`)、単一代入、複合文、制御文を含む。末尾 `;` は式を式 statement として識別し、その評価値を捨てる。`;` のない placeholder 式は文字列へ展開する。製品としての追加判断は MPR 段階の完了から自動的に導かず、マクロ戦略の判定ゲートを通す。
 
-### 調査知見の参照
+## 調査知見の参照
 
 Qiの属性伝播、AST alternative、失敗したrule構成、依存注入callbackの状態契約と再現条件は [開発知見台帳](DEVELOPMENT_KNOWLEDGE.md) に表形式で管理する。制御文の属性漏れと修正、placeholder全体の変換境界、単独代入のvariant制約、次に必要な検証を同台帳のIDから確認する。ここでは段階計画と現在の公開/実験境界を管理し、個別試行の詳細は重複して記載しない。
 
-### 構文の実験段階
+## 構文の実験段階
 
 通常構成の公開 grammar は式 placeholder のみとする。各 parser 実験は専用の前処理フラグでビルドし、実験段階が完了しても既定構成の構文・動作へ影響させない。公開機能の変更は別途マクロ戦略の判定を通す。
 
@@ -55,7 +55,7 @@ Qiの属性伝播、AST alternative、失敗したrule構成、依存注入callb
 
 各実験段階は、専用テストと既定構成の回帰確認を行ってから完了とします。実験段階が完了しても statement syntax を公開経路へ接続せず、製品機能としての採否は [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) の判定に従います。
 
-### 現在の進捗
+## 現在の進捗
 
 MPR-STG-001〜008 は実験構成で完了していますが、通常構成の公開 grammar は式 placeholder のみです。公開/実験境界の規範は本書冒頭、stage ごとの状態と検証要約は上の段階表を参照してください。個々の AST/Qi 試行と採否根拠は [`DEVELOPMENT_KNOWLEDGE.md`](DEVELOPMENT_KNOWLEDGE.md) に記録し、ここへ再掲しません。製品側の拡張・縮小判断は [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) に従います。
 

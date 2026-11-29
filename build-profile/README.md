@@ -10,6 +10,18 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 ## 集計
 
+### 計測条件と結果
+
+| 項目 | 値 |
+| --- | --- |
+| Visual Studio | 2026 18.12.1 |
+| MSVC / MSBuild | 14.52.37025 / 18.12.3 |
+| 構成・対象 | Release x64、`Hermit.sln` Rebuild |
+| 並列度・計測 | `/m:1`、`_CL_=/Bt+` |
+| 結果 | 成功、警告 0、エラー 0、202.44 秒 |
+
+### 時間の内訳
+
 | 区分 | 時間 | 全体比 |
 |---|---:|---:|
 | `ClCompile` | 157.92 秒 | 78.0% |
@@ -47,11 +59,11 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 計測値の完全な一覧は `release-x64-rebuild-2026-11-23.csv`、グラフは `release-x64-rebuild-2026-11-23.svg` を参照する。
 
-## 再計測（2026-11-23、分割後）
-
-### 計測方法の標準
+## 計測方法の標準
 
 ボトルネック調査は、Visual Studio 18 の同一 Developer Command Prompt／PTY、Release x64、`/t:Rebuild`、`/m:1`、`_CL_=/Bt+` で再現する。`c1xx.dll` をフロントエンド、`c2.dll` をバックエンドとして翻訳単位別に集計し、LTCG リンクと IPDB/IOBJ 再利用はコンパイル時間と分離する。比較時はツールセット、構成、並列度、依存復元状態を揃え、ログ・CSV・SVG・終了コードを同じ計測単位へ保存する。
+
+## 再計測（2026-11-23、分割後）
 
 同じ Visual Studio 18 環境・Release x64・`/t:Rebuild /m:1`・`_CL_=/Bt+` で再計測した。フルビルドは **177.14 秒**で成功した。詳細は `release-x64-rebuild-2026-11-23-rerun.csv`、上位翻訳単位のグラフは `release-x64-rebuild-2026-11-23-rerun.svg`、生ログは `release-x64-rebuild-2026-11-23-rerun.log` に保存した。
 
