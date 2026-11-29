@@ -30,7 +30,7 @@
 
 ## 実行順
 
-1. **現在の検証を確定する:** `ISS-030` の次アクションに記された全件 test を実行し、終了コード・件数を記録する。実行方法は `AGENTS.md` と `hermit-build-test` 手順に従う。
+1. **直近の作業を実行する:** `ISS-030` に記載した次アクションを実施し、結果を台帳へ記録する。Build・test が必要な場合は `AGENTS.md` と `hermit-build-test` 手順に従う。
 2. **inventory を進める:** 次の backend・operation 群と調査範囲は coverage 台帳の「次の棚卸し」を使う。各行に公式根拠、版、method/path、入力・出力、availability を記録する。
 3. **不足 operation を実装する:** coverage 台帳で未対応・未検証の operation を一群ずつ選び、`ISS-030` の次アクションを更新する。汎用 request forwarding のみでは operation 固有の対応済みとしない。
 4. **各変更を検証・同期する:** 対応する正常系・境界値・失敗系の contract test、Release x64 差分 Build、focused test、全件 test を実施する。公開 CLI や責務が変わるときは README と仕様書も同期する。
