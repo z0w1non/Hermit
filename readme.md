@@ -541,54 +541,61 @@ Hermit.exe generate --backend cu --cu-prompt-file workflow.json --cu-upload-imag
 
 ComfyUI が返す生成ファイルは `--cu-output-directory` に保存されます。`--cu-preserve-subdirectories` を有効にするとサーバー側のサブディレクトリ構成を保ちます。
 
-ComfyUI の queue・history・job・node schema・model type・model list・embedding・extension・feature の取得、画像・mask アップロード、画像・モデル metadata の取得、queue 操作・job 取消・実行割り込み・モデル解放 API は `comfy` コマンドで呼び出せます。query は `--cu-api-options` に JSON object で渡します。
+#### Queue と job
+
+`queue` / `history` で実行待ち・完了済み workflow を確認し、`interrupt` / `free` で実行を制御します。`jobs`、`job`、`job-cancel`、`jobs-cancel` は job 状態の検索・取得・取消に使います。検索条件は `--cu-api-options` に渡します。
 
 ```powershell
 Hermit.exe comfy queue
-Hermit.exe comfy queue-update --cu-api-options '{"clear":true}'
-Hermit.exe comfy queue-update --cu-api-options '{"delete":["prompt-id"]}'
 Hermit.exe comfy history --cu-api-options '{"max_items":100,"offset":0}'
-Hermit.exe comfy history-item --cu-prompt-id "prompt-id"
-Hermit.exe comfy history-update --cu-api-options '{"clear":true}'
-Hermit.exe comfy history-update --cu-api-options '{"delete":["prompt-id"]}'
 Hermit.exe comfy interrupt --cu-api-options '{"prompt_id":"prompt-id"}'
-Hermit.exe comfy free --cu-api-options '{"unload_models":true,"free_memory":true}'
-Hermit.exe comfy events --cu-client-id "hermit-client" --cu-event-count 20
-Hermit.exe comfy object-info
-Hermit.exe comfy object-info --cu-node-class "KSampler"
-Hermit.exe comfy models
-Hermit.exe comfy models-folder --cu-model-folder checkpoints
-Hermit.exe comfy embeddings
-Hermit.exe comfy extensions
-Hermit.exe comfy features
-Hermit.exe comfy upload-image --cu-upload-file images/input.png --cu-api-options '{"type":"input","subfolder":"references","overwrite":true}'
-Hermit.exe comfy upload-mask --cu-upload-file images/mask.png --cu-api-options '{"original_ref":{"filename":"input.png","type":"input","subfolder":"references"},"type":"input","subfolder":"masks"}'
-Hermit.exe comfy view --cu-api-options '{"filename":"image.png","type":"output","subfolder":""}' > image.png
-Hermit.exe comfy view-metadata --cu-metadata-folder checkpoints --cu-api-options '{"filename":"model.safetensors"}'
-Hermit.exe comfy system-stats
-Hermit.exe comfy default-workflow
-Hermit.exe comfy prompt-status
-Hermit.exe comfy workflow-templates
-Hermit.exe comfy template-file --cu-template-path "ExampleNode/example_workflows/sample.json" > sample.json
-Hermit.exe comfy i18n
-Hermit.exe comfy web-ui
-Hermit.exe comfy users
-Hermit.exe comfy user-create --cu-api-options '{"username":"Example User"}'
-Hermit.exe comfy userdata-list --cu-api-options '{"dir":"settings","recurse":"true","full_info":"true"}'
-Hermit.exe comfy userdata-list-v2 --cu-api-options '{"path":"settings"}'
-Hermit.exe comfy userdata-get --cu-userdata-path settings/config.json --cu-user-id example_user_id > config.json
-Hermit.exe comfy userdata-put --cu-userdata-path settings/config.json --cu-upload-file config.json --cu-api-options '{"overwrite":true,"full_info":true}'
-Hermit.exe comfy userdata-move --cu-userdata-path settings/config.json --cu-userdata-destination archive/config.json --cu-api-options '{"overwrite":false}'
-Hermit.exe comfy userdata-delete --cu-userdata-path archive/config.json
-Hermit.exe comfy jobs --cu-api-options '{"status":"pending,in_progress","sort_by":"created_at","sort_order":"desc","limit":50,"offset":0}'
+Hermit.exe comfy jobs --cu-api-options '{"status":"pending,in_progress","limit":50}'
 Hermit.exe comfy job --cu-prompt-id "job-uuid"
 Hermit.exe comfy job-cancel --cu-prompt-id "job-uuid"
-Hermit.exe comfy jobs-cancel --cu-api-options '{"job_ids":["job-uuid-1","job-uuid-2"]}'
 ```
 
-`comfy users` は `/users` の保存方式・ユーザー情報を取得し、`comfy user-create` は `--cu-api-options` の `username` でユーザーを作成します。GET 応答は ComfyUI の multi-user 設定により異なります。`comfy userdata-list` は legacy file listing、`comfy userdata-list-v2` は file/directory listing を取得します。`comfy userdata-get` は指定ファイルを binary で標準出力へ書き出すため、保存する場合は redirect を使います。`comfy userdata-put` は `--cu-upload-file` の raw bytes を送信し、move/delete はそれぞれ remote path を変更・削除します。`--cu-user-id` を指定すると `comfy-user` header を付けます。remote path は相対 slash 区切りで指定し、traversal は拒否されます。`comfy jobs` は `status`、`workflow_id`、`sort_by`、`sort_order`、`limit`、`offset` で job 一覧を絞り込みます。`comfy job` は `--cu-prompt-id` の job 詳細を取得し、`comfy job-cancel` は実行中または待機中の job を取り消します。`comfy jobs-cancel` は `job_ids` 配列を使って複数 job を取り消します。`comfy models`、`comfy models-folder`、`comfy embeddings`、`comfy extensions`、`comfy features` は各一覧・機能 API を呼び出します。`comfy system-stats` はサーバー・device 状態を、`comfy default-workflow` は既定 workflow JSON を取得します。`comfy upload-image` は画像をアップロードし、`comfy upload-mask` は `original_ref` が示す画像の alpha mask をアップロードします。両操作の multipart 追加項目は `--cu-api-options` の JSON object で指定します。`comfy view` は filename/type/subfolder/preview/channel query に応じた画像 bytes を標準出力へ書き出すため、ファイル保存時はリダイレクトを使います。`comfy view-metadata` は `--cu-metadata-folder` と filename を使って safetensors metadata JSON を取得します。`--cu-model-folder` は `comfy models-folder` の取得先を指定します。`comfy object-info` は全 node schema を取得し、`--cu-node-class` を指定すると `/object_info/{node_class}` の schema を取得します。`comfy events` は WebSocket の text frame を JSON のまま出力し、binary frame は `{"type":"binary","data":"<base64>"}` 形式で出力します。`--cu-event-count` の既定値 0 は接続を継続して受信します。
+#### Workflow と node
 
-`comfy prompt-status` は ComfyUI の `GET /prompt` から現在の queue status を取得します。`comfy workflow-templates` と `comfy i18n` は `/workflow_templates` と `/i18n` の JSON を取得します。`comfy template-file` は `--cu-template-path` の `module/relative-file` を `/api/workflow_templates/{module}/...` から取得します。`comfy web-ui` は `/` の HTML を標準出力へ書き出します。
+`object-info` は node schema、`workflow-templates` は template 一覧を取得します。template JSON は `template-file` で保存できます。`default-workflow`、`prompt-status`、`i18n`、`web-ui` はそれぞれ既定 workflow、queue 状態、翻訳データ、UI を取得します。
+
+```powershell
+Hermit.exe comfy object-info --cu-node-class "KSampler"
+Hermit.exe comfy workflow-templates
+Hermit.exe comfy template-file --cu-template-path "ExampleNode/example_workflows/sample.json" > sample.json
+Hermit.exe comfy default-workflow
+Hermit.exe comfy prompt-status
+```
+
+#### Model と画像
+
+`models`、`models-folder`、`embeddings`、`extensions`、`features`、`system-stats` はサーバー情報を取得します。画像・mask の upload には `--cu-upload-file` を使い、multipart の追加 field は `--cu-api-options` で指定します。`view` や `userdata-get` の binary 応答を保存するときは shell redirect を使います。
+
+```powershell
+Hermit.exe comfy models
+Hermit.exe comfy models-folder --cu-model-folder checkpoints
+Hermit.exe comfy system-stats
+Hermit.exe comfy upload-image --cu-upload-file images/input.png --cu-api-options '{"type":"input","subfolder":"references"}'
+Hermit.exe comfy view --cu-api-options '{"filename":"image.png","type":"output","subfolder":""}' > image.png
+Hermit.exe comfy view-metadata --cu-metadata-folder checkpoints --cu-api-options '{"filename":"model.safetensors"}'
+```
+
+#### Users と userdata
+
+`users` はユーザー情報を返します（応答は ComfyUI の multi-user 設定により異なります）。`user-create` は `username` を使った作成操作です。`userdata-list` は legacy file listing、`userdata-list-v2` は file / directory listing を返します。`userdata-get` / `put` / `move` / `delete` はファイル操作です。remote path は slash 区切りの相対パスで、path traversal は拒否されます。multi-user server では必要に応じて `--cu-user-id` を指定します。
+
+```powershell
+Hermit.exe comfy users
+Hermit.exe comfy user-create --cu-api-options '{"username":"Example User"}'
+Hermit.exe comfy userdata-list-v2 --cu-api-options '{"path":"settings"}'
+Hermit.exe comfy userdata-get --cu-userdata-path settings/config.json --cu-user-id example_user_id > config.json
+Hermit.exe comfy userdata-put --cu-userdata-path settings/config.json --cu-upload-file config.json --cu-api-options '{"overwrite":true}'
+```
+
+`comfy events` は WebSocket の text frame を JSON、binary frame を Base64 JSON として出力します。`--cu-event-count` の既定値 `0` は、接続を中断するまで受信を続けます。
+
+```powershell
+Hermit.exe comfy events --cu-client-id "hermit-client" --cu-event-count 20
+```
 
 ## プロンプト、反復、マクロ
 

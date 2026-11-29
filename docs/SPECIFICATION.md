@@ -1,6 +1,6 @@
 # Hermit 技術仕様書
 
-この文書は、現行の `Hermit/Hermit.hpp`、機能別の `Hermit/*.cpp`、`readme.md` から実装済みの振る舞いを整理したものです。コードと README に差がある場合は、実装を現行動作の根拠として記載し、差分を末尾にまとめています。バックエンド固有の全パラメーターは数が多いため、実行時の `--help` と実装中のオプション定義を詳細な一覧として扱います。
+この文書は、現行の `Hermit/Hermit.hpp`、機能別の `Hermit/*.cpp`、`README.md` から実装済みの振る舞いを整理したものです。コードと README に差がある場合は、実装を現行動作の根拠として記載し、差分を末尾にまとめています。バックエンド固有の全パラメーターは数が多いため、実行時の `--help` と実装中のオプション定義を詳細な一覧として扱います。
 
 ## 概要
 
@@ -98,7 +98,7 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `docs/MACRO_PARSER_REDEVELOPMENT.md` | マクロ parser の実験段階と通常公開構文との境界。製品機能の方針は `MACRO_STRATEGY.md` を参照。 |
 | `docs/REQUIREMENTS.md` | ユーザー承認済みの宣言的要求と受け入れ条件を記録する正本。 |
 | `docs/BACKEND_WEB_API_COVERAGE.md` | REQ-005 の公式バックエンド API 操作、実装・テスト対応、版・拡張差分を追跡する台帳。 |
-| `readme.md` | 日本語の利用者向け導入・実行例。冒頭リンクから README の言語を切り替える。 |
+| `README.md` | 日本語の利用者向け導入・実行例。冒頭リンクから README の言語を切り替える。 |
 | `docs/README/en/README.md` | 英語の利用者向け導入・実行例。 |
 | `docs/IDENTIFIERS.md` | 要求、課題、parser段階、開発知見で使う固定IDの形式と採番規則。 |
 | `build-profile/parser-template-boundary-2026-11-27.csv` / `.svg` | parser と visitor の `/Bt+` frontend/backend 比較値と図。 |
@@ -938,11 +938,11 @@ name                  = identifier ;
 
 ## README との役割分担
 
-日本語 README はルートの `readme.md`、英語 README は `docs/README/en/README.md` に置き、各 README 冒頭のリンクで言語を切り替えます。README は利用者向けの導入、実行例、バックエンド接続手順を扱います。実装の全オプション、既定値、マクロ言語、ファイル構成、依存関係、既知の注意点は本仕様書を正本とします。両言語の README を変更する場合は、実装の現在の挙動と照合して記述を同期します。
+日本語 README はルートの `README.md`、英語 README は `docs/README/en/README.md` に置き、各 README 冒頭のリンクで言語を切り替えます。README は利用者向けの導入、実行例、バックエンド接続手順を扱います。実装の全オプション、既定値、マクロ言語、ファイル構成、依存関係、既知の注意点は本仕様書を正本とします。両言語の README を変更する場合は、実装の現在の挙動と照合して記述を同期します。
 
 ## 参照元
 
 - 実装・CLI オプション・マクロ・バックエンド: [`Hermit/Hermit.hpp`](../Hermit/Hermit.hpp)
-- 利用例・バックエンド設定例・概要: [`readme.md`](../readme.md)
+- 利用例・バックエンド設定例・概要: [`README.md`](../README.md)
 - English guide: [`docs/README/en/README.md`](README/en/README.md)
 - ビルド構成: [`Hermit.sln`](../Hermit.sln)、`Hermit/Hermit.vcxproj`、`test/test.vcxproj`

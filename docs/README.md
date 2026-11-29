@@ -12,7 +12,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文のみ。状態は開発計画で管理します。 |
 | [ISSUES.md](ISSUES.md) | 課題ごとの優先度、状態、根拠、直近の一手、課題単位の検証結果。API 操作の詳細一覧は持ちません。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | 現行実装の技術事実、ファイル構成、依存関係、CLI・設定仕様。計画・課題・最新検証件数は管理しません。 |
-| [../readme.md](../readme.md) | 利用者向けの導入、基本的な使い方、実行例。詳細な仕様は技術仕様書を参照します。 |
+| [../README.md](../README.md) | 利用者向けの導入、基本的な使い方、実行例。詳細な仕様は技術仕様書を参照します。 |
 | [README/en/README.md](README/en/README.md) | 英語版の利用者向け導入と基本的な使い方。日本語版と公開 CLI の説明を同期します。 |
 | [../AGENTS.md](../AGENTS.md) | エージェント向けの変更制約、資料の正本関係、ビルド・テスト手順。要求本文は管理しません。 |
 
@@ -33,5 +33,5 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 
 - 要求への追加・変更は、ユーザーの明示的な指示に基づいて [REQUIREMENTS.md](REQUIREMENTS.md) を更新します。
 - 要求横断の進捗・工程は [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、各課題の状態・直近作業は [ISSUES.md](ISSUES.md) に記録します。実装記録を更新する際は、両方に同じ作業履歴を書かず、各々の役割に必要な情報だけを記載します。
-- 公開 CLI、設定、入出力の変更時は [../readme.md](../readme.md) と [SPECIFICATION.md](SPECIFICATION.md) を実装に合わせて更新します。
+- 公開 CLI、設定、入出力の変更時は [../README.md](../README.md) と [SPECIFICATION.md](SPECIFICATION.md) を実装に合わせて更新します。
 - API の対応状況は [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md)、計測の再現可能な結果は `build-profile/` の資料を正本として維持します。

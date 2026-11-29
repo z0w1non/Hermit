@@ -1,6 +1,6 @@
 # Hermit
 
-Language: [日本語](../../../readme.md) | English
+Language: [日本語](../../../README.md) | English
 
 Hermit is a C++20 command-line application for Windows. It connects to text, image, and speech generation backends, expands prompt templates, runs iterative workflows, and saves generated output.
 
@@ -313,21 +313,63 @@ Hermit.exe generate --backend cu --cu-host localhost --cu-port 8188 --cu-prompt-
 Hermit.exe generate --backend cu --cu-prompt-file workflow.json --cu-upload-images source=images/source.png mask=images/mask.png
 ```
 
-Generated files are saved to `--cu-output-directory`. `--cu-preserve-subdirectories` retains server-side subdirectories. The `comfy` command also provides queue/history and job operations, node schemas, model and extension lists, image/mask upload and retrieval, metadata, user data, system status, workflow templates, and WebSocket events. JSON query fields are passed with `--cu-api-options`.
+Generated files are saved to `--cu-output-directory`. `--cu-preserve-subdirectories` retains server-side subdirectories. The `comfy` command provides queue, workflow, model, image, user-data, and event operations. Pass query fields with `--cu-api-options`.
+
+#### Queue and jobs
+
+Use `queue` and `history` to inspect workflows. `interrupt` and `free` control execution; `jobs`, `job`, and `job-cancel` inspect or cancel jobs. Pass filters through `--cu-api-options`.
 
 ```powershell
 Hermit.exe comfy queue
 Hermit.exe comfy history --cu-api-options '{"max_items":100,"offset":0}'
-Hermit.exe comfy object-info --cu-node-class "KSampler"
-Hermit.exe comfy models
-Hermit.exe comfy upload-image --cu-upload-file images/input.png --cu-api-options '{"type":"input","subfolder":"references","overwrite":true}'
-Hermit.exe comfy view --cu-api-options '{"filename":"image.png","type":"output","subfolder":""}' > image.png
-Hermit.exe comfy events --cu-client-id "hermit-client" --cu-event-count 20
-Hermit.exe comfy jobs --cu-api-options '{"status":"pending,in_progress","sort_by":"created_at","sort_order":"desc","limit":50,"offset":0}'
+Hermit.exe comfy interrupt --cu-api-options '{"prompt_id":"prompt-id"}'
+Hermit.exe comfy jobs --cu-api-options '{"status":"pending,in_progress","limit":50}'
+Hermit.exe comfy job --cu-prompt-id "job-uuid"
+Hermit.exe comfy job-cancel --cu-prompt-id "job-uuid"
 ```
 
-`comfy events` prints text frames as JSON and binary frames as `{"type":"binary","data":"<base64>"}`. A `--cu-event-count` value of 0 keeps receiving events until interrupted. User-data paths are relative slash-separated paths; traversal is rejected. Use shell redirection to save binary output from `comfy userdata-get` and `comfy view`.
+#### Workflows and nodes
 
+`object-info` returns node schemas; `workflow-templates` lists templates, and `template-file` saves a template JSON file. `default-workflow`, `prompt-status`, `i18n`, and `web-ui` return the default workflow, queue status, translations, and UI.
+
+```powershell
+Hermit.exe comfy object-info --cu-node-class "KSampler"
+Hermit.exe comfy workflow-templates
+Hermit.exe comfy template-file --cu-template-path "ExampleNode/example_workflows/sample.json" > sample.json
+Hermit.exe comfy default-workflow
+Hermit.exe comfy prompt-status
+```
+
+#### Models and images
+
+`models`, `models-folder`, `embeddings`, `extensions`, `features`, and `system-stats` return server information. Upload images or masks with `--cu-upload-file`; pass extra multipart fields with `--cu-api-options`. Use shell redirection to save binary output from `view` or `userdata-get`.
+
+```powershell
+Hermit.exe comfy models
+Hermit.exe comfy models-folder --cu-model-folder checkpoints
+Hermit.exe comfy system-stats
+Hermit.exe comfy upload-image --cu-upload-file images/input.png --cu-api-options '{"type":"input","subfolder":"references"}'
+Hermit.exe comfy view --cu-api-options '{"filename":"image.png","type":"output","subfolder":""}' > image.png
+Hermit.exe comfy view-metadata --cu-metadata-folder checkpoints --cu-api-options '{"filename":"model.safetensors"}'
+```
+
+#### Users and userdata
+
+`users` returns user information; `user-create` creates a user from `username`. `userdata-list` / `userdata-list-v2` list files. `userdata-get`, `put`, `move`, and `delete` manage them. Remote paths are relative slash-separated paths; traversal is rejected. Set `--cu-user-id` when required by a multi-user server.
+
+```powershell
+Hermit.exe comfy users
+Hermit.exe comfy user-create --cu-api-options '{"username":"Example User"}'
+Hermit.exe comfy userdata-list-v2 --cu-api-options '{"path":"settings"}'
+Hermit.exe comfy userdata-get --cu-userdata-path settings/config.json --cu-user-id example_user_id > config.json
+Hermit.exe comfy userdata-put --cu-userdata-path settings/config.json --cu-upload-file config.json --cu-api-options '{"overwrite":true}'
+```
+
+`comfy events` prints WebSocket text frames as JSON and binary frames as Base64 JSON. The default `--cu-event-count 0` keeps receiving events until interrupted.
+
+```powershell
+Hermit.exe comfy events --cu-client-id "hermit-client" --cu-event-count 20
+```
 ## Prompts, iterations, and macros
 
 In `tg` and `kc` modes, Hermit reads `--llm-prompt-file prompt` by default and sends the expanded text. A value passed through `--llm-prompt` takes precedence. Results are appended to `--llm-output-file output`.
