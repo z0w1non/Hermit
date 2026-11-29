@@ -11,7 +11,7 @@ Hermit は、Windows 上で動作する C++20 の CLI アプリケーション�
 - `tg` / `kc`、OpenAI 互換 API を持つ `lmstudio` / `llama-cpp` / `vllm`、Ollama 独自 API の `ollama` でテキストを生成し、Completions または Chat Completions の処理を選択できます。
 - `sd` モードで Stable Diffusion WebUI に txt2img / img2img リクエストを送り、画像を保存できます。
 - `sd-api` コマンドで Stable Diffusion WebUI の progress、interrogate、Extras、options、モデル一覧・更新、embedding/hypernetwork 作成・学習、memory/script/extension 情報、checkpoint 管理、任意 server control API と runtime OpenAPI route inventory を呼び出せます。`sd-api request` は method/path、JSON または file body、Content-Type、追加 header を指定でき、`sd-api stream` は HTTP 応答 chunk を解析せず stdout へ逐次転送します。
-- `backend-api request|stream` で `tg`、`kc`、`lmstudio`、`llama-cpp`、`vllm`、`ollama` の HTTP route を直接呼び出せます。method/path と JSON/raw body を指定でき、`stream` は SSE 等の応答 chunk を受信順に標準出力へ転送します。
+- `backend-api request|stream` で `tg`、`kc`、`lmstudio`、`llama-cpp`、`vllm`、`ollama` の HTTP route を直接呼び出せます。method/path と JSON/raw body を指定でき、`stream` は SSE 等の応答 chunk を受信順に標準出力へ転送します。Text Generation Web UI の `backend-api request --backend tg --llm-api-path /v1/audio/transcriptions` は multipart body file と `multipart/form-data` Content-Type を要求し、成功応答の `text` が文字列であることを検証します。`/v1/billing/usage` は応答に数値の `total_usage` を要求します。
 - `sb` モードで Style-Bert-VITS2 に音声生成リクエストを送り、音声を保存できます。
 - `cu` モードで ComfyUI の workflow を送信し、画像をアップロードして生成結果を保存できます。
 - `{{...}}` 形式の式をプロンプトや対応するファイルパスで評価できます。ファイル読み込み、テキスト切り詰め、日時、乱数、環境変数、サブプロンプトなどの組み込み機能を利用できます。
@@ -242,6 +242,10 @@ Hermit.exe generate --backend kc --llm-host localhost --llm-port 5000 --llm-prom
 ```
 
 画像入力を使う場合は KoboldCpp の vision 対応設定とモデルを用意し、`--llm-mode chat-completions` と `--llm-image-file` を指定します。
+
+`--kc-images` は base64 文字列の JSON 配列を指定し、KoboldCpp chat-completions の最後の user message に追加画像として送ります。OpenAI 互換 chat では画像形式を PNG/JPEG/GIF/WebP/BMP/TIFF/ICO/AVIF から判別し data URL に変換します。Ollama 互換 chat では raw base64 を message の `images` に追加します。
+
+OpenAI 互換 chat では `--kc-sampler-seed` を `seed` として、`--kc-stop-sequence` と Hermit の chat 境界 stop token を `stop` として送ります。KoboldCpp 固有の `sampler_seed` / `stop_sequence` も同じ値で保持します。
 
 ### OpenAI 互換のローカル LLM server
 

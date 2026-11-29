@@ -769,6 +769,18 @@ TEST(parse_command_line, configures_generic_llm_backend_api_request)
     EXPECT_EQ(koboldcpp_cfg.llm.api_method, "POST");
     EXPECT_EQ(koboldcpp_cfg.llm.api_path, "/api/extra/websearch");
 
+    commandline_args koboldcpp_legacy{ "Hermit.exe", "backend-api", "request", "--backend", "kc",
+        "--llm-api-method", "POST", "--llm-api-path", "/request", "--llm-api-options", R"({"text":"hello","max":32})" };
+    hermit::config koboldcpp_legacy_cfg;
+    EXPECT_EQ(hermit::command_line::parse(koboldcpp_legacy.argc(), koboldcpp_legacy.argv(), koboldcpp_legacy_cfg),
+        hermit::command_line::parse_result::success);
+    EXPECT_EQ(koboldcpp_legacy_cfg.command_mode, hermit::CommandMode::kRequestLlmApi);
+    EXPECT_EQ(koboldcpp_legacy_cfg.llm.backend_name, "kc");
+    EXPECT_EQ(koboldcpp_legacy_cfg.llm.api_method, "POST");
+    EXPECT_EQ(koboldcpp_legacy_cfg.llm.api_path, "/request");
+    EXPECT_EQ(nlohmann::json::parse(koboldcpp_legacy_cfg.llm.api_options),
+        nlohmann::json({ { "text", "hello" }, { "max", 32 } }));
+
     commandline_args tg_stream{ "Hermit.exe", "backend-api", "stream", "--backend", "tg", "--llm-api-method", "POST",
         "--llm-api-path", "/v1/chat/completions", "--llm-api-options", R"({"model":"loaded","messages":[{"role":"user","content":"hello"}],"stream":true})" };
     hermit::config tg_stream_cfg;

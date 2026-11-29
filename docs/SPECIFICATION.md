@@ -587,8 +587,8 @@ Hermit tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `--kc-rep-pen` | — | バックエンド設定の「Base repetition penalty value. (minimum: 1.0)」に対応する値を指定する。 |
 | `--kc-rep-pen-range` | — | バックエンド設定の「Repetition penalty range. (minimum: 0)」に対応する値を指定する。 |
 | `--kc-sampler-order` | — | バックエンド設定の「Sampler order to be used. If N is the length of this array, then N must be greater than or equal to 6 and the array must be a permutation of the first N non-negative integers.」に対応する値を指定する。 |
-| `--kc-sampler-seed` | — | バックエンド設定の「RNG seed to use for sampling. If not specified, the global RNG will be used. (minimum: 1, maximum: 999999)」に対応する値を指定する。 |
-| `--kc-stop-sequence` | — | バックエンド設定の「An array of string sequences where the API will stop generating further tokens. The returned text WILL contain the stop sequence if trim_stop is false.」に対応する値を指定する。 |
+| `--kc-sampler-seed` | — | バックエンド設定の「RNG seed to use for sampling. If not specified, the global RNG will be used. (minimum: 1, maximum: 999999)」に対応する値を指定する。OpenAI 互換 chat では `seed` にも反映する。 |
+| `--kc-stop-sequence` | — | バックエンド設定の「An array of string sequences where the API will stop generating further tokens. The returned text WILL contain the stop sequence if trim_stop is false.」に対応する値を指定する。OpenAI 互換 chat では Hermit の chat 境界 stop token と合わせて `stop` にも反映する。 |
 | `--kc-temperature` | — | バックエンド設定の「Temperature value.」に対応する値を指定する。 |
 | `--kc-tfs` | — | バックエンド設定の「Tail free sampling value. (minimum: 0.0, maximum: 1.0)」に対応する値を指定する。 |
 | `--kc-top-a` | — | バックエンド設定の「Top-a sampling value. (minimum: 0.0)」に対応する値を指定する。 |
@@ -607,7 +607,7 @@ Hermit tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `--kc-grammar` | — | バックエンド設定の「KoboldCpp ONLY. A string containing the GBNF grammar to use.」に対応する値を指定する。 |
 | `--kc-grammar-retain-state` | — | バックエンド設定の「KoboldCpp ONLY. If true, retains the previous generation's grammar state, otherwise it is reset on new generation.」に対応する値を指定する。 |
 | `--kc-memory` | — | バックエンド設定の「KoboldCpp ONLY. If set, forcefully appends this string to the beginning of any submitted prompt text. If resulting context exceeds the limit, forcefully overwrites text from the beginning of the main prompt until it can fit. Useful to guarantee full memory insertion even when you cannot determine exact token count.」に対応する値を指定する。 |
-| `--kc-images` | — | バックエンド設定の「KoboldCpp ONLY. If set, takes an array of base64 encoded strings, each one representing an image to be processed.」に対応する値を指定する。 |
+| `--kc-images` | — | base64 文字列の JSON 配列を指定し、KoboldCpp chat-completions の最後の user message に画像を追加する。OpenAI 互換では対応画像の MIME を判別して data URL にし、Ollama 互換では message の `images` 配列へ raw base64 を追加する。 |
 | `--kc-trim-stop` | — | バックエンド設定の「KoboldCpp ONLY. If true, also removes detected stop_sequences from the output and truncates all text after them. If false, output will also include stop sequence and potentially a few additional characters.」に対応する値を指定する。 |
 | `--kc-render-special` | — | バックエンド設定の「KoboldCpp ONLY. If true, prints special tokens as text for GGUF models」に対応する値を指定する。 |
 | `--kc-bypass-eos` | — | バックエンド設定の「KoboldCpp ONLY. If true, allows EOS token to be generated, but does not stop generation. Not recommended unless you know what you are doing.」に対応する値を指定する。 |

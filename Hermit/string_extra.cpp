@@ -9,6 +9,81 @@
 #include "log.hpp"
 
 #include <chrono>
+#include <stdexcept>
+
+namespace
+{
+    std::string GetKcImageMimeType(std::string_view base64_image)
+    {
+        std::string image_bytes;
+        try
+        {
+            image_bytes = hermit::string_utils::base64_decode(base64_image);
+        }
+        catch (const std::exception&)
+        {
+            throw std::invalid_argument("KoboldCpp image data must be valid base64.");
+        }
+        const std::string_view bytes{ image_bytes };
+        if (bytes.starts_with("\x89PNG\r\n\x1a\n")) return "png";
+        if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xff
+            && static_cast<unsigned char>(bytes[1]) == 0xd8 && static_cast<unsigned char>(bytes[2]) == 0xff) return "jpg";
+        if (bytes.starts_with("GIF87a") || bytes.starts_with("GIF89a")) return "gif";
+        if (bytes.size() >= 12 && bytes.starts_with("RIFF") && bytes.substr(8, 4) == "WEBP") return "webp";
+        if (bytes.starts_with("BM")) return "bmp";
+        if (bytes.size() >= 4 && (bytes.substr(0, 4) == std::string_view{ "II*\0", 4 }
+            || bytes.substr(0, 4) == std::string_view{ "MM\0*", 4 })) return "tiff";
+        if (bytes.size() >= 4 && bytes.substr(0, 4) == std::string_view{ "\0\0\1\0", 4 }) return "x-icon";
+        if (bytes.size() >= 12 && bytes.substr(4, 4) == "ftyp"
+            && (bytes.substr(8, 4) == "avif" || bytes.substr(8, 4) == "avis")) return "avif";
+        throw std::invalid_argument("KoboldCpp image data must be base64-encoded supported image bytes.");
+    }
+
+    nlohmann::json GetKcChatMessagesWithImages(const nlohmann::json& messages,
+        const std::vector<std::string>& images, bool ollama_compatible)
+    {
+        nlohmann::json result{ messages };
+        if (!result.is_array()) throw std::invalid_argument("KoboldCpp chat messages must be an array.");
+
+        auto user_message = result.rend();
+        for (auto message = result.rbegin(); message != result.rend(); ++message)
+        {
+            if (message->is_object() && message->value("role", std::string{}) == "user")
+            {
+                user_message = message;
+                break;
+            }
+        }
+        if (user_message == result.rend())
+        {
+            result.push_back({ { "role", "user" }, { "content", ollama_compatible ? nlohmann::json("") : nlohmann::json::array() } });
+            user_message = result.rbegin();
+        }
+
+        if (ollama_compatible)
+        {
+            if (!user_message->contains("images")) (*user_message)["images"] = nlohmann::json::array();
+            if (!user_message->at("images").is_array()) throw std::invalid_argument("Ollama-compatible user message images must be an array.");
+            for (const std::string& image : images) (*user_message)["images"].push_back(image);
+            return result;
+        }
+
+        nlohmann::json& content{ (*user_message)["content"] };
+        if (content.is_string())
+        {
+            const std::string text{ content.get<std::string>() };
+            content = nlohmann::json::array();
+            if (!text.empty()) content.push_back({ { "type", "text" }, { "text", text } });
+        }
+        if (!content.is_array()) throw std::invalid_argument("KoboldCpp user message content must be a string or array to attach images.");
+        for (const std::string& image : images)
+        {
+            const std::string mime_type{ GetKcImageMimeType(image) };
+            content.push_back({ { "type", "image_url" }, { "image_url", { { "url", hermit::filesystem::base64_image_to_url(image, mime_type) } } } });
+        }
+        return result;
+    }
+}
 
 namespace hermit
 {
@@ -137,7 +212,6 @@ namespace hermit
             "{{[INPUT]}}",
             "{{[OUTPUT]}}"
         };
-
         json["stop_sequence"] = stop_sequence;
         json["messages"] = messages;
 
@@ -210,11 +284,13 @@ namespace hermit
 
     nlohmann::json kc_parameters::get_request_for_chat_completions(const nlohmann::json& messages) const
     {
+        const nlohmann::json request_messages{ chat_completions.images.empty()
+            ? messages : GetKcChatMessagesWithImages(messages, chat_completions.images, ollama_compatible) };
         if (ollama_compatible)
         {
             nlohmann::json json{
                 { "model", model },
-                { "messages", messages },
+                { "messages", request_messages },
                 { "stream", false },
                 { "options", {
                     { "num_predict", common.max_length },
@@ -237,14 +313,16 @@ namespace hermit
             json["sampler_seed"] = common.sampler_seed;
         }
 
-        const std::vector<std::string> stop_sequence
-        {
-            "{{[INPUT]}}",
-            "{{[OUTPUT]}}"
-        };
+        std::vector<std::string> stop_sequence{ common.stop_sequence };
+        stop_sequence.insert(stop_sequence.end(), { "{{[INPUT]}}", "{{[OUTPUT]}}" });
 
+        json["stop"] = stop_sequence;
+        if (common.sampler_seed != -1)
+        {
+            json["seed"] = common.sampler_seed;
+        }
         json["stop_sequence"] = stop_sequence;
-        json["messages"] = messages;
+        json["messages"] = request_messages;
 
         return json;
     }

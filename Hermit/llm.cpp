@@ -981,11 +981,10 @@ namespace hermit
         std::string get_tg_logits(const config& cfg, const public_api::http_executor& executor)
         {
             const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
-            if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string()
-                || body.at("prompt").get_ref<const std::string&>().empty())
+            if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string())
             {
                 hermit::throw_exception(command_line_exception{} << error_info::description{
-                    "Text Generation Web UI logits requires a non-empty string prompt" });
+                    "Text Generation Web UI logits requires a string prompt" });
             }
             public_api::http_transport_options options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -1168,6 +1167,20 @@ namespace hermit
             });
         }
 
+        static bool IsTgAudioTranscriptionTarget(const config& cfg)
+        {
+            if (cfg.llm.backend_name != "tg") return false;
+            const std::string& path{ cfg.llm.api_path };
+            return path.substr(0, path.find('?')) == "/v1/audio/transcriptions";
+        }
+
+        static bool IsTgBillingUsageTarget(const config& cfg)
+        {
+            if (cfg.llm.backend_name != "tg") return false;
+            const std::string& path{ cfg.llm.api_path };
+            return path.substr(0, path.find('?')) == "/v1/billing/usage";
+        }
+
         static public_api::http_request_data BuildApiRequestData(const config& cfg, const filesystem::file_reader& reader)
         {
             using public_api::http_method;
@@ -1238,6 +1251,19 @@ namespace hermit
                 throw std::invalid_argument{ "backend-api Content-Type contains a control character" };
             }
             request.content_type = cfg.llm.api_content_type;
+            if (IsTgAudioTranscriptionTarget(cfg))
+            {
+                std::string content_type{ request.content_type };
+                std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
+                {
+                    return static_cast<char>(std::tolower(character));
+                });
+                if (method != http_method::post || cfg.llm.api_body_file.empty() || request.body.empty()
+                    || !content_type.starts_with("multipart/form-data"))
+                {
+                    throw std::invalid_argument{ "Text Generation Web UI audio transcription requires POST, --llm-api-body-file, and multipart/form-data" };
+                }
+            }
             if (!cfg.llm.api_headers.empty())
             {
                 const nlohmann::json headers{ nlohmann::json::parse(cfg.llm.api_headers) };
@@ -1278,6 +1304,25 @@ namespace hermit
             const public_api::http_request_data request{ BuildApiRequestData(cfg, reader) };
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
+            if (IsTgAudioTranscriptionTarget(cfg))
+            {
+                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "Text Generation Web UI audio transcription response must contain string text" });
+                }
+            }
+            if (IsTgBillingUsageTarget(cfg))
+            {
+                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                if (!response_json.is_object() || !response_json.contains("total_usage")
+                    || !response_json.at("total_usage").is_number())
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "Text Generation Web UI billing usage response must contain numeric total_usage" });
+                }
+            }
             return response;
         }
 
@@ -1398,8 +1443,9 @@ namespace hermit
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
             const std::string target{ is_kc && cfg.llm.tokenize_target.empty() ? "/api/extra/tokenize" : cfg.llm.tokenize_target };
-            const public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::http_request_data request{ public_api::make_http_request_data(
                 cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+            request.content_type = "application/json";
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
             if (is_kc)
@@ -1426,8 +1472,9 @@ namespace hermit
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
             const std::string target{ is_kc && cfg.llm.detokenize_target.empty() ? "/api/extra/detokenize" : cfg.llm.detokenize_target };
-            const public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::http_request_data request{ public_api::make_http_request_data(
                 cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+            request.content_type = "application/json";
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
             if (is_kc)
@@ -1455,8 +1502,9 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-            const public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::http_request_data request{ public_api::make_http_request_data(
                 cfg.llm.host, cfg.llm.port, "/api/extra/json_to_grammar", body.dump(), std::move(options)) };
+            request.content_type = "application/json";
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
             const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
@@ -1531,10 +1579,15 @@ namespace hermit
             if (action == "abort")
             {
                 const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
-                if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_string())
+                const auto is_boolean_string = [](const nlohmann::json& value)
+                {
+                    return value.is_string() && (value == "true" || value == "false");
+                };
+                if (!response_json.is_object() || !response_json.contains("success") || !is_boolean_string(response_json.at("success"))
+                    || !response_json.contains("done") || !is_boolean_string(response_json.at("done")))
                 {
                     hermit::throw_exception(command_line_exception{} << error_info::description{
-                        "KoboldCpp abort response must contain string success" });
+                        "KoboldCpp abort response must contain string success and done fields set to true or false" });
                 }
             }
             return response.body;
