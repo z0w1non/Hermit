@@ -547,7 +547,7 @@ namespace hermit
                     << "  Hermit server <start|stop> [options]\n"
                     << "  Hermit models list --backend <lmstudio|llama-cpp|vllm|ollama|tg> [options]\n"
                     << "  Hermit models openai-list --backend <tg|lmstudio> [options]\n"
-                    << "  Hermit models show --backend ollama --llm-model <model> [options]\n"
+                    << "  Hermit models show --backend <lmstudio|ollama> --llm-model <model> [options]\n"
                     << "  Hermit models running --backend ollama [options]\n"
                     << "  Hermit models version --backend ollama [options]\n"
                     << "  Hermit models <load|unload|download|download-status> --backend lmstudio --llm-model-action-options <json> [options]\n"
@@ -712,6 +712,16 @@ namespace hermit
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
                     if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/api/v1/models";
                     cfg.command_mode = CommandMode::kListModels;
+                }
+                else if (action == "show" && cfg.llm.backend_name == "lmstudio")
+                {
+                    if (cfg.llm.model.empty())
+                    {
+                        boost::nowide::cerr << "models show には --llm-model が必要です。\n";
+                        return parse_result::program_options_error;
+                    }
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kShowModel;
                 }
                 else if (action == "list" && cfg.llm.backend_name == "llama-cpp")
                 {

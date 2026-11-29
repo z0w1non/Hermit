@@ -211,6 +211,20 @@ TEST(parse_command_line, configures_new_local_llm_backends)
         EXPECT_TRUE(cfg.tg.common.stop.empty()) << name;
     }
 
+    commandline_args lmstudio_rest_v0_args{ "Hermit.exe", "generate", "--backend", "lmstudio", "--llm-model", "served-model",
+        "--llm-mode", "chat-completions", "--llm-chat-completions-target", "/api/v0/chat/completions" };
+    hermit::config lmstudio_rest_v0_cfg;
+    EXPECT_EQ(hermit::command_line::parse(lmstudio_rest_v0_args.argc(), lmstudio_rest_v0_args.argv(), lmstudio_rest_v0_cfg),
+        hermit::command_line::parse_result::success);
+    EXPECT_EQ(lmstudio_rest_v0_cfg.llm.chat_completions_target, "/api/v0/chat/completions");
+
+    commandline_args lmstudio_rest_v0_completions_args{ "Hermit.exe", "generate", "--backend", "lmstudio", "--llm-model", "served-model",
+        "--llm-mode", "completions", "--llm-completions-target", "/api/v0/completions" };
+    hermit::config lmstudio_rest_v0_completions_cfg;
+    EXPECT_EQ(hermit::command_line::parse(lmstudio_rest_v0_completions_args.argc(), lmstudio_rest_v0_completions_args.argv(), lmstudio_rest_v0_completions_cfg),
+        hermit::command_line::parse_result::success);
+    EXPECT_EQ(lmstudio_rest_v0_completions_cfg.llm.completions_target, "/api/v0/completions");
+
     commandline_args ollama_args{ "Hermit.exe", "generate", "--backend", "ollama", "--llm-model", "llama3.2" };
     hermit::config ollama;
     EXPECT_EQ(hermit::command_line::parse(ollama_args.argc(), ollama_args.argv(), ollama), hermit::command_line::parse_result::success);
@@ -264,6 +278,22 @@ TEST(parse_command_line, configures_model_list_routes_for_local_llm_backends)
     hermit::config tg_cfg;
     EXPECT_EQ(hermit::command_line::parse(tg_args.argc(), tg_args.argv(), tg_cfg), hermit::command_line::parse_result::success);
     EXPECT_EQ(tg_cfg.llm.admin_api_key, "admin-token");
+}
+
+TEST(parse_command_line, configures_lmstudio_legacy_rest_v0_model_info)
+{
+    commandline_args args{ "Hermit.exe", "models", "show", "--backend", "lmstudio", "--llm-model", "publisher/model" };
+    hermit::config cfg;
+    EXPECT_EQ(hermit::command_line::parse(args.argc(), args.argv(), cfg), hermit::command_line::parse_result::success);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kShowModel);
+    EXPECT_EQ(cfg.llm.backend_name, "lmstudio");
+    EXPECT_EQ(cfg.llm.model, "publisher/model");
+    EXPECT_EQ(cfg.llm.port, "1234");
+
+    commandline_args missing_model{ "Hermit.exe", "models", "show", "--backend", "lmstudio" };
+    hermit::config missing_model_cfg;
+    EXPECT_EQ(hermit::command_line::parse(missing_model.argc(), missing_model.argv(), missing_model_cfg),
+        hermit::command_line::parse_result::program_options_error);
 }
 
 TEST(parse_command_line, configures_textgen_openai_model_list)
@@ -901,6 +931,13 @@ TEST(parse_command_line, configures_embedding_routes_for_local_llm_backends)
     hermit::config override_cfg;
     EXPECT_EQ(hermit::command_line::parse(override_args.argc(), override_args.argv(), override_cfg), hermit::command_line::parse_result::success);
     EXPECT_EQ(override_cfg.llm.embedding_target, "/custom/embed");
+
+    commandline_args lmstudio_rest_v0_args{ "Hermit.exe", "embeddings", "create", "--backend", "lmstudio", "--llm-model", "embed-model",
+        "--llm-prompt", "text", "--llm-embedding-target", "/api/v0/embeddings" };
+    hermit::config lmstudio_rest_v0_cfg;
+    EXPECT_EQ(hermit::command_line::parse(lmstudio_rest_v0_args.argc(), lmstudio_rest_v0_args.argv(), lmstudio_rest_v0_cfg),
+        hermit::command_line::parse_result::success);
+    EXPECT_EQ(lmstudio_rest_v0_cfg.llm.embedding_target, "/api/v0/embeddings");
 }
 
 TEST(parse_command_line, requires_model_and_rejects_unsupported_embedding_backends)

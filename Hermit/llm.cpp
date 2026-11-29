@@ -61,6 +61,28 @@ namespace hermit
                         "Text Generation Web UI model list response must contain string model_names" });
                 }
             }
+            else if (cfg.llm.backend_name == "lmstudio" && cfg.llm.models_target == "/api/v0/models")
+            {
+                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                if (!response_json.is_object() || !response_json.contains("object")
+                    || response_json.at("object") != "list" || !response_json.contains("data")
+                    || !response_json.at("data").is_array()
+                    || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
+                    {
+                        return model.is_object() && model.contains("id") && model.at("id").is_string()
+                            && model.contains("type") && model.at("type").is_string()
+                            && model.contains("publisher") && model.at("publisher").is_string()
+                            && model.contains("arch") && model.at("arch").is_string()
+                            && model.contains("compatibility_type") && model.at("compatibility_type").is_string()
+                            && model.contains("quantization") && model.at("quantization").is_string()
+                            && model.contains("state") && model.at("state").is_string()
+                            && model.contains("max_context_length") && model.at("max_context_length").is_number();
+                    }))
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "LM Studio REST v0 model list response must contain a list of model records with the documented fields" });
+                }
+            }
             return response.body;
         }
 
@@ -160,6 +182,48 @@ namespace hermit
             if (cfg.llm.model.empty())
             {
                 hermit::throw_exception(command_line_exception{} << error_info::description{ "models show requires --llm.model" });
+            }
+            if (cfg.llm.backend_name == "lmstudio")
+            {
+                if (!cfg.llm.model_info_options.empty())
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "LM Studio models show does not accept --llm-model-info-options" });
+                }
+                if (cfg.llm.model == "." || cfg.llm.model == "..")
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "LM Studio model ID must not be a dot path segment" });
+                }
+                boost::urls::url url{};
+                url.set_path("/");
+                url.segments().push_back("api");
+                url.segments().push_back("v0");
+                url.segments().push_back("models");
+                url.segments().push_back(cfg.llm.model);
+                public_api::http_transport_options options;
+                options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+                options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+                if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+                public_api::http_request_data request{ public_api::make_http_request_data(
+                    cfg.llm.host, cfg.llm.port, url.encoded_path(), {}, std::move(options)) };
+                request.method = public_api::http_method::get;
+                const public_api::http_response_data response{ executor(request) };
+                public_api::ensure_success(response);
+                const nlohmann::json model{ nlohmann::json::parse(response.body) };
+                if (!model.is_object() || !model.contains("id") || !model.at("id").is_string()
+                    || !model.contains("type") || !model.at("type").is_string()
+                    || !model.contains("publisher") || !model.at("publisher").is_string()
+                    || !model.contains("arch") || !model.at("arch").is_string()
+                    || !model.contains("compatibility_type") || !model.at("compatibility_type").is_string()
+                    || !model.contains("quantization") || !model.at("quantization").is_string()
+                    || !model.contains("state") || !model.at("state").is_string()
+                    || !model.contains("max_context_length") || !model.at("max_context_length").is_number())
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "LM Studio REST v0 model response must contain the documented model fields" });
+                }
+                return response.body;
             }
             nlohmann::json body{ { "model", cfg.llm.model } };
             if (!cfg.llm.model_info_options.empty())
@@ -573,6 +637,16 @@ namespace hermit
                     hermit::throw_exception(command_line_exception{} << error_info::description{
                         "Anthropic Messages streaming requires positive max_tokens and messages; model is required by this backend" });
                 }
+                for (const nlohmann::json& message : body.at("messages"))
+                {
+                    if (!message.is_object() || !message.contains("role") || !message.at("role").is_string()
+                        || (message.at("role") != "user" && message.at("role") != "assistant")
+                        || !message.contains("content") || (!message.at("content").is_string() && !message.at("content").is_array()))
+                    {
+                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                            "Anthropic Messages entries require user/assistant role and string or array content" });
+                    }
+                }
                 if (!stream_executor || !handler) throw std::invalid_argument{ "Anthropic Messages stream executor and handler are required" };
                 public_api::http_transport_options options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -709,12 +783,12 @@ namespace hermit
             const bool valid_input{ input.is_string() ? !input.get_ref<const std::string&>().empty()
                 : input.is_array() && !input.empty() && std::all_of(input.begin(), input.end(), [](const nlohmann::json& value)
                 {
-                    return value.is_string() && !value.get_ref<const std::string&>().empty();
+                    return value.is_string();
                 }) };
             if (!valid_input)
             {
                 hermit::throw_exception(command_line_exception{} << error_info::description{
-                    "Text Generation Web UI moderation input must be a non-empty string or array of non-empty strings" });
+                    "Text Generation Web UI moderation input must be a non-empty string or a non-empty array of strings" });
             }
             const std::size_t expected_result_count{ input.is_array() ? input.size() : 1U };
             public_api::http_transport_options options;
@@ -727,14 +801,26 @@ namespace hermit
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
             const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
-            if (!response_json.is_object() || !response_json.contains("results") || !response_json.at("results").is_array()
-                || response_json.at("results").size() != expected_result_count
-                || std::any_of(response_json.at("results").begin(), response_json.at("results").end(), [](const nlohmann::json& result)
+            const bool has_results_array{ response_json.is_object() && response_json.contains("results")
+                && response_json.at("results").is_array() };
+            const nlohmann::json* results{ has_results_array ? &response_json.at("results") : nullptr };
+            const bool valid_results{ results != nullptr && std::none_of(results->begin(), results->end(), [](const nlohmann::json& result)
                 {
                     return !result.is_object() || !result.contains("flagged") || !result.at("flagged").is_boolean()
                         || !result.contains("categories") || !result.at("categories").is_object()
-                        || !result.contains("category_scores") || !result.at("category_scores").is_object();
-                }))
+                        || !result.contains("category_scores") || !result.at("category_scores").is_object()
+                        || !std::all_of(result.at("categories").begin(), result.at("categories").end(),
+                            [](const nlohmann::json& value) { return value.is_boolean(); })
+                        || !std::all_of(result.at("category_scores").begin(), result.at("category_scores").end(),
+                            [](const nlohmann::json& value) { return value.is_number(); });
+                }) };
+            const bool disabled_moderation_stub{ expected_result_count > 1U && results != nullptr && results->size() == 1U
+                && !results->front().at("flagged").get<bool>()
+                && std::all_of(results->front().at("categories").begin(), results->front().at("categories").end(),
+                    [](const nlohmann::json& value) { return !value.get<bool>(); })
+                && std::all_of(results->front().at("category_scores").begin(), results->front().at("category_scores").end(),
+                    [](const nlohmann::json& value) { return value.get<double>() == 0.0; }) };
+            if (!valid_results || (results->size() != expected_result_count && !disabled_moderation_stub))
             {
                 hermit::throw_exception(command_line_exception{} << error_info::description{
                     "Text Generation Web UI moderation response must contain results with flagged, categories, and category_scores" });
@@ -1216,23 +1302,42 @@ namespace hermit
                 hermit::throw_exception(command_line_exception{} << error_info::description{ "embeddings create requires --llm.model" });
             }
 
+            const bool lmstudio_rest_v0{ cfg.llm.backend_name == "lmstudio" && cfg.llm.embedding_target == "/api/v0/embeddings" };
             nlohmann::json input = cfg.llm.prompt;
-            if (!cfg.llm.embedding_inputs.empty()) input = nlohmann::json::array();
-            for (const std::string& text : cfg.llm.embedding_inputs) input.push_back(text);
+            if (!cfg.llm.embedding_inputs.empty())
+            {
+                if (lmstudio_rest_v0)
+                {
+                    if (cfg.llm.embedding_inputs.size() != 1)
+                    {
+                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                            "LM Studio REST v0 embeddings accepts one input text; use --llm-prompt or one --llm-embedding-input" });
+                    }
+                    input = cfg.llm.embedding_inputs.front();
+                }
+                else
+                {
+                    input = nlohmann::json::array();
+                    for (const std::string& text : cfg.llm.embedding_inputs) input.push_back(text);
+                }
+            }
 
             nlohmann::json body{ { "input", std::move(input) } };
             if (!cfg.llm.model.empty()) body["model"] = cfg.llm.model;
-            if (cfg.llm.backend_name != "ollama")
+            if (cfg.llm.backend_name != "ollama" && !lmstudio_rest_v0)
             {
                 body["encoding_format"] = "float";
             }
             if (!cfg.llm.embedding_options.empty())
             {
                 const nlohmann::json extra_options{ nlohmann::json::parse(cfg.llm.embedding_options) };
-                if (!extra_options.is_object() || extra_options.contains("input") || extra_options.contains("model"))
+                if (!extra_options.is_object() || extra_options.contains("input") || extra_options.contains("model")
+                    || (lmstudio_rest_v0 && extra_options.contains("encoding_format")))
                 {
                     hermit::throw_exception(command_line_exception{} << error_info::description{
-                        "--llm.embedding-options must be a JSON object without reserved input/model fields" });
+                        lmstudio_rest_v0
+                            ? "--llm-embedding-options for LM Studio REST v0 must be a JSON object without input, model, or encoding_format"
+                            : "--llm-embedding-options must be a JSON object without reserved input/model fields" });
                 }
                 body.update(extra_options);
             }
@@ -1246,6 +1351,30 @@ namespace hermit
                 cfg.llm.host, cfg.llm.port, cfg.llm.embedding_target, body.dump(), std::move(options)) };
             const public_api::http_response_data response{ executor(request) };
             public_api::ensure_success(response);
+            if (lmstudio_rest_v0)
+            {
+                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
+                    || !response_json.contains("data") || !response_json.at("data").is_array()
+                    || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
+                    {
+                        return item.is_object() && item.contains("object") && item.at("object") == "embedding"
+                            && item.contains("embedding") && item.at("embedding").is_array()
+                            && std::all_of(item.at("embedding").begin(), item.at("embedding").end(), [](const nlohmann::json& value)
+                            {
+                                return value.is_number();
+                            })
+                            && item.contains("index") && item.at("index").is_number_integer();
+                    })
+                    || !response_json.contains("model") || !response_json.at("model").is_string()
+                    || !response_json.contains("usage") || !response_json.at("usage").is_object()
+                    || !response_json.at("usage").contains("prompt_tokens") || !response_json.at("usage").at("prompt_tokens").is_number()
+                    || !response_json.at("usage").contains("total_tokens") || !response_json.at("usage").at("total_tokens").is_number())
+                {
+                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                        "LM Studio REST v0 embeddings response must contain embedding records, model, and usage" });
+                }
+            }
             return response.body;
         }
 

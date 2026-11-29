@@ -20,6 +20,7 @@
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
+    <VCPkgLocalAppDataDisabled>true</VCPkgLocalAppDataDisabled>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{edd0feb5-9b7a-45de-9843-9512fc5c5f1b}</ProjectGuid>
     <RootNamespace>Hermit</RootNamespace>

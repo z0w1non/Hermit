@@ -245,18 +245,21 @@ Hermit.exe generate --backend kc --llm-host localhost --llm-port 5000 --llm-prom
 
 ### OpenAI 互換のローカル LLM server
 
-LM Studio、llama.cpp server、vLLM は OpenAI 互換の `/v1/completions` と `/v1/chat/completions` を使います。既定ポートはそれぞれ 1234、8080、8000 です。`--llm-model` でサーバーが認識するモデル ID を指定し、API key が必要な場合は `--llm-api-key` を設定します。token count は completions API の `usage.prompt_tokens` を使います。
+LM Studio、llama.cpp server、vLLM は OpenAI 互換の `/v1/completions` と `/v1/chat/completions` を使います。既定ポートはそれぞれ 1234、8080、8000 です。`--llm-model` でサーバーが認識するモデル ID を指定し、API key が必要な場合は `--llm-api-key` を設定します。token count は completions API の `usage.prompt_tokens` を使います。LM Studio 0.3.6 以降では旧 REST v0 の `POST /api/v0/completions` と `POST /api/v0/chat/completions` も使用できます。それぞれ `--llm-completions-target` と `--llm-chat-completions-target` で route を選択し、completion または assistant の本文を取り出します。
 
 ```powershell
 Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt
+Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt --llm-chat-completions-target /api/v0/chat/completions
+Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode completions --llm-prompt-file prompt --llm-completions-target /api/v0/completions
 Hermit.exe generate --backend llama-cpp --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt
 Hermit.exe generate --backend vllm --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt --llm-api-key "token"
 ```
 
-OpenAI 互換 API の埋め込みは `POST /v1/embeddings` で作成できます。対象モデルは embedding 対応である必要があります。
+OpenAI 互換 API の埋め込みは `POST /v1/embeddings` で作成できます。LM Studio 0.3.6 以降では legacy REST v0 の `POST /api/v0/embeddings` も選択できます。v0 は `model` と単一テキストの `input` を送り、OpenAI 互換 API 用の `encoding_format` は付けません。v0 では複数入力を指定せず、`--llm-prompt` または1件の `--llm-embedding-input` を使ってください。対象モデルは embedding 対応である必要があります。
 
 ```powershell
 Hermit.exe embeddings create --backend lmstudio --llm-model "embedding-model" --llm-embedding-input "first text" "second text"
+Hermit.exe embeddings create --backend lmstudio --llm-model "embedding-model" --llm-prompt "text to embed" --llm-embedding-target /api/v0/embeddings
 Hermit.exe embeddings create --backend llama-cpp --llm-model "embedding-model" --llm-prompt "text to embed"
 Hermit.exe embeddings create --backend vllm --llm-model "embedding-model" --llm-prompt "text to embed" --llm-api-key "token"
 ```
@@ -275,10 +278,12 @@ Ollama の埋め込み API は `POST /api/embed` です。複数テキストは 
 Hermit.exe embeddings create --backend ollama --llm-model "embeddinggemma" --llm-embedding-input "first text" "second text" --llm-embedding-options '{"truncate":false,"dimensions":256}'
 ```
 
-ローカル LLM server のモデル一覧は `models list` で取得できます。LM Studio はネイティブ REST [`/api/v1/models`](https://lmstudio.ai/docs/developer/rest/list)、llama.cpp と vLLM は OpenAI 互換 [`/v1/models`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)、Ollama は [`/api/tags`](https://docs.ollama.com/api/tags)、Text Generation Web UI は admin route `/v1/internal/model/list` を使用します。vLLM の model endpoint は [公式 vLLM server utilities](https://docs.vllm.ai/en/stable/api/vllm/benchmarks/serve/) でも使われています。OpenAI 互換 endpoint は `models openai-list --backend tg|lmstudio` でも呼び出せます。これは一覧 envelope と model ID を検証します。`--llm-api-key` が設定されていれば Bearer token で認証します。応答 JSON を標準出力へそのまま出力し、host/port、認証 key、`--llm-models-target` で接続先を上書きできます。TG の `models list` では `--llm-admin-key` が admin API key を指定します。省略すると `--llm-api-key` を使います。
+ローカル LLM server のモデル一覧は `models list` で取得できます。LM Studio はネイティブ REST [`/api/v1/models`](https://lmstudio.ai/docs/developer/rest/list)、llama.cpp と vLLM は OpenAI 互換 [`/v1/models`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)、Ollama は [`/api/tags`](https://docs.ollama.com/api/tags)、Text Generation Web UI は admin route `/v1/internal/model/list` を使用します。LM Studio 0.3.6+ の旧 REST v0 [`/api/v0/models`](https://lmstudio.ai/docs/developer/rest/endpoints) も `--llm-models-target` で選択でき、応答内のモデル情報を検証します。`models show --backend lmstudio --llm-model <model>` は旧 REST v0 から指定モデルの詳細を取得します。vLLM の model endpoint は [公式 vLLM server utilities](https://docs.vllm.ai/en/stable/api/vllm/benchmarks/serve/) でも使われています。OpenAI 互換 endpoint は `models openai-list --backend tg|lmstudio` でも呼び出せます。これは一覧 envelope と model ID を検証します。`--llm-api-key` が設定されていれば Bearer token で認証します。応答 JSON を標準出力へそのまま出力し、host/port、認証 key、`--llm-models-target` で接続先を上書きできます。TG の `models list` では `--llm-admin-key` が admin API key を指定します。省略すると `--llm-api-key` を使います。
 
 ```powershell
 Hermit.exe models list --backend lmstudio
+Hermit.exe models list --backend lmstudio --llm-models-target /api/v0/models
+Hermit.exe models show --backend lmstudio --llm-model "publisher/model"
 Hermit.exe models list --backend llama-cpp
 Hermit.exe models list --backend vllm --llm-api-key "token"
 Hermit.exe models list --backend ollama

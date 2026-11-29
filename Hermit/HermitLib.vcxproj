@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
+    <VCPkgLocalAppDataDisabled>true</VCPkgLocalAppDataDisabled>
     <VCProjectVersion>18.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{A4D1C2E3-6F70-4B5C-8D91-1234567890AB}</ProjectGuid>

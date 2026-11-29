@@ -12,7 +12,7 @@ Hermit は、ローカルまたはネットワーク上の生成 AI サーバー
 
 Windows API を使用するファイルだけが `Windows.h` をインクルードします。インクルード前に `WIN32_LEAN_AND_MEAN`、`STRICT`、`NOMINMAX` を設定し、インクルード後に `IN`、`OUT`、`NEAR`、`FAR` を解除して、マクロ汚染を翻訳単位内に限定します。Windows API を使用しない分割ファイルには Windows ヘッダーや関連する前処理を置きません。
 
-ビルド要件は Visual Studio 2026 Community の C++ ビルド環境、vcpkg の MSBuild 連携、C++20 です。必要な Installer コンポーネントはルートの `.vsconfig` からインポートします。依存ライブラリはルートの `vcpkg.json` に Boost と Google Test を宣言し、`Hermit/Hermit.vcxproj`、`Hermit/HermitLib.vcxproj`、`test/test.vcxproj` の各プロジェクトで manifest mode を有効にしています。各プロジェクトは `vcpkg.props` と `vcpkg.targets` を標準の MSBuild 拡張としてインポートするため、ビルド時に manifest の依存関係が自動復元され、Boost と Google Test のインクルードパス・リンク設定が反映されます。初めて使う環境では vcpkg の導入と `vcpkg integrate install` による MSBuild 連携設定が必要です。初回の復元にはネットワーク接続が必要です。
+ビルド要件は Visual Studio 2026 Community の C++ ビルド環境、vcpkg の MSBuild 連携、C++20 です。必要な Installer コンポーネントはルートの `.vsconfig` からインポートします。依存ライブラリはルートの `vcpkg.json` に Boost と Google Test を宣言し、`Hermit/Hermit.vcxproj`、`Hermit/HermitLib.vcxproj`、`test/test.vcxproj` の各プロジェクトで manifest mode を有効にしています。各プロジェクトは `vcpkg.props` と `vcpkg.targets` を標準の MSBuild 拡張としてインポートするため、ビルド時に manifest の依存関係が自動復元され、Boost と Google Test のインクルードパス・リンク設定が反映されます。各プロジェクトの `VCPkgLocalAppDataDisabled` は Visual Studio の user-wide vcpkg import を抑止し、project-local import と重複しないようにします。この solution のビルドに `vcpkg integrate install` は必要ありません。初回の依存復元にはネットワーク接続が必要です。
 
 Boost または Google Test の C1083 が発生した場合は、依存パッケージの内容を直接確認・編集せず、各 `.vcxproj` の `VcpkgRoot` 解決、`vcpkg.props`（`Microsoft.Cpp.props` 後）、`vcpkg.targets`（`Microsoft.Cpp.targets` 後）の条件付きインポートと、Visual Studio 18 Developer 環境の `where msbuild` 結果を確認します。インポート追加後、Release x64 の `/t:Rebuild` で3プロジェクトのヘッダー解決とリンク成功を確認済みです。
 
@@ -113,7 +113,7 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `Hermit/png.cpp` | PNG署名・IHDR・chunk長を検証してtEXtメタデータを挿入・抽出。 |
 | `Hermit/tcp.cpp` | TCP 接続確認とサーバー待機。 |
 | `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
-| `Hermit/llm.cpp` | Completions/Chat Completions、汎用 HTTP request/stream、Text Generation Web UI moderation/health/Anthropic Messages/current model info/admin/OpenAI-compatible model list/load/unload/token encode/decode、LM Studio native/OpenAI-compatible model list/chat/Responses/Decisions/Anthropic Messages/Jev System One、vLLM batch chat、モデル・embedding・token count、Ollama/LM Studio model lifecycle、会話履歴。 |
+| `Hermit/llm.cpp` | Completions/Chat Completions、汎用 HTTP request/stream、Text Generation Web UI moderation/health/Anthropic Messages/current model info/admin/OpenAI-compatible model list/load/unload/token encode/decode、LM Studio native/OpenAI-compatible/REST v0 model list/detail、chat/Responses/Decisions/Anthropic Messages/Jev System One、vLLM batch chat、embedding・token count、Ollama/LM Studio model lifecycle、会話履歴。 |
 | `Hermit/sd.cpp` | Stable Diffusion の画像生成要求、定型 API および汎用 JSON/raw HTTP request・response streaming 呼び出し。 |
 | `Hermit/sb.cpp` | Style-Bert-VITS2 の音声生成要求。 |
 | `Hermit/cu.cpp` | ComfyUI の画像アップロード、prompt、queue/control/history、WebSocket `/ws` event stream API。 |
@@ -271,7 +271,7 @@ Hermit server <start|stop> [options]
 Hermit png extract [options]
 Hermit models list --backend <lmstudio|llama-cpp|vllm|ollama|tg> [options]
 Hermit models openai-list --backend <tg|lmstudio> [options]
-Hermit models show --backend ollama --llm-model <model> [options]
+Hermit models show --backend <lmstudio|ollama> --llm-model <model> [options]
 Hermit models running --backend ollama [options]
 Hermit models version --backend ollama [options]
 Hermit models <create|copy|delete|pull|push> --backend ollama --llm-model-action-options <json> [options]
@@ -305,7 +305,7 @@ Hermit tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | --- | --- |
 | `generate --backend tg` | text-generation-webui とのテキスト生成 |
 | `generate --backend kc` | KoboldCpp とのテキスト生成 |
-| `generate --backend lmstudio` | LM Studio の OpenAI 互換 Completions / Chat Completions |
+| `generate --backend lmstudio` | LM Studio の OpenAI 互換 Completions / Chat Completions。Completions / Chat Completions target を `/api/v0/completions` / `/api/v0/chat/completions` に上書きすると REST v0 を使用 |
 | `models load|unload|download|download-status --backend lmstudio` | LM Studio native REST のモデル管理・download status |
 | `generate --backend llama-cpp` | llama.cpp server の OpenAI 互換 Completions / Chat Completions |
 | `generate --backend vllm` | vLLM の OpenAI 互換 Completions / Chat Completions |
@@ -374,6 +374,7 @@ Hermit tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `comfy jobs-cancel` | ComfyUI の `POST /api/jobs/cancel` で `--cu-api-options` の `job_ids` 配列にある job を取消 |
 | `models list --backend lmstudio|llama-cpp|vllm|ollama|tg` | 指定した LLM server のモデル一覧 API を呼び出し、JSON を標準出力へ出力。TG は admin key を使う |
 | `models openai-list --backend tg|lmstudio` | Text Generation Web UI または LM Studio の OpenAI 互換 `/v1/models` を取得する。list envelope と model ID を検証し、TG は `created`/`owned_by` も検証して JSON を出力 |
+| `models show --backend lmstudio` | LM Studio REST v0 `GET /api/v0/models/{model}` で指定モデルの詳細を取得し、モデル schema を検証して JSON を出力 |
 | `models show --backend ollama` | Ollama の `/api/show` で指定モデルの詳細を取得して JSON を出力 |
 | `models running --backend ollama` | Ollama の `/api/ps` で稼働中モデル一覧を取得して JSON を出力 |
 | `models version --backend ollama` | Ollama の `/api/version` でサーバーバージョンを取得して JSON を出力 |
@@ -492,11 +493,11 @@ Hermit tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `--llm-api-content-type` | — | `backend-api request|stream` の body Content-Type。multipart では boundary を含める。 |
 | `--llm-api-headers` | — | `backend-api request|stream` の追加 HTTP header を JSON string map で指定する。Host、Content-Length、Transfer-Encoding、Connection、Content-Type は指定できない。 |
 | `--llm-model` | — | OpenAI-compatible または Ollama backend の model ID/name を指定する。 |
-| `--llm-completions-target` | — | Completions API のパスを指定する。 |
+| `--llm-completions-target` | — | Completions API のパスを指定する。LM Studio 0.3.6+ は `/api/v0/completions` に override できる。 |
 | `--llm-token-count-target` | — | トークン数 API のパスを指定する。 |
 | `--llm-chat-completions-target` | — | Chat Completions API のパスを指定する。 |
 | `--llm-models-target` | — | `models list` で呼び出すモデル一覧 API のパスを指定する。 |
-| `--llm-embedding-target` | — | `embeddings create` で呼び出す embeddings API のパスを指定する。 |
+| `--llm-embedding-target` | — | `embeddings create` で呼び出す embeddings API のパスを指定する。LM Studio 0.3.6+ は `/api/v0/embeddings` に override できる。 |
 | `--llm-embedding-input` | — | 埋め込み対象のテキストを複数指定する。省略時は `--llm-prompt` を使う。 |
 | `--llm-embedding-options` | — | backend 固有の追加 request field を JSON object で指定する。`input` と `model` は指定できない。 |
 | `--llm-tokenize-target` | — | llama.cpp `/tokenize` の接続先 path を上書きする。 |
@@ -626,7 +627,7 @@ Hermit tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 
 TG (`tg`) は既定 port 5000 の OpenAI-compatible API を使います。生成時は既定 stop sequence を送らず、`--tg-stop` が明示された場合だけ stop 値を送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。TG の `embeddings create` は `/v1/embeddings` に入力と `encoding_format` を送り、モデルはサーバー起動時の `OPENEDAI_EMBEDDING_MODEL` / `OPENEDAI_EMBEDDING_DEVICE` で選択するため `--llm-model` は不要です。
 
-LM Studio (`lmstudio`)、llama.cpp server (`llama-cpp`)、vLLM (`vllm`) は OpenAI 互換 Completions / Chat Completions / Embeddings API を利用できます。既定 port はそれぞれ 1234 / 8080 / 8000 です。`--llm-model` にサーバーが返す model ID を指定してください。TG の既定 stop sequence は送信せず、`--tg-stop` が明示された場合にだけ stop 値を送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。`embeddings create` は `/v1/embeddings` に `--llm-embedding-input` のテキスト配列（省略時は `--llm-prompt`）を送り、返された JSON を標準出力へ出します。`--llm-embedding-options` は encoding format や server 固有 field を JSON object で指定します。対象サーバーで embedding 対応モデルを読み込んでください。
+LM Studio (`lmstudio`)、llama.cpp server (`llama-cpp`)、vLLM (`vllm`) は OpenAI 互換 Completions / Chat Completions / Embeddings API を利用できます。既定 port はそれぞれ 1234 / 8080 / 8000 です。`--llm-model` にサーバーが返す model ID を指定してください。LM Studio 0.3.6+ の legacy REST v0 Completions、Chat Completions、Embeddings は、それぞれ `--llm-completions-target /api/v0/completions`、`--llm-chat-completions-target /api/v0/chat/completions`、`--llm-embedding-target /api/v0/embeddings` で選択できます。REST v0 embeddings は単一のテキスト入力を送り、OpenAI 専用の `encoding_format` は送信しません。TG の既定 stop sequence は送信せず、`--tg-stop` が明示された場合にだけ stop 値を送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。OpenAI-compatible `embeddings create` は `/v1/embeddings` に `--llm-embedding-input` のテキスト配列（省略時は `--llm-prompt`）を送り、返された JSON を標準出力へ出します。`--llm-embedding-options` は encoding format や server 固有 field を JSON object で指定します。対象サーバーで embedding 対応モデルを読み込んでください。
 
 Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使い、既定 port は 11434 です。`--llm-model` に model name/tag を指定します。token count は `/api/generate` を `stream: false` と `num_predict: 0` で呼び、`prompt_eval_count` を読みます。`embeddings create` は `/api/embed` に入力テキスト配列を送り、返された JSON を標準出力へ出します。`--llm-embedding-options` で `truncate`、`dimensions`、`keep_alive`、`options` などの native field を指定できます。各 backend の request/response schema は `test/test_llm_backend.cpp` の固定 JSON 契約で検証します。vLLM Responses lifecycle はユーザー指示により対応を保留しています。Ollama の一部管理 API 等の endpoint 状況は [対応台帳](BACKEND_WEB_API_COVERAGE.md) を参照してください。Anthropic Messages compatibility は `messages create --backend tg|lmstudio` で JSON/SSE を送信します。Jev System One は `systemone create --backend lmstudio` で question ID 対応 JSON を送信します。
 
@@ -795,7 +796,7 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 | `--llm-admin-key` | 空。TG `models list` では `--llm-api-key` に fallback |
 | `--llm-completions-target` | `tg` / LM Studio / llama.cpp / vLLM: `/v1/completions`; `kc`: `/api/v1/generate`; Ollama: `/api/generate` |
 | `--llm-token-count-target` | `tg`: `/v1/internal/token-count`; `kc`: `/api/extra/tokencount`; OpenAI-compatible: `/v1/completions`; Ollama: `/api/generate` |
-| `--llm-chat-completions-target` | `tg` / `kc` / LM Studio / llama.cpp / vLLM: `/v1/chat/completions`; Ollama: `/api/chat` |
+| `--llm-chat-completions-target` | `tg` / `kc` / LM Studio / llama.cpp / vLLM: `/v1/chat/completions`; LM Studio 0.3.6+ REST v0: `/api/v0/chat/completions` に override 可; Ollama: `/api/chat` |
 | `--llm-mode` | `completions`。`completions` または `chat-completions` |
 | `--llm-min-completion-tokens` | `256`。この追加生成量に達するか、最大継続回数に達すると終了 |
 | `--llm-max-completion-iterations` | `5` |

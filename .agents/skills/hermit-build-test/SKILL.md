@@ -51,7 +51,7 @@ Hermit リポジトリで、ユーザーがアプリケーションまたはテ�
   ```
 
   `test.vcxproj` は Hermit プロジェクトを参照しているため、必要に応じて Hermit もビルドされる。
-- 両プロジェクトはルートの `vcpkg.json` を使う。vcpkg の MSBuild 連携が有効なら、ビルド時に Boost と Google Test が自動復元される。`vcpkg integrate install` はユーザー環境に対する一度だけの設定であり、プロジェクトのビルドイベントには追加しない。
+- 3つの `.vcxproj` はルートの `vcpkg.json` を使い、`vcpkg.props` / `vcpkg.targets` を project-local にインポートする。ビルド時に Boost と Google Test が自動復元される。各 project の `VCPkgLocalAppDataDisabled=true` が Visual Studio の user-wide import を抑止するため、この solution のビルドに `vcpkg integrate install` は必要ない。ユーザー環境に対する設定をプロジェクトのビルドイベントへ追加しない。
 - コンパイル時に Boost / Google Test のヘッダーが見つからない場合は、まず各 `.vcxproj` の `VcpkgRoot`、`vcpkg.props`（`Microsoft.Cpp.props` 後）、`vcpkg.targets`（`Microsoft.Cpp.targets` 後）の条件付きインポートを確認する。復元先の `vcpkg_installed/` は手動で閲覧・編集・削除しない。復元は vcpkg に任せる。
 - 中間生成物の共有警告が出た場合は、両プロジェクトに設定された `$(SolutionDir)$(Platform)\$(Configuration)\obj\$(MSBuildProjectName)\` の `IntDir` と、Release 構成のプロジェクト別 PDB パスを確認する。
 
