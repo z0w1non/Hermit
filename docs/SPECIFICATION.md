@@ -114,11 +114,19 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `Hermit/png.cpp` | PNG署名・IHDR・chunk長を検証してtEXtメタデータを挿入・抽出。 |
 | `Hermit/tcp.cpp` | TCP 接続確認とサーバー待機。 |
 | `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
-| `Hermit/llm.cpp` | Completions/Chat Completions、汎用 HTTP request/stream・WebSocket handshake request validation、Text Generation Web UI moderation/health/Anthropic Messages/current model info/admin/OpenAI-compatible model list/load/unload/token encode/decode、LM Studio native/OpenAI-compatible/REST v0 model list/detail、chat/Responses/Decisions/Anthropic Messages/Jev System One、vLLM batch chat、embedding・token count、Ollama/LM Studio model lifecycle、会話履歴。 |
+| `Hermit/llm.cpp` | Completions/Chat Completions、token count、段落・会話履歴、Markdown code block と reasoning 処理。 |
+| `Hermit/llm_model_api.cpp` | backend model list/detail と Ollama/LM Studio model lifecycle API。 |
+| `Hermit/llm_conversation_api.cpp` | LM Studio native/OpenAI-compatible/REST v0 chat・Responses・Decisions・Anthropic Messages・Jev System One、vLLM batch chat API。 |
+| `Hermit/llm_tg_api.cpp` | Text Generation Web UI moderation/health/model admin/chat prompt/LoRA/token encode/decode API。 |
+| `Hermit/llm_http_api.cpp` | 汎用 HTTP request/stream・WebSocket handshake、embedding・tokenize/detokenize、KoboldCpp info/generation API。 |
 | `Hermit/sd.cpp` | Stable Diffusion の画像生成要求、定型 API および汎用 JSON/raw HTTP request・response streaming 呼び出し。 |
 | `Hermit/sb.cpp` | Style-Bert-VITS2 の音声生成要求。 |
-| `Hermit/cu.cpp` | ComfyUI の画像アップロード、prompt、queue/control/history、WebSocket `/ws` event stream API。 |
-| `Hermit/command_line.cpp` | Boost.Program_options による CLI オプション解析。ComfyUI object-info を含む。 |
+| `Hermit/cu.cpp` | ComfyUI の画像・userdata upload と汎用 API request 作成。 |
+| `Hermit/cu_generation.cpp` | ComfyUI prompt 送信と生成完了待機、generated-file metadata 取得。 |
+| `Hermit/cu_output.cpp` | 生成画像の保存先検証と binary response storage。 |
+| `Hermit/cu_websocket.cpp` | ComfyUI WebSocket `/ws` event stream と binary event encoding。 |
+| `Hermit/command_line.cpp` | CLI/INI の parsing、command routing、設定後処理。 |
+| `Hermit/command_line_options.cpp` | Boost.Program_options の CLI/INI option schema と default/notifier 定義。 |
 | `Hermit/string_utils.cpp` | 文字列変換・分割・URL 関連の共通処理。 |
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
 | `Hermit/log.cpp` | ログ出力とログレベル制御。 |
@@ -234,11 +242,19 @@ sd.cpp: generation.hpp filesystem.hpp tcp.hpp log.hpp errors.hpp string_utils.hp
 public_http_adapter.cpp: public_http_adapter.hpp errors.hpp <algorithm> <cctype> <limits> <string> <utility>
 public_websocket_adapter.cpp: public_websocket_adapter.hpp <chrono> <string> boost/asio/connect.hpp boost/asio/ip/tcp.hpp boost/beast/core.hpp boost/beast/websocket.hpp
 sb.cpp: generation.hpp http.hpp tcp.hpp log.hpp public_http_adapter.hpp
-cu.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp log.hpp errors.hpp runtime.hpp public_http_adapter.hpp <algorithm> <chrono> <filesystem> <random> <sstream> <iomanip> boost/asio.hpp boost/beast.hpp boost/nowide/iostream.hpp boost/url.hpp
-command_line.cpp: command_line.hpp config.hpp filesystem.hpp string_utils.hpp log.hpp boost/describe.hpp boost/algorithm/string.hpp boost/program_options.hpp boost/tokenizer.hpp boost/nowide/iostream.hpp boost/url.hpp nlohmann/json.hpp
+cu.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp log.hpp errors.hpp public_http_adapter.hpp string_utils.hpp boost/beast/http.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <iomanip> <random> <sstream> <stdexcept> <string> <string_view> <utility> <vector>
+cu_generation.cpp: generation.hpp tcp.hpp log.hpp errors.hpp public_http_adapter.hpp boost/url.hpp nlohmann/json.hpp <chrono> <string> <string_view> <thread> <vector>
+cu_output.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp runtime.hpp public_http_adapter.hpp errors.hpp boost/url.hpp <algorithm> <chrono> <filesystem> <ios> <string> <vector>
+cu_websocket.cpp: generation.hpp http.hpp string_utils.hpp boost/asio/connect.hpp boost/beast/core.hpp boost/beast/websocket.hpp boost/nowide/iostream.hpp boost/system/system_error.hpp boost/url.hpp <chrono> <stdexcept> <string> <string_view>
+command_line.cpp: command_line.hpp config.hpp filesystem.hpp string_utils.hpp log.hpp boost/program_options.hpp boost/tokenizer.hpp boost/nowide/iostream.hpp <exception> <filesystem> <fstream> <optional> <string> <string_view> <vector>
+command_line_options.cpp: command_line.hpp config.hpp log.hpp string_utils.hpp boost/describe.hpp boost/algorithm/string.hpp boost/program_options.hpp nlohmann/json.hpp <string> <vector>
 filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp
 iteration.cpp: runtime.hpp config.hpp filesystem.hpp builtin.hpp llm.hpp generation.hpp public_http_adapter.hpp public_websocket_adapter.hpp command_line.hpp png.hpp log.hpp lru.hpp boost/exception/diagnostic_information.hpp boost/nowide/args.hpp boost/nowide/iostream.hpp <chrono> <iostream> <random>
-llm.cpp: llm.hpp public_http_adapter.hpp config.hpp filesystem.hpp builtin.hpp string_utils.hpp tcp.hpp log.hpp errors.hpp runtime.hpp templates.hpp boost/algorithm/string.hpp boost/beast/core.hpp boost/beast/http.hpp boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstdint> <filesystem> <fstream> <iomanip> <iterator> <map> <regex> <sstream> <utility>
+llm.cpp: llm.hpp public_http_adapter.hpp config.hpp filesystem.hpp builtin.hpp string_utils.hpp tcp.hpp log.hpp errors.hpp runtime.hpp templates.hpp boost/algorithm/string.hpp boost/beast/core.hpp boost/beast/http.hpp boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <fstream> <iomanip> <iterator> <regex> <sstream> <utility>
+llm_model_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <map> <string> <string_view> <utility>
+llm_conversation_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstdint> <stdexcept> <string> <string_view> <utility>
+llm_tg_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <string> <string_view> <utility>
+llm_http_api.cpp: llm.hpp public_http_adapter.hpp config.hpp filesystem.hpp tcp.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstddef> <filesystem> <ios> <stdexcept> <string> <string_view> <utility>
 builtin.cpp: builtin.hpp config.hpp filesystem.hpp string_utils.hpp llm.hpp parser.hpp templates.hpp errors.hpp boost/asio/error.hpp boost/asio/io_context.hpp boost/asio/read.hpp boost/asio/readable_pipe.hpp boost/date_time/posix_time/posix_time.hpp boost/lexical_cast.hpp boost/nowide/cstdlib.hpp boost/nowide/iostream.hpp boost/process/v2/environment.hpp boost/process/v2/process.hpp boost/process/v2/stdio.hpp
 builtin_path.cpp: builtin.hpp templates.hpp
 builtin_environment.cpp: builtin.hpp templates.hpp boost/nowide/cstdlib.hpp
@@ -249,16 +265,19 @@ core.cpp: core.hpp templates.hpp lru_impl.hpp
 main.cpp: runtime.hpp
 ```
 
-### 残存する統合ヘッダー依存
+### 残存する集約責務と依存
 
 | 実装 | 現状 | 追加分割を保留する理由 |
 | --- | --- | --- |
 | `builtin.cpp` | 機能別ヘッダーと Boost の直接依存 | 組み込みマクロ、parser 評価、LLM 呼び出し、プロセス実行を直接参照し、`Hermit.hpp` 依存を除去済み。 |
+| `command_line.cpp` | `command_line.hpp`, `config.hpp`, `filesystem.hpp`, `log.hpp`, `string_utils.hpp`, Boost.Program_options/tokenizer | parse、Config file merge、command routing、validation は同じ variables_map と Config を共有する。option schema は `command_line_options.cpp` へ分離済み。追加分割は private dispatch context を導入するため、差分ビルド計測または変更範囲の縮小が確認できる場合に行う。 |
 | `core.cpp` | `core.hpp`, `templates.hpp`, `lru_impl.hpp` | 基盤 API、コンテキスト、値変換、モード変換を実装。LRU のテンプレート実体と JSON/filesystem 永続化は専用実装ヘッダーへ分離済み。 |
 | `parser.cpp` | 標準ヘッダー + `parser.hpp` + `parser_internal.hpp` + `parser_grammar_impl.hpp` + `parser_evaluation_internal.hpp` + builtin/errors/log API | Spirit grammar 構築と非テンプレート AST 評価境界を参照する。評価 visitor 実装は別翻訳単位へ分離。 |
-| `llm.cpp` | `llm.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `runtime.hpp`, `templates.hpp`, `boost/url.hpp` | LLM、filesystem、TCP、macro、token-count、会話履歴を直接参照する実装。URL path segment encoding に Boost.URL を使用。 |
+| `iteration.cpp` | `runtime.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `llm.hpp`, `generation.hpp`, HTTP/WebSocket adapter, command-line, png/log/lru API | CLI command mode を runtime service へ結ぶ application coordinator。command ごとの setup を別 translation unit に移すと内部 dispatch API と重複 orchestration が増えるため、明確な差分ビルド上の効果が出るまで維持する。 |
+| `llm.cpp` | `llm.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `runtime.hpp`, `templates.hpp`, `boost/algorithm/string.hpp`, `boost/beast/core.hpp`, `boost/beast/http.hpp`, `boost/date_time/posix_time/posix_time.hpp`, `boost/nowide/iostream.hpp`, `nlohmann/json.hpp` | Completion/chat request flow、token count、conversation history、markdown output を担当する。model/provider API は別翻訳単位へ分割済み。残る依存は同じ会話・出力処理で共有される。 |
+| `sd.cpp` | `generation.hpp`, `filesystem.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `string_utils.hpp`, HTTP adapter, Boost.URL | Stable Diffusion request composition と typed/raw HTTP execution を同じ backend operation flow で扱う。生成・設定・response processing をさらに分ける公開されない共有境界を作る利点が、現時点では直接依存の削減を上回らない。 |
 
-上記は、単一ヘッダー置換によるコンパイル短縮の利点より内部 API 再設計の影響が大きいため、Release x64 ビルドと単体テストが成功する現構成を維持する。
+上記は責務と依存が現時点で凝集している。さらなる分割は内部 API 再設計を伴うため、差分ビルド計測で効果が確認できる場合に行う。
 
 依存方向は、原則として `共通型 → 設定型 → 機能 API → 実装` とし、機能ヘッダーから実装 `.cpp` をインクルードしません。`Hermit.hpp` は互換性・テスト用の集約入口であり、新規の実装では担当機能のヘッダーを優先します。
 

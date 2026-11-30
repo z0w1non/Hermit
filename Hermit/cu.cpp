@@ -1,27 +1,29 @@
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
 #include <random>
 #include <sstream>
 #include <stdexcept>
-#include <thread>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
-#include <boost/asio/connect.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/beast/websocket.hpp>
-#include <boost/nowide/iostream.hpp>
+#include <boost/beast/http.hpp>
+#include <boost/url.hpp>
+#include "nlohmann/json.hpp"
 
-#include "generation.hpp"
+#include "errors.hpp"
 #include "filesystem.hpp"
-#include "tcp.hpp"
+#include "generation.hpp"
 #include "http.hpp"
 #include "log.hpp"
 #include "public_http_adapter.hpp"
-#include "errors.hpp"
-#include "runtime.hpp"
 #include "string_utils.hpp"
+#include "tcp.hpp"
 
 namespace hermit
 {
@@ -58,86 +60,6 @@ namespace hermit
                         || (character >= '0' && character <= '9') || character == '-' || character == '_';
                 });
             }
-        }
-
-        std::string MakeWebsocketTarget(const CuParameters& cfg)
-        {
-            boost::urls::url url{};
-            url.set_path("/ws");
-            UrlParamsSetter{ url }.set_if(!cfg.client_id.empty(), "clientId", cfg.client_id);
-            const boost::urls::pct_string_view target{ url.encoded_target() };
-            return std::string{ target.data(), target.size() };
-        }
-
-        void ReceiveEvents(const Config& cfg, const WebsocketExecutor& executor, const WebsocketEventWriter& writer)
-        {
-            if (!executor || !writer)
-            {
-                throw std::invalid_argument{ "ComfyUI WebSocket executor and writer are required" };
-            }
-            std::size_t event_count{};
-            const WebsocketEventHandler handler{ [&cfg, &writer, &event_count](std::string_view message, bool binary)
-            {
-                if (binary)
-                {
-                    const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::Base64Encode(message) } };
-                    writer(event.dump());
-                }
-                else
-                {
-                    writer(message);
-                }
-                ++event_count;
-                return cfg.cu.event_count == 0 || event_count < static_cast<std::size_t>(cfg.cu.event_count);
-            } };
-            executor(cfg.cu.host, cfg.cu.port, MakeWebsocketTarget(cfg.cu), handler);
-        }
-
-        void ReceiveEvents(const Config& cfg)
-        {
-            const WebsocketExecutor executor{ [&cfg](std::string_view host, std::string_view port, std::string_view target,
-                const WebsocketEventHandler& handler)
-            {
-                namespace asio = boost::asio;
-                namespace beast = boost::beast;
-                namespace websocket = boost::beast::websocket;
-                using Tcp = asio::ip::tcp;
-
-                asio::io_context Context;
-                Tcp::resolver resolver{ Context };
-                websocket::stream<beast::tcp_stream> socket{ Context };
-                const Tcp::resolver::results_type endpoints{ resolver.resolve(std::string{ host }, std::string{ port }) };
-                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ cfg.timeout_connect });
-                beast::get_lowest_layer(socket).connect(endpoints);
-                beast::get_lowest_layer(socket).expires_never();
-                socket.set_option(websocket::stream_base::timeout::suggested(beast::role_type::client));
-                const std::string host_header{ std::string{ host } + ":" + std::string{ port } };
-                socket.handshake(host_header, target);
-
-                beast::flat_buffer buffer;
-                bool keep_reading{ true };
-                try
-                {
-                    while (keep_reading)
-                    {
-                        socket.read(buffer);
-                        const std::string message{ beast::buffers_to_string(buffer.data()) };
-                        keep_reading = handler(message, socket.got_binary());
-                        buffer.consume(buffer.size());
-                    }
-                }
-                catch (const boost::system::system_error& error)
-                {
-                    if (error.code() != websocket::error::closed) throw;
-                }
-                boost::system::error_code ignored;
-                socket.close(websocket::close_code::normal, ignored);
-            } };
-            const WebsocketEventWriter writer{ [](std::string_view message)
-            {
-                boost::nowide::cout << message << '\n' << std::flush;
-            } };
-            ReceiveEvents(cfg, executor, writer);
         }
 
         std::string GenerateBoundary()
@@ -833,280 +755,5 @@ namespace hermit
         {
             return parameters.api_action == "view" || parameters.api_action == "userdata-get";
         }
-
-        void SendRequest(const Config& cfg, std::string_view prompt)
-        {
-            Tcp transport;
-            SendRequest(cfg, prompt,
-                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
-                {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
-                });
-        }
-
-        static void send_request_impl(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
-            const public_api::BinaryStorage* storage)
-        {
-            const std::string_view host{ cfg.cu.host };
-            const std::string_view port{ cfg.cu.port };
-            const std::string_view target{ cfg.cu.prompt_target };
-
-            nlohmann::json json;
-            nlohmann::json prompt_json{ nlohmann::json::parse(prompt) };
-            json["prompt"] = prompt_json;
-
-            const std::string request_body{ json.dump() };
-            HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
-
-            Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
-            request.prepare_payload();
-
-            const Tcp::Response response{ executor(host, port, request) };
-            Tcp::EnsureSuccess(response);
-            HERMIT_LOG(info) << "Response: " << response.body();
-
-            nlohmann::json response_json{ nlohmann::json::parse(response.body()) };
-            const std::string prompt_id{ response_json.at("prompt_id").get<std::string>() };
-            HERMIT_LOG(info) << "Queued successfully. Prompt ID: " << prompt_id;
-
-            const std::vector<GeneratedFileInfo> target_files{ ReceiveGeneratedFileInfo(cfg, prompt_id, executor) };
-            HERMIT_LOG(info) << "Generation complete";
-
-            if (storage)
-            {
-                WriteGeneratedFiles(cfg, target_files, executor, *storage);
-            }
-            else
-            {
-                WriteGeneratedFiles(cfg, target_files, executor);
-            }
-        }
-
-        void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor)
-        {
-            send_request_impl(cfg, prompt, executor, nullptr);
-        }
-
-        void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
-            const public_api::BinaryStorage& storage)
-        {
-            send_request_impl(cfg, prompt, executor, &storage);
-        }
-
-        void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor)
-        {
-            SendRequest(cfg, prompt, public_api::MakeTcpExecutor(executor));
-        }
-
-        void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor,
-            const public_api::BinaryStorage& storage)
-        {
-            SendRequest(cfg, prompt, public_api::MakeTcpExecutor(executor), storage);
-        }
-
-        void SendRequest(const Config& cfg, std::string_view prompt, const public_api::BinaryStorage& storage)
-        {
-            Tcp transport;
-            SendRequest(cfg, prompt,
-                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
-                {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
-                }, storage);
-        }
-
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id)
-        {
-            Tcp transport;
-            return ReceiveGeneratedFileInfo(cfg, prompt_id,
-                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
-                {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
-                },
-                [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
-        }
-
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const Tcp::RequestExecutor& executor)
-        {
-            return ReceiveGeneratedFileInfo(cfg, prompt_id, executor,
-                [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
-        }
-
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const Tcp::RequestExecutor& executor, const WaitFunction& wait)
-        {
-            std::vector<GeneratedFileInfo> target_files;
-
-            boost::urls::url url{};
-            url.set_path("/history");
-            url.segments().push_back(prompt_id);
-
-            while (true)
-            {
-                wait(std::chrono::milliseconds{ 1000 });
-
-                const Tcp::Request request{ Tcp::MakeGetJsonRequest(cfg.cu.host, url.encoded_path()) };
-                const Tcp::Response history_response{ executor(cfg.cu.host, cfg.cu.port, request) };
-                Tcp::EnsureSuccess(history_response);
-
-                nlohmann::json history_json{ nlohmann::json::parse(history_response.body()) };
-
-                if (!history_json.is_object())
-                {
-                    continue;
-                }
-
-                try
-                {
-                    const nlohmann::json& prompt_response_obj{ history_json.at(prompt_id) };
-
-                    try
-                    {
-                        const nlohmann::json& status_object{ prompt_response_obj.at("status") };
-                        const std::string status_str{ status_object.at("status_str").get<std::string>() };
-                        if (status_str == "error")
-                        {
-                            hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI generation failed on server" });
-                        }
-                    }
-                    catch (const nlohmann::json::out_of_range&)
-                    {
-                        ;
-                    }
-
-                    target_files.clear();
-
-                    const nlohmann::json& outputs_object{ prompt_response_obj.at("outputs") };
-                    for (const auto& [key, value] : outputs_object.items())
-                    {
-                        if (!value.is_object())
-                        {
-                            continue;
-                        }
-
-                        for (const auto& [prop_key, file_list] : value.items())
-                        {
-                            if (!file_list.is_array())
-                            {
-                                continue;
-                            }
-
-                            for (const nlohmann::json& file_item : file_list)
-                            {
-                                if (!file_item.is_object()
-                                    || !file_item.contains("filename")
-                                    || !file_item.contains("type"))
-                                {
-                                    continue;
-                                }
-
-                                target_files.emplace_back
-                                (
-                                    file_item.at("filename").get<std::string>(),
-                                    file_item.value("subfolder", ""),
-                                    file_item.at("type").get<std::string>()
-                                );
-                            }
-                        }
-                    }
-
-                    if (!target_files.empty())
-                    {
-                        break;
-                    }
-                }
-                catch (const nlohmann::json::out_of_range&)
-                {
-                    continue;
-                }
-            }
-
-            return target_files;
-        }
-
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const public_api::HttpExecutor& executor, const WaitFunction& wait)
-        {
-            return ReceiveGeneratedFileInfo(cfg, prompt_id, public_api::MakeTcpExecutor(executor), wait);
-        }
-
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const public_api::HttpExecutor& executor)
-        {
-            return ReceiveGeneratedFileInfo(cfg, prompt_id, executor,
-                [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
-        }
-
-        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files)
-        {
-            Tcp transport;
-            WriteGeneratedFiles(cfg, target_files,
-                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
-                {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
-                });
-        }
-
-        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files, const Tcp::RequestExecutor& executor)
-        {
-            WriteGeneratedFiles(cfg, target_files, executor,
-                [&cfg](std::string_view path, std::string_view data)
-                {
-                    filesystem::WriteFile(cfg, data, path, std::ios::binary);
-                });
-        }
-
-        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
-            const Tcp::RequestExecutor& executor, const public_api::BinaryStorage& storage)
-        {
-            for (const GeneratedFileInfo& file_info : target_files)
-            {
-                std::filesystem::path relative_file_path{ cfg.cu.output_directory };
-                if (cfg.cu.preserve_subdirectories)
-                {
-                    const std::filesystem::path subfolder{ file_info.subfolder };
-                    const std::filesystem::path normalized_subfolder{ subfolder.lexically_normal() };
-                    if (subfolder.is_absolute() || subfolder.has_root_name() || subfolder.has_root_directory()
-                        || std::any_of(normalized_subfolder.begin(), normalized_subfolder.end(),
-                            [](const std::filesystem::path& component) { return component == ".."; }))
-                    {
-                        hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI output subfolder escapes the configured output directory" });
-                    }
-                    relative_file_path /= normalized_subfolder;
-                }
-                const std::string filename{ SanitizeAsFilename(std::filesystem::path{ file_info.filename }.filename().string()) };
-                if (filename.empty())
-                {
-                    hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI output filename is empty after sanitization" });
-                }
-                relative_file_path /= filename;
-
-                boost::urls::url target;
-                target.set_path("/");
-                UrlParamsSetter{ target }
-                    ("filename", file_info.filename)
-                    ("subfolder", file_info.subfolder)
-                    ("type", file_info.type);
-
-                const Tcp::Request request{ Tcp::MakeGetJsonRequest(cfg.cu.host, target.encoded_target()) };
-                const Tcp::Response view_response{ executor(cfg.cu.host, cfg.cu.port, request) };
-                Tcp::EnsureSuccess(view_response);
-
-                storage(relative_file_path.string(), view_response.body());
-            }
-        }
-
-        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files, const public_api::HttpExecutor& executor)
-        {
-            WriteGeneratedFiles(cfg, target_files, public_api::MakeTcpExecutor(executor));
-        }
-
-        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
-            const public_api::HttpExecutor& executor, const public_api::BinaryStorage& storage)
-        {
-            WriteGeneratedFiles(cfg, target_files, public_api::MakeTcpExecutor(executor), storage);
-        }
     } // namespace cu
-
-} // namespace Hermit
-
+} // namespace hermit

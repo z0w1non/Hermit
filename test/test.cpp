@@ -1536,7 +1536,7 @@ TEST(command_line, reads_config_stream_and_notifies_kebab_case_llm_options)
     hermit::Config cfg;
     const boost::program_options::options_description options{ hermit::command_line::MakeOptionsDescription(cfg) };
     boost::program_options::variables_map variables;
-    std::istringstream config_stream{ "backend=kc\nllm-mode=ChatCompletions\nllm-host=config.example\nllm-max-completion-iterations=7\n" };
+    std::istringstream config_stream{ "backend=kc\nllm-mode=chat-completions\nllm-host=config.example\nllm-max-completion-iterations=7\n" };
 
     hermit::command_line::ParseConfigStream(options, config_stream, variables);
     boost::program_options::notify(variables);
