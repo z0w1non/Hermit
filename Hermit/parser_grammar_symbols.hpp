@@ -6,15 +6,15 @@
 
 namespace hermit::parser
 {
-    struct assignment_symbols : boost::spirit::qi::symbols<char, assignment_operator> { assignment_symbols(); };
-    struct equality_symbols : boost::spirit::qi::symbols<char, equality_operator> { equality_symbols(); };
-    struct relational_symbols : boost::spirit::qi::symbols<char, relational_operator> { relational_symbols(); };
-    struct shift_symbols : boost::spirit::qi::symbols<char, shift_operator> { shift_symbols(); };
-    struct additive_symbols : boost::spirit::qi::symbols<char, additive_operator> { additive_symbols(); };
-    struct multiplicative_symbols : boost::spirit::qi::symbols<char, multiplicative_operator> { multiplicative_symbols(); };
-    struct prefix_symbols : boost::spirit::qi::symbols<char, prefix_operator> { prefix_symbols(); };
-    struct suffix_symbols : boost::spirit::qi::symbols<char, suffix_operator> { suffix_symbols(); };
-    struct escaped_chars : boost::spirit::qi::symbols<char, char> { escaped_chars(); };
+    struct AssignmentSymbols : boost::spirit::qi::symbols<char, AssignmentOperator> { AssignmentSymbols(); };
+    struct EqualitySymbols : boost::spirit::qi::symbols<char, EqualityOperator> { EqualitySymbols(); };
+    struct RelationalSymbols : boost::spirit::qi::symbols<char, RelationalOperator> { RelationalSymbols(); };
+    struct ShiftSymbols : boost::spirit::qi::symbols<char, ShiftOperator> { ShiftSymbols(); };
+    struct AdditiveSymbols : boost::spirit::qi::symbols<char, AdditiveOperator> { AdditiveSymbols(); };
+    struct MultiplicativeSymbols : boost::spirit::qi::symbols<char, MultiplicativeOperator> { MultiplicativeSymbols(); };
+    struct PrefixSymbols : boost::spirit::qi::symbols<char, PrefixOperator> { PrefixSymbols(); };
+    struct SuffixSymbols : boost::spirit::qi::symbols<char, SuffixOperator> { SuffixSymbols(); };
+    struct EscapedChars : boost::spirit::qi::symbols<char, char> { EscapedChars(); };
 }
 
 #endif

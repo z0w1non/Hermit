@@ -5,9 +5,9 @@
 
 namespace hermit::builtin
 {
-    value_type getenv(macro_argument_type args)
+    Value GetEnv(MacroArgument args)
     {
-        return getenv(args,
+        return GetEnv(args,
             [](std::string_view key) -> std::optional<std::string>
             {
                 if (const char* env{ boost::nowide::getenv(std::string{ key }.c_str()) }; env)
@@ -18,26 +18,26 @@ namespace hermit::builtin
             });
     }
 
-    value_type getenv(macro_argument_type args, const environment_getter& getter)
+    Value GetEnv(MacroArgument args, const EnvironmentGetter& getter)
     {
-        builtin::validate_arguments_size(args.arguments, 1, 1);
+        builtin::ValidateArgumentsSize(args.arguments, 1, 1);
         const std::string& key{ get_or_throw<std::string>(args.arguments[0]) };
         const std::optional<std::string> value{ getter(key) };
         return value.value_or(std::string{});
     }
 
-    value_type setenv(macro_argument_type args)
+    Value SetEnv(MacroArgument args)
     {
-        return setenv(args,
+        return SetEnv(args,
             [](std::string_view key, std::string_view value)
             {
                 return boost::nowide::setenv(std::string{ key }.c_str(), std::string{ value }.c_str(), true) == 0;
             });
     }
 
-    value_type setenv(macro_argument_type args, const environment_setter& setter)
+    Value SetEnv(MacroArgument args, const EnvironmentSetter& setter)
     {
-        builtin::validate_arguments_size(args.arguments, 2);
+        builtin::ValidateArgumentsSize(args.arguments, 2);
         const std::string& key{ get_or_throw<std::string>(args.arguments[0]) };
         const std::string& value{ get_or_throw<std::string>(args.arguments[1]) };
         setter(key, value);

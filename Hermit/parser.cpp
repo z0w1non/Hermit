@@ -15,87 +15,87 @@ namespace hermit
 {
     namespace parser
     {
-        assignment_symbols::assignment_symbols()
+        AssignmentSymbols::AssignmentSymbols()
         {
             add
-            ("=", assignment_operator::assign)
-                ("+=", assignment_operator::plus_assign)
-                ("-=", assignment_operator::minus_assign)
-                ("*=", assignment_operator::multiplies_assign)
-                ("/=", assignment_operator::divides_assign)
-                ("%=", assignment_operator::modulus_assign)
-                ("<<=", assignment_operator::shift_left_assign)
-                (">>=", assignment_operator::shift_right_assign)
-                ("&=", assignment_operator::and_assign)
-                ("^=", assignment_operator::xor_assign)
-                ("|=", assignment_operator::or_assign)
+            ("=", AssignmentOperator::kAssign)
+                ("+=", AssignmentOperator::kPlusAssign)
+                ("-=", AssignmentOperator::kMinusAssign)
+                ("*=", AssignmentOperator::kMultipliesAssign)
+                ("/=", AssignmentOperator::kDividesAssign)
+                ("%=", AssignmentOperator::kModulusAssign)
+                ("<<=", AssignmentOperator::kShiftLeftAssign)
+                (">>=", AssignmentOperator::kShiftRightAssign)
+                ("&=", AssignmentOperator::kAndAssign)
+                ("^=", AssignmentOperator::kXorAssign)
+                ("|=", AssignmentOperator::kOrAssign)
                 ;
         }
 
-        equality_symbols::equality_symbols()
+        EqualitySymbols::EqualitySymbols()
         {
             add
-            ("==", equality_operator::equal)
-                ("!=", equality_operator::not_equal)
+            ("==", EqualityOperator::kEqual)
+                ("!=", EqualityOperator::kNotEqual)
                 ;
         }
 
-        relational_symbols::relational_symbols()
+        RelationalSymbols::RelationalSymbols()
         {
             add
-            ("<", relational_operator::less)
-                (">", relational_operator::greater)
-                ("<=", relational_operator::less_equal)
-                (">=", relational_operator::greater_equal)
+            ("<", RelationalOperator::kLess)
+                (">", RelationalOperator::kGreater)
+                ("<=", RelationalOperator::kLessEqual)
+                (">=", RelationalOperator::kGreaterEqual)
                 ;
         }
 
-        shift_symbols::shift_symbols()
+        ShiftSymbols::ShiftSymbols()
         {
             add
-            ("<<", shift_operator::shift_left)
-                (">>", shift_operator::shift_right)
+            ("<<", ShiftOperator::kShiftLeft)
+                (">>", ShiftOperator::kShiftRight)
                 ;
         }
 
-        additive_symbols::additive_symbols()
+        AdditiveSymbols::AdditiveSymbols()
         {
             add
-            ("+", additive_operator::plus)
-                ("-", additive_operator::minus)
+            ("+", AdditiveOperator::kPlus)
+                ("-", AdditiveOperator::kMinus)
                 ;
         }
 
-        multiplicative_symbols::multiplicative_symbols()
+        MultiplicativeSymbols::MultiplicativeSymbols()
         {
             add
-            ("*", multiplicative_operator::multiplies)
-                ("/", multiplicative_operator::divides)
-                ("%", multiplicative_operator::modulus)
+            ("*", MultiplicativeOperator::kMultiplies)
+                ("/", MultiplicativeOperator::kDivides)
+                ("%", MultiplicativeOperator::kModulus)
                 ;
         }
 
-        prefix_symbols::prefix_symbols()
+        PrefixSymbols::PrefixSymbols()
         {
             add
-            ("++", prefix_operator::prefix_increment)
-                ("--", prefix_operator::prefix_decrement)
-                ("+", prefix_operator::prefix_plus)
-                ("-", prefix_operator::prefix_minus)
-                ("!", prefix_operator::logical_not)
-                ("~", prefix_operator::bitwise_not)
+            ("++", PrefixOperator::kPrefixIncrement)
+                ("--", PrefixOperator::kPrefixDecrement)
+                ("+", PrefixOperator::kPrefixPlus)
+                ("-", PrefixOperator::kPrefixMinus)
+                ("!", PrefixOperator::kLogicalNot)
+                ("~", PrefixOperator::kBitwiseNot)
                 ;
         }
 
-        suffix_symbols::suffix_symbols()
+        SuffixSymbols::SuffixSymbols()
         {
             add
-            ("++", suffix_operator::suffix_increment)
-                ("--", suffix_operator::suffix_decrement)
+            ("++", SuffixOperator::kSuffixIncrement)
+                ("--", SuffixOperator::kSuffixDecrement)
                 ;
         }
 
-        escaped_chars::escaped_chars()
+        EscapedChars::EscapedChars()
         {
             add
             ("\"", '\"')
@@ -112,53 +112,53 @@ namespace hermit
 
         namespace
         {
-            std::unique_ptr<grammar> make_grammar()
+            std::unique_ptr<Grammar> MakeGrammar()
             {
-                return std::make_unique<grammar>();
+                return std::make_unique<Grammar>();
             }
 
-            abstract_syntax_tree_type parse_with_grammar(std::string_view document, const grammar& grammar, context& ctx)
+            AbstractSyntaxTree ParseWithGrammar(std::string_view document, const Grammar& grammar_instance, Context& ctx)
             {
-                abstract_syntax_tree_type abstract_syntax_tree;
-                grammar::iterator_type iter{ document.begin() };
-                const grammar::iterator_type end{ document.end() };
-                const bool parsed{ boost::spirit::qi::parse(iter, end, grammar, abstract_syntax_tree) };
+                AbstractSyntaxTree abstract_syntax_tree;
+                Grammar::iterator_type iter{ document.begin() };
+                const Grammar::iterator_type end{ document.end() };
+                const bool parsed{ boost::spirit::qi::parse(iter, end, grammar_instance, abstract_syntax_tree) };
                 if (!parsed || iter != end)
                 {
                     std::ostringstream description;
                     description << "Parse failed at: " << std::string{ iter, end };
                     HERMIT_LOG(error) << description.str();
-                    hermit::throw_exception(macro_exception{} << error_info::description{ description.str() });
+                    hermit::ThrowException(MacroException{} << error_info::Description{ description.str() });
                 }
                 return abstract_syntax_tree;
             }
 
         }
 
-        grammar_handle make_grammar_handle()
+        GrammarHandle MakeGrammarHandle()
         {
-            return grammar_handle{ std::shared_ptr<void>{ make_grammar().release(), [](void* ptr) { delete static_cast<grammar*>(ptr); } } };
+            return GrammarHandle{ std::shared_ptr<void>{ MakeGrammar().release(), [](void* ptr) { delete static_cast<Grammar*>(ptr); } } };
         }
 
-        abstract_syntax_tree_type parse(std::string_view document, const config& cfg, context& ctx)
+        AbstractSyntaxTree Parse(std::string_view document, const Config& cfg, Context& ctx)
         {
-            const grammar_handle handle{ make_grammar_handle() };
-            return parse(document, cfg, handle, ctx);
+            const GrammarHandle handle{ MakeGrammarHandle() };
+            return Parse(document, cfg, handle, ctx);
         }
 
-        abstract_syntax_tree_type parse(std::string_view document, const config& cfg, const grammar_handle& handle, context& ctx)
+        AbstractSyntaxTree Parse(std::string_view document, const Config& cfg, const GrammarHandle& handle, Context& ctx)
         {
-            const grammar* grammar_ptr{ static_cast<const grammar*>(handle.storage.get()) };
+            const Grammar* grammar_ptr{ static_cast<const Grammar*>(handle.storage_.get()) };
             if (grammar_ptr == nullptr)
             {
-                hermit::throw_exception(macro_exception{} << error_info::description{ "Invalid grammar handle" });
+                hermit::ThrowException(MacroException{} << error_info::Description{ "Invalid grammar handle" });
             }
-            return parse_with_grammar(document, *grammar_ptr, ctx);
+            return ParseWithGrammar(document, *grammar_ptr, ctx);
         }
 
-        std::string evaluate_recursive(std::string input, const config& cfg, unsigned int max_depth, context& ctx)
+        std::string EvaluateRecursive(std::string input, const Config& cfg, unsigned int max_depth, Context& ctx)
         {
-            const grammar_handle grammar{ make_grammar_handle() };
+            const GrammarHandle grammar{ MakeGrammarHandle() };
 
             unsigned int depth{};
             for (; depth < max_depth; ++depth)
@@ -168,7 +168,7 @@ namespace hermit
                     return input;
                 }
 
-                std::string evaluated{ evaluate(input, cfg, grammar, ctx) };
+                std::string evaluated{ Evaluate(input, cfg, grammar, ctx) };
 
                 if (evaluated == input)
                 {
@@ -180,27 +180,27 @@ namespace hermit
 
             if (depth >= max_depth)
             {
-                hermit::throw_exception(macro_exception{} << error_info::description{ "Maximum recursion depth reached" });
+                hermit::ThrowException(MacroException{} << error_info::Description{ "Maximum recursion depth reached" });
             }
 
             return input;
         }
 
-        std::string evaluate(std::string_view input, const config& cfg, context& ctx)
+        std::string Evaluate(std::string_view input, const Config& cfg, Context& ctx)
         {
-            const grammar_handle handle{ make_grammar_handle() };
-            return evaluate(input, cfg, handle, ctx);
+            const GrammarHandle handle{ MakeGrammarHandle() };
+            return Evaluate(input, cfg, handle, ctx);
         }
 
-        std::string evaluate(std::string_view input, const config& cfg, const grammar_handle& handle, context& ctx)
+        std::string Evaluate(std::string_view input, const Config& cfg, const GrammarHandle& handle, Context& ctx)
         {
-            const grammar* grammar_ptr{ static_cast<const grammar*>(handle.storage.get()) };
+            const Grammar* grammar_ptr{ static_cast<const Grammar*>(handle.storage_.get()) };
             if (grammar_ptr == nullptr)
             {
-                hermit::throw_exception(macro_exception{} << error_info::description{ "Invalid grammar handle" });
+                hermit::ThrowException(MacroException{} << error_info::Description{ "Invalid grammar handle" });
             }
-            const abstract_syntax_tree_type abstract_syntax_tree{ parse_with_grammar(input, *grammar_ptr, ctx) };
-            return evaluate_ast(abstract_syntax_tree, cfg, ctx);
+            const AbstractSyntaxTree abstract_syntax_tree{ ParseWithGrammar(input, *grammar_ptr, ctx) };
+            return EvaluateAst(abstract_syntax_tree, cfg, ctx);
         }
 
     } // namespace parser

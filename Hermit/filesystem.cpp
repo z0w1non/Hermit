@@ -13,7 +13,7 @@ namespace hermit
 {
     namespace filesystem
     {
-        void create_parent_directories(const std::filesystem::path& path)
+        void CreateParentDirectories(const std::filesystem::path& path)
         {
             if (path.empty() || !path.has_parent_path())
             {
@@ -23,66 +23,66 @@ namespace hermit
             std::filesystem::create_directories(path.parent_path());
         }
 
-        std::string read_file_to_string(const std::filesystem::path& file, std::ios::openmode openmode)
+        std::string ReadFileToString(const std::filesystem::path& file, std::ios::openmode openmode)
         {
-            return read_file_to_string(file, openmode,
+            return ReadFileToString(file, openmode,
                 [](const std::filesystem::path& path, std::ios_base::openmode mode)
                 {
                     if (!std::filesystem::exists(path) || !std::filesystem::is_regular_file(path))
                     {
-                        hermit::throw_exception(file_open_exception{} << error_info::path{ path });
+                        hermit::ThrowException(FileOpenException{} << error_info::Path{ path });
                     }
                     boost::nowide::ifstream ifs{ path, mode };
                     if (!ifs.is_open())
                     {
-                        hermit::throw_exception(file_open_exception{} << error_info::path{ path });
+                        hermit::ThrowException(FileOpenException{} << error_info::Path{ path });
                     }
                     return std::string{ std::istreambuf_iterator<char>{ ifs }, std::istreambuf_iterator<char>{} };
                 });
         }
 
-        std::string read_file_to_string(const std::filesystem::path& file, std::ios::openmode openmode,
-            const file_reader& reader)
+        std::string ReadFileToString(const std::filesystem::path& file, std::ios::openmode openmode,
+            const FileReader& reader)
         {
             return reader(file, openmode);
         }
 
-        std::string read_binary_file_to_string(std::string_view file, const config& cfg)
+        std::string ReadBinaryFileToString(std::string_view file, const Config& cfg)
         {
-            return read_file_to_string(string_to_path_by_config(file, cfg), std::ios::binary);
+            return ReadFileToString(StringToPathByConfig(file, cfg), std::ios::binary);
         }
 
-        std::string read_binary_file_to_string(std::string_view file, const config& cfg, const file_reader& reader)
+        std::string ReadBinaryFileToString(std::string_view file, const Config& cfg, const FileReader& reader)
         {
-            return read_file_to_string(string_to_path_by_config(file, cfg), std::ios::binary, reader);
+            return ReadFileToString(StringToPathByConfig(file, cfg), std::ios::binary, reader);
         }
 
-        std::string read_text_file_to_string(std::string_view path, const config& cfg, std::string_view extension)
+        std::string ReadTextFileToString(std::string_view path, const Config& cfg, std::string_view extension)
         {
-            return read_file_to_string(string_to_path_by_config(complement_extension(path, extension), cfg), std::ios::in);
+            return ReadFileToString(StringToPathByConfig(ComplementExtension(path, extension), cfg), std::ios::in);
         }
 
-        std::string read_text_file_to_string(std::string_view path, const config& cfg, const file_reader& reader,
+        std::string ReadTextFileToString(std::string_view path, const Config& cfg, const FileReader& reader,
             std::string_view extension)
         {
-            return read_file_to_string(string_to_path_by_config(complement_extension(path, extension), cfg), std::ios::in, reader);
+            return ReadFileToString(StringToPathByConfig(ComplementExtension(path, extension), cfg), std::ios::in, reader);
         }
 
-        std::string image_path_to_base64_encoded_string(std::string_view image_path, const config& cfg)
+        std::string ImagePathToBase64EncodedString(std::string_view image_path, const Config& cfg)
         {
-            return string_utils::base64_encode(read_binary_file_to_string(image_path, cfg));
+            return string_utils::Base64Encode(ReadBinaryFileToString(image_path, cfg));
         }
 
-        std::vector<std::string> image_paths_to_base64_encoded_strings(const std::vector<std::string>& paths, const config& cfg)
+        std::vector<std::string> ImagePathsToBase64EncodedStrings(const std::vector<std::string>& paths, const Config& cfg)
         {
             std::vector<std::string> encoded_images;
             encoded_images.reserve(paths.size());
-            const auto unary_operator{ [&cfg](std::string_view image_path) { return image_path_to_base64_encoded_string(image_path, cfg); } };
+            const auto unary_operator{ [&cfg](std::string_view image_path) { return ImagePathToBase64EncodedString(image_path, cfg); } };
             boost::transform(paths, std::back_inserter(encoded_images), unary_operator);
             return encoded_images;
         }
 
-        std::string complement_extension(std::string_view filepath, std::string_view extension)
+        std::string ComplementExtension(std::string_view filepath, std::string_view extension)
         {
             std::filesystem::path temp{ filepath };
             if (!temp.has_extension())
@@ -92,9 +92,9 @@ namespace hermit
             return temp.string();
         }
 
-        std::string complement_codeblock_extension(std::string_view language_identifier)
+        std::string ComplementCodeblockExtension(std::string_view language_identifier)
         {
-            const std::string_view extension{ language_identifier_to_extension(language_identifier) };
+            const std::string_view extension{ LanguageIdentifierToExtension(language_identifier) };
             if (!extension.empty() && extension.front() != '.')
             {
                 return std::string{ extension };
@@ -107,7 +107,7 @@ namespace hermit
             return result;
         }
 
-        std::filesystem::path string_to_path_by_base_path(std::string_view path, std::string_view base)
+        std::filesystem::path StringToPathByBasePath(std::string_view path, std::string_view base)
         {
             const std::filesystem::path file_path{ path };
             if (file_path.is_relative())
@@ -118,18 +118,18 @@ namespace hermit
             return file_path;
         }
 
-        std::filesystem::path string_to_path_by_config(std::string_view path, const config& cfg)
+        std::filesystem::path StringToPathByConfig(std::string_view path, const Config& cfg)
         {
-            const std::filesystem::path file_path{ expand_macro(path, cfg, cfg.ctx) };
+            const std::filesystem::path file_path{ ExpandMacro(path, cfg, cfg.ctx) };
             if (file_path.is_relative())
             {
-                const std::filesystem::path base_path{ expand_macro(cfg.base_path, cfg, cfg.ctx) };
+                const std::filesystem::path base_path{ ExpandMacro(cfg.base_path, cfg, cfg.ctx) };
                 return base_path / file_path;
             }
             return file_path;
         }
 
-        std::string base64_image_to_url(std::string_view base64_image, std::string_view mime_type)
+        std::string Base64ImageToUrl(std::string_view base64_image, std::string_view mime_type)
         {
             std::string url{ "data:image/" };
             url.reserve(19 + mime_type.size() + base64_image.size());
@@ -139,10 +139,10 @@ namespace hermit
             return url;
         }
 
-        std::string_view extension_to_mime_type(std::string_view extension)
+        std::string_view ExtensionToMimeType(std::string_view extension)
         {
-            using map_type = string_view_unordered_map<std::string_view>;
-            static const map_type map
+            using Map = StringViewUnorderedMap<std::string_view>;
+            static const Map map
             {
                 { ".jpg", "jpg" },
                 { ".jpeg", "jpg" },
@@ -156,54 +156,54 @@ namespace hermit
                 { ".tiff", "tiff" },
                 { ".ico", "x-icon" }
             };
-            if (const map_type::const_iterator iter{ map.find(extension) }; iter != map.end())
+            if (const Map::const_iterator iter{ map.find(extension) }; iter != map.end())
             {
                 return iter->second;
             }
-            hermit::throw_exception(logic_error{});
+            hermit::ThrowException(LogicError{});
         }
 
-        void write_file(const config& cfg, const char* data, std::size_t size, std::string_view filepath, std::ios_base::openmode mode)
+        void WriteFile(const Config& cfg, const char* data, std::size_t size, std::string_view filepath, std::ios_base::openmode mode)
         {
-            write_file(cfg, data, size, filepath, mode,
+            WriteFile(cfg, data, size, filepath, mode,
                 [](const std::filesystem::path& file_path, const char* contents, std::size_t content_size, std::ios_base::openmode openmode)
                 {
-                    filesystem::create_parent_directories(file_path);
+                    filesystem::CreateParentDirectories(file_path);
                     boost::nowide::ofstream ofs{ file_path, openmode };
                     if (!ofs.is_open())
                     {
-                        hermit::throw_exception(file_open_exception{} << error_info::path{ file_path });
+                        hermit::ThrowException(FileOpenException{} << error_info::Path{ file_path });
                     }
                     ofs.write(contents, content_size);
                 });
         }
 
-        void write_file(const config& cfg, const char* data, std::size_t size, std::string_view filepath,
-            std::ios_base::openmode mode, const file_writer& writer)
+        void WriteFile(const Config& cfg, const char* data, std::size_t size, std::string_view filepath,
+            std::ios_base::openmode mode, const FileWriter& writer)
         {
             const bool is_binary{ (mode & std::ios::binary) != 0 };
-            const std::string expanded{ expand_macro(filepath, cfg, cfg.ctx) };
-            const std::string complemented{ filesystem::complement_extension(expanded, ".txt") };
-            const std::filesystem::path file_path{ filesystem::string_to_path_by_config(is_binary ? filepath : complemented, cfg) };
+            const std::string expanded{ ExpandMacro(filepath, cfg, cfg.ctx) };
+            const std::string complemented{ filesystem::ComplementExtension(expanded, ".txt") };
+            const std::filesystem::path file_path{ filesystem::StringToPathByConfig(is_binary ? filepath : complemented, cfg) };
             writer(file_path, data, size, mode);
             const std::string_view file_type{ is_binary ? "binary" : "text" };
             HERMIT_LOG(info) << "Write " << file_type << " to " << file_path;
         }
 
-        void write_file(const config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode)
+        void WriteFile(const Config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode)
         {
-            return write_file(cfg, data.data(), data.size(), filepath, mode);
+            return WriteFile(cfg, data.data(), data.size(), filepath, mode);
         }
 
-        void write_file(const config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode,
-            const file_writer& writer)
+        void WriteFile(const Config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode,
+            const FileWriter& writer)
         {
-            return write_file(cfg, data.data(), data.size(), filepath, mode, writer);
+            return WriteFile(cfg, data.data(), data.size(), filepath, mode, writer);
         }
 
-        std::string prompt_from_string_or_file_path(std::string_view string, std::string_view file_path, const config& cfg)
+        std::string PromptFromStringOrFilePath(std::string_view string, std::string_view file_path, const Config& cfg)
         {
-            return string.empty() ? filesystem::read_text_file_to_string(file_path, cfg) : std::string{ string };
+            return string.empty() ? filesystem::ReadTextFileToString(file_path, cfg) : std::string{ string };
         }
     } // namespace filesystem
 } // namespace Hermit

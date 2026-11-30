@@ -1,28 +1,36 @@
 #include <chrono>
+#include <exception>
+#include <string>
+#include <thread>
 #include <type_traits>
+#include <utility>
 
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/beast/websocket.hpp>
 #include <gtest/gtest.h>
 
 #include "public.hpp"
 #include "public_http_adapter.hpp"
+#include "public_websocket_adapter.hpp"
 #include "public_types.hpp"
 #include "llm.hpp"
 
 TEST(public_api, lightweight_header_keeps_macro_entrypoint_compatible)
 {
-    using signature = std::string(*)(std::string_view, const hermit::config&, const hermit::context&);
-    EXPECT_TRUE((std::is_same_v<decltype(&hermit::expand_macro), signature>));
+    using signature = std::string(*)(std::string_view, const hermit::Config&, const hermit::Context&);
+    EXPECT_TRUE((std::is_same_v<decltype(&hermit::ExpandMacro), signature>));
 }
 
 TEST(public_api, type_erased_backend_contract_is_polymorphic)
 {
-    EXPECT_TRUE(std::is_polymorphic_v<hermit::public_api::llm_backend>);
-    EXPECT_TRUE(std::is_move_constructible_v<hermit::public_api::http_request>);
+    EXPECT_TRUE(std::is_polymorphic_v<hermit::public_api::LlmBackend>);
+    EXPECT_TRUE(std::is_move_constructible_v<hermit::public_api::HttpRequest>);
 }
 
 TEST(public_api, http_executor_contract_carries_transport_metadata)
 {
-    hermit::public_api::http_request_data request;
+    hermit::public_api::HttpRequestData request;
     request.host = "localhost";
     request.port = "8080";
     request.target = "/v1/completions";
@@ -31,9 +39,9 @@ TEST(public_api, http_executor_contract_carries_transport_metadata)
     request.options.request_timeout = std::chrono::milliseconds{ 2000 };
     request.options.authorization = "Bearer token";
 
-    const hermit::public_api::http_executor executor{ [](const auto& value)
+    const hermit::public_api::HttpExecutor executor{ [](const auto& value)
     {
-        hermit::public_api::http_response_data response;
+        hermit::public_api::HttpResponseData response;
         response.status_code = value.options.authorization ? 200 : 401;
         response.body = "ok";
         response.content_type = "application/json";
@@ -45,36 +53,92 @@ TEST(public_api, http_executor_contract_carries_transport_metadata)
     EXPECT_EQ(response.content_type, "application/json");
 }
 
+TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanly)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool close_received{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            Tcp::socket connection{ server_context };
+            acceptor.accept(connection);
+            websocket::stream<Tcp::socket> socket{ std::move(connection) };
+            socket.accept();
+            beast::flat_buffer buffer;
+            boost::system::error_code error;
+            socket.read(buffer, error);
+            close_received = error == websocket::error::closed;
+            if (error && !close_received) throw boost::system::system_error{ error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    hermit::public_api::HttpRequestData request;
+    request.host = "127.0.0.1";
+    request.port = port;
+    request.target = "/ws?clientId=client-1";
+    request.options.connect_timeout = std::chrono::milliseconds{ 5000 };
+    request.options.request_timeout = std::chrono::milliseconds{ 5000 };
+    request.options.authorization = "Bearer test-key";
+    request.headers.emplace("X-Trace", "trace-1");
+    std::exception_ptr client_error;
+    try
+    {
+        hermit::public_api::MakeWebsocketHandshakeExecutor()(request);
+    }
+    catch (...)
+    {
+        client_error = std::current_exception();
+    }
+    server.join();
+
+    if (server_error) std::rethrow_exception(server_error);
+    if (client_error) std::rethrow_exception(client_error);
+    EXPECT_TRUE(close_received);
+}
+
 TEST(public_api, public_http_contract_supports_comfyui_binary_and_wait_boundaries)
 {
-    hermit::public_api::http_request_data request;
-    request.method = hermit::public_api::http_method::get;
-    EXPECT_EQ(request.method, hermit::public_api::http_method::get);
+    hermit::public_api::HttpRequestData request;
+    request.method = hermit::public_api::HttpMethod::kGet;
+    EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
 
-    hermit::public_api::http_response_data response;
+    hermit::public_api::HttpResponseData response;
     response.body.assign("\0\1", 2);
     response.is_binary = true;
     EXPECT_TRUE(response.is_binary);
     EXPECT_EQ(response.body.size(), 2U);
 
     bool waited{};
-    const hermit::public_api::wait_callback wait{ [&waited](std::chrono::milliseconds duration) { waited = duration.count() == 100; } };
+    const hermit::public_api::WaitCallback wait{ [&waited](std::chrono::milliseconds duration) { waited = duration.count() == 100; } };
     wait(std::chrono::milliseconds{ 100 });
     EXPECT_TRUE(waited);
 }
 
 TEST(public_api, adapts_executor_with_status_and_headers)
 {
-    const hermit::public_api::http_executor executor{ hermit::public_api::make_http_executor(
-        [](std::string_view, std::string_view, const hermit::tcp::request_type&)
+    const hermit::public_api::HttpExecutor executor{ hermit::public_api::MakeHttpExecutor(
+        [](std::string_view, std::string_view, const hermit::Tcp::Request&)
         {
-            hermit::tcp::response_type response;
+            hermit::Tcp::Response response;
             response.result(boost::beast::http::status::ok);
             response.set(boost::beast::http::field::content_type, "application/json");
             response.body() = "{}";
             return response;
         }) };
-    hermit::public_api::http_request_data request;
+    hermit::public_api::HttpRequestData request;
     request.host = "host";
     request.port = "80";
     request.target = "/target";
@@ -85,24 +149,24 @@ TEST(public_api, adapts_executor_with_status_and_headers)
 
 TEST(public_api, adapts_http_stream_executor_with_metadata_and_incremental_callback)
 {
-    const hermit::public_api::http_stream_executor executor{ hermit::public_api::make_http_stream_executor(
-        [](std::string_view host, std::string_view port, const hermit::tcp::request_type& request,
-            const hermit::tcp::stream_handler& handler)
+    const hermit::public_api::HttpStreamExecutor executor{ hermit::public_api::MakeHttpStreamExecutor(
+        [](std::string_view host, std::string_view port, const hermit::Tcp::Request& request,
+            const hermit::Tcp::StreamHandler& handler)
         {
             EXPECT_EQ(host, "stream-host");
             EXPECT_EQ(port, "1234");
             EXPECT_EQ(request.method(), boost::beast::http::verb::post);
             EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
             EXPECT_TRUE(handler("data: first\n\n"));
-            return hermit::tcp::stream_response_type{ boost::beast::http::status::ok, 11 };
+            return hermit::Tcp::StreamResponse{ boost::beast::http::status::ok, 11 };
         }) };
-    hermit::public_api::http_request_data request;
+    hermit::public_api::HttpRequestData request;
     request.host = "stream-host";
     request.port = "1234";
     request.target = "/v1/responses";
     request.body = R"({"stream":true})";
     std::string chunk;
-    const hermit::public_api::http_stream_response_data response{ executor(request, [&chunk](std::string_view data)
+    const hermit::public_api::HttpStreamResponseData response{ executor(request, [&chunk](std::string_view data)
     {
         chunk.append(data);
         return true;
@@ -113,53 +177,53 @@ TEST(public_api, adapts_http_stream_executor_with_metadata_and_incremental_callb
 
 TEST(public_api, adapts_http_stream_executor_with_get_method_without_json_content_type)
 {
-    const hermit::public_api::http_stream_executor executor{ hermit::public_api::make_http_stream_executor(
-        [](std::string_view, std::string_view, const hermit::tcp::request_type& request,
-            const hermit::tcp::stream_handler&)
+    const hermit::public_api::HttpStreamExecutor executor{ hermit::public_api::MakeHttpStreamExecutor(
+        [](std::string_view, std::string_view, const hermit::Tcp::Request& request,
+            const hermit::Tcp::StreamHandler&)
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::get);
             EXPECT_EQ(request.find(boost::beast::http::field::content_type), request.end());
-            return hermit::tcp::stream_response_type{ boost::beast::http::status::ok, 11 };
+            return hermit::Tcp::StreamResponse{ boost::beast::http::status::ok, 11 };
         }) };
-    hermit::public_api::http_request_data request;
+    hermit::public_api::HttpRequestData request;
     request.host = "stream-host";
     request.port = "1234";
     request.target = "/call/api_name/event_id";
-    request.method = hermit::public_api::http_method::get;
-    const hermit::public_api::http_stream_response_data response{ executor(request, [](std::string_view) { return true; }) };
+    request.method = hermit::public_api::HttpMethod::kGet;
+    const hermit::public_api::HttpStreamResponseData response{ executor(request, [](std::string_view) { return true; }) };
     EXPECT_EQ(response.status_code, 200);
 }
 
 TEST(public_api, adapts_delete_http_method_with_json_body)
 {
-    const hermit::public_api::http_executor executor{ hermit::public_api::make_http_executor(
-        [](std::string_view, std::string_view, const hermit::tcp::request_type& request)
+    const hermit::public_api::HttpExecutor executor{ hermit::public_api::MakeHttpExecutor(
+        [](std::string_view, std::string_view, const hermit::Tcp::Request& request)
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::delete_);
             EXPECT_EQ(request.body(), R"({"model":"old-model"})");
-            hermit::tcp::response_type response;
+            hermit::Tcp::Response response;
             response.result(boost::beast::http::status::ok);
             response.body() = "deleted";
             return response;
         }) };
-    hermit::public_api::http_request_data request;
-    request.method = hermit::public_api::http_method::delete_;
+    hermit::public_api::HttpRequestData request;
+    request.method = hermit::public_api::HttpMethod::kDelete;
     request.body = R"({"model":"old-model"})";
     EXPECT_EQ(executor(request).body, "deleted");
 }
 
 TEST(public_api, adapts_custom_headers_and_accepts_no_content_success)
 {
-    const hermit::public_api::http_executor executor{ hermit::public_api::make_http_executor(
-        [](std::string_view, std::string_view, const hermit::tcp::request_type& request)
+    const hermit::public_api::HttpExecutor executor{ hermit::public_api::MakeHttpExecutor(
+        [](std::string_view, std::string_view, const hermit::Tcp::Request& request)
         {
             EXPECT_EQ(request["comfy-user"], "user_123");
-            hermit::tcp::response_type response;
+            hermit::Tcp::Response response;
             response.result(boost::beast::http::status::no_content);
             return response;
         }) };
-    hermit::public_api::http_request_data request;
-    request.method = hermit::public_api::http_method::delete_;
+    hermit::public_api::HttpRequestData request;
+    request.method = hermit::public_api::HttpMethod::kDelete;
     request.headers.emplace("comfy-user", "user_123");
     EXPECT_EQ(executor(request).status_code, 204);
 }
@@ -167,13 +231,13 @@ TEST(public_api, adapts_custom_headers_and_accepts_no_content_success)
 TEST(public_api, adapts_custom_headers_from_tcp_request)
 {
     bool header_forwarded{};
-    const hermit::tcp::request_executor executor{ hermit::public_api::make_tcp_executor(
-        [&header_forwarded](const hermit::public_api::http_request_data& request)
+    const hermit::Tcp::RequestExecutor executor{ hermit::public_api::MakeTcpExecutor(
+        [&header_forwarded](const hermit::public_api::HttpRequestData& request)
     {
         header_forwarded = request.headers.at("comfy-user") == "user_123";
-        return hermit::public_api::http_response_data{ 200, "{}", "application/json" };
+        return hermit::public_api::HttpResponseData{ 200, "{}", "application/json" };
     }) };
-    hermit::tcp::request_type request{ hermit::tcp::make_get_json_request("host", "/users") };
+    hermit::Tcp::Request request{ hermit::Tcp::MakeGetJsonRequest("host", "/users") };
     request.set("comfy-user", "user_123");
     static_cast<void>(executor("host", "8188", request));
     EXPECT_TRUE(header_forwarded);
@@ -181,25 +245,25 @@ TEST(public_api, adapts_custom_headers_from_tcp_request)
 
 TEST(public_api, marks_binary_download_responses)
 {
-    const hermit::public_api::http_executor executor{ hermit::public_api::make_http_executor(
-        [](std::string_view, std::string_view, const hermit::tcp::request_type&)
+    const hermit::public_api::HttpExecutor executor{ hermit::public_api::MakeHttpExecutor(
+        [](std::string_view, std::string_view, const hermit::Tcp::Request&)
         {
-            hermit::tcp::response_type response;
+            hermit::Tcp::Response response;
             response.set(boost::beast::http::field::content_type, "image/png");
             response.body() = "binary";
             return response;
         }) };
-    hermit::public_api::http_request_data request;
-    request.method = hermit::public_api::http_method::get;
+    hermit::public_api::HttpRequestData request;
+    request.method = hermit::public_api::HttpMethod::kGet;
     const auto response{ executor(request) };
     EXPECT_TRUE(response.is_binary);
 }
 
 TEST(public_api, separates_json_body_from_transport_data)
 {
-    hermit::public_api::http_transport_options options;
+    hermit::public_api::HttpTransportOptions options;
     options.authorization = "Bearer token";
-    const auto request{ hermit::public_api::make_http_request_data("host", "8080", "/target", "{\"prompt\":\"hello\"}", options) };
+    const auto request{ hermit::public_api::MakeHttpRequestData("host", "8080", "/target", "{\"prompt\":\"hello\"}", options) };
     EXPECT_EQ(request.host, "host");
     EXPECT_EQ(request.port, "8080");
     EXPECT_EQ(request.target, "/target");
@@ -212,13 +276,13 @@ TEST(public_api, adapts_tcp_executor_to_string_http_boundary)
     std::string captured_host;
     std::string captured_target;
     std::string captured_body;
-    const hermit::public_api::http_request request{ hermit::public_api::make_http_request(
-        [&](std::string_view host, std::string_view target, const hermit::tcp::request_type& value)
+    const hermit::public_api::HttpRequest request{ hermit::public_api::MakeHttpRequest(
+        [&](std::string_view host, std::string_view target, const hermit::Tcp::Request& value)
         {
             captured_host = std::string{ host };
             captured_target = std::string{ target };
             captured_body = value.body();
-            hermit::tcp::response_type response;
+            hermit::Tcp::Response response;
             response.body() = "ok";
             return response;
         }) };

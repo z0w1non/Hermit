@@ -8,18 +8,18 @@
 
 namespace hermit
 {
-    struct url_params_setter
+    struct UrlParamsSetter
     {
-        url_params_setter(boost::urls::url& url) : url{ url } {}
-        template<typename T> url_params_setter& operator()(std::string_view key, T value);
-        template<typename T> url_params_setter& set_if(bool condition, std::string_view key, const T& value);
-        template<typename T1, typename T2> url_params_setter& set_if_else(bool condition, std::string_view key_true, const T1& value_true, std::string_view key_false, const T2& value_false);
+        UrlParamsSetter(boost::urls::url& url) : url{ url } {}
+        template<typename T> UrlParamsSetter& operator()(std::string_view key, T value);
+        template<typename T> UrlParamsSetter& set_if(bool condition, std::string_view key, const T& value);
+        template<typename T1, typename T2> UrlParamsSetter& set_if_else(bool condition, std::string_view key_true, const T1& value_true, std::string_view key_false, const T2& value_false);
 
         boost::urls::url& url;
     };
 
     template<typename T>
-    url_params_setter& url_params_setter::operator()(std::string_view key, T value)
+    UrlParamsSetter& UrlParamsSetter::operator()(std::string_view key, T value)
     {
         if constexpr (std::is_convertible_v<T, std::string_view>)
             url.params().set(key, value);
@@ -36,14 +36,14 @@ namespace hermit
     }
 
     template<typename T>
-    url_params_setter& url_params_setter::set_if(bool condition, std::string_view key, const T& value)
+    UrlParamsSetter& UrlParamsSetter::set_if(bool condition, std::string_view key, const T& value)
     {
         if (condition) (*this)(key, value);
         return *this;
     }
 
     template<typename T1, typename T2>
-    url_params_setter& url_params_setter::set_if_else(bool condition, std::string_view key_true, const T1& value_true, std::string_view key_false, const T2& value_false)
+    UrlParamsSetter& UrlParamsSetter::set_if_else(bool condition, std::string_view key_true, const T1& value_true, std::string_view key_false, const T2& value_false)
     {
         if (condition) (*this)(key_true, value_true);
         else (*this)(key_false, value_false);

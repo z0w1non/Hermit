@@ -6,14 +6,14 @@
 namespace hermit::parser
 {
     template<typename Iterator>
-    struct unary_postfix_rules
+    struct UnaryPostfixRules
     {
         template<typename ... Args>
-        using skipped_rule = boost::spirit::qi::rule<Iterator, boost::spirit::qi::space_type, Args ...>;
-        skipped_rule<prefix_expression_type()> prefix_expression;
-        skipped_rule<prefix_expression_node_type()> prefix_expression_node;
-        skipped_rule<suffix_expression_type()> suffix_expression;
-        skipped_rule<parentheses_expression_type()> parentheses_expression;
+        using SkippedRule = boost::spirit::qi::rule<Iterator, boost::spirit::qi::space_type, Args ...>;
+        SkippedRule<PrefixExpression()> prefix_expression;
+        SkippedRule<PrefixExpressionNode()> prefix_expression_node;
+        SkippedRule<SuffixExpression()> suffix_expression;
+        SkippedRule<ParenthesesExpression()> parentheses_expression;
     };
 }
 

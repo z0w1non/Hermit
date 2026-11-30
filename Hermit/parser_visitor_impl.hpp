@@ -13,7 +13,7 @@ namespace hermit { namespace parser {
         namespace visitor
         {
             template<typename Result>
-            struct basic_static_cast
+            struct BasicStaticCast
             {
                 template<typename T>
                     requires requires(const T& value) { static_cast<Result>(value); }
@@ -24,100 +24,99 @@ namespace hermit { namespace parser {
             };
 
             template<typename Result>
-            struct static_cast_
-                : basic_static_cast<Result>
+            struct StaticCast
+                : BasicStaticCast<Result>
             {
             };
 
             template<>
-            struct static_cast_<bool>
-                : basic_static_cast<bool>
+            struct StaticCast<bool>
+                : BasicStaticCast<bool>
             {
-                using basic_static_cast<bool>::operator();
+                using BasicStaticCast<bool>::operator();
 
                 bool operator()(const std::string& s) const
                 {
                     return !s.empty();
                 }
 
-                [[noreturn]] bool operator()(const undefined_variable_type&) const
+                [[noreturn]] bool operator()(const UndefinedVariable&) const
                 {
-                    hermit::throw_exception(macro_exception{} << error_info::description{ "Boolean cast of an undefined variable" });
+                    hermit::ThrowException(MacroException{} << error_info::Description{ "Boolean cast of an undefined variable" });
                 }
             };
         } // namespace visitor
 
-#define HERMIT_DEFINE_TRAIT_V(trait_name)                                    \
+#define HERMIT_DEFINE_TRAIT_V(TRAIT_NAME)                                    \
         template<typename ... Args>                                          \
-        inline constexpr auto trait_name##_v{ trait_name<Args ...>::value };
+        inline constexpr auto k##TRAIT_NAME##V{ TRAIT_NAME<Args ...>::value };
 
-#define HERMIT_DEFINE_TRAIT_T(trait_name)                           \
+#define HERMIT_DEFINE_TRAIT_T(TRAIT_NAME)                           \
         template<typename ... Args>                                 \
-        using trait_name##_t = typename trait_name<Args ...>::type;
+        using TRAIT_NAME##T = typename TRAIT_NAME<Args ...>::type;
 
-#define HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT_(trait_name, concept_name)     \
+#define HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT_(TRAIT_NAME, CONCEPT_NAME)     \
         template<typename ... Args>                                        \
-        struct trait_name : std::bool_constant<concept_name<Args ...>> {}; \
-        HERMIT_DEFINE_TRAIT_V(trait_name)
+        struct TRAIT_NAME : std::bool_constant<CONCEPT_NAME<Args ...>> {}; \
+        HERMIT_DEFINE_TRAIT_V(TRAIT_NAME)
 
-#define HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT(concept_name)                     \
-        HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT_(is_##concept_name, concept_name)
+#define HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT(CONCEPT_NAME)                     \
+        HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT_(Is##CONCEPT_NAME, CONCEPT_NAME)
 
-#define HERMIT_DEFINE_DECAYED_CONCEPT_FROM_CONCEPT(concept_name)                  \
+#define HERMIT_DEFINE_DECAYED_CONCEPT_FROM_CONCEPT(CONCEPT_NAME)                  \
         template<typename ... Args>                                               \
-        concept decayed_##concept_name = concept_name<hermit::decay_t<Args> ...>;
+        concept Decayed##CONCEPT_NAME = CONCEPT_NAME<hermit::DecayT<Args> ...>;
 
-#define HERMIT_DEFINE_UNWRAPPED_CONCEPT_FROM_CONCEPT(concept_name)                             \
+#define HERMIT_DEFINE_UNWRAPPED_CONCEPT_FROM_CONCEPT(CONCEPT_NAME)                             \
         template<typename ... Args>                                                            \
-        concept unwrapped_##concept_name = concept_name<hermit::unwrap_reference_t<Args> ...>;
+        concept Unwrapped##CONCEPT_NAME = CONCEPT_NAME<hermit::UnwrapReferenceT<Args> ...>;
 
-#define HERMIT_DEFINE_LAZY_IS_TRAIT_FROM_IS_TRAIT(is_trait_name)           \
-        struct lazy_##is_trait_name                                        \
+#define HERMIT_DEFINE_LAZY_IS_TRAIT_FROM_IS_TRAIT(IS_TRAIT_NAME)           \
+        struct Lazy##IS_TRAIT_NAME                                        \
         {                                                                  \
             template<typename ... Args>                                    \
-            static constexpr bool value{ is_trait_name<Args ...>::value }; \
+            static constexpr bool value{ IS_TRAIT_NAME<Args ...>::value }; \
         };
 
-#define HERMIT_DEFINE_FROM_CONCEPT(concept_name)                     \
-        HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT(concept_name)            \
-        HERMIT_DEFINE_DECAYED_CONCEPT_FROM_CONCEPT(concept_name)     \
-        HERMIT_DEFINE_UNWRAPPED_CONCEPT_FROM_CONCEPT(concept_name)   \
-        HERMIT_DEFINE_LAZY_IS_TRAIT_FROM_IS_TRAIT(is_##concept_name)
+#define HERMIT_DEFINE_FROM_CONCEPT(CONCEPT_NAME)                     \
+        HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT(CONCEPT_NAME)            \
+        HERMIT_DEFINE_DECAYED_CONCEPT_FROM_CONCEPT(CONCEPT_NAME)     \
+        HERMIT_DEFINE_UNWRAPPED_CONCEPT_FROM_CONCEPT(CONCEPT_NAME)   \
+        HERMIT_DEFINE_LAZY_IS_TRAIT_FROM_IS_TRAIT(Is##CONCEPT_NAME)
+        template<typename A, typename B>
+        concept SameBoolness = !(std::same_as<A, bool> ^ std::same_as<B, bool>);
+        HERMIT_DEFINE_FROM_CONCEPT(SameBoolness);
 
         template<typename A, typename B>
-        concept same_boolness = !(std::same_as<A, bool> ^ std::same_as<B, bool>);
-        HERMIT_DEFINE_FROM_CONCEPT(same_boolness);
-
-        template<typename A, typename B>
-        concept safe_arithmetic_assignable_to =
+        concept SafeArithmeticAssignableTo =
             std::is_arithmetic_v<A>
             && std::is_arithmetic_v<B>
             && std::convertible_to<A, B>
-            && same_boolness<A, B>
+            && SameBoolness<A, B>
             && requires(A a) { B{ a }; };
-        HERMIT_DEFINE_FROM_CONCEPT(safe_arithmetic_assignable_to);
+        HERMIT_DEFINE_FROM_CONCEPT(SafeArithmeticAssignableTo);
 
         template<typename A, typename B>
-        concept safe_non_bool_arithmetic_assignable_to =
+        concept SafeNonBoolArithmeticAssignableTo =
             std::is_arithmetic_v<A>
             && std::is_arithmetic_v<B>
             && std::convertible_to<A, B>
             && !std::same_as<A, bool>
             && !std::same_as<B, bool>
             && requires(A a) { B{ a }; };
-        HERMIT_DEFINE_FROM_CONCEPT(safe_non_bool_arithmetic_assignable_to);
+        HERMIT_DEFINE_FROM_CONCEPT(SafeNonBoolArithmeticAssignableTo);
 
         template<typename A, typename B>
-        concept safe_bitwise_assignable_to =
+        concept SafeBitwiseAssignableTo =
             std::is_integral_v<A>
             && std::is_integral_v<B>
             && std::convertible_to<A, B>
-            && same_boolness<A, B>
+            && SameBoolness<A, B>
             && requires(A a) { B{ a }; };
-        HERMIT_DEFINE_FROM_CONCEPT(safe_bitwise_assignable_to);
+        HERMIT_DEFINE_FROM_CONCEPT(SafeBitwiseAssignableTo);
 
         template<typename T>
-        concept bitwise_operable = !std::same_as<T, bool>&& requires(T a, T b, int shift)
+        concept BitwiseOperable = !std::same_as<T, bool>&& requires(T a, T b, int shift)
         {
             { ~a } -> std::same_as<T>;
             { a& b } -> std::same_as<T>;
@@ -126,87 +125,87 @@ namespace hermit { namespace parser {
             { a << shift } -> std::same_as<T>;
             { a >> shift } -> std::same_as<T>;
         };
-        HERMIT_DEFINE_FROM_CONCEPT(bitwise_operable);
+        HERMIT_DEFINE_FROM_CONCEPT(BitwiseOperable);
 
         template<typename A, typename B>
-        concept safe_equality_comparable_with = requires(const A & a, const B & b)
+        concept SafeEqualityComparableWith = requires(const A & a, const B & b)
         {
             { a == b } -> std::convertible_to<bool>;
-        }&& same_boolness<A, B>;
-        HERMIT_DEFINE_FROM_CONCEPT(safe_equality_comparable_with);
+        }&& SameBoolness<A, B>;
+        HERMIT_DEFINE_FROM_CONCEPT(SafeEqualityComparableWith);
 
         template<typename T>
-        concept safe_equality_comparable = safe_equality_comparable_with<T, T>;
-        HERMIT_DEFINE_FROM_CONCEPT(safe_equality_comparable);
+        concept SafeEqualityComparable = SafeEqualityComparableWith<T, T>;
+        HERMIT_DEFINE_FROM_CONCEPT(SafeEqualityComparable);
 
         template<typename A, typename B>
-        concept safe_totally_ordered_with
+        concept SafeTotallyOrderedWith
             = std::totally_ordered_with<A, B>
-            && same_boolness<A, B>;
-        HERMIT_DEFINE_FROM_CONCEPT(safe_totally_ordered_with);
+            && SameBoolness<A, B>;
+        HERMIT_DEFINE_FROM_CONCEPT(SafeTotallyOrderedWith);
 
         template<typename A>
-        concept safe_unary_arithmetic = requires(const A & a)
+        concept SafeUnaryArithmetic = requires(const A & a)
         {
             { +a };
             { -a };
         } && !std::same_as<A, bool>;
-        HERMIT_DEFINE_FROM_CONCEPT(safe_unary_arithmetic);
+        HERMIT_DEFINE_FROM_CONCEPT(SafeUnaryArithmetic);
 
         template<typename A>
-        concept safe_logical_not_operable = requires(const A & a)
+        concept SafeLogicalNotOperable = requires(const A & a)
         {
             { !a };
         };
-        HERMIT_DEFINE_FROM_CONCEPT(safe_logical_not_operable);
+        HERMIT_DEFINE_FROM_CONCEPT(SafeLogicalNotOperable);
 
 
         template<typename A>
-        concept safe_bitwise_not_operable = requires(const A & a)
+        concept SafeBitwiseNotOperable = requires(const A & a)
         {
             { ~a };
         } && !std::same_as<A, bool>;
-        HERMIT_DEFINE_FROM_CONCEPT(safe_bitwise_not_operable);
+        HERMIT_DEFINE_FROM_CONCEPT(SafeBitwiseNotOperable);
 
         namespace visitor
         {
-            struct assign_operator
+            struct AssignOperator
             {
-                context& ctx;
-                assign_operator(context& ctx)
+                Context& ctx;
+                AssignOperator(Context& ctx)
                     :ctx{ ctx }
                 {
                 }
 
                 template<typename LHS, typename RHS>
-                value_reference_type operator ()(LHS& lhs, const RHS& rhs) const
+                ValueReference operator ()(LHS& lhs, const RHS& rhs) const
                 {
-                    using LHS_ = hermit::decay_t<LHS>;
-                    using RHS_ = hermit::decay_t<RHS>;
-                    if constexpr (std::is_same_v<LHS_, undefined_variable_type> && !std::is_same_v<RHS_, undefined_variable_type>)
+                    using LhsType = hermit::DecayT<LHS>;
+                    using RhsType = hermit::DecayT<RHS>;
+                    if constexpr (std::is_same_v<LhsType, UndefinedVariable> && !std::is_same_v<RhsType, UndefinedVariable>)
                     {
-                        const value_type value{ unwrap(rhs) };
+                        const Value value{ Unwrap(rhs) };
                         ctx.set(lhs.name, value);
-                        if (value_type* ptr{ ctx.get(lhs.name) }; ptr)
+                        if (Value* ptr{ ctx.get(lhs.name) }; ptr)
                         {
-                            return value_as_reference_to_value_reference(*ptr);
+                            return ValueAsReferenceToValueReference(*ptr);
                         }
                     }
-                    else if constexpr (std::is_same_v<LHS_, RHS_> && !std::is_same_v<LHS_, bool>)
+                    else if constexpr (std::is_same_v<LhsType, RhsType> && !std::is_same_v<LhsType, bool>)
                     {
-                        if constexpr (requires { unwrap(lhs) = unwrap(rhs); })
+                        if constexpr (requires { Unwrap(lhs) = Unwrap(rhs); })
                         {
-                            return unwrap(lhs) = unwrap(rhs);
+                            return Unwrap(lhs) = Unwrap(rhs);
                         }
                     }
-                    else if constexpr (safe_arithmetic_assignable_to<RHS_, LHS_>)
+                    else if constexpr (SafeArithmeticAssignableTo<RhsType, LhsType>)
                     {
-                        if constexpr (requires { unwrap(lhs) = static_cast<LHS_>(unwrap(rhs)); })
+                        if constexpr (requires { Unwrap(lhs) = static_cast<LhsType>(Unwrap(rhs)); })
                         {
-                            return unwrap(lhs) = static_cast<LHS_>(unwrap(rhs));
+                            return Unwrap(lhs) = static_cast<LhsType>(Unwrap(rhs));
                         }
                     }
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
@@ -214,41 +213,41 @@ namespace hermit { namespace parser {
 #define HERMIT_SFINAE_FORWARD_RETURN(...)                                                \
         noexcept(noexcept(__VA_ARGS__)) -> decltype(__VA_ARGS__) { return __VA_ARGS__; }
 
-#define HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(operator_, opecode)                                     \
+#define HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                                     \
         namespace operators                                                                           \
         {                                                                                             \
-            struct opecode                                                                            \
+            struct OPERATOR_CODE                                                                            \
             {                                                                                         \
                 template<typename LHS, typename RHS>                                                  \
                 auto operator()(LHS&& lhs, RHS&& rhs) const                                           \
-                HERMIT_SFINAE_FORWARD_RETURN(std::forward<LHS>(lhs) operator_ std::forward<RHS>(rhs)) \
+                HERMIT_SFINAE_FORWARD_RETURN(std::forward<LHS>(lhs) OPERATOR_TOKEN std::forward<RHS>(rhs)) \
             };                                                                                        \
         }
 
-#define HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR(operator_, opecode)                      \
+#define HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                      \
         namespace operators                                                            \
         {                                                                              \
-            struct opecode                                                             \
+            struct OPERATOR_CODE                                                             \
             {                                                                          \
                 template<typename Operand>                                             \
-                auto operator()(Operand&& opearnd) const                               \
-                HERMIT_SFINAE_FORWARD_RETURN(operator_ std::forward<Operand>(opearnd)) \
+                auto operator()(Operand&& operand) const                               \
+                HERMIT_SFINAE_FORWARD_RETURN(OPERATOR_TOKEN std::forward<Operand>(operand)) \
             };                                                                         \
         }
 
-#define HERMIT_DEFINE_SUFFIX_OPERATOR_FUNCTOR(operator_, opecode)                      \
+#define HERMIT_DEFINE_SUFFIX_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                      \
         namespace operators                                                            \
         {                                                                              \
-            struct opecode                                                             \
+            struct OPERATOR_CODE                                                             \
             {                                                                          \
                 template<typename Operand>                                             \
-                auto operator()(Operand&& opearnd) const                               \
-                HERMIT_SFINAE_FORWARD_RETURN(std::forward<Operand>(opearnd) operator_) \
+                auto operator()(Operand&& operand) const                               \
+                HERMIT_SFINAE_FORWARD_RETURN(std::forward<Operand>(operand) OPERATOR_TOKEN) \
             };                                                                         \
         }
 
         template<typename Visitor>
-        struct basic_visit
+        struct BasicVisit
         {
             template<typename ... Args>
             auto operator()(Args && ... args) const
@@ -258,285 +257,285 @@ namespace hermit { namespace parser {
         namespace visitor
         {
             template<typename Operator, typename Trait, bool ZeroCheck>
-            struct basic_assign_operator
+            struct BasicAssignOperator
             {
                 template<typename LHS, typename RHS>
-                value_reference_type operator ()(LHS& lhs, const RHS& rhs) const
+                ValueReference operator ()(LHS& lhs, const RHS& rhs) const
                 {
-                    using LHS_ = hermit::decay_t<LHS>;
-                    using RHS_ = hermit::decay_t<RHS>;
-                    if constexpr (std::is_same_v<LHS_, RHS_> && !std::is_same_v<LHS_, bool>)
+                    using LhsType = hermit::DecayT<LHS>;
+                    using RhsType = hermit::DecayT<RHS>;
+                    if constexpr (std::is_same_v<LhsType, RhsType> && !std::is_same_v<LhsType, bool>)
                     {
-                        if constexpr (requires { Operator{}(unwrap(lhs), unwrap(rhs)); })
+                        if constexpr (requires { Operator{}(Unwrap(lhs), Unwrap(rhs)); })
                         {
                             if constexpr (ZeroCheck)
                             {
-                                if (unwrap(rhs) == RHS_{})
+                                if (Unwrap(rhs) == RhsType{})
                                 {
-                                    hermit::throw_exception(macro_exception{});
+                                    hermit::ThrowException(MacroException{});
                                 }
                             }
-                            return Operator{}(unwrap(lhs), unwrap(rhs));
+                            return Operator{}(Unwrap(lhs), Unwrap(rhs));
                         }
                     }
-                    else if constexpr (Trait::template value<RHS_, LHS_>)
+                    else if constexpr (Trait::template value<RhsType, LhsType>)
                     {
-                        if constexpr (requires { Operator{}(unwrap(lhs), static_cast<LHS_>(unwrap(rhs))); })
+                        if constexpr (requires { Operator{}(Unwrap(lhs), static_cast<LhsType>(Unwrap(rhs))); })
                         {
-                            return Operator{}(unwrap(lhs), static_cast<LHS_>(unwrap(rhs)));
+                            return Operator{}(Unwrap(lhs), static_cast<LhsType>(Unwrap(rhs)));
                         }
                     }
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode, trait, zero_check)                               \
-        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(operator_, opecode);                                 \
-        using opecode = basic_visit<visitor::basic_assign_operator<operators::opecode, trait, zero_check>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE, TRAIT, ZERO_CHECK)                               \
+        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);                                 \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicAssignOperator<operators::OPERATOR_CODE, TRAIT, ZERO_CHECK>>;
 
-        HERMIT_DEFINE_FUNCTOR(+=, plus_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(-=, minus_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(*=, multiplies_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(<<=, shift_left_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(>>=, shift_right_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(&=, and_assign, lazy_is_safe_bitwise_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(^=, xor_assign, lazy_is_safe_bitwise_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(|=, or_assign, lazy_is_safe_bitwise_assignable_to, false);
-        HERMIT_DEFINE_FUNCTOR(/=, divides_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, true);
-        HERMIT_DEFINE_FUNCTOR(%=, modulus_assign, lazy_is_safe_non_bool_arithmetic_assignable_to, true);
+        HERMIT_DEFINE_FUNCTOR(+=, PlusAssign, LazyIsSafeNonBoolArithmeticAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(-=, MinusAssign, LazyIsSafeNonBoolArithmeticAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(*=, MultipliesAssign, LazyIsSafeNonBoolArithmeticAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(<<=, ShiftLeftAssign, LazyIsSafeNonBoolArithmeticAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(>>=, ShiftRightAssign, LazyIsSafeNonBoolArithmeticAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(&=, AndAssign, LazyIsSafeBitwiseAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(^=, XorAssign, LazyIsSafeBitwiseAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(|=, OrAssign, LazyIsSafeBitwiseAssignableTo, false);
+        HERMIT_DEFINE_FUNCTOR(/=, DividesAssign, LazyIsSafeNonBoolArithmeticAssignableTo, true);
+        HERMIT_DEFINE_FUNCTOR(%=, ModulusAssign, LazyIsSafeNonBoolArithmeticAssignableTo, true);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator>
-            struct basic_bitwise_operator
+            struct BasicBitwiseOperator
             {
                 template<typename LHS, typename RHS>
-                    requires (unwrapped_bitwise_operable<LHS>&& unwrapped_bitwise_operable<RHS>)
-                value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                    requires (UnwrappedBitwiseOperable<LHS>&& UnwrappedBitwiseOperable<RHS>)
+                ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    return Operator{}(unwrap(lhs), unwrap(rhs));
+                    return Operator{}(Unwrap(lhs), Unwrap(rhs));
                 }
 
                 template<typename LHS, typename RHS>
-                    requires (!(unwrapped_bitwise_operable<LHS>&& unwrapped_bitwise_operable<RHS>))
-                [[noreturn]] value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                    requires (!(UnwrappedBitwiseOperable<LHS>&& UnwrappedBitwiseOperable<RHS>))
+                [[noreturn]] ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
 
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode)                                \
-        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(operator_, opecode);               \
-        using opecode = basic_visit<visitor::basic_bitwise_operator<operators::opecode>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                                \
+        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);               \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicBitwiseOperator<operators::OPERATOR_CODE>>;
 
-        HERMIT_DEFINE_FUNCTOR(| , or_);
-        HERMIT_DEFINE_FUNCTOR(^, xor_);
-        HERMIT_DEFINE_FUNCTOR(&, and_);
-        HERMIT_DEFINE_FUNCTOR(<< , shift_left);
-        HERMIT_DEFINE_FUNCTOR(>> , shift_right);
+        HERMIT_DEFINE_FUNCTOR(| , Or);
+        HERMIT_DEFINE_FUNCTOR(^, Xor);
+        HERMIT_DEFINE_FUNCTOR(&, And);
+        HERMIT_DEFINE_FUNCTOR(<< , ShiftLeft);
+        HERMIT_DEFINE_FUNCTOR(>> , ShiftRight);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator>
-            struct basic_equality_operator
+            struct BasicEqualityOperator
             {
                 template<typename LHS, typename RHS>
-                    requires (unwrapped_safe_equality_comparable_with<LHS, RHS>)
-                value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                    requires (UnwrappedSafeEqualityComparableWith<LHS, RHS>)
+                ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    return Operator{}(unwrap(lhs), unwrap(rhs));
+                    return Operator{}(Unwrap(lhs), Unwrap(rhs));
                 }
 
                 template<typename LHS, typename RHS>
-                    requires (!(unwrapped_safe_equality_comparable_with<LHS, RHS>))
-                [[noreturn]] value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                    requires (!(UnwrappedSafeEqualityComparableWith<LHS, RHS>))
+                [[noreturn]] ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode)                                 \
-        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(operator_, opecode);                \
-        using opecode = basic_visit<visitor::basic_equality_operator<operators::opecode>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                                 \
+        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);                \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicEqualityOperator<operators::OPERATOR_CODE>>;
 
-        HERMIT_DEFINE_FUNCTOR(== , equal);
-        HERMIT_DEFINE_FUNCTOR(!= , not_equal);
+        HERMIT_DEFINE_FUNCTOR(== , Equal);
+        HERMIT_DEFINE_FUNCTOR(!= , NotEqual);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator>
-            struct basic_relational_operator
+            struct BasicRelationalOperator
             {
                 template<typename LHS, typename RHS>
-                    requires (unwrapped_safe_totally_ordered_with<LHS, RHS>)
-                value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                    requires (UnwrappedSafeTotallyOrderedWith<LHS, RHS>)
+                ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    return Operator{}(unwrap(lhs), unwrap(rhs));
+                    return Operator{}(Unwrap(lhs), Unwrap(rhs));
                 }
 
                 template<typename LHS, typename RHS>
-                    requires (!(unwrapped_safe_totally_ordered_with<LHS, RHS>))
-                value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                    requires (!(UnwrappedSafeTotallyOrderedWith<LHS, RHS>))
+                ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode)                                   \
-        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(operator_, opecode);                  \
-        using opecode = basic_visit<visitor::basic_relational_operator<operators::opecode>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                                   \
+        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);                  \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicRelationalOperator<operators::OPERATOR_CODE>>;
 
-        HERMIT_DEFINE_FUNCTOR(< , less);
-        HERMIT_DEFINE_FUNCTOR(> , greater);
-        HERMIT_DEFINE_FUNCTOR(<= , less_equal);
-        HERMIT_DEFINE_FUNCTOR(>= , greater_equal);
+        HERMIT_DEFINE_FUNCTOR(< , Less);
+        HERMIT_DEFINE_FUNCTOR(> , Greater);
+        HERMIT_DEFINE_FUNCTOR(<= , LessEqual);
+        HERMIT_DEFINE_FUNCTOR(>= , GreaterEqual);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator, bool ZeroCheck>
-            struct basic_arithmetic_operator
+            struct BasicArithmeticOperator
             {
                 template<typename LHS, typename RHS>
                 static constexpr bool operable_v
                 {
-                    requires(const LHS & lhs, const RHS & rhs) { Operator{}(unwrap(lhs), unwrap(rhs)); }
-                        && !std::same_as<hermit::decay_t<LHS>, bool>
-                        && !std::same_as<hermit::decay_t<RHS>, bool>
+                    requires(const LHS & lhs, const RHS & rhs) { Operator{}(Unwrap(lhs), Unwrap(rhs)); }
+                        && !std::same_as<hermit::DecayT<LHS>, bool>
+                        && !std::same_as<hermit::DecayT<RHS>, bool>
                 };
 
                 template<typename LHS, typename RHS>
                     requires (operable_v<LHS, RHS>)
-                value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
                     if constexpr (ZeroCheck)
                     {
-                        using RHS_ = hermit::decay_t<RHS>;
-                        if constexpr (safe_equality_comparable<RHS_>)
+                        using RhsType = hermit::DecayT<RHS>;
+                        if constexpr (SafeEqualityComparable<RhsType>)
                         {
-                            if (unwrap(rhs) == RHS_{})
+                            if (Unwrap(rhs) == RhsType{})
                             {
-                                hermit::throw_exception(macro_exception{});
+                                hermit::ThrowException(MacroException{});
                             }
                         }
                     }
-                    return Operator{}(unwrap(lhs), unwrap(rhs));
+                    return Operator{}(Unwrap(lhs), Unwrap(rhs));
                 }
 
                 template<typename LHS, typename RHS>
                     requires (!operable_v<LHS, RHS>)
-                [[noreturn]] value_reference_type operator ()(const LHS& lhs, const RHS& rhs) const
+                [[noreturn]] ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode, zero_check)                                   \
-        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(operator_, opecode);                              \
-        using opecode = basic_visit<visitor::basic_arithmetic_operator<operators::opecode, zero_check>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE, ZERO_CHECK)                                   \
+        HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);                              \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicArithmeticOperator<operators::OPERATOR_CODE, ZERO_CHECK>>;
 
-        HERMIT_DEFINE_FUNCTOR(+, plus, false);
-        HERMIT_DEFINE_FUNCTOR(-, minus, false);
-        HERMIT_DEFINE_FUNCTOR(*, multiplies, false);
-        HERMIT_DEFINE_FUNCTOR(/ , divides, true);
-        HERMIT_DEFINE_FUNCTOR(%, modulus, true);
+        HERMIT_DEFINE_FUNCTOR(+, Plus, false);
+        HERMIT_DEFINE_FUNCTOR(-, Minus, false);
+        HERMIT_DEFINE_FUNCTOR(*, Multiplies, false);
+        HERMIT_DEFINE_FUNCTOR(/ , Divides, true);
+        HERMIT_DEFINE_FUNCTOR(%, Modulus, true);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator>
-            struct basic_prefix_operator
+            struct BasicPrefixOperator
             {
                 template<typename Operand>
-                    requires requires(Operand& operand) { Operator{}(unwrap(operand)); }
-                value_reference_type operator ()(Operand& operand) const
+                    requires requires(Operand& operand) { Operator{}(Unwrap(operand)); }
+                ValueReference operator ()(Operand& operand) const
                 {
-                    return Operator{}(unwrap(operand));
+                    return Operator{}(Unwrap(operand));
                 }
 
                 template<typename Operand>
-                    requires (!requires(Operand& operand) { Operator{}(unwrap(operand)); })
-                [[noreturn]] value_reference_type operator ()(Operand& operand) const
+                    requires (!requires(Operand& operand) { Operator{}(Unwrap(operand)); })
+                [[noreturn]] ValueReference operator ()(Operand& operand) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode)                               \
-        HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR(operator_, opecode);              \
-        using opecode = basic_visit<visitor::basic_prefix_operator<operators::opecode>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                               \
+        HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);              \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicPrefixOperator<operators::OPERATOR_CODE>>;
 
-        HERMIT_DEFINE_FUNCTOR(++, prefix_increment);
-        HERMIT_DEFINE_FUNCTOR(--, prefix_decrement);
+        HERMIT_DEFINE_FUNCTOR(++, PrefixIncrement);
+        HERMIT_DEFINE_FUNCTOR(--, PrefixDecrement);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator, typename Trait>
-            struct basic_prefix_operator_
+            struct BasicPrefixOperatorWithTrait
             {
                 template<typename Operand>
-                    requires (Trait::template value<hermit::decay_t<Operand>>)
-                value_reference_type operator ()(const Operand& operand) const
+                    requires (Trait::template value<hermit::DecayT<Operand>>)
+                ValueReference operator ()(const Operand& operand) const
                 {
-                    return Operator{}(unwrap(operand));
+                    return Operator{}(Unwrap(operand));
                 }
 
                 template<typename Operand>
-                    requires (!(Trait::template value<hermit::decay_t<Operand>>))
-                [[noreturn]] value_reference_type operator ()(const Operand& operand) const
+                    requires (!(Trait::template value<hermit::DecayT<Operand>>))
+                [[noreturn]] ValueReference operator ()(const Operand& operand) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode, trait)                                \
-        HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR(operator_, opecode);                      \
-        using opecode = basic_visit<visitor::basic_prefix_operator_<operators::opecode, trait>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE, TRAIT)                                \
+        HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);                      \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicPrefixOperatorWithTrait<operators::OPERATOR_CODE, TRAIT>>;
 
-        HERMIT_DEFINE_FUNCTOR(+, prefix_plus, lazy_is_safe_unary_arithmetic);
-        HERMIT_DEFINE_FUNCTOR(-, prefix_minus, lazy_is_safe_unary_arithmetic);
-        HERMIT_DEFINE_FUNCTOR(!, logical_not, lazy_is_safe_logical_not_operable);
-        HERMIT_DEFINE_FUNCTOR(~, bitwise_not, lazy_is_safe_bitwise_not_operable);
+        HERMIT_DEFINE_FUNCTOR(+, PrefixPlus, LazyIsSafeUnaryArithmetic);
+        HERMIT_DEFINE_FUNCTOR(-, PrefixMinus, LazyIsSafeUnaryArithmetic);
+        HERMIT_DEFINE_FUNCTOR(!, LogicalNot, LazyIsSafeLogicalNotOperable);
+        HERMIT_DEFINE_FUNCTOR(~, BitwiseNot, LazyIsSafeBitwiseNotOperable);
 #undef HERMIT_DEFINE_FUNCTOR
 
         namespace visitor
         {
             template<typename Operator>
-            struct basic_suffix_operator
+            struct BasicSuffixOperator
             {
                 template<typename Operand>
-                    requires requires(Operand& operand) { Operator{}(unwrap(operand)); }
-                value_reference_type operator ()(Operand& operand) const
+                    requires requires(Operand& operand) { Operator{}(Unwrap(operand)); }
+                ValueReference operator ()(Operand& operand) const
                 {
-                    return Operator{}(unwrap(operand));
+                    return Operator{}(Unwrap(operand));
                 }
 
                 template<typename Operand>
-                    requires (!requires(Operand& operand) { Operator{}(unwrap(operand)); })
-                [[noreturn]] value_reference_type operator ()(Operand& operand) const
+                    requires (!requires(Operand& operand) { Operator{}(Unwrap(operand)); })
+                [[noreturn]] ValueReference operator ()(Operand& operand) const
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
             };
         }
 
-#define HERMIT_DEFINE_FUNCTOR(operator_, opecode)                               \
-        HERMIT_DEFINE_SUFFIX_OPERATOR_FUNCTOR(operator_, opecode);              \
-        using opecode = basic_visit<visitor::basic_suffix_operator<operators::opecode>>;
+#define HERMIT_DEFINE_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE)                               \
+        HERMIT_DEFINE_SUFFIX_OPERATOR_FUNCTOR(OPERATOR_TOKEN, OPERATOR_CODE);              \
+        using OPERATOR_CODE = BasicVisit<visitor::BasicSuffixOperator<operators::OPERATOR_CODE>>;
 
-        HERMIT_DEFINE_FUNCTOR(++, suffix_increment);
-        HERMIT_DEFINE_FUNCTOR(--, suffix_decrement);
+        HERMIT_DEFINE_FUNCTOR(++, SuffixIncrement);
+        HERMIT_DEFINE_FUNCTOR(--, SuffixDecrement);
 #undef HERMIT_DEFINE_FUNCTOR
 
 #undef HERMIT_DEFINE_TRAIT_V
@@ -553,21 +552,21 @@ namespace hermit { namespace parser {
 #undef HERMIT_DEFINE_SUFFIX_OPERATOR_FUNCTOR
 
         template<typename Result>
-        struct static_cast_
+        struct StaticCast
         {
             template<typename A>
             Result operator ()(const A& a) const
             {
-                return boost::apply_visitor(visitor::static_cast_<Result>{}, a);
+                return boost::apply_visitor(visitor::StaticCast<Result>{}, a);
             }
         };
 
         template<typename ForwardIterator, typename Evaluator, typename BinaryOperator, typename ... Args>
-        decltype(auto) accumulate_expression(ForwardIterator first, ForwardIterator last, Evaluator evaluator, BinaryOperator binary_operator, Args && ... args)
+        decltype(auto) AccumulateExpression(ForwardIterator first, ForwardIterator last, Evaluator evaluator, BinaryOperator binary_operator, Args && ... args)
         {
             if (first == last)
             {
-                hermit::throw_exception(logic_error{});
+                hermit::ThrowException(LogicError{});
             }
             auto accumulated{ evaluator(*first, std::forward<Args>(args) ...) };
             ++first;
@@ -582,153 +581,153 @@ namespace hermit { namespace parser {
             return accumulated;
         }
 
-        struct evaluation_visitor
+        struct EvaluationVisitor
         {
-            evaluation_visitor(const config& cfg, context& ctx)
+            EvaluationVisitor(const Config& cfg, Context& ctx)
                 : cfg{ cfg }
                 , ctx{ ctx }
             {
             }
 
-            evaluation_visitor(const evaluation_visitor&) = default;
-            evaluation_visitor(evaluation_visitor&&) = default;
+            EvaluationVisitor(const EvaluationVisitor&) = default;
+            EvaluationVisitor(EvaluationVisitor&&) = default;
 
-            const config& cfg;
-            context& ctx;
+            const Config& cfg;
+            Context& ctx;
         };
 
-        struct node_visitor
-            : evaluation_visitor
+        struct NodeVisitor
+            : EvaluationVisitor
             , boost::static_visitor<std::string>
         {
-            node_visitor(const config& cfg, context& ctx)
-                : evaluation_visitor{ cfg, ctx }
+            NodeVisitor(const Config& cfg, Context& ctx)
+                : EvaluationVisitor{ cfg, ctx }
                 , boost::static_visitor<std::string>{}
             {
             }
 
             std::string operator()(const std::string& str) const;
-            std::string operator()(const placeholder_type& value) const;
+            std::string operator()(const Placeholder& value) const;
         };
 
-        struct assignment_expression_visitor
-            : boost::static_visitor<value_reference_type>
+        struct AssignmentExpressionVisitor
+            : boost::static_visitor<ValueReference>
         {
-            const config& cfg; context& ctx;
-            assignment_expression_visitor(const config& cfg, context& ctx) : cfg{ cfg }, ctx{ ctx } {}
+            const Config& cfg; Context& ctx;
+            AssignmentExpressionVisitor(const Config& cfg, Context& ctx) : cfg{ cfg }, ctx{ ctx } {}
 
-            value_reference_type operator()(const assignment_expression_node_type& expr) const;
-            value_reference_type operator()(const conditional_expression_type& expr) const;
-            value_reference_type operator()(const assignment_expression_type& expr) const;
+            ValueReference operator()(const AssignmentExpressionNode& expr) const;
+            ValueReference operator()(const ConditionalExpression& expr) const;
+            ValueReference operator()(const AssignmentExpression& expr) const;
         };
 
-        struct conditional_expression_visitor
-            : evaluation_visitor
-            , boost::static_visitor<value_reference_type>
+        struct ConditionalExpressionVisitor
+            : EvaluationVisitor
+            , boost::static_visitor<ValueReference>
         {
-            conditional_expression_visitor(const config& cfg, context& ctx)
-                : evaluation_visitor{ cfg, ctx }
-                , boost::static_visitor<value_reference_type>{}
+            ConditionalExpressionVisitor(const Config& cfg, Context& ctx)
+                : EvaluationVisitor{ cfg, ctx }
+                , boost::static_visitor<ValueReference>{}
             {
             }
 
-            value_reference_type operator()(const conditional_expression_node_type& value) const;
-            value_reference_type operator()(const logical_or_expression_type& value) const;
+            ValueReference operator()(const ConditionalExpressionNode& value) const;
+            ValueReference operator()(const LogicalOrExpression& value) const;
         };
 
-        struct prefix_expression_visitor
-            : evaluation_visitor
-            , boost::static_visitor<value_reference_type>
+        struct PrefixExpressionVisitor
+            : EvaluationVisitor
+            , boost::static_visitor<ValueReference>
         {
-            prefix_expression_visitor(const config& cfg, context& ctx)
-                : evaluation_visitor{ cfg, ctx }
-                , boost::static_visitor<value_reference_type>{}
+            PrefixExpressionVisitor(const Config& cfg, Context& ctx)
+                : EvaluationVisitor{ cfg, ctx }
+                , boost::static_visitor<ValueReference>{}
             {
             }
 
-            value_reference_type operator()(const prefix_expression_node_type& expr) const;
-            value_reference_type operator()(const suffix_expression_type& expr) const;
-            value_reference_type operator()(const prefix_expression_type& expr) const;
+            ValueReference operator()(const PrefixExpressionNode& expr) const;
+            ValueReference operator()(const SuffixExpression& expr) const;
+            ValueReference operator()(const PrefixExpression& expr) const;
         };
 
-        struct parentheses_expression_visitor
-            : evaluation_visitor
-            , boost::static_visitor<value_reference_type>
+        struct ParenthesesExpressionVisitor
+            : EvaluationVisitor
+            , boost::static_visitor<ValueReference>
         {
-            parentheses_expression_visitor(const config& cfg, context& ctx)
-                : evaluation_visitor{ cfg, ctx }
-                , boost::static_visitor<value_reference_type>{}
+            ParenthesesExpressionVisitor(const Config& cfg, Context& ctx)
+                : EvaluationVisitor{ cfg, ctx }
+                , boost::static_visitor<ValueReference>{}
             {
             }
 
-            value_reference_type operator()(const macro_expression_type& expr) const;
-            value_reference_type operator()(const expression_type& expr) const;
+            ValueReference operator()(const MacroExpression& expr) const;
+            ValueReference operator()(const Expression& expr) const;
         };
 
-        struct primary_visitor
-            : evaluation_visitor
-            , boost::static_visitor<value_reference_type>
+        struct PrimaryVisitor
+            : EvaluationVisitor
+            , boost::static_visitor<ValueReference>
         {
-            primary_visitor(const config& cfg, context& ctx)
-                : evaluation_visitor{ cfg, ctx }
-                , boost::static_visitor<value_reference_type>{}
+            PrimaryVisitor(const Config& cfg, Context& ctx)
+                : EvaluationVisitor{ cfg, ctx }
+                , boost::static_visitor<ValueReference>{}
             {
             }
 
-            value_reference_type operator()(const variable_type& variable) const;
-            value_reference_type operator()(const value_type& value) const;
+            ValueReference operator()(const Variable& variable) const;
+            ValueReference operator()(const Value& value) const;
         };
 
-        struct macro_expression_visitor
-            : evaluation_visitor
-            , boost::static_visitor<value_reference_type>
+        struct MacroExpressionVisitor
+            : EvaluationVisitor
+            , boost::static_visitor<ValueReference>
         {
-            macro_expression_visitor(const config& cfg, context& ctx)
-                : evaluation_visitor{ cfg, ctx }
-                , boost::static_visitor<value_reference_type>{}
+            MacroExpressionVisitor(const Config& cfg, Context& ctx)
+                : EvaluationVisitor{ cfg, ctx }
+                , boost::static_visitor<ValueReference>{}
             {
             }
 
-            value_reference_type operator()(const macro_expression_node_type& expr) const;
-            value_reference_type operator()(const primary_type& primary) const;
+            ValueReference operator()(const MacroExpressionNode& expr) const;
+            ValueReference operator()(const Primary& primary) const;
         };
 
-        struct value_as_reference_to_value_reference_visitor
-            : boost::static_visitor<value_reference_type>
+        struct ValueAsReferenceToValueReferenceVisitor
+            : boost::static_visitor<ValueReference>
         {
-            value_as_reference_to_value_reference_visitor() {}
+            ValueAsReferenceToValueReferenceVisitor() {}
 
             template<typename T>
-            value_reference_type operator()(T& value) const
+            ValueReference operator()(T& value) const
             {
                 return std::ref(value);
             }
         };
 
-        struct value_as_value_to_value_reference_visitor
-            : boost::static_visitor<value_reference_type>
+        struct ValueAsValueToValueReferenceVisitor
+            : boost::static_visitor<ValueReference>
         {
-            value_as_value_to_value_reference_visitor() {}
+            ValueAsValueToValueReferenceVisitor() {}
 
             template<typename T>
-            value_reference_type operator()(const T& value) const
+            ValueReference operator()(const T& value) const
             {
                 return value;
             }
         };
 
-        struct value_reference_to_value_visitor
-            : boost::static_visitor<value_type>
+        struct ValueReferenceToValueVisitor
+            : boost::static_visitor<Value>
         {
             template<typename T>
-            value_type operator()(const T& value_reference) const
+            Value operator()(const T& value_reference) const
             {
-                return unwrap(value_reference);
+                return Unwrap(value_reference);
             }
 
-            [[noreturn]] value_type operator()(const undefined_variable_type& undefined_variable) const
+            [[noreturn]] Value operator()(const UndefinedVariable& undefined_variable) const
             {
-                hermit::throw_exception(macro_exception{} << error_info::description{ "Undefined variable" });
+                hermit::ThrowException(MacroException{} << error_info::Description{ "Undefined variable" });
             }
         };
     } // namespace parser

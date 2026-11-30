@@ -7,104 +7,104 @@
 
 namespace hermit
 {
-    tcp::tcp()
+    Tcp::Tcp()
     {
     }
 
-    tcp::~tcp()
+    Tcp::~Tcp()
     {
-        close();
+        Close();
     }
 
-    void tcp::connect(std::string_view host, std::string_view port)
+    void Tcp::Connect(std::string_view host, std::string_view port)
     {
-        boost::asio::ip::tcp::resolver resolver{ ioc };
+        boost::asio::ip::tcp::resolver resolver{ ioc_ };
         const boost::asio::ip::tcp::resolver::results_type endpoints{ resolver.resolve(host, port) };
-        tcp_stream.connect(endpoints, error_code);
-        if (error_code)
+        tcp_stream_.connect(endpoints, error_code_);
+        if (error_code_)
         {
-            hermit::throw_exception
+            hermit::ThrowException
             (
-                connect_exception{}
-                << error_info::beast::error_code{ error_code }
-                << error_info::host{ std::string{ host } }
-                << error_info::port{ std::string{ port } }
+                ConnectException{}
+                << error_info::beast::ErrorCode{ error_code_ }
+                << error_info::Host{ std::string{ host } }
+                << error_info::Port{ std::string{ port } }
             );
         }
-        connected = true;
+        connected_ = true;
         HERMIT_LOG(info) << "Connect " << host << ":" << port;
     }
 
-    void tcp::close() noexcept
+    void Tcp::Close() noexcept
     {
-        if (connected)
+        if (connected_)
         {
-            tcp_stream.socket().shutdown(boost::asio::ip::tcp::socket::shutdown_both, error_code);
-            tcp_stream.socket().close(error_code);
-            connected = false;
+            tcp_stream_.socket().shutdown(boost::asio::ip::tcp::socket::shutdown_both, error_code_);
+            tcp_stream_.socket().close(error_code_);
+            connected_ = false;
         }
     }
 
-    void tcp::ensure_success(const response_type& response)
+    void Tcp::EnsureSuccess(const Response& response)
     {
         if (response.result_int() < 200 || response.result_int() >= 300)
         {
-            hermit::throw_exception
+            hermit::ThrowException
             (
-                http_status_exception{}
-                << error_info::http::response::status{ static_cast<int>(response.result_int()) }
-                << error_info::http::response::reason{ std::to_string(response.result_int()) }
+                HttpStatusException{}
+                << error_info::http::response::Status{ static_cast<int>(response.result_int()) }
+                << error_info::http::response::Reason{ std::to_string(response.result_int()) }
             );
         }
     }
 
-    tcp::response_type tcp::request(const tcp::request_type& request)
+    Tcp::Response Tcp::PerformRequest(const Tcp::Request& request)
     {
-        boost::beast::http::write(tcp_stream, request, error_code);
-        if (error_code)
+        boost::beast::http::write(tcp_stream_, request, error_code_);
+        if (error_code_)
         {
-            hermit::throw_exception
+            hermit::ThrowException
             (
-                http_send_exception{} << error_info::beast::error_code{ error_code }
+                HttpSendException{} << error_info::beast::ErrorCode{ error_code_ }
             );
         }
 
         boost::beast::flat_buffer buffer;
-        boost::beast::http::response_parser<body_type> parser;
-        parser.body_limit(max_response_body_size);
-        boost::beast::http::read(tcp_stream, buffer, parser, error_code);
-        if (error_code)
+        boost::beast::http::response_parser<Body> parser;
+        parser.body_limit(kMaxResponseBodySize);
+        boost::beast::http::read(tcp_stream_, buffer, parser, error_code_);
+        if (error_code_)
         {
             // Boost.Beast's payload_too_large error uses an error_category type
             // which is not derived from std::exception on some toolchains.
             // Keep transport errors in the project's exception hierarchy.
-            hermit::throw_exception
+            hermit::ThrowException
             (
-                http_receive_exception{} << error_info::beast::error_code{ error_code }
+                HttpReceiveException{} << error_info::beast::ErrorCode{ error_code_ }
             );
         }
-        const response_type response{ parser.release() };
+        const Response response{ parser.release() };
 
-        ensure_success(response);
+        EnsureSuccess(response);
 
         return response;
     }
 
-    tcp::stream_response_type tcp::stream_request(const tcp::request_type& request, const stream_handler& handler)
+    Tcp::StreamResponse Tcp::StreamRequest(const Tcp::Request& request, const StreamHandler& handler)
     {
         if (!handler) throw std::invalid_argument{ "HTTP stream handler is required" };
-        boost::beast::http::write(tcp_stream, request, error_code);
-        if (error_code)
+        boost::beast::http::write(tcp_stream_, request, error_code_);
+        if (error_code_)
         {
-            hermit::throw_exception(http_send_exception{} << error_info::beast::error_code{ error_code });
+            hermit::ThrowException(HttpSendException{} << error_info::beast::ErrorCode{ error_code_ });
         }
         boost::beast::flat_buffer buffer;
         boost::beast::http::response_parser<boost::beast::http::buffer_body> parser;
-        parser.body_limit(max_response_body_size);
-        boost::beast::http::read_header(tcp_stream, buffer, parser, error_code);
-        if (error_code)
+        parser.body_limit(kMaxResponseBodySize);
+        boost::beast::http::read_header(tcp_stream_, buffer, parser, error_code_);
+        if (error_code_)
         {
-            hermit::throw_exception(http_receive_exception{} << error_info::beast::error_code{ error_code });
+            hermit::ThrowException(HttpReceiveException{} << error_info::beast::ErrorCode{ error_code_ });
         }
         const auto status{ parser.get().result() };
         const unsigned version{ parser.get().version() };
@@ -114,28 +114,28 @@ namespace hermit
         {
             parser.get().body().data = chunk.data();
             parser.get().body().size = chunk.size();
-            boost::beast::http::read_some(tcp_stream, buffer, parser, error_code);
+            boost::beast::http::read_some(tcp_stream_, buffer, parser, error_code_);
             const std::size_t bytes_read{ chunk.size() - parser.get().body().size };
             if (bytes_read > 0 && !handler(std::string_view{ chunk.data(), bytes_read }))
             {
-                close();
+                Close();
                 break;
             }
-            if (error_code == boost::beast::http::error::need_buffer)
+            if (error_code_ == boost::beast::http::error::need_buffer)
             {
-                error_code = {};
+                error_code_ = {};
             }
-            else if (error_code)
+            else if (error_code_)
             {
-                hermit::throw_exception(http_receive_exception{} << error_info::beast::error_code{ error_code });
+                hermit::ThrowException(HttpReceiveException{} << error_info::beast::ErrorCode{ error_code_ });
             }
         }
-        stream_response_type response{ status, version };
+        StreamResponse response{ status, version };
         if (!content_type.empty()) response.set(boost::beast::http::field::content_type, content_type);
         return response;
     }
 
-    tcp::request_type tcp::make_request
+    Tcp::Request Tcp::MakeRequest
     (
         boost::beast::http::verb method,
         std::string_view host,
@@ -144,7 +144,7 @@ namespace hermit
         std::optional<std::string_view> body
     )
     {
-        request_type request{ method, target, 11 };
+        Request request{ method, target, 11 };
         request.set(boost::beast::http::field::host, host);
         request.set(boost::beast::http::field::user_agent, BOOST_BEAST_VERSION_STRING);
         if (content_type)
@@ -158,23 +158,23 @@ namespace hermit
         return request;
     }
 
-    tcp::request_type tcp::make_post_json_request
+    Tcp::Request Tcp::MakePostJsonRequest
     (
         std::string_view host,
         std::string_view target,
         std::string_view body
     )
     {
-        return make_request(boost::beast::http::verb::post, host, target, "application/json; charset=UTF-8", body);
+        return MakeRequest(boost::beast::http::verb::post, host, target, "application/json; charset=UTF-8", body);
     }
 
-    tcp::request_type tcp::make_get_json_request
+    Tcp::Request Tcp::MakeGetJsonRequest
     (
         std::string_view host,
         std::string_view target
     )
     {
-        return make_request(boost::beast::http::verb::get, host, target, "application/json; charset=UTF-8", std::nullopt);
+        return MakeRequest(boost::beast::http::verb::get, host, target, "application/json; charset=UTF-8", std::nullopt);
     }
 
 } // namespace Hermit

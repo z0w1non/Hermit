@@ -7,7 +7,7 @@
 
 namespace hermit::parser {
 
-std::string evaluate_ast(const abstract_syntax_tree_type& abstract_syntax_tree, const config& cfg, context& ctx);
+std::string EvaluateAst(const AbstractSyntaxTree& abstract_syntax_tree, const Config& cfg, Context& ctx);
 
 }
 

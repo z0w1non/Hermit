@@ -6,11 +6,11 @@
 
 namespace hermit
 {
-    struct config;
-    struct context;
+    struct Config;
+    struct Context;
 
     // Lightweight, dependency-free entry point for macro expansion.
-    std::string expand_macro(std::string_view input, const config& cfg, const context& ctx);
+    std::string ExpandMacro(std::string_view input, const Config& cfg, const Context& ctx);
 }
 
 #endif

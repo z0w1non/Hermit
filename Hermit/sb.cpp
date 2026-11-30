@@ -13,51 +13,51 @@ namespace hermit
     {
         namespace
         {
-            std::string make_query_url(std::string_view target, std::string_view key, std::string_view value)
+            std::string MakeQueryUrl(std::string_view target, std::string_view key, std::string_view value)
             {
                 boost::urls::url request_url{ target };
                 request_url.params().set(key, value);
                 return std::string{ request_url.encoded_target() };
             }
 
-            public_api::http_response_data execute_json_request(const config& cfg, std::string_view target,
-                public_api::http_method method, std::string body, const public_api::http_executor& executor)
+            public_api::HttpResponseData execute_json_request(const Config& cfg, std::string_view target,
+                public_api::HttpMethod method, std::string body, const public_api::HttpExecutor& executor)
             {
-                public_api::http_transport_options options;
+                public_api::HttpTransportOptions options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
                 options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-                public_api::http_request_data request{ public_api::make_http_request_data(
+                public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                     cfg.sb.host, cfg.sb.port, target, std::move(body), std::move(options)) };
                 request.method = method;
-                if (method == public_api::http_method::post)
+                if (method == public_api::HttpMethod::kPost)
                 {
                     request.content_type = "application/json";
                 }
-                const public_api::http_response_data response{ executor(request) };
-                public_api::ensure_success(response);
+                const public_api::HttpResponseData response{ executor(request) };
+                public_api::EnsureSuccess(response);
                 return response;
             }
 
-            public_api::http_executor make_default_executor(const config& cfg, tcp& transport)
+            public_api::HttpExecutor make_default_executor(const Config& cfg, Tcp& transport)
             {
-                return public_api::make_http_executor([&transport, &cfg](std::string_view host, std::string_view port,
-                    const tcp::request_type& request)
+                return public_api::MakeHttpExecutor([&transport, &cfg](std::string_view host, std::string_view port,
+                    const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 });
             }
         }
 
-        std::string make_text_request_url(std::string_view target, std::string_view text)
+        std::string MakeTextRequestUrl(std::string_view target, std::string_view text)
         {
-            return make_query_url(target, "text", text);
+            return MakeQueryUrl(target, "text", text);
         }
 
-        std::string make_request_url(std::string_view target, const sb_parameters& params, std::string_view text)
+        std::string MakeRequestUrl(std::string_view target, const SbParameters& params, std::string_view text)
         {
             boost::urls::url request_url{ target };
-            url_params_setter{ request_url }
+            UrlParamsSetter{ request_url }
                 ("text", text)
                 ("sdp_ratio", params.sdp_ratio)
                 ("noise", params.noise)
@@ -85,123 +85,123 @@ namespace hermit
             return std::string{ request_url.encoded_target() };
         }
 
-        std::string send_request(const config& cfg, std::string_view text)
+        std::string SendRequest(const Config& cfg, std::string_view text)
         {
-            tcp transport;
-            return send_request(cfg, text,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            return SendRequest(cfg, text,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 });
         }
 
-        std::string send_request(const config& cfg, std::string_view text, const tcp::request_executor& executor)
+        std::string SendRequest(const Config& cfg, std::string_view text, const Tcp::RequestExecutor& executor)
         {
             const std::string_view host{ cfg.sb.host };
             const std::string_view port{ cfg.sb.port };
 
-            const std::string target{ make_request_url(cfg.sb.target, cfg.sb, text) };
+            const std::string target{ MakeRequestUrl(cfg.sb.target, cfg.sb, text) };
 
             HERMIT_LOG(info) << "Send target\n```\n" << target.c_str() << "\n```";
-            tcp::request_type request{ tcp::make_get_json_request(host, target) };
+            Tcp::Request request{ Tcp::MakeGetJsonRequest(host, target) };
             request.prepare_payload();
-            const tcp::response_type response{ executor(host, port, request) };
-            tcp::ensure_success(response);
+            const Tcp::Response response{ executor(host, port, request) };
+            Tcp::EnsureSuccess(response);
             return response.body();
         }
 
-        std::string send_request(const config& cfg, std::string_view text, const public_api::http_executor& executor)
+        std::string SendRequest(const Config& cfg, std::string_view text, const public_api::HttpExecutor& executor)
         {
-            public_api::http_transport_options options;
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const std::string target{ make_request_url(cfg.sb.target, cfg.sb, text) };
-            const auto request{ public_api::make_http_request_data(cfg.sb.host, cfg.sb.port, target, {}, std::move(options)) };
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            const std::string target{ MakeRequestUrl(cfg.sb.target, cfg.sb, text) };
+            const auto request{ public_api::MakeHttpRequestData(cfg.sb.host, cfg.sb.port, target, {}, std::move(options)) };
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response.body;
         }
 
-        std::string send_post_request(const config& cfg, std::string_view text, const public_api::http_executor& executor)
+        std::string SendPostRequest(const Config& cfg, std::string_view text, const public_api::HttpExecutor& executor)
         {
-            public_api::http_transport_options options;
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const std::string target{ make_request_url(cfg.sb.target, cfg.sb, text) };
-            public_api::http_request_data request{ public_api::make_http_request_data(
+            const std::string target{ MakeRequestUrl(cfg.sb.target, cfg.sb, text) };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.sb.host, cfg.sb.port, target, {}, std::move(options)) };
-            request.method = public_api::http_method::post;
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            request.method = public_api::HttpMethod::kPost;
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response.body;
         }
 
-        std::string send_post_request(const config& cfg, std::string_view text)
+        std::string SendPostRequest(const Config& cfg, std::string_view text)
         {
-            tcp transport;
-            return send_post_request(cfg, text, make_default_executor(cfg, transport));
+            Tcp transport;
+            return SendPostRequest(cfg, text, make_default_executor(cfg, transport));
         }
 
-        nlohmann::json get_models_info(const config& cfg)
+        nlohmann::json GetModelsInfo(const Config& cfg)
         {
-            tcp transport;
-            return get_models_info(cfg, make_default_executor(cfg, transport));
+            Tcp transport;
+            return GetModelsInfo(cfg, make_default_executor(cfg, transport));
         }
 
-        nlohmann::json get_models_info(const config& cfg, const public_api::http_executor& executor)
+        nlohmann::json GetModelsInfo(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const auto response{ execute_json_request(cfg, "/models/info", public_api::http_method::get, {}, executor) };
+            const auto response{ execute_json_request(cfg, "/models/info", public_api::HttpMethod::kGet, {}, executor) };
             return nlohmann::json::parse(response.body);
         }
 
-        nlohmann::json refresh_models(const config& cfg)
+        nlohmann::json RefreshModels(const Config& cfg)
         {
-            tcp transport;
-            return refresh_models(cfg, make_default_executor(cfg, transport));
+            Tcp transport;
+            return RefreshModels(cfg, make_default_executor(cfg, transport));
         }
 
-        nlohmann::json refresh_models(const config& cfg, const public_api::http_executor& executor)
+        nlohmann::json RefreshModels(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const auto response{ execute_json_request(cfg, "/models/refresh", public_api::http_method::post, "{}", executor) };
+            const auto response{ execute_json_request(cfg, "/models/refresh", public_api::HttpMethod::kPost, "{}", executor) };
             return nlohmann::json::parse(response.body);
         }
 
-        nlohmann::json get_status(const config& cfg)
+        nlohmann::json GetStatus(const Config& cfg)
         {
-            tcp transport;
-            return get_status(cfg, make_default_executor(cfg, transport));
+            Tcp transport;
+            return GetStatus(cfg, make_default_executor(cfg, transport));
         }
 
-        nlohmann::json get_status(const config& cfg, const public_api::http_executor& executor)
+        nlohmann::json GetStatus(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const auto response{ execute_json_request(cfg, "/status", public_api::http_method::get, {}, executor) };
+            const auto response{ execute_json_request(cfg, "/status", public_api::HttpMethod::kGet, {}, executor) };
             return nlohmann::json::parse(response.body);
         }
 
-        nlohmann::json get_phonemes(const config& cfg, std::string_view text)
+        nlohmann::json GetPhonemes(const Config& cfg, std::string_view text)
         {
-            tcp transport;
-            return get_phonemes(cfg, text, make_default_executor(cfg, transport));
+            Tcp transport;
+            return GetPhonemes(cfg, text, make_default_executor(cfg, transport));
         }
 
-        nlohmann::json get_phonemes(const config& cfg, std::string_view text, const public_api::http_executor& executor)
+        nlohmann::json GetPhonemes(const Config& cfg, std::string_view text, const public_api::HttpExecutor& executor)
         {
-            const std::string target{ make_text_request_url("/g2p", text) };
-            const auto response{ execute_json_request(cfg, target, public_api::http_method::post, {}, executor) };
+            const std::string target{ MakeTextRequestUrl("/g2p", text) };
+            const auto response{ execute_json_request(cfg, target, public_api::HttpMethod::kPost, {}, executor) };
             return nlohmann::json::parse(response.body);
         }
 
-        std::string get_audio(const config& cfg, std::string_view path)
+        std::string GetAudio(const Config& cfg, std::string_view path)
         {
-            tcp transport;
-            return get_audio(cfg, path, make_default_executor(cfg, transport));
+            Tcp transport;
+            return GetAudio(cfg, path, make_default_executor(cfg, transport));
         }
 
-        std::string get_audio(const config& cfg, std::string_view path, const public_api::http_executor& executor)
+        std::string GetAudio(const Config& cfg, std::string_view path, const public_api::HttpExecutor& executor)
         {
-            const std::string target{ make_query_url("/tools/get_audio", "path", path) };
-            const auto response{ execute_json_request(cfg, target, public_api::http_method::get, {}, executor) };
+            const std::string target{ MakeQueryUrl("/tools/GetAudio", "path", path) };
+            const auto response{ execute_json_request(cfg, target, public_api::HttpMethod::kGet, {}, executor) };
             return response.body;
         }
     } // namespace sb

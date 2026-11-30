@@ -6,29 +6,29 @@
 namespace hermit::parser
 {
     template<typename Iterator>
-    struct assignment_document_rules
+    struct AssignmentDocumentRules
     {
         template<typename ... Args>
-        using skipped_rule = boost::spirit::qi::rule<Iterator, boost::spirit::qi::space_type, Args ...>;
-        boost::spirit::qi::rule<Iterator, abstract_syntax_tree_type()> abstract_syntax_tree;
-        boost::spirit::qi::rule<Iterator, node_type()> node;
+        using SkippedRule = boost::spirit::qi::rule<Iterator, boost::spirit::qi::space_type, Args ...>;
+        boost::spirit::qi::rule<Iterator, AbstractSyntaxTree()> abstract_syntax_tree;
+        boost::spirit::qi::rule<Iterator, Node()> node;
         boost::spirit::qi::rule<Iterator, std::string()> plain_text;
-        boost::spirit::qi::rule<Iterator, placeholder_type()> placeholder;
-        boost::spirit::qi::rule<Iterator, placeholder_result_type()> statement_placeholder;
-        boost::spirit::qi::rule<Iterator, placeholder_result_type()> expression_placeholder;
-        skipped_rule<statement_type()> statement;
-        skipped_rule<std::vector<statement_type>()> statements;
-        skipped_rule<expression_statement_type()> expression_statement;
-        skipped_rule<assignment_statement_type()> assignment_statement;
-        skipped_rule<simple_assignment_statement_type()> simple_assignment_statement;
-        skipped_rule<compound_statement_type()> compound_statement;
-        skipped_rule<if_statement_type()> if_statement;
-        skipped_rule<while_statement_type()> while_statement;
-        skipped_rule<expression_type()> expression;
-        skipped_rule<assignment_expression_type()> assignment_expression;
-        skipped_rule<assignment_expression_node_type()> assignment_expression_node;
-        skipped_rule<conditional_expression_type()> conditional_expression;
-        skipped_rule<conditional_expression_node_type()> conditional_expression_node;
+        boost::spirit::qi::rule<Iterator, Placeholder()> placeholder;
+        boost::spirit::qi::rule<Iterator, PlaceholderResult()> statement_placeholder;
+        boost::spirit::qi::rule<Iterator, PlaceholderResult()> expression_placeholder;
+        SkippedRule<Statement()> statement;
+        SkippedRule<std::vector<Statement>()> statements;
+        SkippedRule<ExpressionStatement()> expression_statement;
+        SkippedRule<AssignmentStatement()> assignment_statement;
+        SkippedRule<SimpleAssignmentStatement()> simple_assignment_statement;
+        SkippedRule<CompoundStatement()> compound_statement;
+        SkippedRule<IfStatement()> if_statement;
+        SkippedRule<WhileStatement()> while_statement;
+        SkippedRule<Expression()> expression;
+        SkippedRule<AssignmentExpression()> assignment_expression;
+        SkippedRule<AssignmentExpressionNode()> assignment_expression_node;
+        SkippedRule<ConditionalExpression()> conditional_expression;
+        SkippedRule<ConditionalExpressionNode()> conditional_expression_node;
     };
 }
 

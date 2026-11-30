@@ -7,17 +7,17 @@
 
 namespace hermit
 {
-    template struct lru_cache<1000>;
+    template struct LruCache<1000>;
 
-    exception::exception()
+    Exception::Exception()
     {
-        *this << error_info::stacktrace{ boost::stacktrace::stacktrace() };
+        *this << error_info::Stacktrace{ boost::stacktrace::stacktrace() };
     }
 
     CommandMode StringToCommandMode(std::string_view name)
     {
-        using map_type = string_view_unordered_map<CommandMode>;
-        static const map_type macros
+        using Map = StringViewUnorderedMap<CommandMode>;
+        static const Map macros
         {
             { "tg", CommandMode::kTg },
             { "kc", CommandMode::kKc },
@@ -33,55 +33,55 @@ namespace hermit
             { "terminate-process", CommandMode::kTerminateProcess }
         };
 
-        if (const map_type::const_iterator iter{ macros.find(name) }; iter != macros.end())
+        if (const Map::const_iterator iter{ macros.find(name) }; iter != macros.end())
         {
             return iter->second;
         }
-        hermit::throw_exception(command_line_exception{} << error_info::description{ "Unknown mode string " + std::string{ name } });
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown mode string " + std::string{ name } });
     }
 
-    std::string value_to_string(const value_type& value)
+    std::string ValueToString(const Value& value)
     {
-        return boost::apply_visitor(value_reference_to_string_visitor{}, value);
+        return boost::apply_visitor(ValueReferenceToStringVisitor{}, value);
     }
 
-    std::string value_reference_to_string(const value_reference_type& value_reference)
+    std::string ValueReferenceToString(const ValueReference& value_reference)
     {
-        return boost::apply_visitor(value_reference_to_string_visitor{}, value_reference);
+        return boost::apply_visitor(ValueReferenceToStringVisitor{}, value_reference);
     }
 
-    context::context()
+    Context::Context()
     {
     }
 
-    context::context(const context& ctx)
+    Context::Context(const Context& ctx)
         : base{ &ctx }
     {
     }
 
-    context context::make_pushed() const
+    Context Context::MakePushed() const
     {
-        return context{ *this };
+        return Context{ *this };
     }
 
-    void context::set(std::string_view key, const value_type& value)
+    void Context::set(std::string_view key, const Value& value)
     {
         variable_map[std::string{ key }] = value;
     }
 
-    void context::erase(std::string_view key)
+    void Context::erase(std::string_view key)
     {
         variable_map.erase(std::string{ key });
     }
 
-    const value_type* context::get(std::string_view key) const
+    const Value* Context::get(std::string_view key) const
     {
         const std::string key_string{ key };
-        const context* current{ this };
+        const Context* current{ this };
 
         while (current != nullptr)
         {
-            const context::variable_map_type::const_iterator map_iterator{ current->variable_map.find(key_string) };
+            const Context::VariableMap::const_iterator map_iterator{ current->variable_map.find(key_string) };
             if (map_iterator != current->variable_map.end())
             {
                 return &map_iterator->second;
@@ -91,65 +91,59 @@ namespace hermit
         return nullptr;
     }
 
-    value_type* context::get(std::string_view key)
+    Value* Context::get(std::string_view key)
     {
-        return const_cast<value_type*>(static_cast<const context&>(*this).get(key));
+        return const_cast<Value*>(static_cast<const Context&>(*this).get(key));
     }
 
-    sd_mode string_to_sd_mode(std::string_view name)
+    SdMode StringToSdMode(std::string_view name)
     {
-        sd_mode result{};
-        if (boost::describe::enum_from_string(name, result))
-        {
-            return result;
-        }
-        hermit::throw_exception(command_line_exception{} << error_info::description{ "Unknown sd-mode string " + std::string{ name } });
+        if (name == "txt2img") return SdMode::kTxt2img;
+        if (name == "img2img") return SdMode::kImg2img;
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown sd-mode string " + std::string{ name } });
     }
 
-    std::string sd_mode_to_target(sd_mode mode, const config& cfg)
+    std::string SdModeToTarget(SdMode mode, const Config& cfg)
     {
-        if (mode == sd_mode::txt2img)
+        if (mode == SdMode::kTxt2img)
         {
             return cfg.sd.txt2img.target;
         }
-        else if (mode == sd_mode::img2img)
+        else if (mode == SdMode::kImg2img)
         {
             return cfg.sd.img2img.target;
         }
-        hermit::throw_exception(logic_error{} << error_info::description{ "Unknown sd-mode" });
+        hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown sd-mode" });
     }
 
-    llm_mode string_to_llm_mode(std::string_view name)
+    LlmMode StringToLlmMode(std::string_view name)
     {
         std::string normalized{ name };
         std::replace(normalized.begin(), normalized.end(), '-', '_');
-        llm_mode result{};
-        if (boost::describe::enum_from_string(normalized, result))
-        {
-            return result;
-        }
-        hermit::throw_exception(command_line_exception{} << error_info::description{ "Unknown llm-mode string " + std::string{ name } });
+        if (normalized == "completions") return LlmMode::kCompletions;
+        if (normalized == "chat_completions") return LlmMode::kChatCompletions;
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown llm-mode string " + std::string{ name } });
     }
 
-    std::string llm_mode_to_target(llm_mode mode, const config& cfg)
+    std::string LlmModeToTarget(LlmMode mode, const Config& cfg)
     {
-        if (mode == llm_mode::completions)
+        if (mode == LlmMode::kCompletions)
         {
             return cfg.llm.completions_target;
         }
-        else if (mode == llm_mode::chat_completions)
+        else if (mode == LlmMode::kChatCompletions)
         {
             return cfg.llm.chat_completions_target;
         }
-        hermit::throw_exception(logic_error{} << error_info::description{ "Unknown sd-mode" });
+        hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown sd-mode" });
     }
 
-    config::cache_type::callback_type config::make_lru_cache_callback()
+    Config::Cache::Callback Config::MakeLruCacheCallback()
     {
-        return [this](std::string_view str) { return send_token_count_request(*this, str); };
+        return [this](std::string_view str) { return SendTokenCountRequest(*this, str); };
     }
 
-    std::string expand_macro(std::string_view input, const config& cfg, const context& ctx);
+    std::string ExpandMacro(std::string_view input, const Config& cfg, const Context& ctx);
 
 } // namespace Hermit
 

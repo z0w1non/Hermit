@@ -16,6 +16,7 @@
 #include "lru.hpp"
 #include "png.hpp"
 #include "public_http_adapter.hpp"
+#include "public_websocket_adapter.hpp"
 #include "runtime.hpp"
 
 namespace hermit
@@ -26,137 +27,137 @@ namespace hermit
             || mode == CommandMode::kLlamaCpp || mode == CommandMode::kVllm || mode == CommandMode::kOllama;
     }
 
-    static void generate_and_output_impl(const config& cfg, const filesystem::file_writer* writer,
-        const tcp::request_executor* tcp_executor, const public_api::http_executor* http_executor,
-        const filesystem::file_reader* reader)
+    static void generate_and_output_impl(const Config& cfg, const filesystem::FileWriter* writer,
+        const Tcp::RequestExecutor* tcp_executor, const public_api::HttpExecutor* HttpExecutor,
+        const filesystem::FileReader* reader)
     {
         if (is_llm_backend(cfg.command_mode))
         {
-            const std::string prompt{ filesystem::prompt_from_string_or_file_path(cfg.llm.prompt, cfg.llm.prompt_file, cfg) };
-            if (cfg.llm.mode == llm_mode::completions && writer)
+            const std::string prompt{ filesystem::PromptFromStringOrFilePath(cfg.llm.prompt, cfg.llm.prompt_file, cfg) };
+            if (cfg.llm.mode == LlmMode::kCompletions && writer)
             {
-                if (http_executor)
+                if (HttpExecutor)
                 {
-                    llm::completions_and_write_file(cfg, prompt, cfg.ctx, *writer, *http_executor);
+                    llm::CompletionsAndWriteFile(cfg, prompt, cfg.ctx, *writer, *HttpExecutor);
                 }
                 else if (tcp_executor)
                 {
-                    llm::completions_and_write_file(cfg, prompt, cfg.ctx, *writer, *tcp_executor);
+                    llm::CompletionsAndWriteFile(cfg, prompt, cfg.ctx, *writer, *tcp_executor);
                 }
                 else
                 {
-                    llm::completions_and_write_file(cfg, prompt, cfg.ctx, *writer);
+                    llm::CompletionsAndWriteFile(cfg, prompt, cfg.ctx, *writer);
                 }
             }
-            else if (cfg.llm.mode == llm_mode::completions)
+            else if (cfg.llm.mode == LlmMode::kCompletions)
             {
-                llm::completions_and_write_file(cfg, prompt, cfg.ctx);
+                llm::CompletionsAndWriteFile(cfg, prompt, cfg.ctx);
             }
-            else if (cfg.llm.mode == llm_mode::chat_completions && writer)
+            else if (cfg.llm.mode == LlmMode::kChatCompletions && writer)
             {
-                if (http_executor)
+                if (HttpExecutor)
                 {
-                    llm::chat_completions_and_write_file(cfg, prompt, cfg.ctx, *writer, *http_executor, *reader);
+                    llm::ChatCompletionsAndWriteFile(cfg, prompt, cfg.ctx, *writer, *HttpExecutor, *reader);
                 }
                 else if (tcp_executor)
                 {
-                    llm::chat_completions_and_write_file(cfg, prompt, cfg.ctx, *writer, *tcp_executor, *reader);
+                    llm::ChatCompletionsAndWriteFile(cfg, prompt, cfg.ctx, *writer, *tcp_executor, *reader);
                 }
                 else
                 {
-                    llm::chat_completions_and_write_file(cfg, prompt, cfg.ctx, *writer);
+                    llm::ChatCompletionsAndWriteFile(cfg, prompt, cfg.ctx, *writer);
                 }
             }
-            else if (cfg.llm.mode == llm_mode::chat_completions)
+            else if (cfg.llm.mode == LlmMode::kChatCompletions)
             {
-                llm::chat_completions_and_write_file(cfg, prompt, cfg.ctx);
+                llm::ChatCompletionsAndWriteFile(cfg, prompt, cfg.ctx);
             }
         }
         else if (cfg.command_mode == CommandMode::kSd)
         {
-            const std::string prompt_string{ expand_macro(filesystem::prompt_from_string_or_file_path(cfg.sd.common.prompt, cfg.sd.prompt_file, cfg), cfg, cfg.ctx) };
-            const std::string negative_prompt_string{ expand_macro(filesystem::prompt_from_string_or_file_path(cfg.sd.common.negative_prompt, cfg.sd.negative_prompt_file, cfg), cfg, cfg.ctx) };
-            const std::string image{ http_executor
-                ? sd::send_request(cfg, prompt_string, negative_prompt_string, *http_executor, *reader)
-                : tcp_executor ? sd::send_request(cfg, prompt_string, negative_prompt_string, *tcp_executor, *reader)
-                : sd::send_request(cfg, prompt_string, negative_prompt_string) };
+            const std::string prompt_string{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.sd.common.prompt, cfg.sd.prompt_file, cfg), cfg, cfg.ctx) };
+            const std::string negative_prompt_string{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.sd.common.negative_prompt, cfg.sd.negative_prompt_file, cfg), cfg, cfg.ctx) };
+            const std::string image{ HttpExecutor
+                ? sd::SendRequest(cfg, prompt_string, negative_prompt_string, *HttpExecutor, *reader)
+                : tcp_executor ? sd::SendRequest(cfg, prompt_string, negative_prompt_string, *tcp_executor, *reader)
+                : sd::SendRequest(cfg, prompt_string, negative_prompt_string) };
             if (writer)
             {
-                filesystem::write_file(cfg, image, cfg.sd.output_file, std::ios::binary, *writer);
+                filesystem::WriteFile(cfg, image, cfg.sd.output_file, std::ios::binary, *writer);
             }
             else
             {
-                filesystem::write_file(cfg, image, cfg.sd.output_file, std::ios::binary);
+                filesystem::WriteFile(cfg, image, cfg.sd.output_file, std::ios::binary);
             }
         }
         else if (cfg.command_mode == CommandMode::kSb)
         {
-            const std::string text{ expand_macro(filesystem::prompt_from_string_or_file_path(cfg.sb.text, cfg.sb.text_file, cfg), cfg, cfg.ctx) };
-            const std::string voice{ http_executor
-                ? sb::send_request(cfg, text, *http_executor)
-                : tcp_executor ? sb::send_request(cfg, text, *tcp_executor)
-                : sb::send_request(cfg, text) };
+            const std::string text{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.sb.text, cfg.sb.text_file, cfg), cfg, cfg.ctx) };
+            const std::string voice{ HttpExecutor
+                ? sb::SendRequest(cfg, text, *HttpExecutor)
+                : tcp_executor ? sb::SendRequest(cfg, text, *tcp_executor)
+                : sb::SendRequest(cfg, text) };
             if (writer)
             {
-                filesystem::write_file(cfg, voice, cfg.sb.output_file, std::ios::binary, *writer);
+                filesystem::WriteFile(cfg, voice, cfg.sb.output_file, std::ios::binary, *writer);
             }
             else
             {
-                filesystem::write_file(cfg, voice, cfg.sb.output_file, std::ios::binary);
+                filesystem::WriteFile(cfg, voice, cfg.sb.output_file, std::ios::binary);
             }
         }
         else if (cfg.command_mode == CommandMode::kCu)
         {
-            const std::string prompt{ expand_macro(filesystem::prompt_from_string_or_file_path(cfg.cu.prompt, cfg.cu.prompt_file, cfg), cfg, cfg.ctx) };
+            const std::string prompt{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.cu.prompt, cfg.cu.prompt_file, cfg), cfg, cfg.ctx) };
             if (writer)
             {
-                const public_api::binary_storage storage{ [&cfg, writer](std::string_view path, std::string_view data)
+                const public_api::BinaryStorage storage{ [&cfg, writer](std::string_view path, std::string_view data)
                 {
-                    filesystem::write_file(cfg, data, path, std::ios::binary, *writer);
+                    filesystem::WriteFile(cfg, data, path, std::ios::binary, *writer);
                 } };
-                if (http_executor)
+                if (HttpExecutor)
                 {
-                    cu::send_request(cfg, prompt, *http_executor, storage);
+                    cu::SendRequest(cfg, prompt, *HttpExecutor, storage);
                 }
                 else if (tcp_executor)
                 {
-                    cu::send_request(cfg, prompt, *tcp_executor, storage);
+                    cu::SendRequest(cfg, prompt, *tcp_executor, storage);
                 }
                 else
                 {
-                    cu::send_request(cfg, prompt, storage);
+                    cu::SendRequest(cfg, prompt, storage);
                 }
             }
             else
             {
-                cu::send_request(cfg, prompt);
+                cu::SendRequest(cfg, prompt);
             }
         }
     }
 
-    void generate_and_output(const config& cfg)
+    void GenerateAndOutput(const Config& cfg)
     {
         generate_and_output_impl(cfg, nullptr, nullptr, nullptr, nullptr);
     }
 
-    void generate_and_output(const config& cfg, const filesystem::file_writer& writer)
+    void GenerateAndOutput(const Config& cfg, const filesystem::FileWriter& writer)
     {
         generate_and_output_impl(cfg, &writer, nullptr, nullptr, nullptr);
     }
 
-    void generate_and_output(const config& cfg, const filesystem::file_writer& writer,
-        const public_api::http_executor& executor, const filesystem::file_reader& reader)
+    void GenerateAndOutput(const Config& cfg, const filesystem::FileWriter& writer,
+        const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
     {
         generate_and_output_impl(cfg, &writer, nullptr, &executor, &reader);
     }
 
-    void generate_and_output(const config& cfg, const filesystem::file_writer& writer,
-        const tcp::request_executor& executor, const filesystem::file_reader& reader)
+    void GenerateAndOutput(const Config& cfg, const filesystem::FileWriter& writer,
+        const Tcp::RequestExecutor& executor, const filesystem::FileReader& reader)
     {
         generate_and_output_impl(cfg, &writer, &executor, nullptr, &reader);
     }
 
-    void set_seed(config& cfg)
+    void SetSeed(Config& cfg)
     {
         if (cfg.seed == -1)
         {
@@ -175,34 +176,34 @@ namespace hermit
         }
     }
 
-    void create_process(const config& cfg)
+    void LaunchProcess(const Config& cfg)
     {
-        create_process(cfg, [](std::string_view executable_file, const std::vector<std::string>& arguments)
+        LaunchProcess(cfg, [](std::string_view executable_file, const std::vector<std::string>& arguments)
         {
-            create_process_async(executable_file, arguments);
+            CreateProcessAsync(executable_file, arguments);
         });
     }
 
-    void create_process(const config& cfg, const process_launcher& launcher)
+    void LaunchProcess(const Config& cfg, const ProcessLauncher& launcher)
     {
         if (!cfg.proc.server_executable_file.empty())
         {
-            const std::vector<std::string> arguments{ command_line::split_command_line_args(cfg.proc.server_arguments) };
-            create_process_async(cfg.proc.server_executable_file, arguments, launcher);
-            if (!wait_for_port(cfg.proc.server_host, cfg.proc.server_port, cfg.proc.server_max_retries, cfg.proc.server_wait_ms))
+            const std::vector<std::string> arguments{ command_line::SplitCommandLineArgs(cfg.proc.server_arguments) };
+            CreateProcessAsync(cfg.proc.server_executable_file, arguments, launcher);
+            if (!WaitForPort(cfg.proc.server_host, cfg.proc.server_port, cfg.proc.server_max_retries, cfg.proc.server_wait_ms))
             {
                 HERMIT_LOG(warning) << "Connection timed out waiting for server response.";
             }
         }
     }
 
-    void terminate_process(const config& cfg)
+    void TerminateProcess(const Config& cfg)
     {
         if (!cfg.proc.server_executable_file.empty())
         {
-            if (terminate_process(cfg, [](const std::filesystem::path& executable_file_path)
+            if (TerminateProcess(cfg, [](const std::filesystem::path& executable_file_path)
                 {
-                    return terminate_process_by_path(executable_file_path);
+                    return TerminateProcessByPath(executable_file_path);
                 }) == 0)
             {
                 HERMIT_LOG(warning) << "Failed to terminate process by executable file path (" << cfg.proc.server_executable_file << ").";
@@ -210,55 +211,55 @@ namespace hermit
         }
     }
 
-    std::size_t terminate_process(const config& cfg, const process_terminator& terminator)
+    std::size_t TerminateProcess(const Config& cfg, const ProcessTerminator& terminator)
     {
         if (cfg.proc.server_executable_file.empty()) return 0;
         return terminator(cfg.proc.server_executable_file);
     }
 
-    void iterate(config& cfg)
+    void Iterate(Config& cfg)
     {
         if (is_llm_backend(cfg.command_mode))
         {
-            cfg.lru_cache.from_file(cfg);
+            cfg.lru_cache.FromFile(cfg);
         }
 
         for (int iteration_count{}; cfg.number_iterations == -1 || iteration_count < cfg.number_iterations; iteration_count += 1)
         {
-            set_seed(cfg);
+            SetSeed(cfg);
 
-            set_dynamic_builtin_variables(cfg);
+            SetDynamicBuiltinVariables(cfg);
             cfg.ctx.set("N", std::to_string(iteration_count + 1));
 
             for (std::size_t phase_index{}; phase_index < cfg.phases.size(); ++phase_index)
             {
-                set_phase_variables(cfg.phases, phase_index, cfg.ctx);
-                generate_and_output(cfg);
+                SetPhaseVariables(cfg.phases, phase_index, cfg.ctx);
+                GenerateAndOutput(cfg);
             }
 
             if (is_llm_backend(cfg.command_mode))
             {
-                cfg.lru_cache.to_file(cfg);
+                cfg.lru_cache.ToFile(cfg);
             }
         }
     }
 
-    int exception_safe_main(int argc, char** argv) noexcept
+    int ExceptionSafeMain(int argc, char** argv) noexcept
     {
         try
         {
-            config cfg;
+            Config cfg;
 
-            const command_line::parse_result result{ command_line::parse(argc, argv, cfg) };
-            if (result == command_line::parse_result::help)
+            const command_line::ParseResult result{ command_line::Parse(argc, argv, cfg) };
+            if (result == command_line::ParseResult::kHelp)
             {
                 return 0;
             }
-            else if (result == command_line::parse_result::program_options_error)
+            else if (result == command_line::ParseResult::kProgramOptionsError)
             {
                 return -1;
             }
-            command_line::after_parse(cfg);
+            command_line::AfterParse(cfg);
 
             if (cfg.command_mode == CommandMode::kListModels || cfg.command_mode == CommandMode::kListRunningModels
                 || cfg.command_mode == CommandMode::kGetOllamaVersion || cfg.command_mode == CommandMode::kManageComfyuiApi
@@ -282,6 +283,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kListTgLoras
                 || cfg.command_mode == CommandMode::kManageTgLoras
                 || cfg.command_mode == CommandMode::kRequestLlmApi || cfg.command_mode == CommandMode::kStreamLlmApi
+                || cfg.command_mode == CommandMode::kLlmApiWebSocketHandshake
                 || cfg.command_mode == CommandMode::kCreateEmbeddings
                 || cfg.command_mode == CommandMode::kTokenize || cfg.command_mode == CommandMode::kDetokenize
                 || cfg.command_mode == CommandMode::kConvertKcJsonToGrammar
@@ -291,37 +293,37 @@ namespace hermit
             {
                 if (cfg.command_mode == CommandMode::kManageComfyuiApi && cfg.cu.api_action == "events")
                 {
-                    cu::receive_events(cfg);
+                    cu::ReceiveEvents(cfg);
                     return 0;
                 }
-                tcp transport;
-                const public_api::http_executor executor{ public_api::make_http_executor(
-                    [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+                Tcp transport;
+                const public_api::HttpExecutor executor{ public_api::MakeHttpExecutor(
+                    [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                     {
-                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                     }) };
-                const public_api::http_stream_executor stream_executor{ public_api::make_http_stream_executor(
-                    [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request,
-                        const tcp::stream_handler& handler)
+                const public_api::HttpStreamExecutor stream_executor{ public_api::MakeHttpStreamExecutor(
+                    [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request,
+                        const Tcp::StreamHandler& handler)
                     {
-                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).stream_request(request, handler);
+                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).StreamRequest(request, handler);
                     }) };
                 if (cfg.command_mode == CommandMode::kStreamKcGeneration)
                 {
-                    const public_api::http_stream_handler writer{ [](std::string_view chunk)
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
                         boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
                         boost::nowide::cout.flush();
                         return true;
                     } };
-                    llm::stream_kc_generation(cfg, stream_executor, writer);
+                    llm::StreamKcGeneration(cfg, stream_executor, writer);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kStreamLlmApi)
                 {
-                    const public_api::http_stream_handler writer{ [](std::string_view chunk)
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
                         boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
                         boost::nowide::cout.flush();
@@ -330,9 +332,15 @@ namespace hermit
                     llm::StreamApiRequest(cfg, stream_executor, writer);
                     return 0;
                 }
+                if (cfg.command_mode == CommandMode::kLlmApiWebSocketHandshake)
+                {
+                    llm::PerformApiWebsocketHandshake(cfg, public_api::MakeWebsocketHandshakeExecutor());
+                    boost::nowide::cout << "WebSocket handshake completed\n" << std::flush;
+                    return 0;
+                }
                 if (cfg.command_mode == CommandMode::kRequestSdApi)
                 {
-                    const public_api::http_response_data response{ sd::make_api_request(cfg, executor) };
+                    const public_api::HttpResponseData response{ sd::MakeApiRequest(cfg, executor) };
                     if (response.is_binary)
                     {
                         boost::nowide::cout.write(response.body.data(), static_cast<std::streamsize>(response.body.size()));
@@ -346,7 +354,7 @@ namespace hermit
                 }
                 if (cfg.command_mode == CommandMode::kStreamSdApi)
                 {
-                    const public_api::http_stream_handler writer{ [](std::string_view chunk)
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
                         boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
                         boost::nowide::cout.flush();
@@ -357,7 +365,7 @@ namespace hermit
                 }
                 if (cfg.command_mode == CommandMode::kRequestLlmApi)
                 {
-                    const public_api::http_response_data response{ llm::make_api_request(cfg, executor) };
+                    const public_api::HttpResponseData response{ llm::MakeApiRequest(cfg, executor) };
                     if (response.is_binary)
                     {
                         boost::nowide::cout.write(response.body.data(), static_cast<std::streamsize>(response.body.size()));
@@ -372,54 +380,54 @@ namespace hermit
                 if (cfg.command_mode == CommandMode::kCreateLmStudioResponse || cfg.command_mode == CommandMode::kCreateLmStudioChat
                     || cfg.command_mode == CommandMode::kCreateLmStudioMessages)
                 {
-                    const public_api::http_stream_handler writer{ [](std::string_view chunk)
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
                         boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
                         boost::nowide::cout.flush();
                         return true;
                     } };
                     const std::string response{ cfg.command_mode == CommandMode::kCreateLmStudioChat
-                        ? llm::create_lmstudio_chat(cfg, executor, stream_executor, writer)
+                        ? llm::CreateLmstudioChat(cfg, executor, stream_executor, writer)
                         : cfg.command_mode == CommandMode::kCreateLmStudioMessages
-                            ? llm::create_lmstudio_messages(cfg, executor, stream_executor, writer)
-                            : llm::create_lmstudio_response(cfg, executor, stream_executor, writer) };
+                            ? llm::CreateLmstudioMessages(cfg, executor, stream_executor, writer)
+                            : llm::CreateLmstudioResponse(cfg, executor, stream_executor, writer) };
                     if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
                     return 0;
                 }
-                const std::string response{ cfg.command_mode == CommandMode::kListOpenAiModels ? llm::list_openai_models(cfg, executor)
-                    : cfg.command_mode == CommandMode::kListModels ? llm::list_models(cfg, executor)
-                    : cfg.command_mode == CommandMode::kListRunningModels ? llm::list_running_models(cfg, executor)
-                    : cfg.command_mode == CommandMode::kGetOllamaVersion ? llm::get_ollama_version(cfg, executor)
-                    : cfg.command_mode == CommandMode::kShowModel ? llm::show_model(cfg, executor)
-                    : cfg.command_mode == CommandMode::kManageOllamaModel ? llm::manage_ollama_model(cfg, executor)
-                    : cfg.command_mode == CommandMode::kManageLmStudioModel ? llm::manage_lmstudio_model(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateLmStudioChat ? llm::create_lmstudio_chat(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateLmStudioResponse ? llm::create_lmstudio_response(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateLmStudioDecision ? llm::create_lmstudio_decision(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateLmStudioMessages ? llm::create_lmstudio_messages(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateLmStudioSystemone ? llm::create_lmstudio_systemone(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateVllmBatchChat ? llm::create_vllm_batch_chat(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateTgModerations ? llm::create_tg_moderations(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateTgImageGeneration ? llm::create_tg_image_generation(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCheckTgHealth ? llm::check_tg_health(cfg, executor)
-                    : cfg.command_mode == CommandMode::kGetTgModelInfo ? llm::get_tg_model_info(cfg, executor)
-                    : cfg.command_mode == CommandMode::kGetKcInfo ? llm::get_kc_info(cfg, executor)
-                    : cfg.command_mode == CommandMode::kManageTgModel ? llm::manage_tg_model(cfg, executor)
-                    : cfg.command_mode == CommandMode::kStopTgGeneration ? llm::stop_tg_generation(cfg, executor)
-                    : cfg.command_mode == CommandMode::kGetTgLogits ? llm::get_tg_logits(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateTgChatPrompt ? llm::create_tg_chat_prompt(cfg, executor)
-                    : cfg.command_mode == CommandMode::kListTgLoras ? llm::list_tg_loras(cfg, executor)
-                    : cfg.command_mode == CommandMode::kManageTgLoras ? llm::manage_tg_loras(cfg, executor)
-                    : cfg.command_mode == CommandMode::kManageComfyuiApi ? cu::manage_api(cfg, executor)
-                    : cfg.command_mode == CommandMode::kManageSdApi ? sd::manage_api(cfg, executor)
-                    : cfg.command_mode == CommandMode::kCreateEmbeddings ? llm::create_embeddings(cfg, executor)
+                const std::string response{ cfg.command_mode == CommandMode::kListOpenAiModels ? llm::ListOpenaiModels(cfg, executor)
+                    : cfg.command_mode == CommandMode::kListModels ? llm::ListModels(cfg, executor)
+                    : cfg.command_mode == CommandMode::kListRunningModels ? llm::ListRunningModels(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetOllamaVersion ? llm::GetOllamaVersion(cfg, executor)
+                    : cfg.command_mode == CommandMode::kShowModel ? llm::ShowModel(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageOllamaModel ? llm::ManageOllamaModel(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageLmStudioModel ? llm::ManageLmstudioModel(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateLmStudioChat ? llm::CreateLmstudioChat(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateLmStudioResponse ? llm::CreateLmstudioResponse(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateLmStudioDecision ? llm::CreateLmstudioDecision(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateLmStudioMessages ? llm::CreateLmstudioMessages(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateLmStudioSystemone ? llm::CreateLmstudioSystemOne(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateVllmBatchChat ? llm::CreateVllmBatchChat(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateTgModerations ? llm::CreateTgModerations(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateTgImageGeneration ? llm::CreateTgImageGeneration(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCheckTgHealth ? llm::CheckTgHealth(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetTgModelInfo ? llm::GetTgModelInfo(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetKcInfo ? llm::GetKcInfo(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageTgModel ? llm::ManageTgModel(cfg, executor)
+                    : cfg.command_mode == CommandMode::kStopTgGeneration ? llm::StopTgGeneration(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetTgLogits ? llm::GetTgLogits(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateTgChatPrompt ? llm::CreateTgChatPrompt(cfg, executor)
+                    : cfg.command_mode == CommandMode::kListTgLoras ? llm::ListTgLoras(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageTgLoras ? llm::ManageTgLoras(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageComfyuiApi ? cu::ManageApi(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageSdApi ? sd::ManageApi(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateEmbeddings ? llm::CreateEmbeddings(cfg, executor)
                     : cfg.command_mode == CommandMode::kTokenize ? (cfg.llm.backend_name == "tg"
-                        ? llm::encode_tg_tokens(cfg, executor) : llm::tokenize(cfg, executor))
+                        ? llm::EncodeTgTokens(cfg, executor) : llm::Tokenize(cfg, executor))
                     : cfg.command_mode == CommandMode::kDetokenize ? (cfg.llm.backend_name == "tg"
-                        ? llm::decode_tg_tokens(cfg, executor) : llm::detokenize(cfg, executor))
-                    : cfg.command_mode == CommandMode::kConvertKcJsonToGrammar ? llm::convert_kc_json_to_grammar(cfg, executor)
-                    : llm::manage_kc_generation(cfg, executor) };
-                if ((cfg.command_mode == CommandMode::kManageComfyuiApi && cu::api_returns_binary(cfg.cu))
+                        ? llm::DecodeTgTokens(cfg, executor) : llm::Detokenize(cfg, executor))
+                    : cfg.command_mode == CommandMode::kConvertKcJsonToGrammar ? llm::ConvertKcJsonToGrammar(cfg, executor)
+                    : llm::ManageKcGeneration(cfg, executor) };
+                if ((cfg.command_mode == CommandMode::kManageComfyuiApi && cu::ApiReturnsBinary(cfg.cu))
                     || (cfg.command_mode == CommandMode::kManageSdApi && cfg.sd.api_action == "sysinfo-download"))
                 {
                     boost::nowide::cout.write(response.data(), static_cast<std::streamsize>(response.size()));
@@ -434,34 +442,34 @@ namespace hermit
 
             if (cfg.command_mode == CommandMode::kExtractPngParameters)
             {
-                const std::string parameters{ tEXt::extract_parameters(filesystem::read_binary_file_to_string(cfg.png.png_file, cfg)) };
+                const std::string parameters{ tEXt::ExtractParameters(filesystem::ReadBinaryFileToString(cfg.png.png_file, cfg)) };
                 boost::nowide::cout << parameters << std::flush;
                 return 0;
             }
             else if (cfg.command_mode == CommandMode::kCreateProcess)
             {
-                create_process(cfg);
+                LaunchProcess(cfg);
                 return 0;
             }
             else if (cfg.command_mode == CommandMode::kTerminateProcess)
             {
-                terminate_process(cfg);
+                TerminateProcess(cfg);
                 return 0;
             }
 
             if (is_llm_backend(cfg.command_mode))
             {
-                llm::read_paragraphs_file(cfg);
+                llm::ReadParagraphsFile(cfg);
             }
 
-            set_static_builtin_variables(cfg);
+            SetStaticBuiltinVariables(cfg);
 
             if (cfg.command_mode == CommandMode::kCu)
             {
-                cu::upload_images(cfg, cfg.ctx);
+                cu::UploadImages(cfg, cfg.ctx);
             }
 
-            iterate(cfg);
+            Iterate(cfg);
         }
         catch (const boost::exception& exception)
         {
@@ -482,12 +490,12 @@ namespace hermit
         return 0;
     }
 
-    int nowide_main(int argc, char** argv)
+    int NowideMain(int argc, char** argv)
     {
         try
         {
             boost::nowide::args _(argc, argv);
-            return exception_safe_main(argc, argv);
+            return ExceptionSafeMain(argc, argv);
         }
         catch (const std::exception& e)
         {

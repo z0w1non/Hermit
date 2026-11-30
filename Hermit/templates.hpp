@@ -20,43 +20,43 @@
 namespace hermit
 {
     template<std::integral Integer>
-    Integer random(Integer min = (std::numeric_limits<Integer>::min)(), Integer max = (std::numeric_limits<Integer>::max)())
+    Integer Random(Integer min = (std::numeric_limits<Integer>::min)(), Integer max = (std::numeric_limits<Integer>::max)())
     {
         thread_local std::mt19937 random_engine{ std::random_device{}() };
         return std::uniform_int_distribution<Integer>{ min, max }(random_engine);
     }
 
-    struct value_reference_to_string_visitor
+    struct ValueReferenceToStringVisitor
     {
         template<typename T>
         std::string operator()(const T& value_reference) const
         {
-            if constexpr (std::is_same_v<unwrap_reference_t<T>, std::string>)
+            if constexpr (std::is_same_v<UnwrapReferenceT<T>, std::string>)
             {
-                return unwrap(value_reference);
+                return Unwrap(value_reference);
             }
-            return boost::lexical_cast<std::string>(unwrap(value_reference));
+            return boost::lexical_cast<std::string>(Unwrap(value_reference));
         }
 
-        [[noreturn]] std::string operator()(const undefined_variable_type& undefined_variable) const
+        [[noreturn]] std::string operator()(const UndefinedVariable& undefined_variable) const
         {
             HERMIT_LOG(warning) << "Failed to convert undefined variable to string (" << undefined_variable.name << ")";
-            hermit::throw_exception(macro_exception{});
+            hermit::ThrowException(MacroException{});
         }
     };
 
     template<typename Result, typename Exception>
-    const Result& get_or_throw(const value_type& value)
+    const Result& get_or_throw(const Value& value)
     {
         if (const Result* ptr{ boost::get<Result>(&value) }; ptr)
         {
             return *ptr;
         }
-        hermit::throw_exception(Exception{});
+        hermit::ThrowException(Exception{});
     }
 
     template<typename Result>
-    std::optional<Result> get_optional(const value_type& value)
+    std::optional<Result> GetOptional(const Value& value)
     {
         if (const Result* ptr{ boost::get<Result>(&value) }; ptr)
         {

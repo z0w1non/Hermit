@@ -10,11 +10,11 @@ namespace hermit
 {
     namespace tEXt
     {
-        using crc_table_type = std::array<uint32_t, 256>;
+        using CrcTable = std::array<uint32_t, 256>;
 
-        constexpr crc_table_type generate_crc_table()
+        constexpr CrcTable generate_crc_table()
         {
-            crc_table_type result{};
+            CrcTable result{};
             for (std::uint32_t i{}; i <= 0xFF; ++i)
             {
                 std::uint32_t value{ i };
@@ -27,7 +27,7 @@ namespace hermit
             return result;
         }
 
-        constexpr const crc_table_type crc_table{ generate_crc_table() };
+        constexpr const CrcTable crc_table{ generate_crc_table() };
         constexpr std::array<unsigned char, 8> png_signature{ 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
 
         std::uint32_t calculate_crc32(const std::uint8_t* data, size_t length)
@@ -40,7 +40,7 @@ namespace hermit
             return c ^ UINT32_C(0xFFFFFFFF);
         }
 
-        void append_uint32_be(std::uint32_t val, std::vector<unsigned char>& buffer)
+        void AppendUint32Be(std::uint32_t val, std::vector<unsigned char>& buffer)
         {
             buffer.push_back((val >> 24) & 0xFF);
             buffer.push_back((val >> 16) & 0xFF);
@@ -48,7 +48,7 @@ namespace hermit
             buffer.push_back(val & 0xFF);
         }
 
-        std::vector<unsigned char> create_tEXt_chunk(std::string_view key, std::string_view text)
+        std::vector<unsigned char> CreateTextChunk(std::string_view key, std::string_view text)
         {
             const std::size_t total_size{ 4 + 4 + key.size() + 1 + text.size() + 4 };
             std::vector<unsigned char> chunk;
@@ -59,26 +59,26 @@ namespace hermit
             data.push_back(0);
             data.insert(data.end(), text.begin(), text.end());
 
-            append_uint32_be(static_cast<std::uint32_t>(data.size()), chunk);
+            AppendUint32Be(static_cast<std::uint32_t>(data.size()), chunk);
 
             const std::size_t crc_start{ chunk.size() };
             chunk.push_back('t'); chunk.push_back('E'); chunk.push_back('X'); chunk.push_back('t');
             chunk.insert(chunk.end(), data.begin(), data.end());
 
             const std::uint32_t crc{ calculate_crc32(&chunk[crc_start], chunk.size() - crc_start) };
-            append_uint32_be(crc, chunk);
+            AppendUint32Be(crc, chunk);
 
             return chunk;
         }
 
-        struct png_context
+        struct PngContext
         {
             std::vector<unsigned char> result_bytes;
             std::vector<unsigned char> metadata_chunk;
             bool metadata_inserted{};
         };
 
-        std::string insert_metadata(std::string_view image, std::string_view key, std::string_view metadata)
+        std::string InsertMetadata(std::string_view image, std::string_view key, std::string_view metadata)
         {
             constexpr std::size_t ihdr_end_offset{ 8 + 25 };
             if (image.size() < ihdr_end_offset
@@ -86,10 +86,10 @@ namespace hermit
                 || image[8] != 0 || image[9] != 0 || image[10] != 0 || image[11] != 13
                 || image.substr(12, 4) != "IHDR")
             {
-                hermit::throw_exception(png_exception{});
+                hermit::ThrowException(PngException{});
             }
 
-            const std::vector<unsigned char> text_chunk{ create_tEXt_chunk(key, metadata) };
+            const std::vector<unsigned char> text_chunk{ CreateTextChunk(key, metadata) };
 
             std::string result;
             result.reserve(image.size() + text_chunk.size());
@@ -107,7 +107,7 @@ namespace hermit
                 | static_cast<std::uint32_t>(p[3]);
         }
 
-        std::string extract_parameters(std::string_view image, std::string_view target_key)
+        std::string ExtractParameters(std::string_view image, std::string_view target_key)
         {
             const unsigned char* data{ reinterpret_cast<const unsigned char*>(image.data()) };
             const std::size_t size{ image.size() };
@@ -115,7 +115,7 @@ namespace hermit
             constexpr std::size_t png_header_size{ 8 };
             if (size < png_header_size || !std::equal(png_signature.begin(), png_signature.end(), data))
             {
-                hermit::throw_exception(png_exception{});
+                hermit::ThrowException(PngException{});
             }
 
             std::size_t offset{ png_header_size };
@@ -162,7 +162,7 @@ namespace hermit
                 offset += 12 + length;
             }
 
-            hermit::throw_exception(png_exception{});
+            hermit::ThrowException(PngException{});
         }
     }
 

@@ -16,19 +16,19 @@
 
 namespace hermit
 {
-    struct config;
+    struct Config;
 
-    llm_mode string_to_llm_mode(std::string_view name);
+    LlmMode StringToLlmMode(std::string_view name);
 
-    std::string llm_mode_to_target(llm_mode mode, const config& cfg);
+    std::string LlmModeToTarget(LlmMode mode, const Config& cfg);
 
-    struct config
+    struct Config
     {
-        using cache_type = lru_cache<1000>;
+        using Cache = LruCache<1000>;
 
         CommandMode command_mode;
         std::string base_path;
-        log::severity_level log_level{ log::severity_level::info };
+        log::SeverityLevel log_level{ log::SeverityLevel::kInfo };
         std::string log_file;
         std::string config_file;
         bool verbose{};
@@ -43,18 +43,18 @@ namespace hermit
         unsigned int timeout_request{};
 
         LlmParameters llm;
-        tg_parameters tg;
-        kc_parameters kc;
-        sd_parameters sd;
-        sb_parameters sb;
-        cu_parameters cu;
+        TgParameters tg;
+        KcParameters kc;
+        SdParameters sd;
+        SbParameters sb;
+        CuParameters cu;
         PngParameters png;
         ProcessParameters proc;
 
-        mutable cache_type lru_cache{ make_lru_cache_callback() };
-        context ctx;
+        mutable Cache lru_cache{ MakeLruCacheCallback() };
+        Context ctx;
 
-        cache_type::callback_type make_lru_cache_callback();
+        Cache::Callback MakeLruCacheCallback();
     };
 
 }

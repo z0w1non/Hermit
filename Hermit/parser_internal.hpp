@@ -8,35 +8,35 @@
 #include "parser_arithmetic_comparison_rules.hpp"
 #include "parser_assignment_document_rules.hpp"
 namespace hermit::parser {
-template<typename Iterator> struct document_grammar : boost::spirit::qi::grammar<Iterator, abstract_syntax_tree_type()> {
-    document_grammar();
-    bool parse_expression_statement(std::string_view input, expression_statement_type& result) const {
+template<typename Iterator> struct DocumentGrammar : boost::spirit::qi::grammar<Iterator, AbstractSyntaxTree()> {
+    DocumentGrammar();
+    bool ParseExpressionStatement(std::string_view input, ExpressionStatement& result) const {
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_EXPRESSION_STATEMENTS)
         Iterator first{ input.begin() };
         const Iterator last{ input.end() };
-        return boost::spirit::qi::phrase_parse(first, last, assignment_document.expression_statement, boost::spirit::qi::space, result) && first == last;
+        return boost::spirit::qi::phrase_parse(first, last, assignment_document_.expression_statement, boost::spirit::qi::space, result) && first == last;
 #else
         static_cast<void>(input);
         static_cast<void>(result);
         return false;
 #endif
     }
-    bool parse_statement(std::string_view input, statement_type& result) const {
+    bool ParseStatement(std::string_view input, Statement& result) const {
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
         Iterator first{ input.begin() };
         const Iterator last{ input.end() };
-        return boost::spirit::qi::phrase_parse(first, last, assignment_document.statement, boost::spirit::qi::space, result) && first == last;
+        return boost::spirit::qi::phrase_parse(first, last, assignment_document_.statement, boost::spirit::qi::space, result) && first == last;
 #else
         static_cast<void>(input);
         static_cast<void>(result);
         return false;
 #endif
     }
-    bool parse_statement_placeholder(std::string_view input, placeholder_result_type& result) const {
+    bool ParseStatementPlaceholder(std::string_view input, PlaceholderResult& result) const {
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
         Iterator first{ input.begin() };
         const Iterator last{ input.end() };
-        return boost::spirit::qi::phrase_parse(first, last, assignment_document.statement_placeholder, boost::spirit::qi::space, result) && first == last;
+        return boost::spirit::qi::phrase_parse(first, last, assignment_document_.statement_placeholder, boost::spirit::qi::space, result) && first == last;
 #else
         static_cast<void>(input);
         static_cast<void>(result);
@@ -44,10 +44,10 @@ template<typename Iterator> struct document_grammar : boost::spirit::qi::grammar
 #endif
     }
 private:
-    assignment_symbols assignment_operator_; equality_symbols equality_operator_; relational_symbols relational_operator_; shift_symbols shift_operator_; additive_symbols additive_operator_; multiplicative_symbols multiplicative_operator_; prefix_symbols prefix_operator_; suffix_symbols suffix_operator_; escaped_chars escaped_char;
-    lexical_rules<Iterator> lexical; primary_macro_rules<Iterator> primary_macro; unary_postfix_rules<Iterator> unary_postfix; arithmetic_comparison_rules<Iterator> arithmetic_comparison; assignment_document_rules<Iterator> assignment_document;
+    AssignmentSymbols assignment_operator_; EqualitySymbols equality_operator_; RelationalSymbols relational_operator_; ShiftSymbols shift_operator_; AdditiveSymbols additive_operator_; MultiplicativeSymbols multiplicative_operator_; PrefixSymbols prefix_operator_; SuffixSymbols suffix_operator_; EscapedChars escaped_char;
+    LexicalRules<Iterator> lexical_; PrimaryMacroRules<Iterator> primary_macro_; UnaryPostfixRules<Iterator> unary_postfix_; ArithmeticComparisonRules<Iterator> arithmetic_comparison_; AssignmentDocumentRules<Iterator> assignment_document_;
 };
-using grammar = document_grammar<std::string_view::const_iterator>;
+using Grammar = DocumentGrammar<std::string_view::const_iterator>;
 }
 
 #endif

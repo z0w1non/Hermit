@@ -18,7 +18,7 @@ namespace
         std::string image_bytes;
         try
         {
-            image_bytes = hermit::string_utils::base64_decode(base64_image);
+            image_bytes = hermit::string_utils::Base64Decode(base64_image);
         }
         catch (const std::exception&)
         {
@@ -79,7 +79,7 @@ namespace
         for (const std::string& image : images)
         {
             const std::string mime_type{ GetKcImageMimeType(image) };
-            content.push_back({ { "type", "image_url" }, { "image_url", { { "url", hermit::filesystem::base64_image_to_url(image, mime_type) } } } });
+            content.push_back({ { "type", "image_url" }, { "image_url", { { "url", hermit::filesystem::Base64ImageToUrl(image, mime_type) } } } });
         }
         return result;
     }
@@ -87,37 +87,37 @@ namespace
 
 namespace hermit
 {
-    std::size_t string_hash::operator()(std::string_view sv) const noexcept
+    std::size_t StringHash::operator()(std::string_view sv) const noexcept
     {
         return std::hash<std::string_view>{}(sv);
     }
 
-    std::size_t string_hash::operator()(const std::string& s) const noexcept
+    std::size_t StringHash::operator()(const std::string& s) const noexcept
     {
         return std::hash<std::string_view>{}(s);
     }
 
-    std::size_t string_hash::operator()(const char* s) const noexcept
+    std::size_t StringHash::operator()(const char* s) const noexcept
     {
         return std::hash<std::string_view>{}(s);
     }
 
-    image_info_type image_info_type::from_file(std::string_view path, const config& cfg)
+    ImageInfo ImageInfo::FromFile(std::string_view path, const Config& cfg)
     {
-        return from_file(path, cfg, [](const std::filesystem::path& resolved_path, std::ios_base::openmode mode)
+        return FromFile(path, cfg, [](const std::filesystem::path& resolved_path, std::ios_base::openmode mode)
         {
-            return filesystem::read_file_to_string(resolved_path, mode);
+            return filesystem::ReadFileToString(resolved_path, mode);
         });
     }
 
-    image_info_type image_info_type::from_file(std::string_view path, const config& cfg, const filesystem::file_reader& reader)
+    ImageInfo ImageInfo::FromFile(std::string_view path, const Config& cfg, const filesystem::FileReader& reader)
     {
-        const std::string base64_image{ string_utils::base64_encode(filesystem::read_binary_file_to_string(path, cfg, reader)) };
-        const std::string mime_type{ filesystem::extension_to_mime_type(std::filesystem::path{ path }.extension().string()) };
-        return image_info_type{ base64_image, mime_type };
+        const std::string base64_image{ string_utils::Base64Encode(filesystem::ReadBinaryFileToString(path, cfg, reader)) };
+        const std::string mime_type{ filesystem::ExtensionToMimeType(std::filesystem::path{ path }.extension().string()) };
+        return ImageInfo{ base64_image, mime_type };
     }
 
-    nlohmann::json tg_parameters::get_request_for_completions(std::string_view prompt, int max_tokens) const
+    nlohmann::json TgParameters::GetRequestForCompletions(std::string_view prompt, int max_tokens) const
     {
         if (openai_compatible)
         {
@@ -150,17 +150,17 @@ namespace hermit
         return json;
     }
 
-    std::string tg_parameters::parse_response_for_completions(const std::string& response) const
+    std::string TgParameters::ParseResponseForCompletions(const std::string& response) const
     {
         const nlohmann::json response_json{ nlohmann::json::parse(response) };
         return response_json.at("choices").at(0).at("text").get<std::string>();
     }
 
-    nlohmann::json tg_parameters::get_request_for_token_count(std::string_view prompt) const
+    nlohmann::json TgParameters::GetRequestForTokenCount(std::string_view prompt) const
     {
         if (openai_compatible)
         {
-            nlohmann::json json{ get_request_for_completions(prompt, 0) };
+            nlohmann::json json{ GetRequestForCompletions(prompt, 0) };
             json["echo"] = true;
             return json;
         }
@@ -169,7 +169,7 @@ namespace hermit
         return json;
     }
 
-    int tg_parameters::parse_response_for_token_count(const std::string& response) const
+    int TgParameters::ParseResponseForTokenCount(const std::string& response) const
     {
         const nlohmann::json response_json{ nlohmann::json::parse(response) };
         if (openai_compatible)
@@ -179,14 +179,14 @@ namespace hermit
         return response_json.at("length").get<int>();
     }
 
-    nlohmann::json tg_parameters::get_request_for_chat_completions(const nlohmann::json& messages) const
+    nlohmann::json TgParameters::GetRequestForChatCompletions(const nlohmann::json& messages) const
     {
         if (openai_compatible)
         {
             nlohmann::json json{ nlohmann::json::object() };
             json["model"] = common.model;
             json["messages"] = messages;
-            json["max_tokens"] = get_max_tokens();
+            json["max_tokens"] = GetMaxTokens();
             json["temperature"] = common.temperature;
             json["top_p"] = common.top_p;
             json["stop"] = common.stop;
@@ -200,7 +200,7 @@ namespace hermit
         json.update(nlohmann::json(common));
         json.update(nlohmann::json(chat_completions));
 
-        json["max_tokens"] = get_max_tokens();
+        json["max_tokens"] = GetMaxTokens();
 
         if (common.seed != -1)
         {
@@ -218,13 +218,13 @@ namespace hermit
         return json;
     }
 
-    std::string tg_parameters::parse_response_for_chat_completions(const std::string& response) const
+    std::string TgParameters::ParseResponseForChatCompletions(const std::string& response) const
     {
         const nlohmann::json response_json{ nlohmann::json::parse(response) };
         return response_json.at("choices").at(0).at("message").at("content").get<std::string>();
     }
 
-    nlohmann::json kc_parameters::get_request_for_completions(std::string_view prompt, int max_tokens) const
+    nlohmann::json KcParameters::GetRequestForCompletions(std::string_view prompt, int max_tokens) const
     {
         if (ollama_compatible)
         {
@@ -257,32 +257,32 @@ namespace hermit
         return json;
     }
 
-    std::string kc_parameters::parse_response_for_completions(const std::string& response) const
+    std::string KcParameters::ParseResponseForCompletions(const std::string& response) const
     {
         const nlohmann::json response_json{ nlohmann::json::parse(response) };
         if (ollama_compatible) return response_json.at("response").get<std::string>();
         return response_json.at("results").at(0).at("text").get<std::string>();
     }
 
-    nlohmann::json kc_parameters::get_request_for_token_count(std::string_view prompt) const
+    nlohmann::json KcParameters::GetRequestForTokenCount(std::string_view prompt) const
     {
         if (ollama_compatible)
         {
-            return get_request_for_completions(prompt, 0);
+            return GetRequestForCompletions(prompt, 0);
         }
         nlohmann::json json{ nlohmann::json::object() };
         json["prompt"] = prompt;
         return json;
     }
 
-    int kc_parameters::parse_response_for_token_count(const std::string& response) const
+    int KcParameters::ParseResponseForTokenCount(const std::string& response) const
     {
         const nlohmann::json response_json{ nlohmann::json::parse(response) };
         if (ollama_compatible) return response_json.at("prompt_eval_count").get<int>();
         return response_json.at("value").get<int>();
     }
 
-    nlohmann::json kc_parameters::get_request_for_chat_completions(const nlohmann::json& messages) const
+    nlohmann::json KcParameters::GetRequestForChatCompletions(const nlohmann::json& messages) const
     {
         const nlohmann::json request_messages{ chat_completions.images.empty()
             ? messages : GetKcChatMessagesWithImages(messages, chat_completions.images, ollama_compatible) };
@@ -306,7 +306,7 @@ namespace hermit
         json.update(nlohmann::json(common));
 
         //json["max_length"] = max_tokens;
-        json["max_tokens"] = get_max_tokens();
+        json["max_tokens"] = GetMaxTokens();
 
         if (common.sampler_seed != -1)
         {
@@ -327,63 +327,63 @@ namespace hermit
         return json;
     }
 
-    std::string kc_parameters::parse_response_for_chat_completions(const std::string& response) const
+    std::string KcParameters::ParseResponseForChatCompletions(const std::string& response) const
     {
         const nlohmann::json response_json{ nlohmann::json::parse(response) };
         if (ollama_compatible) return response_json.at("message").at("content").get<std::string>();
         return response_json.at("choices").at(0).at("message").at("content").get<std::string>();
     }
 
-    int send_token_count_request(const config& cfg, std::string_view prompt)
+    int SendTokenCountRequest(const Config& cfg, std::string_view prompt)
     {
         const std::string_view host{ cfg.llm.host };
         const std::string_view port{ cfg.llm.port };
         const std::string_view target{ cfg.llm.token_count_target };
 
-        tcp tcp;
-        tcp.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
+        Tcp transport;
+        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
 
-        const std::string request_body{ cfg.llm.backend->get_request_for_token_count(prompt).dump() };
+        const std::string request_body{ cfg.llm.backend->GetRequestForTokenCount(prompt).dump() };
         HERMIT_LOG(trace) << "Send JSON\n```\n" << request_body << "\n```";
 
-        tcp::request_type request{ tcp::make_post_json_request(host, target, request_body) };
+        Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
         if (!cfg.llm.api_key.empty()) request.set(boost::beast::http::field::authorization, "Bearer " + cfg.llm.api_key);
         request.prepare_payload();
 
-        const tcp::response_type response{ tcp.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request) };
+        const Tcp::Response response{ transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request) };
         HERMIT_LOG(trace) << "Recieve JSON\n```\n" << response.body() << "\n```";
 
-        return cfg.llm.backend->parse_response_for_token_count(response.body());
+        return cfg.llm.backend->ParseResponseForTokenCount(response.body());
     }
 
-    int llm::send_token_count_request(const config& cfg, std::string_view prompt, const tcp::request_executor& executor)
+    int llm::SendTokenCountRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor)
     {
         const std::string_view host{ cfg.llm.host };
         const std::string_view port{ cfg.llm.port };
         const std::string_view target{ cfg.llm.token_count_target };
-        const std::string body{ cfg.llm.backend->get_request_for_token_count(prompt).dump() };
-        tcp::request_type request{ tcp::make_post_json_request(host, target, body) };
+        const std::string body{ cfg.llm.backend->GetRequestForTokenCount(prompt).dump() };
+        Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, body) };
         if (!cfg.llm.api_key.empty()) request.set(boost::beast::http::field::authorization, "Bearer " + cfg.llm.api_key);
         request.prepare_payload();
-        const tcp::response_type response{ executor(host, port, request) };
-        tcp::ensure_success(response);
-        return cfg.llm.backend->parse_response_for_token_count(response.body());
+        const Tcp::Response response{ executor(host, port, request) };
+        Tcp::EnsureSuccess(response);
+        return cfg.llm.backend->ParseResponseForTokenCount(response.body());
     }
 
-    int llm::send_token_count_request(const config& cfg, std::string_view prompt, const public_api::http_executor& executor)
+    int llm::SendTokenCountRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor)
     {
-        public_api::http_transport_options options;
+        public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
         if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-        const std::string body{ cfg.llm.backend->get_request_for_token_count(prompt).dump() };
-        public_api::http_request_data request{ public_api::make_http_request_data(
+        const std::string body{ cfg.llm.backend->GetRequestForTokenCount(prompt).dump() };
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.llm.host, cfg.llm.port, cfg.llm.token_count_target, body, std::move(options)) };
-        request.method = public_api::http_method::post;
+        request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
-        const public_api::http_response_data response{ executor(request) };
-        public_api::ensure_success(response);
-        return cfg.llm.backend->parse_response_for_token_count(response.body);
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        return cfg.llm.backend->ParseResponseForTokenCount(response.body);
     }
 
 } // namespace Hermit

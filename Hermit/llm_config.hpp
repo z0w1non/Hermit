@@ -28,7 +28,7 @@ namespace hermit
         std::string reasoning_prefix, reasoning_suffix;
         bool code_block_extract{};
         LlmBackendParameters* backend{};
-        llm_mode mode;
+        LlmMode mode;
     };
 }
 

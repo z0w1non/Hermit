@@ -6,13 +6,13 @@
 
 namespace hermit::public_api
 {
-    void ensure_success(const http_response_data& response);
-    http_request_data make_http_request_data(std::string_view host, std::string_view port,
-        std::string_view target, std::string body, http_transport_options options = {});
-    http_request make_http_request(tcp::request_executor executor);
-    http_executor make_http_executor(tcp::request_executor executor);
-    http_stream_executor make_http_stream_executor(tcp::stream_request_executor executor);
-    tcp::request_executor make_tcp_executor(http_executor executor);
+    void EnsureSuccess(const HttpResponseData& response);
+    HttpRequestData MakeHttpRequestData(std::string_view host, std::string_view port,
+        std::string_view target, std::string body, HttpTransportOptions options = {});
+    HttpRequest MakeHttpRequest(Tcp::RequestExecutor executor);
+    HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor);
+    HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor);
+    Tcp::RequestExecutor MakeTcpExecutor(HttpExecutor executor);
 }
 
 #endif

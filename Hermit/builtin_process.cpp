@@ -14,9 +14,9 @@
 
 namespace hermit::builtin
 {
-    value_type exec(macro_argument_type args)
+    Value Exec(MacroArgument args)
     {
-        return exec(args,
+        return Exec(args,
             [](std::string_view executable, const std::vector<std::string>& arguments)
             {
                 namespace process = boost::process::v2;
@@ -24,7 +24,7 @@ namespace hermit::builtin
                 const auto executable_path{ process::environment::find_executable(executable) };
                 if (executable_path.empty())
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
                 asio::io_context io_context;
                 asio::readable_pipe pipe{ io_context };
@@ -39,18 +39,18 @@ namespace hermit::builtin
                 asio::read(pipe, asio::dynamic_buffer(output), error_code);
                 if (error_code && error_code != asio::error::eof && error_code != asio::error::broken_pipe)
                 {
-                    hermit::throw_exception(macro_exception{} << error_info::system::error_code{ error_code });
+                    hermit::ThrowException(MacroException{} << error_info::system::ErrorCode{ error_code });
                 }
                 return std::pair<int, std::string>{ exit_code, output };
             });
     }
 
-    value_type exec(macro_argument_type args, const process_runner& runner)
+    Value Exec(MacroArgument args, const ProcessRunner& runner)
     {
-        builtin::validate_arguments_size(args.arguments, 1);
+        builtin::ValidateArgumentsSize(args.arguments, 1);
         if (!args.cfg.allow_process_exec)
         {
-            hermit::throw_exception(macro_exception{} << error_info::description{
+            hermit::ThrowException(MacroException{} << error_info::Description{
                 "Process execution from the exec macro is disabled; enable --security-allow-process-exec to allow it"
             });
         }
@@ -65,6 +65,6 @@ namespace hermit::builtin
 
         const std::pair<int, std::string> result{ runner(exe_name, args_) };
         args.ctx.set("exit_code", result.first);
-        return string_utils::console_string_to_u8string(result.second);
+        return string_utils::ConsoleStringToU8String(result.second);
     }
 }

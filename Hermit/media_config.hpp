@@ -9,15 +9,15 @@
 
 namespace hermit
 {
-    struct config;
-    struct image_info_type
+    struct Config;
+    struct ImageInfo
     {
         std::string base64_image;
         std::string mime_type;
-        static image_info_type from_file(std::string_view path, const config& cfg);
-        static image_info_type from_file(std::string_view path, const config& cfg, const filesystem::file_reader& reader);
+        static ImageInfo FromFile(std::string_view path, const Config& cfg);
+        static ImageInfo FromFile(std::string_view path, const Config& cfg, const filesystem::FileReader& reader);
     };
-    struct sb_parameters
+    struct SbParameters
     {
         std::string host, port, target, text_file, output_file, text, model_name;
         int model_id{};
@@ -33,13 +33,13 @@ namespace hermit
         double style_weight{};
         std::string reference_audio_path;
     };
-    struct cu_parameters
+    struct CuParameters
     {
         std::string host, port, prompt_target, upload_image_target;
         std::string api_action, api_options, api_prompt_id, api_node_class, api_model_folder, api_metadata_folder, api_user_id, userdata_path, userdata_destination, api_template_path, client_id;
         int event_count{};
-        std::string prompt, prompt_file, output_directory, upload_file;
-        std::vector<std::string> upload_images;
+        std::string prompt, prompt_file, output_directory, UploadFile;
+        std::vector<std::string> UploadImages;
         bool preserve_subdirectories{};
     };
 }

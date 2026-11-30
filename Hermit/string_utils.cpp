@@ -8,7 +8,7 @@ namespace hermit
 {
     namespace string_utils
     {
-        std::string unescape_string(std::string_view str)
+        std::string UnescapeString(std::string_view str)
         {
             std::string result;
             result.reserve(str.size());
@@ -58,7 +58,7 @@ namespace hermit
             return result;
         }
 
-        std::string json_escape_string(std::string_view str)
+        std::string JsonEscapeString(std::string_view str)
         {
             constexpr std::size_t escape_overhead_denominator{ 8 };
             std::string result;
@@ -93,34 +93,34 @@ namespace hermit
             return result;
         }
 
-        std::string truncate_prompt_by_config(std::string_view prompt, const config& cfg)
+        std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg)
         {
             std::string result;
-            int remaining_tokens{ cfg.llm.backend->get_truncation_length() - cfg.llm.backend->get_max_tokens() };
-            truncate_prompt(prompt, cfg, false, result, remaining_tokens);
+            int remaining_tokens{ cfg.llm.backend->GetTruncationLength() - cfg.llm.backend->GetMaxTokens() };
+            TruncatePrompt(prompt, cfg, false, result, remaining_tokens);
             return result;
         }
 
-        std::string truncate_prompt_by_config(std::string_view prompt, const config& cfg,
+        std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg,
             const std::function<int(std::string_view)>& token_counter)
         {
             std::string result;
-            int remaining_tokens{ cfg.llm.backend->get_truncation_length() - cfg.llm.backend->get_max_tokens() };
-            const token_count_string truncated{ truncate_by_tokens(prompt, remaining_tokens, cfg, false, token_counter) };
+            int remaining_tokens{ cfg.llm.backend->GetTruncationLength() - cfg.llm.backend->GetMaxTokens() };
+            const TokenCountString truncated{ TruncateByTokens(prompt, remaining_tokens, cfg, false, token_counter) };
             result += truncated.str;
             return result;
         }
 
-        std::string base64_encode(std::string_view input)
+        std::string Base64Encode(std::string_view input)
         {
             using namespace boost::archive::iterators;
-            using iterator = base64_from_binary<transform_width<std::string::const_iterator, 6, 8>>;
+            using Iterator = base64_from_binary<transform_width<std::string::const_iterator, 6, 8>>;
 
             const std::size_t missing_size{ (3 - input.size() % 3) % 3 };
             std::string padded_input{ input };
             padded_input.append(missing_size, '\0');
 
-            std::string encoded{ iterator{ padded_input.begin() }, iterator{ padded_input.end() } };
+            std::string encoded{ Iterator{ padded_input.begin() }, Iterator{ padded_input.end() } };
             if (missing_size > 0)
             {
                 encoded.replace(encoded.size() - missing_size, missing_size, missing_size, '=');
@@ -128,10 +128,10 @@ namespace hermit
             return encoded;
         }
 
-        std::string base64_decode(std::string_view input)
+        std::string Base64Decode(std::string_view input)
         {
             using namespace boost::archive::iterators;
-            using iterator = transform_width<binary_from_base64<std::string_view::const_iterator>, 8, 6>;
+            using Iterator = transform_width<binary_from_base64<std::string_view::const_iterator>, 8, 6>;
 
             std::size_t padding_count{};
             while (padding_count < input.size() && input[input.size() - 1 - padding_count] == '=')
@@ -140,7 +140,7 @@ namespace hermit
             }
 
             const std::string_view trimed_input{ input.substr(0, input.size() - padding_count) };
-            std::string decoded{ iterator{ input.begin() }, iterator{ input.end() } };
+            std::string decoded{ Iterator{ input.begin() }, Iterator{ input.end() } };
 
             std::size_t expected_size{ input.size() / 4 * 3 - padding_count };
             if (decoded.size() > expected_size)
@@ -151,7 +151,7 @@ namespace hermit
             return decoded;
         }
 
-        bool is_base64(std::string_view str, std::size_t threshold)
+        bool IsBase64(std::string_view str, std::size_t threshold)
         {
             if (str.size() >= threshold && str.size() % 4 == 0)
             {
@@ -184,13 +184,13 @@ namespace hermit
             return false;
         }
 
-        bool has_base64(const nlohmann::json& json, std::size_t threshold)
+        bool HasBase64(const nlohmann::json& json, std::size_t threshold)
         {
             if (json.is_array())
             {
                 for (const auto& value : json)
                 {
-                    if (has_base64(value, threshold))
+                    if (HasBase64(value, threshold))
                     {
                         return true;
                     }
@@ -200,7 +200,7 @@ namespace hermit
             {
                 for (const auto& [key, value] : json.items())
                 {
-                    if (has_base64(value, threshold))
+                    if (HasBase64(value, threshold))
                     {
                         return true;
                     }
@@ -209,7 +209,7 @@ namespace hermit
             else if (json.is_string())
             {
                 const std::string_view str{ json.get_ref<const std::string&>() };
-                if (is_base64(str, threshold))
+                if (IsBase64(str, threshold))
                 {
                     return true;
                 }
@@ -217,7 +217,7 @@ namespace hermit
             return false;
         }
 
-        std::string console_string_to_u8string(std::string_view input)
+        std::string ConsoleStringToU8String(std::string_view input)
         {
 #if BOOST_OS_WINDOWS
             if (input.empty())
@@ -255,15 +255,15 @@ namespace hermit
 #endif
         }
 
-        token_count_string truncate_by_tokens(std::string_view string, int max_tokens, const config& cfg, bool reverse)
+        TokenCountString TruncateByTokens(std::string_view string, int max_tokens, const Config& cfg, bool reverse)
         {
-            return truncate_by_tokens(string, max_tokens, cfg, reverse, {});
+            return TruncateByTokens(string, max_tokens, cfg, reverse, {});
         }
 
-        token_count_string truncate_by_tokens(std::string_view string, int max_tokens, const config& cfg, bool reverse,
+        TokenCountString TruncateByTokens(std::string_view string, int max_tokens, const Config& cfg, bool reverse,
             const std::function<int(std::string_view)>& token_counter)
         {
-            token_count_string result;
+            TokenCountString result;
 
             std::vector<std::string> lines;
             boost::split(lines, string, boost::is_any_of("\n"));
@@ -273,7 +273,7 @@ namespace hermit
                 {
                     for (; first != last; ++first)
                     {
-                        const int next_tokens{ token_counter ? token_counter(*first) : cfg.lru_cache.get_tokens(*first) };
+                        const int next_tokens{ token_counter ? token_counter(*first) : cfg.lru_cache.GetTokens(*first) };
                         if (result.tokens + next_tokens > max_tokens)
                         {
                             break;
@@ -301,9 +301,9 @@ namespace hermit
             return result;
         }
 
-        void truncate_prompt(std::string_view string, const config& cfg, bool reverse, std::string& result, int& remaining_tokens)
+        void TruncatePrompt(std::string_view string, const Config& cfg, bool reverse, std::string& result, int& remaining_tokens)
         {
-            const token_count_string cruncated{ truncate_by_tokens(string, remaining_tokens, cfg, reverse) };
+            const TokenCountString cruncated{ TruncateByTokens(string, remaining_tokens, cfg, reverse) };
             result += cruncated.str;
             remaining_tokens -= cruncated.tokens;
         }

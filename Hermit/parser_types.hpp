@@ -13,229 +13,229 @@ namespace hermit
 {
     namespace parser
     {
-        enum class assignment_operator
+        enum class AssignmentOperator
         {
-            assign,             // =
-            plus_assign,        // +=
-            minus_assign,       // -=
-            multiplies_assign,  // *=
-            divides_assign,     // /=
-            modulus_assign,     // %=
-            shift_left_assign,  // <<=
-            shift_right_assign, // >>=
-            and_assign,         // &=
-            xor_assign,         // ^=
-            or_assign           // |=
+            kAssign,             // =
+            kPlusAssign,        // +=
+            kMinusAssign,       // -=
+            kMultipliesAssign,  // *=
+            kDividesAssign,     // /=
+            kModulusAssign,     // %=
+            kShiftLeftAssign,  // <<=
+            kShiftRightAssign, // >>=
+            kAndAssign,         // &=
+            kXorAssign,         // ^=
+            kOrAssign           // |=
         };
 
-        enum class equality_operator
+        enum class EqualityOperator
         {
-            equal,    // ==
-            not_equal // !=
+            kEqual,    // ==
+            kNotEqual // !=
         };
 
-        enum class relational_operator
+        enum class RelationalOperator
         {
-            less,         // <
-            greater,      // >
-            less_equal,   // <=
-            greater_equal // >=
+            kLess,         // <
+            kGreater,      // >
+            kLessEqual,   // <=
+            kGreaterEqual // >=
         };
 
-        enum class shift_operator
+        enum class ShiftOperator
         {
-            shift_left, // <<
-            shift_right // >>
+            kShiftLeft, // <<
+            kShiftRight // >>
         };
 
-        enum class additive_operator
+        enum class AdditiveOperator
         {
-            plus, // +
-            minus // -
+            kPlus, // +
+            kMinus // -
         };
 
-        enum class multiplicative_operator
+        enum class MultiplicativeOperator
         {
-            multiplies, // *
-            divides,    // /
-            modulus     // %
+            kMultiplies, // *
+            kDivides,    // /
+            kModulus     // %
         };
 
-        enum class prefix_operator
+        enum class PrefixOperator
         {
-            prefix_increment, // ++a
-            prefix_decrement, // --a
-            prefix_plus,      // +a
-            prefix_minus,     // -a
-            logical_not,      // !
-            bitwise_not       // ~
+            kPrefixIncrement, // ++a
+            kPrefixDecrement, // --a
+            kPrefixPlus,      // +a
+            kPrefixMinus,     // -a
+            kLogicalNot,      // !
+            kBitwiseNot       // ~
         };
 
-        enum class suffix_operator
+        enum class SuffixOperator
         {
-            suffix_increment, // ++
-            suffix_decrement  // --
+            kSuffixIncrement, // ++
+            kSuffixDecrement  // --
         };
 
-        struct variable_type
+        struct Variable
         {
             std::string name;
         };
-        using primary_type = boost::variant<value_type, variable_type>;
+        using Primary = boost::variant<Value, Variable>;
 
         template<typename Operand, typename Operator>
-        struct operator_operand_pair
+        struct OperatorOperandPair
         {
-            using operand_type = Operand;
-            using operator_type = Operator;
-            operator_type operator_;
-            operand_type operand;
+            using OperandType = Operand;
+            using OperatorType = Operator;
+            OperatorType operator_;
+            OperandType operand;
         };
 
         template<typename LowerExpression, typename Operator>
-        struct basic_binary_expression
+        struct BasicBinaryExpression
         {
-            using lower_expression_type = LowerExpression;
-            using operator_type = Operator;
-            lower_expression_type first;
-            std::vector<operator_operand_pair<lower_expression_type, operator_type>> rest;
+            using LowerExpressionType = LowerExpression;
+            using OperatorType = Operator;
+            LowerExpressionType first;
+            std::vector<OperatorOperandPair<LowerExpressionType, OperatorType>> rest;
         };
 
-        struct macro_expression_node_type;
-        using macro_expression_type = boost::variant<primary_type, boost::recursive_wrapper<macro_expression_node_type>>;
-        struct expression_type;
-        using parentheses_expression_type = boost::variant<macro_expression_type, boost::recursive_wrapper<expression_type>>;
+        struct MacroExpressionNode;
+        using MacroExpression = boost::variant<Primary, boost::recursive_wrapper<MacroExpressionNode>>;
+        struct Expression;
+        using ParenthesesExpression = boost::variant<MacroExpression, boost::recursive_wrapper<Expression>>;
 
-        struct suffix_expression_type
+        struct SuffixExpression
         {
-            parentheses_expression_type operand;
-            std::vector<suffix_operator> operators;
+            ParenthesesExpression operand;
+            std::vector<SuffixOperator> operators;
         };
 
-        struct prefix_expression_node_type;
-        using prefix_expression_type = boost::make_recursive_variant<suffix_expression_type, prefix_expression_node_type, boost::recursive_variant_>::type;
-        struct prefix_expression_node_type
+        struct PrefixExpressionNode;
+        using PrefixExpression = boost::make_recursive_variant<SuffixExpression, PrefixExpressionNode, boost::recursive_variant_>::type;
+        struct PrefixExpressionNode
         {
-            prefix_operator operator_;
-            boost::recursive_wrapper<prefix_expression_type> operand;
+            PrefixOperator operator_;
+            boost::recursive_wrapper<PrefixExpression> operand;
         };
 
-        using multiplicative_expression_type = basic_binary_expression<prefix_expression_type, multiplicative_operator>;
-        using additive_expression_type = basic_binary_expression<multiplicative_expression_type, additive_operator>;
-        using shift_expression_type = basic_binary_expression<additive_expression_type, shift_operator>;
-        using relational_expression_type = basic_binary_expression<shift_expression_type, relational_operator>;
-        using equality_expression_type = basic_binary_expression<relational_expression_type, equality_operator>;
-        using and_expression_type = std::vector<equality_expression_type>;
-        using xor_expression_type = std::vector<and_expression_type>;
-        using or_expression_type = std::vector<xor_expression_type>;
-        using logical_and_expression_type = std::vector<or_expression_type>;
-        using logical_or_expression_type = std::vector<logical_and_expression_type>;
+        using MultiplicativeExpression = BasicBinaryExpression<PrefixExpression, MultiplicativeOperator>;
+        using AdditiveExpression = BasicBinaryExpression<MultiplicativeExpression, AdditiveOperator>;
+        using ShiftExpression = BasicBinaryExpression<AdditiveExpression, ShiftOperator>;
+        using RelationalExpression = BasicBinaryExpression<ShiftExpression, RelationalOperator>;
+        using EqualityExpression = BasicBinaryExpression<RelationalExpression, EqualityOperator>;
+        using AndExpression = std::vector<EqualityExpression>;
+        using XorExpression = std::vector<AndExpression>;
+        using OrExpression = std::vector<XorExpression>;
+        using LogicalAndExpression = std::vector<OrExpression>;
+        using LogicalOrExpression = std::vector<LogicalAndExpression>;
 
-        struct conditional_expression_node_type;
-        using conditional_expression_type = boost::variant<logical_or_expression_type, boost::recursive_wrapper<conditional_expression_node_type>>;
-        struct conditional_expression_node_type
+        struct ConditionalExpressionNode;
+        using ConditionalExpression = boost::variant<LogicalOrExpression, boost::recursive_wrapper<ConditionalExpressionNode>>;
+        struct ConditionalExpressionNode
         {
-            logical_or_expression_type condition;
-            boost::recursive_wrapper<expression_type> then_expr;
-            conditional_expression_type else_expr;
+            LogicalOrExpression condition;
+            boost::recursive_wrapper<Expression> then_expr;
+            ConditionalExpression else_expr;
         };
 
-        struct assignment_expression_node_type;
-        using assignment_expression_type = boost::variant<conditional_expression_type, boost::recursive_wrapper<assignment_expression_node_type>>;
-        struct assignment_expression_node_type
+        struct AssignmentExpressionNode;
+        using AssignmentExpression = boost::variant<ConditionalExpression, boost::recursive_wrapper<AssignmentExpressionNode>>;
+        struct AssignmentExpressionNode
         {
-            conditional_expression_type lhs;
-            assignment_operator operator_{ assignment_operator::assign };
-            assignment_expression_type rhs;
+            ConditionalExpression lhs;
+            AssignmentOperator operator_{ AssignmentOperator::kAssign };
+            AssignmentExpression rhs;
         };
 
-        struct macro_expression_node_type
+        struct MacroExpressionNode
         {
             std::string name;
-            std::vector<assignment_expression_type> arguments;
+            std::vector<AssignmentExpression> arguments;
         };
 
-        struct expression_type
-            : std::vector<assignment_expression_type>
+        struct Expression
+            : std::vector<AssignmentExpression>
         {
             using vector::vector;
         };
 
-        struct assignment_statement_type
+        struct AssignmentStatement
         {
-            assignment_expression_type expression;
+            AssignmentExpression expression;
         };
 
-        struct simple_assignment_statement_type
+        struct SimpleAssignmentStatement
         {
             std::string name;
-            assignment_operator operator_{ assignment_operator::assign };
-            assignment_expression_type expression;
+            AssignmentOperator operator_{ AssignmentOperator::kAssign };
+            AssignmentExpression expression;
         };
 
-        struct expression_statement_type
+        struct ExpressionStatement
         {
-            expression_type expression;
+            Expression expression;
         };
 
-        struct compound_statement_type;
-        struct if_statement_type;
-        struct while_statement_type;
+        struct CompoundStatement;
+        struct IfStatement;
+        struct WhileStatement;
 
-        using statement_type = boost::variant<
-            expression_statement_type,
-            assignment_statement_type,
-            simple_assignment_statement_type,
-            boost::recursive_wrapper<compound_statement_type>,
-            boost::recursive_wrapper<if_statement_type>,
-            boost::recursive_wrapper<while_statement_type>>;
+        using Statement = boost::variant<
+            ExpressionStatement,
+            AssignmentStatement,
+            SimpleAssignmentStatement,
+            boost::recursive_wrapper<CompoundStatement>,
+            boost::recursive_wrapper<IfStatement>,
+            boost::recursive_wrapper<WhileStatement>>;
 
-        struct compound_statement_type
+        struct CompoundStatement
         {
-            std::vector<statement_type> statements;
+            std::vector<Statement> statements;
         };
 
-        struct if_statement_type
+        struct IfStatement
         {
-            expression_type condition;
-            statement_type statement;
-            boost::optional<statement_type> else_statement;
+            Expression condition;
+            Statement statement;
+            boost::optional<Statement> else_statement;
         };
 
-        struct while_statement_type
+        struct WhileStatement
         {
-            expression_type condition;
-            statement_type statement;
+            Expression condition;
+            Statement statement;
         };
 
-        using placeholder_result_type = boost::variant<std::vector<statement_type>, expression_type>;
+        using PlaceholderResult = boost::variant<std::vector<Statement>, Expression>;
 
-        struct placeholder_type
+        struct Placeholder
         {
-            placeholder_result_type content;
+            PlaceholderResult content;
         };
 
 
-        using node_type = boost::variant<std::string, placeholder_type>;
-        using abstract_syntax_tree_type = std::vector<node_type>;
+        using Node = boost::variant<std::string, Placeholder>;
+        using AbstractSyntaxTree = std::vector<Node>;
 
     }
 }
 
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::suffix_expression_type, operand, operators)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::prefix_expression_node_type, operator_, operand)
-BOOST_FUSION_ADAPT_TPL_STRUCT((Operand)(Operator), (hermit::parser::operator_operand_pair)(Operand)(Operator), operator_, operand)
-BOOST_FUSION_ADAPT_TPL_STRUCT((LowerExpression)(Operator), (hermit::parser::basic_binary_expression)(LowerExpression)(Operator), first, rest)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::conditional_expression_node_type, condition, then_expr, else_expr)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::macro_expression_node_type, name, arguments)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::variable_type, name)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::assignment_expression_node_type, lhs, operator_, rhs)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::assignment_statement_type, expression)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::simple_assignment_statement_type, name, operator_, expression)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::expression_statement_type, expression)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::compound_statement_type, statements)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::if_statement_type, condition, statement, else_statement)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::while_statement_type, condition, statement)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::placeholder_type, content)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::SuffixExpression, operand, operators)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::PrefixExpressionNode, operator_, operand)
+BOOST_FUSION_ADAPT_TPL_STRUCT((Operand)(Operator), (hermit::parser::OperatorOperandPair)(Operand)(Operator), operator_, operand)
+BOOST_FUSION_ADAPT_TPL_STRUCT((LowerExpression)(Operator), (hermit::parser::BasicBinaryExpression)(LowerExpression)(Operator), first, rest)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::ConditionalExpressionNode, condition, then_expr, else_expr)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::MacroExpressionNode, name, arguments)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::Variable, name)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::AssignmentExpressionNode, lhs, operator_, rhs)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::AssignmentStatement, expression)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::SimpleAssignmentStatement, name, operator_, expression)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::ExpressionStatement, expression)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::CompoundStatement, statements)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::IfStatement, condition, statement, else_statement)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::WhileStatement, condition, statement)
+BOOST_FUSION_ADAPT_STRUCT(hermit::parser::Placeholder, content)
 
 #endif

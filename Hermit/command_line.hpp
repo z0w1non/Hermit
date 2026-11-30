@@ -14,23 +14,23 @@ namespace boost::program_options
 
 namespace hermit
 {
-    struct config;
-    struct context;
+    struct Config;
+    struct Context;
     namespace command_line
     {
-        void parse_user_defined_variables(const std::vector<std::string>& predefined_macros, context& ctx);
-        std::vector<std::string> split_command_line_args(std::string_view args);
-        enum class parse_result
+        void ParseUserDefinedVariables(const std::vector<std::string>& predefined_macros, Context& ctx);
+        std::vector<std::string> SplitCommandLineArgs(std::string_view args);
+        enum class ParseResult
         {
-            success,
-            help,
-            program_options_error
+            kSuccess,
+            kHelp,
+            kProgramOptionsError
         };
-        boost::program_options::options_description make_options_description(config& cfg);
-        void parse_command_line(const boost::program_options::options_description&, int, char**, boost::program_options::variables_map&);
-        void parse_config_stream(const boost::program_options::options_description&, std::istream&, boost::program_options::variables_map&);
-        parse_result parse(int argc, char** argv, config& cfg);
-        void after_parse(config& cfg);
+        boost::program_options::options_description MakeOptionsDescription(Config& cfg);
+        void ParseCommandLine(const boost::program_options::options_description&, int, char**, boost::program_options::variables_map&);
+        void ParseConfigStream(const boost::program_options::options_description&, std::istream&, boost::program_options::variables_map&);
+        ParseResult Parse(int argc, char** argv, Config& cfg);
+        void AfterParse(Config& cfg);
     }
 }
 

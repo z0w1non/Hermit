@@ -6,7 +6,7 @@
 
 namespace hermit::tEXt
 {
-    std::string extract_parameters(std::string_view image, std::string_view target_key = "parameters");
+    std::string ExtractParameters(std::string_view image, std::string_view target_key = "parameters");
 }
 
 #endif

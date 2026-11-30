@@ -12,37 +12,37 @@
 
 namespace hermit
 {
-    using value_type = boost::variant<int, bool, char, double, std::string>;
-    struct undefined_variable_type { std::string name; };
+    using Value = boost::variant<int, bool, char, double, std::string>;
+    struct UndefinedVariable { std::string name; };
     template<typename ... Args>
-    using basic_value_reference_type = boost::variant<Args ..., std::reference_wrapper<Args> ..., undefined_variable_type>;
-    using value_reference_type = basic_value_reference_type<int, bool, char, double, std::string>;
-    template<typename T> decltype(auto) unwrap(T&& arg);
-    template<typename T> struct unwrap_reference;
-    template<typename T> using unwrap_reference_t = typename unwrap_reference<T>::type;
-    std::string value_to_string(const value_type& value);
-    std::string value_reference_to_string(const value_reference_type& value_reference);
-    template<typename Result, typename Exception = macro_exception>
-    const Result& get_or_throw(const value_type& value);
-    template<typename Result> std::optional<Result> get_optional(const value_type& value);
-    struct context
+    using BasicValueReference = boost::variant<Args ..., std::reference_wrapper<Args> ..., UndefinedVariable>;
+    using ValueReference = BasicValueReference<int, bool, char, double, std::string>;
+    template<typename T> decltype(auto) Unwrap(T&& arg);
+    template<typename T> struct UnwrapReference;
+    template<typename T> using UnwrapReferenceT = typename UnwrapReference<T>::Type;
+    std::string ValueToString(const Value& value);
+    std::string ValueReferenceToString(const ValueReference& value_reference);
+    template<typename Result, typename Exception = MacroException>
+    const Result& get_or_throw(const Value& value);
+    template<typename Result> std::optional<Result> GetOptional(const Value& value);
+    struct Context
     {
-        using variable_map_type = string_unordered_map<value_type>;
-        context();
-        context& operator=(const context&) = delete;
-        context(context&&) = delete;
-        context& operator=(context&&) = delete;
-        context make_pushed() const;
-        void set(std::string_view key, const value_type& value);
+        using VariableMap = StringUnorderedMap<Value>;
+        Context();
+        Context& operator=(const Context&) = delete;
+        Context(Context&&) = delete;
+        Context& operator=(Context&&) = delete;
+        Context MakePushed() const;
+        void set(std::string_view key, const Value& value);
         void erase(std::string_view key);
-        const value_type* get(std::string_view key) const;
-        value_type* get(std::string_view key);
+        const Value* get(std::string_view key) const;
+        Value* get(std::string_view key);
     private:
-        context(const context& ctx);
-        variable_map_type variable_map;
-        const context* base{};
+        Context(const Context& ctx);
+        VariableMap variable_map;
+        const Context* base{};
     };
-    struct token_count_string { std::string str; int tokens{}; };
+    struct TokenCountString { std::string str; int tokens{}; };
 }
 
 #endif

@@ -7,7 +7,7 @@
 #include "parser_visitor_impl.hpp"
 #include "parser_evaluation_internal.hpp"
 #include "builtin.hpp"
-#include "config.hpp"
+#include "Config.hpp"
 #include "log.hpp"
 
 namespace hermit::parser
@@ -16,52 +16,52 @@ namespace hermit::parser
     {
         constexpr std::size_t maximum_statement_loop_iterations{ 10'000 };
 
-        struct statement_evaluation_visitor : boost::static_visitor<void>
+        struct StatementEvaluationVisitor : boost::static_visitor<void>
         {
-            statement_evaluation_visitor(const config& cfg, context& ctx, std::size_t& remaining_loop_iterations)
+            StatementEvaluationVisitor(const Config& cfg, Context& ctx, std::size_t& remaining_loop_iterations)
                 : cfg{ cfg }
                 , ctx{ ctx }
                 , remaining_loop_iterations{ remaining_loop_iterations }
             {
             }
 
-            const config& cfg;
-            context& ctx;
+            const Config& cfg;
+            Context& ctx;
             std::size_t& remaining_loop_iterations;
 
-            void operator()(const expression_statement_type& statement) const
+            void operator()(const ExpressionStatement& statement) const
             {
-                evaluate_expression(statement.expression, cfg, ctx);
+                EvaluateExpression(statement.expression, cfg, ctx);
             }
 
-            void operator()(const assignment_statement_type& statement) const
+            void operator()(const AssignmentStatement& statement) const
             {
-                evaluate_assignment_expression(statement.expression, cfg, ctx);
+                EvaluateAssignmentExpression(statement.expression, cfg, ctx);
             }
 
-            void operator()(const simple_assignment_statement_type& statement) const
+            void operator()(const SimpleAssignmentStatement& statement) const
             {
-                value_reference_type lhs{ undefined_variable_type{ statement.name } };
-                if (value_type* value{ ctx.get(statement.name) })
+                ValueReference lhs{ UndefinedVariable{ statement.name } };
+                if (Value* value{ ctx.get(statement.name) })
                 {
-                    lhs = value_as_reference_to_value_reference(*value);
+                    lhs = ValueAsReferenceToValueReference(*value);
                 }
-                const value_reference_type rhs{ evaluate_assignment_expression(statement.expression, cfg, ctx) };
-                apply_assignment_operator(statement.operator_, lhs, rhs, ctx);
+                const ValueReference rhs{ EvaluateAssignmentExpression(statement.expression, cfg, ctx) };
+                ApplyAssignmentOperator(statement.operator_, lhs, rhs, ctx);
             }
 
-            void operator()(const compound_statement_type& statement) const
+            void operator()(const CompoundStatement& statement) const
             {
-                for (const statement_type& child : statement.statements)
+                for (const Statement& child : statement.statements)
                 {
                     boost::apply_visitor(*this, child);
                 }
             }
 
-            void operator()(const if_statement_type& statement) const
+            void operator()(const IfStatement& statement) const
             {
-                const value_reference_type condition{ evaluate_expression(statement.condition, cfg, ctx) };
-                if (static_cast_<bool>{}(condition))
+                const ValueReference condition{ EvaluateExpression(statement.condition, cfg, ctx) };
+                if (StaticCast<bool>{}(condition))
                 {
                     boost::apply_visitor(*this, statement.statement);
                 }
@@ -71,13 +71,13 @@ namespace hermit::parser
                 }
             }
 
-            void operator()(const while_statement_type& statement) const
+            void operator()(const WhileStatement& statement) const
             {
-                while (static_cast_<bool>{}(evaluate_expression(statement.condition, cfg, ctx)))
+                while (StaticCast<bool>{}(EvaluateExpression(statement.condition, cfg, ctx)))
                 {
                     if (remaining_loop_iterations == 0U)
                     {
-                        hermit::throw_exception(macro_exception{} << error_info::description{ "Statement loop iteration budget exceeded" });
+                        hermit::ThrowException(MacroException{} << error_info::Description{ "Statement loop iteration budget exceeded" });
                     }
                     --remaining_loop_iterations;
                     boost::apply_visitor(*this, statement.statement);
@@ -86,40 +86,40 @@ namespace hermit::parser
         };
     }
 
-    value_reference_type assign::operator()(value_reference_type& lhs, const value_reference_type& rhs) const
+    ValueReference Assign::operator()(ValueReference& lhs, const ValueReference& rhs) const
     {
-        return boost::apply_visitor(visitor::assign_operator{ ctx }, lhs, rhs);
+        return boost::apply_visitor(visitor::AssignOperator{ ctx_ }, lhs, rhs);
     }
 
-    std::string node_visitor::operator()(const std::string& str) const
+    std::string NodeVisitor::operator()(const std::string& str) const
     {
         return str;
     }
 
-    std::string node_visitor::operator()(const placeholder_type& value) const
+    std::string NodeVisitor::operator()(const Placeholder& value) const
     {
         try
         {
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_EXPRESSION_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            const auto* statements{ boost::get<std::vector<statement_type>>(&value.content) };
+            const auto* statements{ boost::get<std::vector<Statement>>(&value.content) };
             if (statements != nullptr)
             {
                 std::size_t remaining_loop_iterations{ maximum_statement_loop_iterations };
-                for (const statement_type& statement : *statements)
+                for (const Statement& statement : *statements)
                 {
-                    boost::apply_visitor(statement_evaluation_visitor{ cfg, ctx, remaining_loop_iterations }, statement);
+                    boost::apply_visitor(StatementEvaluationVisitor{ cfg, ctx, remaining_loop_iterations }, statement);
                 }
                 return std::string{};
             }
 #endif
-            const auto* expression{ boost::get<expression_type>(&value.content) };
+            const auto* expression{ boost::get<Expression>(&value.content) };
             const std::string evaluated{ expression
-                ? value_reference_to_string(evaluate_expression(*expression, cfg, ctx))
+                ? ValueReferenceToString(EvaluateExpression(*expression, cfg, ctx))
                 : std::string{} };
             HERMIT_LOG(trace) << "Placeholder evaluated (" << evaluated << ")";
             return evaluated;
         }
-        catch (const macro_exception&)
+        catch (const MacroException&)
         {
             HERMIT_LOG(warning) << "Placeholder evaluation failed";
             return std::string{};
@@ -129,136 +129,136 @@ namespace hermit::parser
 
 
 
-    value_reference_type assignment_expression_visitor::operator()(const assignment_expression_node_type& expr) const { return evaluate_assignment_expression_node(expr, cfg, ctx); }
-    value_reference_type assignment_expression_visitor::operator()(const conditional_expression_type& expr) const { return evaluate_conditional_expression(expr, cfg, ctx); }
-    value_reference_type assignment_expression_visitor::operator()(const assignment_expression_type& expr) const { return evaluate_assignment_expression(expr, cfg, ctx); }
+    ValueReference AssignmentExpressionVisitor::operator()(const AssignmentExpressionNode& expr) const { return EvaluateAssignmentExpressionNode(expr, cfg, ctx); }
+    ValueReference AssignmentExpressionVisitor::operator()(const ConditionalExpression& expr) const { return EvaluateConditionalExpression(expr, cfg, ctx); }
+    ValueReference AssignmentExpressionVisitor::operator()(const AssignmentExpression& expr) const { return EvaluateAssignmentExpression(expr, cfg, ctx); }
 
-    value_reference_type conditional_expression_visitor::operator()(const conditional_expression_node_type& value) const
+    ValueReference ConditionalExpressionVisitor::operator()(const ConditionalExpressionNode& value) const
     {
-        const value_reference_type evaluated_condition{ evaluate_logical_or_expression(value.condition, cfg, ctx) };
-        if (static_cast_<bool>{}(evaluated_condition))
+        const ValueReference evaluated_condition{ EvaluateLogicalOrExpression(value.condition, cfg, ctx) };
+        if (StaticCast<bool>{}(evaluated_condition))
         {
-            return evaluate_expression(value.then_expr.get(), cfg, ctx);
+            return EvaluateExpression(value.then_expr.get(), cfg, ctx);
         }
-        return evaluate_conditional_expression(value.else_expr, cfg, ctx);
+        return EvaluateConditionalExpression(value.else_expr, cfg, ctx);
     }
 
-    value_reference_type conditional_expression_visitor::operator()(const logical_or_expression_type& value) const { return evaluate_logical_or_expression(value, cfg, ctx); }
-    value_reference_type prefix_expression_visitor::operator()(const prefix_expression_node_type& expr) const { return evaluate_prefix_expression_node(expr, cfg, ctx); }
-    value_reference_type prefix_expression_visitor::operator()(const suffix_expression_type& expr) const { return evaluate_suffix_expression(expr, cfg, ctx); }
-    value_reference_type prefix_expression_visitor::operator()(const prefix_expression_type& expr) const { return evaluate_prefix_expression(expr, cfg, ctx); }
-    value_reference_type parentheses_expression_visitor::operator()(const macro_expression_type& expr) const { return evaluate_macro_expression(expr, cfg, ctx); }
-    value_reference_type parentheses_expression_visitor::operator()(const expression_type& expr) const { return evaluate_expression(expr, cfg, ctx); }
-    value_reference_type primary_visitor::operator()(const variable_type& variable) const { return evaluate_variable(variable, cfg, ctx); }
-    value_reference_type primary_visitor::operator()(const value_type& value) const { return value; }
-    value_reference_type macro_expression_visitor::operator()(const macro_expression_node_type& expr) const { return evaluate_macro_expression_node(expr, cfg, ctx); }
-    value_reference_type macro_expression_visitor::operator()(const primary_type& primary) const { return evaluate_primary(primary, cfg, ctx); }
-        std::string evaluate_ast(const abstract_syntax_tree_type& abstract_syntax_tree, const config& cfg, context& ctx)
+    ValueReference ConditionalExpressionVisitor::operator()(const LogicalOrExpression& value) const { return EvaluateLogicalOrExpression(value, cfg, ctx); }
+    ValueReference PrefixExpressionVisitor::operator()(const PrefixExpressionNode& expr) const { return EvaluatePrefixExpressionNode(expr, cfg, ctx); }
+    ValueReference PrefixExpressionVisitor::operator()(const SuffixExpression& expr) const { return EvaluateSuffixExpression(expr, cfg, ctx); }
+    ValueReference PrefixExpressionVisitor::operator()(const PrefixExpression& expr) const { return EvaluatePrefixExpression(expr, cfg, ctx); }
+    ValueReference ParenthesesExpressionVisitor::operator()(const MacroExpression& expr) const { return EvaluateMacroExpression(expr, cfg, ctx); }
+    ValueReference ParenthesesExpressionVisitor::operator()(const Expression& expr) const { return EvaluateExpression(expr, cfg, ctx); }
+    ValueReference PrimaryVisitor::operator()(const Variable& variable) const { return EvaluateVariable(variable, cfg, ctx); }
+    ValueReference PrimaryVisitor::operator()(const Value& value) const { return value; }
+    ValueReference MacroExpressionVisitor::operator()(const MacroExpressionNode& expr) const { return EvaluateMacroExpressionNode(expr, cfg, ctx); }
+    ValueReference MacroExpressionVisitor::operator()(const Primary& primary) const { return EvaluatePrimary(primary, cfg, ctx); }
+        std::string EvaluateAst(const AbstractSyntaxTree& abstract_syntax_tree, const Config& cfg, Context& ctx)
         {
             std::string result;
-            for (const node_type& node : abstract_syntax_tree)
+            for (const Node& node : abstract_syntax_tree)
             {
-                result += boost::apply_visitor(node_visitor{ cfg, ctx }, node);
+                result += boost::apply_visitor(NodeVisitor{ cfg, ctx }, node);
             }
             return result;
         }
 
 
-        value_reference_type evaluate_expression(const expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateExpression(const Expression& expr, const Config& cfg, Context& ctx)
         {
             if (expr.empty())
             {
-                hermit::throw_exception(macro_exception{});
+                hermit::ThrowException(MacroException{});
             }
-            value_reference_type last{};
-            for (const assignment_expression_type& assignment_expression : expr)
+            ValueReference last{};
+            for (const AssignmentExpression& assignment_expression : expr)
             {
-                last = evaluate_assignment_expression(assignment_expression, cfg, ctx);
+                last = EvaluateAssignmentExpression(assignment_expression, cfg, ctx);
             }
             return last;
         }
 
-        value_reference_type evaluate_assignment_expression(const assignment_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateAssignmentExpression(const AssignmentExpression& expr, const Config& cfg, Context& ctx)
         {
-            return boost::apply_visitor(assignment_expression_visitor{ cfg, ctx }, expr);
+            return boost::apply_visitor(AssignmentExpressionVisitor{ cfg, ctx }, expr);
         }
 
-        value_reference_type apply_assignment_operator(assignment_operator operator_, value_reference_type& lhs, const value_reference_type& rhs, context& ctx)
+        ValueReference ApplyAssignmentOperator(AssignmentOperator operator_, ValueReference& lhs, const ValueReference& rhs, Context& ctx)
         {
             switch (operator_)
             {
-            case assignment_operator::assign:
-                assign{ ctx }(lhs, rhs);
+            case AssignmentOperator::kAssign:
+                Assign{ ctx }(lhs, rhs);
                 break;
-            case assignment_operator::plus_assign:
-                plus_assign{}(lhs, rhs);
+            case AssignmentOperator::kPlusAssign:
+                PlusAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::minus_assign:
-                minus_assign{}(lhs, rhs);
+            case AssignmentOperator::kMinusAssign:
+                MinusAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::multiplies_assign:
-                multiplies_assign{}(lhs, rhs);
+            case AssignmentOperator::kMultipliesAssign:
+                MultipliesAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::divides_assign:
-                divides_assign{}(lhs, rhs);
+            case AssignmentOperator::kDividesAssign:
+                DividesAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::modulus_assign:
-                modulus_assign{}(lhs, rhs);
+            case AssignmentOperator::kModulusAssign:
+                ModulusAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::shift_left_assign:
-                shift_left_assign{}(lhs, rhs);
+            case AssignmentOperator::kShiftLeftAssign:
+                ShiftLeftAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::shift_right_assign:
-                shift_right_assign{}(lhs, rhs);
+            case AssignmentOperator::kShiftRightAssign:
+                ShiftRightAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::and_assign:
-                and_assign{}(lhs, rhs);
+            case AssignmentOperator::kAndAssign:
+                AndAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::xor_assign:
-                xor_assign{}(lhs, rhs);
+            case AssignmentOperator::kXorAssign:
+                XorAssign{}(lhs, rhs);
                 break;
-            case assignment_operator::or_assign:
-                or_assign{}(lhs, rhs);
+            case AssignmentOperator::kOrAssign:
+                OrAssign{}(lhs, rhs);
                 break;
             default:
-                hermit::throw_exception(logic_error{});
+                hermit::ThrowException(LogicError{});
             }
 
             return lhs;
         }
 
-        value_reference_type evaluate_assignment_expression_node(const assignment_expression_node_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateAssignmentExpressionNode(const AssignmentExpressionNode& expr, const Config& cfg, Context& ctx)
         {
-            value_reference_type lhs{ evaluate_conditional_expression(expr.lhs, cfg, ctx) };
-            const value_reference_type rhs{ evaluate_assignment_expression(expr.rhs, cfg, ctx) };
-            return apply_assignment_operator(expr.operator_, lhs, rhs, ctx);
+            ValueReference lhs{ EvaluateConditionalExpression(expr.lhs, cfg, ctx) };
+            const ValueReference rhs{ EvaluateAssignmentExpression(expr.rhs, cfg, ctx) };
+            return ApplyAssignmentOperator(expr.operator_, lhs, rhs, ctx);
         }
 
-        value_reference_type evaluate_conditional_expression(const conditional_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateConditionalExpression(const ConditionalExpression& expr, const Config& cfg, Context& ctx)
         {
-            return boost::apply_visitor(conditional_expression_visitor{ cfg, ctx }, expr);
+            return boost::apply_visitor(ConditionalExpressionVisitor{ cfg, ctx }, expr);
         }
 
-        value_reference_type evaluate_logical_or_expression(const logical_or_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateLogicalOrExpression(const LogicalOrExpression& expr, const Config& cfg, Context& ctx)
         {
             if (expr.empty())
             {
-                hermit::throw_exception(logic_error{});
+                hermit::ThrowException(LogicError{});
             }
-            value_reference_type lhs{ evaluate_logical_and_expression(expr.front(), cfg, ctx) };
+            ValueReference lhs{ EvaluateLogicalAndExpression(expr.front(), cfg, ctx) };
             if (expr.size() == 1)
             {
                 return lhs;
             }
-            if (static_cast_<bool>{}(lhs))
+            if (StaticCast<bool>{}(lhs))
             {
                 return true;
             }
-            for (std::vector<logical_and_expression_type>::const_iterator iter{ expr.begin() + 1 }; iter != expr.end(); ++iter)
+            for (std::vector<LogicalAndExpression>::const_iterator iter{ expr.begin() + 1 }; iter != expr.end(); ++iter)
             {
                 const auto& rhs = *iter;
-                lhs = evaluate_logical_and_expression(rhs, cfg, ctx);
-                if (static_cast_<bool>{}(lhs))
+                lhs = EvaluateLogicalAndExpression(rhs, cfg, ctx);
+                if (StaticCast<bool>{}(lhs))
                 {
                     return true;
                 }
@@ -266,26 +266,26 @@ namespace hermit::parser
             return false;
         }
 
-        value_reference_type evaluate_logical_and_expression(const logical_and_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateLogicalAndExpression(const LogicalAndExpression& expr, const Config& cfg, Context& ctx)
         {
             if (expr.empty())
             {
-                hermit::throw_exception(logic_error{});
+                hermit::ThrowException(LogicError{});
             }
-            value_reference_type lhs{ evaluate_or_expression(expr.front(), cfg, ctx) };
+            ValueReference lhs{ EvaluateOrExpression(expr.front(), cfg, ctx) };
             if (expr.size() == 1)
             {
                 return lhs;
             }
-            if (!static_cast_<bool>{}(lhs))
+            if (!StaticCast<bool>{}(lhs))
             {
                 return false;
             }
-            for (std::vector<or_expression_type>::const_iterator iter{ expr.begin() + 1 }; iter != expr.end(); ++iter)
+            for (std::vector<OrExpression>::const_iterator iter{ expr.begin() + 1 }; iter != expr.end(); ++iter)
             {
-                const or_expression_type& rhs = *iter;
-                lhs = evaluate_or_expression(rhs, cfg, ctx);
-                if (!static_cast_<bool>{}(lhs))
+                const OrExpression& rhs = *iter;
+                lhs = EvaluateOrExpression(rhs, cfg, ctx);
+                if (!StaticCast<bool>{}(lhs))
                 {
                     return false;
                 }
@@ -293,283 +293,283 @@ namespace hermit::parser
             return true;
         }
 
-        value_reference_type evaluate_or_expression(const or_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateOrExpression(const OrExpression& expr, const Config& cfg, Context& ctx)
         {
-            return accumulate_expression(expr.begin(), expr.end(), evaluate_xor_expression, or_{}, cfg, ctx);
+            return AccumulateExpression(expr.begin(), expr.end(), EvaluateXorExpression, Or{}, cfg, ctx);
         }
 
-        value_reference_type evaluate_xor_expression(const xor_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateXorExpression(const XorExpression& expr, const Config& cfg, Context& ctx)
         {
-            return accumulate_expression(expr.begin(), expr.end(), evaluate_and_expression, xor_{}, cfg, ctx);
+            return AccumulateExpression(expr.begin(), expr.end(), EvaluateAndExpression, Xor{}, cfg, ctx);
         }
 
-        value_reference_type evaluate_and_expression(const and_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateAndExpression(const AndExpression& expr, const Config& cfg, Context& ctx)
         {
-            return accumulate_expression(expr.begin(), expr.end(), evaluate_equality_expression, and_{}, cfg, ctx);
+            return AccumulateExpression(expr.begin(), expr.end(), EvaluateEqualityExpression, And{}, cfg, ctx);
         }
 
-        value_reference_type evaluate_equality_expression(const equality_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateEqualityExpression(const EqualityExpression& expr, const Config& cfg, Context& ctx)
         {
-            value_reference_type lhs{ evaluate_relational_expression(expr.first, cfg, ctx) };
+            ValueReference lhs{ EvaluateRelationalExpression(expr.first, cfg, ctx) };
             for (const auto& [operator_, operand] : expr.rest)
             {
-                const value_reference_type rhs{ evaluate_relational_expression(operand, cfg, ctx) };
+                const ValueReference rhs{ EvaluateRelationalExpression(operand, cfg, ctx) };
                 switch (operator_)
                 {
-                case equality_operator::equal:
-                    lhs = equal{}(lhs, rhs);
+                case EqualityOperator::kEqual:
+                    lhs = Equal{}(lhs, rhs);
                     break;
-                case equality_operator::not_equal:
-                    lhs = not_equal{}(lhs, rhs);
+                case EqualityOperator::kNotEqual:
+                    lhs = NotEqual{}(lhs, rhs);
                     break;
                 default:
-                    hermit::throw_exception(logic_error{});
+                    hermit::ThrowException(LogicError{});
                 }
             }
             return lhs;
         }
 
-        value_reference_type evaluate_relational_expression(const relational_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateRelationalExpression(const RelationalExpression& expr, const Config& cfg, Context& ctx)
         {
-            value_reference_type lhs{ evaluate_shift_expression(expr.first, cfg, ctx) };
+            ValueReference lhs{ EvaluateShiftExpression(expr.first, cfg, ctx) };
             for (const auto& [operator_, operand] : expr.rest)
             {
-                const value_reference_type rhs{ evaluate_shift_expression(operand, cfg, ctx) };
+                const ValueReference rhs{ EvaluateShiftExpression(operand, cfg, ctx) };
                 switch (operator_)
                 {
-                case relational_operator::less:
-                    lhs = less{}(lhs, rhs);
+                case RelationalOperator::kLess:
+                    lhs = Less{}(lhs, rhs);
                     break;
-                case relational_operator::greater:
-                    lhs = greater{}(lhs, rhs);
+                case RelationalOperator::kGreater:
+                    lhs = Greater{}(lhs, rhs);
                     break;
-                case relational_operator::less_equal:
-                    lhs = less_equal{}(lhs, rhs);
+                case RelationalOperator::kLessEqual:
+                    lhs = LessEqual{}(lhs, rhs);
                     break;
-                case relational_operator::greater_equal:
-                    lhs = greater_equal{}(lhs, rhs);
+                case RelationalOperator::kGreaterEqual:
+                    lhs = GreaterEqual{}(lhs, rhs);
                     break;
                 default:
-                    hermit::throw_exception(logic_error{});
+                    hermit::ThrowException(LogicError{});
                 }
             }
             return lhs;
         }
 
-        value_reference_type evaluate_shift_expression(const shift_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateShiftExpression(const ShiftExpression& expr, const Config& cfg, Context& ctx)
         {
-            value_reference_type lhs{ evaluate_additive_expression(expr.first, cfg, ctx) };
+            ValueReference lhs{ EvaluateAdditiveExpression(expr.first, cfg, ctx) };
             for (const auto& [operator_, operand] : expr.rest)
             {
-                const value_reference_type rhs{ evaluate_additive_expression(operand, cfg, ctx) };
+                const ValueReference rhs{ EvaluateAdditiveExpression(operand, cfg, ctx) };
                 switch (operator_)
                 {
-                case shift_operator::shift_left:
-                    lhs = shift_left{}(lhs, rhs);
+                case ShiftOperator::kShiftLeft:
+                    lhs = ShiftLeft{}(lhs, rhs);
                     break;
-                case shift_operator::shift_right:
-                    lhs = shift_right{}(lhs, rhs);
+                case ShiftOperator::kShiftRight:
+                    lhs = ShiftRight{}(lhs, rhs);
                     break;
                 default:
-                    hermit::throw_exception(logic_error{});
+                    hermit::ThrowException(LogicError{});
                 }
             }
             return lhs;
         }
 
-        value_reference_type evaluate_additive_expression(const additive_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateAdditiveExpression(const AdditiveExpression& expr, const Config& cfg, Context& ctx)
         {
-            value_reference_type lhs{ evaluate_multiplicative_expression(expr.first, cfg, ctx) };
+            ValueReference lhs{ EvaluateMultiplicativeExpression(expr.first, cfg, ctx) };
             for (const auto& [operator_, operand] : expr.rest)
             {
-                const value_reference_type rhs{ evaluate_multiplicative_expression(operand, cfg, ctx) };
+                const ValueReference rhs{ EvaluateMultiplicativeExpression(operand, cfg, ctx) };
                 switch (operator_)
                 {
-                case additive_operator::plus:
-                    lhs = plus{}(lhs, rhs);
+                case AdditiveOperator::kPlus:
+                    lhs = Plus{}(lhs, rhs);
                     break;
-                case additive_operator::minus:
-                    lhs = minus{}(lhs, rhs);
+                case AdditiveOperator::kMinus:
+                    lhs = Minus{}(lhs, rhs);
                     break;
                 default:
-                    hermit::throw_exception(logic_error{});
+                    hermit::ThrowException(LogicError{});
                 }
             }
             return lhs;
         }
 
-        value_reference_type evaluate_multiplicative_expression(const multiplicative_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateMultiplicativeExpression(const MultiplicativeExpression& expr, const Config& cfg, Context& ctx)
         {
-            value_reference_type lhs{ evaluate_prefix_expression(expr.first, cfg, ctx) };
+            ValueReference lhs{ EvaluatePrefixExpression(expr.first, cfg, ctx) };
             for (const auto& [operator_, operand] : expr.rest)
             {
-                const value_reference_type rhs{ evaluate_prefix_expression(operand, cfg, ctx) };
+                const ValueReference rhs{ EvaluatePrefixExpression(operand, cfg, ctx) };
                 switch (operator_)
                 {
-                case multiplicative_operator::multiplies:
-                    lhs = multiplies{}(lhs, rhs);
+                case MultiplicativeOperator::kMultiplies:
+                    lhs = Multiplies{}(lhs, rhs);
                     break;
-                case multiplicative_operator::divides:
-                    lhs = divides{}(lhs, rhs);
+                case MultiplicativeOperator::kDivides:
+                    lhs = Divides{}(lhs, rhs);
                     break;
-                case multiplicative_operator::modulus:
-                    lhs = modulus{}(lhs, rhs);
+                case MultiplicativeOperator::kModulus:
+                    lhs = Modulus{}(lhs, rhs);
                     break;
                 default:
-                    hermit::throw_exception(logic_error{});
+                    hermit::ThrowException(LogicError{});
                 }
             }
             return lhs;
         }
 
-        value_reference_type evaluate_prefix_expression(const prefix_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluatePrefixExpression(const PrefixExpression& expr, const Config& cfg, Context& ctx)
         {
-            return boost::apply_visitor(prefix_expression_visitor{ cfg, ctx }, expr);
+            return boost::apply_visitor(PrefixExpressionVisitor{ cfg, ctx }, expr);
         }
 
-        value_reference_type evaluate_prefix_expression_node(const prefix_expression_node_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluatePrefixExpressionNode(const PrefixExpressionNode& expr, const Config& cfg, Context& ctx)
         {
             switch (expr.operator_)
             {
-            case prefix_operator::prefix_increment:
-            case prefix_operator::prefix_decrement:
+            case PrefixOperator::kPrefixIncrement:
+            case PrefixOperator::kPrefixDecrement:
             {
-                const prefix_expression_type& target{ expr.operand.get() };
-                const suffix_expression_type* suffix{ boost::get<suffix_expression_type>(&target) };
-                const macro_expression_type* macro{ suffix && suffix->operators.empty() ? boost::get<macro_expression_type>(&suffix->operand) : nullptr };
-                const primary_type* primary{ macro ? boost::get<primary_type>(macro) : nullptr };
-                const variable_type* variable{ primary ? boost::get<variable_type>(primary) : nullptr };
-                value_type* value{ variable ? ctx.get(variable->name) : nullptr };
+                const PrefixExpression& target{ expr.operand.get() };
+                const SuffixExpression* suffix{ boost::get<SuffixExpression>(&target) };
+                const MacroExpression* macro{ suffix && suffix->operators.empty() ? boost::get<MacroExpression>(&suffix->operand) : nullptr };
+                const Primary* primary{ macro ? boost::get<Primary>(macro) : nullptr };
+                const Variable* variable{ primary ? boost::get<Variable>(primary) : nullptr };
+                Value* value{ variable ? ctx.get(variable->name) : nullptr };
                 int* integer{ value ? boost::get<int>(value) : nullptr };
                 if (integer == nullptr
-                    || (expr.operator_ == prefix_operator::prefix_increment && *integer == (std::numeric_limits<int>::max)())
-                    || (expr.operator_ == prefix_operator::prefix_decrement && *integer == (std::numeric_limits<int>::min)()))
+                    || (expr.operator_ == PrefixOperator::kPrefixIncrement && *integer == (std::numeric_limits<int>::max)())
+                    || (expr.operator_ == PrefixOperator::kPrefixDecrement && *integer == (std::numeric_limits<int>::min)()))
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
-                *integer += expr.operator_ == prefix_operator::prefix_increment ? 1 : -1;
+                *integer += expr.operator_ == PrefixOperator::kPrefixIncrement ? 1 : -1;
                 return *integer;
             }
-            case prefix_operator::prefix_plus:
+            case PrefixOperator::kPrefixPlus:
             {
-                value_reference_type operand{ evaluate_prefix_expression(expr.operand.get(), cfg, ctx) };
-                return prefix_plus{}(operand);
+                ValueReference operand{ EvaluatePrefixExpression(expr.operand.get(), cfg, ctx) };
+                return PrefixPlus{}(operand);
             }
-            case prefix_operator::prefix_minus:
+            case PrefixOperator::kPrefixMinus:
             {
-                value_reference_type operand{ evaluate_prefix_expression(expr.operand.get(), cfg, ctx) };
-                return prefix_minus{}(operand);
+                ValueReference operand{ EvaluatePrefixExpression(expr.operand.get(), cfg, ctx) };
+                return PrefixMinus{}(operand);
             }
-            case prefix_operator::logical_not:
+            case PrefixOperator::kLogicalNot:
             {
-                value_reference_type operand{ evaluate_prefix_expression(expr.operand.get(), cfg, ctx) };
-                return logical_not{}(operand);
+                ValueReference operand{ EvaluatePrefixExpression(expr.operand.get(), cfg, ctx) };
+                return LogicalNot{}(operand);
             }
-            case prefix_operator::bitwise_not:
+            case PrefixOperator::kBitwiseNot:
             {
-                value_reference_type operand{ evaluate_prefix_expression(expr.operand.get(), cfg, ctx) };
-                return bitwise_not{}(operand);
+                ValueReference operand{ EvaluatePrefixExpression(expr.operand.get(), cfg, ctx) };
+                return BitwiseNot{}(operand);
             }
             default:
-                hermit::throw_exception(logic_error{});
+                hermit::ThrowException(LogicError{});
             }
         }
 
-        value_reference_type evaluate_suffix_expression(const suffix_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateSuffixExpression(const SuffixExpression& expr, const Config& cfg, Context& ctx)
         {
             if (!expr.operators.empty())
             {
                 if (expr.operators.size() != 1U)
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
-                const macro_expression_type* macro{ boost::get<macro_expression_type>(&expr.operand) };
-                const primary_type* primary{ macro ? boost::get<primary_type>(macro) : nullptr };
-                const variable_type* variable{ primary ? boost::get<variable_type>(primary) : nullptr };
-                value_type* value{ variable ? ctx.get(variable->name) : nullptr };
+                const MacroExpression* macro{ boost::get<MacroExpression>(&expr.operand) };
+                const Primary* primary{ macro ? boost::get<Primary>(macro) : nullptr };
+                const Variable* variable{ primary ? boost::get<Variable>(primary) : nullptr };
+                Value* value{ variable ? ctx.get(variable->name) : nullptr };
                 int* integer{ value ? boost::get<int>(value) : nullptr };
-                const suffix_operator operator_{ expr.operators.front() };
+                const SuffixOperator operator_{ expr.operators.front() };
                 if (integer == nullptr
-                    || (operator_ == suffix_operator::suffix_increment && *integer == (std::numeric_limits<int>::max)())
-                    || (operator_ == suffix_operator::suffix_decrement && *integer == (std::numeric_limits<int>::min)()))
+                    || (operator_ == SuffixOperator::kSuffixIncrement && *integer == (std::numeric_limits<int>::max)())
+                    || (operator_ == SuffixOperator::kSuffixDecrement && *integer == (std::numeric_limits<int>::min)()))
                 {
-                    hermit::throw_exception(macro_exception{});
+                    hermit::ThrowException(MacroException{});
                 }
                 const int previous_value{ *integer };
-                *integer += operator_ == suffix_operator::suffix_increment ? 1 : -1;
+                *integer += operator_ == SuffixOperator::kSuffixIncrement ? 1 : -1;
                 return previous_value;
             }
-            value_reference_type operand{ evaluate_parentheses_expression(expr.operand, cfg, ctx) };
+            ValueReference operand{ EvaluateParenthesesExpression(expr.operand, cfg, ctx) };
             return operand;
         }
 
-        value_reference_type evaluate_parentheses_expression(const parentheses_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateParenthesesExpression(const ParenthesesExpression& expr, const Config& cfg, Context& ctx)
         {
-            return boost::apply_visitor(parentheses_expression_visitor{ cfg, ctx }, expr);
+            return boost::apply_visitor(ParenthesesExpressionVisitor{ cfg, ctx }, expr);
         }
 
-        value_reference_type evaluate_macro_expression(const macro_expression_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateMacroExpression(const MacroExpression& expr, const Config& cfg, Context& ctx)
         {
-            return boost::apply_visitor(macro_expression_visitor{ cfg, ctx }, expr);
+            return boost::apply_visitor(MacroExpressionVisitor{ cfg, ctx }, expr);
         }
 
-        value_reference_type evaluate_macro_expression_node(const macro_expression_node_type& expr, const config& cfg, context& ctx)
+        ValueReference EvaluateMacroExpressionNode(const MacroExpressionNode& expr, const Config& cfg, Context& ctx)
         {
-            std::vector<value_type> evaluated_args;
-            for (const assignment_expression_type& arg : expr.arguments)
+            std::vector<Value> evaluated_args;
+            for (const AssignmentExpression& arg : expr.arguments)
             {
-                const value_reference_type evaluated_arg{ evaluate_assignment_expression(arg, cfg, ctx) };
-                evaluated_args.push_back(value_reference_to_value(evaluated_arg));
+                const ValueReference evaluated_arg{ EvaluateAssignmentExpression(arg, cfg, ctx) };
+                evaluated_args.push_back(ValueReferenceToValue(evaluated_arg));
             }
 
-            if (const std::optional<builtin::macro_type> macro{ builtin::get_macro(expr.name) }; macro)
+            if (const std::optional<builtin::Macro> macro{ builtin::GetMacro(expr.name) }; macro)
             {
                 try
                 {
-                    value_type evaluated{ (*macro)({ evaluated_args, cfg, ctx }) };
-                    HERMIT_LOG(trace) << "Macro evaluated (" << expr.name << " => " << value_to_string(evaluated) << ")";
-                    return value_as_value_to_value_reference(evaluated);
+                    Value evaluated{ (*macro)({ evaluated_args, cfg, ctx }) };
+                    HERMIT_LOG(trace) << "Macro evaluated (" << expr.name << " => " << ValueToString(evaluated) << ")";
+                    return ValueAsValueToValueReference(evaluated);
                 }
                 catch (const boost::exception&)
                 {
                     HERMIT_LOG(warning) << "Evaluation failed (" << expr.name << ")";
-                    throw_nested_exception(macro_exception{});
+                    ThrowNestedException(MacroException{});
                 }
             }
 
             HERMIT_LOG(warning) << "Macro not found (" << expr.name << ")";
-            hermit::throw_exception(macro_exception{});
+            hermit::ThrowException(MacroException{});
         }
 
-        value_reference_type evaluate_primary(const primary_type& primary, const config& cfg, context& ctx)
+        ValueReference EvaluatePrimary(const Primary& primary, const Config& cfg, Context& ctx)
         {
-            return boost::apply_visitor(primary_visitor{ cfg, ctx }, primary);
+            return boost::apply_visitor(PrimaryVisitor{ cfg, ctx }, primary);
         }
 
-        value_reference_type evaluate_variable(const variable_type& variable, const config& cfg, context& ctx)
+        ValueReference EvaluateVariable(const Variable& variable, const Config& cfg, Context& ctx)
         {
-            if (value_type* variable_value_ptr{ ctx.get(variable.name) }; variable_value_ptr)
+            if (Value* variable_value_ptr{ ctx.get(variable.name) }; variable_value_ptr)
             {
-                HERMIT_LOG(trace) << "Variable found (" << variable.name << "=" << value_to_string(*variable_value_ptr) << ")";
-                return value_as_reference_to_value_reference(*variable_value_ptr);
+                HERMIT_LOG(trace) << "Variable found (" << variable.name << "=" << ValueToString(*variable_value_ptr) << ")";
+                return ValueAsReferenceToValueReference(*variable_value_ptr);
             }
             HERMIT_LOG(trace) << "Variable not found (" << variable.name << ")";
-            return undefined_variable_type{ variable.name };
+            return UndefinedVariable{ variable.name };
         }
 
-        value_reference_type value_as_reference_to_value_reference(value_type& value)
+        ValueReference ValueAsReferenceToValueReference(Value& value)
         {
-            return boost::apply_visitor(value_as_reference_to_value_reference_visitor{}, value);
+            return boost::apply_visitor(ValueAsReferenceToValueReferenceVisitor{}, value);
         }
 
-        value_reference_type value_as_value_to_value_reference(const value_type& value)
+        ValueReference ValueAsValueToValueReference(const Value& value)
         {
-            return boost::apply_visitor(value_as_value_to_value_reference_visitor{}, value);
+            return boost::apply_visitor(ValueAsValueToValueReferenceVisitor{}, value);
         }
 
-        value_type value_reference_to_value(const value_reference_type& value_reference)
+        Value ValueReferenceToValue(const ValueReference& value_reference)
         {
-            return boost::apply_visitor(value_reference_to_value_visitor(), value_reference);
+            return boost::apply_visitor(ValueReferenceToValueVisitor(), value_reference);
         }
 
 }

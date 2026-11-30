@@ -224,6 +224,7 @@
     <ClInclude Include="public.hpp" />
     <ClInclude Include="public_http_adapter.hpp" />
     <ClInclude Include="public_types.hpp" />
+    <ClInclude Include="public_websocket_adapter.hpp" />
     <ClInclude Include="runtime.hpp" />
     <ClInclude Include="sd_config.hpp" />
     <ClInclude Include="string_utils.hpp" />
@@ -255,6 +256,7 @@
     <ClCompile Include="png.cpp" />
     <ClCompile Include="process.cpp" />
     <ClCompile Include="public_http_adapter.cpp" />
+    <ClCompile Include="public_websocket_adapter.cpp" />
     <ClCompile Include="sb.cpp" />
     <ClCompile Include="sd.cpp" />
     <ClCompile Include="string_extra.cpp" />

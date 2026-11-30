@@ -18,7 +18,7 @@ namespace hermit::builtin
 {
     namespace
     {
-        std::string datetime_impl(const char* time_facet_format)
+        std::string DateTimeImpl(const char* time_facet_format)
         {
             using boost::posix_time::ptime;
             using boost::posix_time::second_clock;
@@ -33,22 +33,22 @@ namespace hermit::builtin
         }
     }
 
-    std::string date()
+    std::string Date()
     {
-        return datetime_impl("%Y%m%d");
+        return DateTimeImpl("%Y%m%d");
     }
 
-    std::string time()
+    std::string Time()
     {
-        return datetime_impl("%H%M%S");
+        return DateTimeImpl("%H%M%S");
     }
 
-    std::string datetime()
+    std::string DateTime()
     {
-        return datetime_impl("%Y%m%d%H%M%S");
+        return DateTimeImpl("%Y%m%d%H%M%S");
     }
 
-    bool is_interactive_input()
+    bool IsInteractiveInput()
     {
 #if BOOST_OS_WINDOWS
         return (_isatty(0) != 0);
@@ -57,9 +57,9 @@ namespace hermit::builtin
 #endif
     }
 
-    std::string stdin_(const config&)
+    std::string Stdin(const Config&)
     {
-        if (is_interactive_input())
+        if (IsInteractiveInput())
         {
             return std::string{};
         }

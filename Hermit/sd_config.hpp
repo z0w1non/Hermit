@@ -10,14 +10,14 @@
 
 namespace hermit
 {
-    struct config;
-    BOOST_DEFINE_ENUM_CLASS(sd_mode, txt2img, img2img);
+    struct Config;
+    BOOST_DEFINE_ENUM_CLASS(SdMode, kTxt2img, kImg2img);
 
-    sd_mode string_to_sd_mode(std::string_view name);
+    SdMode StringToSdMode(std::string_view name);
 
-    std::string sd_mode_to_target(sd_mode mode, const config& cfg);
+    std::string SdModeToTarget(SdMode mode, const Config& cfg);
 
-    struct sd_common_parameters
+    struct SdCommonParameters
     {
         std::string prompt;
         std::string negative_prompt;
@@ -59,12 +59,12 @@ namespace hermit
         bool send_images{};
         bool save_images{};
         std::string infotext;
-        alwayson_scripts alwayson_scripts;
+        AlwaysOnScripts alwayson_scripts;
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        sd_common_parameters,
+        SdCommonParameters,
         /*prompt,*/
         /*negative_prompt,*/
         styles,
@@ -108,7 +108,7 @@ namespace hermit
         /*alwayson_scripts*/
     );
 
-    struct sd_txt2img_parameters
+    struct SdTxt2ImgParameters
     {
         std::string target;
 
@@ -130,7 +130,7 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        sd_txt2img_parameters,
+        SdTxt2ImgParameters,
         enable_hr,
         /*firstpass_image,*/
         firstphase_width,
@@ -147,7 +147,7 @@ namespace hermit
         hr_negative_prompt
     );
 
-    struct sd_img2img_parameters
+    struct SdImg2ImgParameters
     {
         std::string target;
         std::vector<std::string> init_images;
@@ -170,7 +170,7 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        sd_img2img_parameters,
+        SdImg2ImgParameters,
         target,
         /*init_images,*/
         seed_resize_from_h,
@@ -190,7 +190,7 @@ namespace hermit
         latent_mask
     );
 
-    struct sd_parameters
+    struct SdParameters
     {
         std::string host;
         std::string port;
@@ -207,10 +207,10 @@ namespace hermit
         std::string negative_prompt_file;
         std::string output_file;
 
-        sd_mode mode;
-        sd_common_parameters common;
-        sd_txt2img_parameters txt2img;
-        sd_img2img_parameters img2img;
+        SdMode mode;
+        SdCommonParameters common;
+        SdTxt2ImgParameters txt2img;
+        SdImg2ImgParameters img2img;
         bool abg_remover_enable{};
     };
 

@@ -54,22 +54,22 @@ private:
 class MockLlmBackendParameters : public hermit::LlmBackendParameters
 {
 public:
-    MOCK_METHOD(nlohmann::json, get_request_for_completions, (std::string_view, int), (const, override));
-    MOCK_METHOD(std::string, parse_response_for_completions, (const std::string&), (const, override));
-    MOCK_METHOD(nlohmann::json, get_request_for_token_count, (std::string_view), (const, override));
-    MOCK_METHOD(int, parse_response_for_token_count, (const std::string&), (const, override));
-    MOCK_METHOD(nlohmann::json, get_request_for_chat_completions, (const nlohmann::json&), (const, override));
-    MOCK_METHOD(std::string, parse_response_for_chat_completions, (const std::string&), (const, override));
-    MOCK_METHOD(int, get_max_tokens, (), (const, override));
-    MOCK_METHOD(int, get_truncation_length, (), (const, override));
+    MOCK_METHOD(nlohmann::json, GetRequestForCompletions, (std::string_view, int), (const, override));
+    MOCK_METHOD(std::string, ParseResponseForCompletions, (const std::string&), (const, override));
+    MOCK_METHOD(nlohmann::json, GetRequestForTokenCount, (std::string_view), (const, override));
+    MOCK_METHOD(int, ParseResponseForTokenCount, (const std::string&), (const, override));
+    MOCK_METHOD(nlohmann::json, GetRequestForChatCompletions, (const nlohmann::json&), (const, override));
+    MOCK_METHOD(std::string, ParseResponseForChatCompletions, (const std::string&), (const, override));
+    MOCK_METHOD(int, GetMaxTokens, (), (const, override));
+    MOCK_METHOD(int, GetTruncationLength, (), (const, override));
 };
 
 class MockHttpTransport
 {
 public:
     MOCK_METHOD(MockHttpTransport&, expires_after, (std::chrono::seconds), ());
-    MOCK_METHOD(void, connect, (std::string_view, std::string_view), ());
-    MOCK_METHOD(hermit::tcp::response_type, request, (const hermit::tcp::request_type&), ());
+    MOCK_METHOD(void, Connect, (std::string_view, std::string_view), ());
+    MOCK_METHOD(hermit::Tcp::Response, PerformRequest, (const hermit::Tcp::Request&), ());
 };
 
 #endif

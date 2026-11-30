@@ -13,33 +13,33 @@
 
 namespace hermit
 {
-    struct config;
+    struct Config;
     namespace string_utils
     {
-    std::string unescape_string(std::string_view str);
+    std::string UnescapeString(std::string_view str);
     template<typename T>
-    T unescape_strings(const T& strings)
+    T UnescapeStrings(const T& strings)
     {
         T temp{ strings };
         for (auto& str : temp)
         {
-            str = unescape_string(str);
+            str = UnescapeString(str);
         }
         return temp;
     }
-    std::string json_escape_string(std::string_view str);
-    std::string truncate_prompt_by_config(std::string_view prompt, const config& cfg);
-    std::string truncate_prompt_by_config(std::string_view prompt, const config& cfg,
+    std::string JsonEscapeString(std::string_view str);
+    std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg);
+    std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg,
         const std::function<int(std::string_view)>& token_counter);
-    std::string base64_encode(std::string_view encoded_string);
-    std::string base64_decode(std::string_view encoded_string);
-    bool is_base64(std::string_view str, std::size_t threshold);
-    bool has_base64(const nlohmann::json& json, std::size_t threshold);
-    std::string console_string_to_u8string(std::string_view input);
-    token_count_string truncate_by_tokens(std::string_view string, int max_tokens, const config& cfg, bool reverse);
-    token_count_string truncate_by_tokens(std::string_view string, int max_tokens, const config& cfg, bool reverse,
+    std::string Base64Encode(std::string_view encoded_string);
+    std::string Base64Decode(std::string_view encoded_string);
+    bool IsBase64(std::string_view str, std::size_t threshold);
+    bool HasBase64(const nlohmann::json& json, std::size_t threshold);
+    std::string ConsoleStringToU8String(std::string_view input);
+    TokenCountString TruncateByTokens(std::string_view string, int max_tokens, const Config& cfg, bool reverse);
+    TokenCountString TruncateByTokens(std::string_view string, int max_tokens, const Config& cfg, bool reverse,
         const std::function<int(std::string_view)>& token_counter);
-    void truncate_prompt(std::string_view string, const config& cfg, bool reverse, std::string& result, int& remaining_tokens);
+    void TruncatePrompt(std::string_view string, const Config& cfg, bool reverse, std::string& result, int& remaining_tokens);
     }
 }
 

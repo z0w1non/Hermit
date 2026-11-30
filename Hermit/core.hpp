@@ -12,13 +12,13 @@
 
 namespace hermit
 {
-    std::string value_to_string(const value_type& value);
-    std::string value_reference_to_string(const value_reference_type& value_reference);
+    std::string ValueToString(const Value& value);
+    std::string ValueReferenceToString(const ValueReference& value_reference);
     CommandMode StringToCommandMode(std::string_view name);
-    sd_mode string_to_sd_mode(std::string_view name);
-    std::string sd_mode_to_target(sd_mode mode, const config& cfg);
-    llm_mode string_to_llm_mode(std::string_view name);
-    std::string llm_mode_to_target(llm_mode mode, const config& cfg);
+    SdMode StringToSdMode(std::string_view name);
+    std::string SdModeToTarget(SdMode mode, const Config& cfg);
+    LlmMode StringToLlmMode(std::string_view name);
+    std::string LlmModeToTarget(LlmMode mode, const Config& cfg);
 }
 
 #endif

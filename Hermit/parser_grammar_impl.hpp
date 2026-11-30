@@ -8,35 +8,35 @@
 namespace boost::spirit::traits
 {
     template<>
-    struct transform_attribute<hermit::parser::placeholder_type, hermit::parser::placeholder_result_type, boost::spirit::qi::domain>
+    struct transform_attribute<hermit::parser::Placeholder, hermit::parser::PlaceholderResult, boost::spirit::qi::domain>
     {
-        using type = hermit::parser::placeholder_result_type;
-        static type pre(hermit::parser::placeholder_type&) { return {}; }
-        static void post(hermit::parser::placeholder_type& value, type content) { value.content = std::move(content); }
-        static void fail(hermit::parser::placeholder_type&) {}
+        using type = hermit::parser::PlaceholderResult;
+        static type pre(hermit::parser::Placeholder&) { return {}; }
+        static void post(hermit::parser::Placeholder& value, type content) { value.content = std::move(content); }
+        static void fail(hermit::parser::Placeholder&) {}
     };
 
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
     template<typename Alternative>
-        requires requires(Hermit::parser::statement_type& statement, Alternative&& alternative)
+        requires requires(Hermit::parser::Statement& statement, Alternative&& alternative)
         {
             statement = std::forward<Alternative>(alternative);
         }
-    struct transform_attribute<Hermit::parser::statement_type, Alternative, boost::spirit::qi::domain>
+    struct transform_attribute<Hermit::parser::Statement, Alternative, boost::spirit::qi::domain>
     {
         using type = Alternative;
 
-        static type pre(Hermit::parser::statement_type&)
+        static type pre(Hermit::parser::Statement&)
         {
             return {};
         }
 
-        static void post(Hermit::parser::statement_type& statement, type alternative)
+        static void post(Hermit::parser::Statement& statement, type alternative)
         {
             statement = std::move(alternative);
         }
 
-        static void fail(Hermit::parser::statement_type&)
+        static void fail(Hermit::parser::Statement&)
         {
         }
     };
@@ -50,8 +50,8 @@ namespace hermit
     {
         
         template<typename Iterator>
-        document_grammar<Iterator>::document_grammar()
-            : document_grammar::base_type(assignment_document.abstract_syntax_tree)
+        DocumentGrammar<Iterator>::DocumentGrammar()
+            : DocumentGrammar::base_type(assignment_document_.abstract_syntax_tree)
         {
             namespace qi = boost::spirit::qi;
 
@@ -64,96 +64,96 @@ namespace hermit
             using qi::space;
             using qi::skip;
 
-            assignment_document.abstract_syntax_tree = *assignment_document.node;
-            assignment_document.node = assignment_document.placeholder | assignment_document.plain_text;
-            assignment_document.plain_text = +(!lit("{{") >> char_);
+            assignment_document_.abstract_syntax_tree = *assignment_document_.node;
+            assignment_document_.node = assignment_document_.placeholder | assignment_document_.plain_text;
+            assignment_document_.plain_text = +(!lit("{{") >> char_);
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            assignment_document.placeholder = assignment_document.statement_placeholder | assignment_document.expression_placeholder;
+            assignment_document_.placeholder = assignment_document_.statement_placeholder | assignment_document_.expression_placeholder;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_EXPRESSION_STATEMENTS)
-            assignment_document.placeholder = assignment_document.statement_placeholder | assignment_document.expression_placeholder;
+            assignment_document_.placeholder = assignment_document_.statement_placeholder | assignment_document_.expression_placeholder;
 #else
-            assignment_document.placeholder = assignment_document.expression_placeholder;
+            assignment_document_.placeholder = assignment_document_.expression_placeholder;
 #endif
-            assignment_document.expression_placeholder = lit("{{") >> skip(space)[assignment_document.expression >> lit("}}")];
-            assignment_document.expression = assignment_document.assignment_expression % lit(',');
-            assignment_document.assignment_expression = assignment_document.conditional_expression;
-            assignment_document.conditional_expression = assignment_document.conditional_expression_node | arithmetic_comparison.logical_or_expression;
-            assignment_document.conditional_expression_node = arithmetic_comparison.logical_or_expression >> lit('?') >> assignment_document.expression >> lit(':') >> assignment_document.conditional_expression;
+            assignment_document_.expression_placeholder = lit("{{") >> skip(space)[assignment_document_.expression >> lit("}}")];
+            assignment_document_.expression = assignment_document_.assignment_expression % lit(',');
+            assignment_document_.assignment_expression = assignment_document_.conditional_expression;
+            assignment_document_.conditional_expression = assignment_document_.conditional_expression_node | arithmetic_comparison_.logical_or_expression;
+            assignment_document_.conditional_expression_node = arithmetic_comparison_.logical_or_expression >> lit('?') >> assignment_document_.expression >> lit(':') >> assignment_document_.conditional_expression;
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_EXPRESSION_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            assignment_document.statement_placeholder = lit("{{") >> skip(space)[assignment_document.statements >> lit("}}")];
-            assignment_document.statements = *assignment_document.statement;
-            assignment_document.expression_statement = assignment_document.expression >> lit(';');
+            assignment_document_.statement_placeholder = lit("{{") >> skip(space)[assignment_document_.statements >> lit("}}")];
+            assignment_document_.statements = *assignment_document_.statement;
+            assignment_document_.expression_statement = assignment_document_.expression >> lit(';');
 #endif
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            assignment_document.simple_assignment_statement = lexical.name >> assignment_operator_ >> assignment_document.assignment_expression;
+            assignment_document_.simple_assignment_statement = lexical_.name >> assignment_operator_ >> assignment_document_.assignment_expression;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS)
-            assignment_document.simple_assignment_statement = lexical.name >> qi::attr(assignment_operator::assign) >> lit('=') >> assignment_document.assignment_expression;
+            assignment_document_.simple_assignment_statement = lexical_.name >> qi::attr(AssignmentOperator::kAssign) >> lit('=') >> assignment_document_.assignment_expression;
 #endif
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STAGE8_STATEMENTS)
-            assignment_document.statement = assignment_document.simple_assignment_statement
-                | assignment_document.compound_statement
-                | assignment_document.if_statement
-                | assignment_document.while_statement
-                | assignment_document.expression_statement;
-            assignment_document.compound_statement = lit('{') >> *assignment_document.statement >> lit('}');
-            assignment_document.if_statement = lit("if") >> lit('(') >> assignment_document.expression >> lit(')') >> assignment_document.statement >> -(lit("else") >> assignment_document.statement);
-            assignment_document.while_statement = lit("while") >> lit('(') >> assignment_document.expression >> lit(')') >> assignment_document.statement;
+            assignment_document_.statement = assignment_document_.simple_assignment_statement
+                | assignment_document_.compound_statement
+                | assignment_document_.if_statement
+                | assignment_document_.while_statement
+                | assignment_document_.expression_statement;
+            assignment_document_.compound_statement = lit('{') >> *assignment_document_.statement >> lit('}');
+            assignment_document_.if_statement = lit("if") >> lit('(') >> assignment_document_.expression >> lit(')') >> assignment_document_.statement >> -(lit("else") >> assignment_document_.statement);
+            assignment_document_.while_statement = lit("while") >> lit('(') >> assignment_document_.expression >> lit(')') >> assignment_document_.statement;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            assignment_document.statement = assignment_document.simple_assignment_statement | assignment_document.compound_statement | assignment_document.if_statement | assignment_document.while_statement;
-            assignment_document.compound_statement = lit('{') >> *assignment_document.statement >> lit('}');
-            assignment_document.if_statement = lit("if") >> lit('(') >> assignment_document.expression
-                >> lit(')') >> assignment_document.statement >> -(lit("else") >> assignment_document.statement);
-            assignment_document.while_statement = lit("while") >> lit('(') >> assignment_document.expression
-                >> lit(')') >> assignment_document.statement;
+            assignment_document_.statement = assignment_document_.simple_assignment_statement | assignment_document_.compound_statement | assignment_document_.if_statement | assignment_document_.while_statement;
+            assignment_document_.compound_statement = lit('{') >> *assignment_document_.statement >> lit('}');
+            assignment_document_.if_statement = lit("if") >> lit('(') >> assignment_document_.expression
+                >> lit(')') >> assignment_document_.statement >> -(lit("else") >> assignment_document_.statement);
+            assignment_document_.while_statement = lit("while") >> lit('(') >> assignment_document_.expression
+                >> lit(')') >> assignment_document_.statement;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS)
-            assignment_document.statement = assignment_document.simple_assignment_statement | assignment_document.compound_statement | assignment_document.if_statement | assignment_document.while_statement;
-            assignment_document.compound_statement = lit('{') >> *assignment_document.statement >> lit('}');
-            assignment_document.if_statement = lit("if") >> lit('(') >> assignment_document.expression >> lit(')') >> assignment_document.statement >> -(lit("else") >> assignment_document.statement);
-            assignment_document.while_statement = lit("while") >> lit('(') >> assignment_document.expression >> lit(')') >> assignment_document.statement;
+            assignment_document_.statement = assignment_document_.simple_assignment_statement | assignment_document_.compound_statement | assignment_document_.if_statement | assignment_document_.while_statement;
+            assignment_document_.compound_statement = lit('{') >> *assignment_document_.statement >> lit('}');
+            assignment_document_.if_statement = lit("if") >> lit('(') >> assignment_document_.expression >> lit(')') >> assignment_document_.statement >> -(lit("else") >> assignment_document_.statement);
+            assignment_document_.while_statement = lit("while") >> lit('(') >> assignment_document_.expression >> lit(')') >> assignment_document_.statement;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS)
-            assignment_document.statement = assignment_document.simple_assignment_statement | assignment_document.compound_statement | assignment_document.if_statement;
-            assignment_document.compound_statement = lit('{') >> *assignment_document.statement >> lit('}');
-            assignment_document.if_statement = lit("if") >> lit('(') >> assignment_document.expression >> lit(')') >> assignment_document.statement >> -(lit("else") >> assignment_document.statement);
+            assignment_document_.statement = assignment_document_.simple_assignment_statement | assignment_document_.compound_statement | assignment_document_.if_statement;
+            assignment_document_.compound_statement = lit('{') >> *assignment_document_.statement >> lit('}');
+            assignment_document_.if_statement = lit("if") >> lit('(') >> assignment_document_.expression >> lit(')') >> assignment_document_.statement >> -(lit("else") >> assignment_document_.statement);
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS)
-            assignment_document.statement = assignment_document.simple_assignment_statement | assignment_document.compound_statement;
-            assignment_document.compound_statement = lit('{') >> *assignment_document.statement >> lit('}');
+            assignment_document_.statement = assignment_document_.simple_assignment_statement | assignment_document_.compound_statement;
+            assignment_document_.compound_statement = lit('{') >> *assignment_document_.statement >> lit('}');
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_EXPRESSION_STATEMENTS)
-            assignment_document.statement = assignment_document.expression_statement;
+            assignment_document_.statement = assignment_document_.expression_statement;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS)
-            assignment_document.statement = assignment_document.simple_assignment_statement;
+            assignment_document_.statement = assignment_document_.simple_assignment_statement;
 #elif defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS)
-            assignment_document.statement = assignment_document.simple_assignment_statement;
+            assignment_document_.statement = assignment_document_.simple_assignment_statement;
 #endif
-            arithmetic_comparison.logical_or_expression = arithmetic_comparison.logical_and_expression % lit("||");
-            arithmetic_comparison.logical_and_expression = arithmetic_comparison.or_expression % lit("&&");
-            arithmetic_comparison.or_expression = arithmetic_comparison.xor_expression % lit('|');
-            arithmetic_comparison.xor_expression = arithmetic_comparison.and_expression % lit('^');
-            arithmetic_comparison.and_expression = arithmetic_comparison.equality_expression % lit('&');
-            arithmetic_comparison.equality_expression = arithmetic_comparison.relational_expression >> *(equality_operator_ >> arithmetic_comparison.relational_expression);
-            arithmetic_comparison.relational_expression = arithmetic_comparison.shift_expression >> *(relational_operator_ >> arithmetic_comparison.shift_expression);
-            arithmetic_comparison.shift_expression = arithmetic_comparison.additive_expression >> *(shift_operator_ >> arithmetic_comparison.additive_expression);
-            arithmetic_comparison.additive_expression = arithmetic_comparison.multiplicative_expression >> *(additive_operator_ >> arithmetic_comparison.multiplicative_expression);
-            arithmetic_comparison.multiplicative_expression = unary_postfix.prefix_expression >> *(multiplicative_operator_ >> unary_postfix.prefix_expression);
-            unary_postfix.prefix_expression = unary_postfix.prefix_expression_node | unary_postfix.suffix_expression;
+            arithmetic_comparison_.logical_or_expression = arithmetic_comparison_.logical_and_expression % lit("||");
+            arithmetic_comparison_.logical_and_expression = arithmetic_comparison_.or_expression % lit("&&");
+            arithmetic_comparison_.or_expression = arithmetic_comparison_.xor_expression % lit('|');
+            arithmetic_comparison_.xor_expression = arithmetic_comparison_.and_expression % lit('^');
+            arithmetic_comparison_.and_expression = arithmetic_comparison_.equality_expression % lit('&');
+            arithmetic_comparison_.equality_expression = arithmetic_comparison_.relational_expression >> *(equality_operator_ >> arithmetic_comparison_.relational_expression);
+            arithmetic_comparison_.relational_expression = arithmetic_comparison_.shift_expression >> *(relational_operator_ >> arithmetic_comparison_.shift_expression);
+            arithmetic_comparison_.shift_expression = arithmetic_comparison_.additive_expression >> *(shift_operator_ >> arithmetic_comparison_.additive_expression);
+            arithmetic_comparison_.additive_expression = arithmetic_comparison_.multiplicative_expression >> *(additive_operator_ >> arithmetic_comparison_.multiplicative_expression);
+            arithmetic_comparison_.multiplicative_expression = unary_postfix_.prefix_expression >> *(multiplicative_operator_ >> unary_postfix_.prefix_expression);
+            unary_postfix_.prefix_expression = unary_postfix_.prefix_expression_node | unary_postfix_.suffix_expression;
 #if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            unary_postfix.prefix_expression_node = prefix_operator_ >> unary_postfix.prefix_expression;
-            unary_postfix.suffix_expression = unary_postfix.parentheses_expression >> *suffix_operator_;
+            unary_postfix_.prefix_expression_node = prefix_operator_ >> unary_postfix_.prefix_expression;
+            unary_postfix_.suffix_expression = unary_postfix_.parentheses_expression >> *suffix_operator_;
 #else
-            unary_postfix.prefix_expression_node = !(lit("++") | lit("--")) >> prefix_operator_ >> unary_postfix.prefix_expression;
-            unary_postfix.suffix_expression = unary_postfix.parentheses_expression >> *((!(lit("++") | lit("--"))) >> suffix_operator_);
+            unary_postfix_.prefix_expression_node = !(lit("++") | lit("--")) >> prefix_operator_ >> unary_postfix_.prefix_expression;
+            unary_postfix_.suffix_expression = unary_postfix_.parentheses_expression >> *((!(lit("++") | lit("--"))) >> suffix_operator_);
 #endif
-            unary_postfix.parentheses_expression = (lit('(') >> assignment_document.expression >> lit(')')) | primary_macro.macro_expression;
-            primary_macro.macro_expression = primary_macro.macro_expression_node | primary_macro.primary;
-            primary_macro.macro_expression_node = lexical.name >> primary_macro.arguments;
-            primary_macro.arguments = lit('(') >> -(assignment_document.assignment_expression % ',') >> lit(')');
-            primary_macro.primary = primary_macro.variable | lexical.value;
-            primary_macro.variable = lexical.name;
-            lexical.value = bool_ | lexical.character | int_ | double_ | lexical.string;
-            lexical.name = lexeme[
+            unary_postfix_.parentheses_expression = (lit('(') >> assignment_document_.expression >> lit(')')) | primary_macro_.macro_expression;
+            primary_macro_.macro_expression = primary_macro_.macro_expression_node | primary_macro_.primary;
+            primary_macro_.macro_expression_node = lexical_.name >> primary_macro_.arguments;
+            primary_macro_.arguments = lit('(') >> -(assignment_document_.assignment_expression % ',') >> lit(')');
+            primary_macro_.primary = primary_macro_.variable | lexical_.value;
+            primary_macro_.variable = lexical_.name;
+            lexical_.value = bool_ | lexical_.character | int_ | double_ | lexical_.string;
+            lexical_.name = lexeme[
                 !((lit("if") | lit("else") | lit("while") | lit("true") | lit("false")) >> !char_("a-zA-Z0-9_"))
                 >> char_("a-zA-Z_") >> *(char_("a-zA-Z0-9_"))];
-            lexical.character = lexeme['\'' >> (('\\' >> escaped_char) | (char_ - '\'' - '\\')) >> '\''];
-            lexical.string = lexeme['"' >> *(('\\' >> escaped_char) | (char_ - '"' - '\\')) >> '"'];
+            lexical_.character = lexeme['\'' >> (('\\' >> escaped_char) | (char_ - '\'' - '\\')) >> '\''];
+            lexical_.string = lexeme['"' >> *(('\\' >> escaped_char) | (char_ - '"' - '\\')) >> '"'];
 
         }
 

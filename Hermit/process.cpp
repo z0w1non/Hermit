@@ -31,11 +31,11 @@
 
 namespace hermit
 {
-    void set_phase_variables(const std::vector<std::string>& phases, std::size_t phase_index, context& ctx)
+    void SetPhaseVariables(const std::vector<std::string>& phases, std::size_t phase_index, Context& ctx)
     {
         if (phase_index >= phases.size())
         {
-            hermit::throw_exception(logic_error{});
+            hermit::ThrowException(LogicError{});
         }
 
         ctx.erase("prev_phase");
@@ -54,19 +54,19 @@ namespace hermit
         }
     }
 
-    void set_static_builtin_variables(config& cfg)
+    void SetStaticBuiltinVariables(Config& cfg)
     {
-        cfg.ctx.set("stdin", builtin::stdin_(cfg));
+        cfg.ctx.set("stdin", builtin::Stdin(cfg));
     }
 
-    void set_dynamic_builtin_variables(config& cfg)
+    void SetDynamicBuiltinVariables(Config& cfg)
     {
-        cfg.ctx.set("date", builtin::date());
-        cfg.ctx.set("time", builtin::time());
-        cfg.ctx.set("datetime", builtin::datetime());
+        cfg.ctx.set("date", builtin::Date());
+        cfg.ctx.set("time", builtin::Time());
+        cfg.ctx.set("datetime", builtin::DateTime());
     }
 
-    void set_paragraphs_to_phases(const std::vector<Item>& paragraphs, std::vector<std::string>& phases)
+    void SetParagraphsToPhases(const std::vector<Item>& paragraphs, std::vector<std::string>& phases)
     {
         for (const Item& paragraph : paragraphs)
         {
@@ -80,7 +80,7 @@ namespace hermit
         }
     }
 
-    std::string sanitize_as_filename(std::string_view name)
+    std::string SanitizeAsFilename(std::string_view name)
     {
         const std::regex illegal_chars{ R"([\\/:*?"<>|#])" };
         std::string sanitized{ name.begin(), name.end() };
@@ -94,10 +94,10 @@ namespace hermit
         return sanitized;
     }
 
-    std::string_view language_identifier_to_extension(std::string_view language_identifier)
+    std::string_view LanguageIdentifierToExtension(std::string_view language_identifier)
     {
-        using map_type = string_view_unordered_map<std::string_view>;
-        static const map_type map
+        using Map = StringViewUnorderedMap<std::string_view>;
+        static const Map map
         {
             { "assembly", ".asm" },
             { "bash", ".sh" },
@@ -159,17 +159,17 @@ namespace hermit
             { "zsh", ".zsh" },
             { "plaintext", ".txt" }
         };
-        if (const map_type::const_iterator iter{ map.find(language_identifier) }; iter != map.end())
+        if (const Map::const_iterator iter{ map.find(language_identifier) }; iter != map.end())
         {
             return iter->second;
         }
         return std::string_view{};
     }
 
-    bool wait_for_port(const std::string& host, const std::string& port, unsigned int max_retries, unsigned int wait_ms)
+    bool WaitForPort(const std::string& host, const std::string& port, unsigned int max_retries, unsigned int wait_ms)
     {
         const std::shared_ptr<boost::system::error_code> connect_error{ std::make_shared<boost::system::error_code>() };
-        return wait_for_port(host, port, max_retries, wait_ms,
+        return WaitForPort(host, port, max_retries, wait_ms,
             [connect_error](std::string_view host_name, std::string_view service)
             {
                 const std::shared_ptr<boost::asio::io_context> ctx{ std::make_shared<boost::asio::io_context>() };
@@ -178,7 +178,7 @@ namespace hermit
                 const boost::asio::ip::tcp::resolver::results_type results{ resolver.resolve(host_name, service, resolve_error) };
                 if (resolve_error || results.empty())
                 {
-                    hermit::throw_exception(dns_resolve_exception{} << error_info::asio::error_code{ resolve_error });
+                    hermit::ThrowException(DnsResolveException{} << error_info::asio::ErrorCode{ resolve_error });
                 }
 
                 const boost::asio::ip::tcp::endpoint endpoint{ *results.begin() };
@@ -202,7 +202,7 @@ namespace hermit
             });
     }
 
-    bool wait_for_port(unsigned int max_retries, unsigned int wait_ms, const port_connector& connector, const wait_callback& wait)
+    bool WaitForPort(unsigned int max_retries, unsigned int wait_ms, const PortConnector& connector, const WaitCallback& wait)
     {
         for (unsigned int retries{}; retries < max_retries; ++retries)
         {
@@ -216,15 +216,15 @@ namespace hermit
         return false;
     }
 
-    bool wait_for_port(std::string_view host, std::string_view port, unsigned int max_retries, unsigned int wait_ms, const port_connector_factory& connector_factory, const wait_callback& wait)
+    bool WaitForPort(std::string_view host, std::string_view port, unsigned int max_retries, unsigned int wait_ms, const PortConnectorFactory& connector_factory, const WaitCallback& wait)
     {
-        const port_connector connector{ connector_factory(host, port) };
-        return wait_for_port(max_retries, wait_ms, connector, wait);
+        const PortConnector connector{ connector_factory(host, port) };
+        return WaitForPort(max_retries, wait_ms, connector, wait);
     }
 
-    void create_process_async(std::string_view excutable_file, const std::vector<std::string>& arguments)
+    void CreateProcessAsync(std::string_view excutable_file, const std::vector<std::string>& arguments)
     {
-        create_process_async(excutable_file, arguments,
+        CreateProcessAsync(excutable_file, arguments,
             [](std::string_view executable_file, const std::vector<std::string>& process_arguments)
             {
                 namespace process = boost::process::v2;
@@ -234,12 +234,12 @@ namespace hermit
             });
     }
 
-    void create_process_async(std::string_view executable_file, const std::vector<std::string>& arguments, const process_launcher& launcher)
+    void CreateProcessAsync(std::string_view executable_file, const std::vector<std::string>& arguments, const ProcessLauncher& launcher)
     {
         launcher(executable_file, arguments);
     }
 
-    std::size_t terminate_process_by_path(const std::filesystem::path& executable_file_path)
+    std::size_t TerminateProcessByPath(const std::filesystem::path& executable_file_path)
     {
         std::size_t terminated_count{};
 
@@ -284,7 +284,7 @@ namespace hermit
 
                         if (boost::algorithm::iequals(current_target, executable_file_path.wstring()))
                         {
-                            if (TerminateProcess(process, 1))
+                            if (::TerminateProcess(process, 1))
                             {
                                 terminated_count += 1;
                             }

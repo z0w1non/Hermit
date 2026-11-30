@@ -52,7 +52,7 @@ Run `Hermit.exe --help` for the full option list. Commands come before their opt
 Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prompt-file prompt
 ```
 
-The main backends are `tg`, `kc`, `lmstudio`, `llama-cpp`, `vllm`, `ollama`, `sd`, `sb`, and `cu`. Common commands include `generate`, `backend-api request`, `models`, `responses`, `decisions`, `embeddings`, `tokenize`, `server`, and `png`. Option names use lowercase kebab-case, such as `--llm-api-options`; INI files use the same key, as in `llm-api-options = ...`. Only `-h` is a short option. The old `--mode` and dotted option names are not accepted. See the [CLI option reference](../../SPECIFICATION.md) for details.
+The main backends are `tg`, `kc`, `lmstudio`, `llama-cpp`, `vllm`, `ollama`, `sd`, `sb`, and `cu`. Common commands include `generate`, `backend-api request`, `models`, `responses`, `decisions`, `embeddings`, `Tokenize`, `server`, and `png`. Option names use lowercase kebab-case, such as `--llm-api-options`; INI files use the same key, as in `llm-api-options = ...`. Only `-h` is a short option. The old `--mode` and dotted option names are not accepted. See the [CLI option reference](../../SPECIFICATION.md) for details.
 
 LM Studio Responses API accepts a JSON request through `--llm-api-options`. A normal request returns a JSON object; `stream:true` writes incoming SSE bytes to standard output as they arrive. Tool execution and response lifecycle operations are not implemented.
 
@@ -90,8 +90,8 @@ Hermit.exe models unload --backend tg --llm-admin-key "admin-token"
 Hermit.exe loras list --backend tg --llm-admin-key "admin-token"
 Hermit.exe loras load --backend tg --llm-model-action-options '{"lora_names":["style-a"]}' --llm-admin-key "admin-token"
 Hermit.exe loras unload --backend tg --llm-admin-key "admin-token"
-Hermit.exe tokenize encode --backend tg --llm-prompt "Hello world"
-Hermit.exe tokenize decode --backend tg --llm-token-ids 123 456
+Hermit.exe Tokenize encode --backend tg --llm-prompt "Hello world"
+Hermit.exe Tokenize decode --backend tg --llm-token-ids 123 456
 ```
 
 Use `generation stop` to stop Text Generation Web UI generation. `logits get` retrieves the next-token logits, and `chat-prompt create` returns the formatted prompt for a chat request. Both commands take their request JSON through `--llm-api-options`.
@@ -173,7 +173,7 @@ For image input, use a vision-capable KoboldCpp model and configuration, then se
 
 ### OpenAI-compatible local LLM servers
 
-LM Studio, llama.cpp server, and vLLM use OpenAI-compatible `/v1/completions` and `/v1/chat/completions` endpoints. Their default ports are 1234, 8080, and 8000. Set the server's model ID with `--llm-model`; use `--llm-api-key` if authentication is required. Token counts use `usage.prompt_tokens` from the completions API.
+LM Studio, llama.cpp server, and vLLM use OpenAI-compatible `/v1/completions` and `/v1/chat/completions` endpoints. Their default ports are 1234, 8080, and 8000. Set the server's model ID with `--llm-model`; use `--llm-api-key` if authentication is required. Token counts use `usage.prompt_tokens` from the Completions API.
 
 ```powershell
 Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt
@@ -230,13 +230,13 @@ Hermit.exe models download --backend lmstudio --llm-model-action-options '{"mode
 Hermit.exe models download-status --backend lmstudio --llm-model-action-options '{"job_id":"job-id"}'
 ```
 
-The llama.cpp and Text Generation Web UI tokenization APIs are available through `tokenize encode` and `tokenize decode`.
+The llama.cpp and Text Generation Web UI tokenization APIs are available through `Tokenize encode` and `Tokenize decode`.
 
 ```powershell
-Hermit.exe tokenize encode --backend llama-cpp --llm-prompt "Hello world" --llm-tokenize-options '{"with_pieces":true}'
-Hermit.exe tokenize decode --backend llama-cpp --llm-token-ids 123 456
-Hermit.exe tokenize encode --backend tg --llm-prompt "Hello world"
-Hermit.exe tokenize decode --backend tg --llm-token-ids 123 456
+Hermit.exe Tokenize encode --backend llama-cpp --llm-prompt "Hello world" --llm-tokenize-options '{"with_pieces":true}'
+Hermit.exe Tokenize decode --backend llama-cpp --llm-token-ids 123 456
+Hermit.exe Tokenize encode --backend tg --llm-prompt "Hello world"
+Hermit.exe Tokenize decode --backend tg --llm-token-ids 123 456
 ```
 
 ### AUTOMATIC1111 Stable Diffusion WebUI (`sd`)

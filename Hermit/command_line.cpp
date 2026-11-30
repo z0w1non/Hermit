@@ -18,7 +18,7 @@ namespace hermit
 {
     namespace command_line
     {
-        void parse_user_defined_variables(const std::vector<std::string>& user_defined_variables, context& ctx)
+        void ParseUserDefinedVariables(const std::vector<std::string>& user_defined_variables, Context& ctx)
         {
             for (const std::string& key_value_pair : user_defined_variables)
             {
@@ -40,13 +40,13 @@ namespace hermit
             }
         }
 
-        std::vector<std::string> split_command_line_args(std::string_view args)
+        std::vector<std::string> SplitCommandLineArgs(std::string_view args)
         {
-            using separator_type = boost::escaped_list_separator<char>;
-            using tokenizer_type = boost::tokenizer<separator_type, std::string_view::const_iterator, std::string>;
+            using Separator = boost::escaped_list_separator<char>;
+            using Tokenizer = boost::tokenizer<Separator, std::string_view::const_iterator, std::string>;
 
-            const separator_type separator{ '\0', ' ', '"' };
-            const tokenizer_type tokenizer{ args, separator };
+            const Separator separator{ '\0', ' ', '"' };
+            const Tokenizer tokenizer{ args, separator };
 
             std::vector<std::string> result;
             for (const std::string& token : tokenizer)
@@ -59,7 +59,7 @@ namespace hermit
             return result;
         }
 
-        boost::program_options::options_description make_options_description(config& cfg)
+        boost::program_options::options_description MakeOptionsDescription(Config& cfg)
         {
             namespace po = boost::program_options;
 
@@ -92,7 +92,7 @@ namespace hermit
             {
                 [&cfg](const std::string& log_level)
                 {
-                    cfg.log_level = log::string_to_severity_level(log_level);
+                    cfg.log_level = log::StringToSeverityLevel(log_level);
                 }
             };
 
@@ -113,7 +113,7 @@ namespace hermit
                 {
                     return [&ref](const auto& str)
                     {
-                        ref = string_utils::unescape_string(str);
+                        ref = string_utils::UnescapeString(str);
                     };
                 }
             };
@@ -124,7 +124,7 @@ namespace hermit
                 {
                     return [&ref](const auto& strings)
                     {
-                        ref = string_utils::unescape_strings(strings);
+                        ref = string_utils::UnescapeStrings(strings);
                     };
                 }
             };
@@ -191,18 +191,18 @@ namespace hermit
                 ("llm-api-content-type", po::value(&cfg.llm.api_content_type)->default_value(""), "backend-api request Content-Type")
                 ("llm-api-headers", po::value(&cfg.llm.api_headers)->default_value(""), "backend-api additional HTTP headers as a JSON string map")
                 ("llm-model", po::value(&cfg.llm.model)->default_value(""), "Model identifier for LLM backends that require one")
-                ("llm-completions-target", po::value(&cfg.llm.completions_target), "LLM completions target")
+                ("llm-completions-target", po::value(&cfg.llm.completions_target), "LLM Completions target")
                 ("llm-token-count-target", po::value(&cfg.llm.token_count_target), "LLM token count target")
-                ("llm-chat-completions-target", po::value(&cfg.llm.chat_completions_target), "LLM chat completions target")
+                ("llm-chat-completions-target", po::value(&cfg.llm.chat_completions_target), "LLM chat Completions target")
                 ("llm-models-target", po::value(&cfg.llm.models_target), "LLM model list API target")
                 ("llm-embedding-target", po::value(&cfg.llm.embedding_target), "LLM embeddings API target")
                 ("llm-embedding-input", po::value<std::vector<std::string>>()->multitoken()->notifier(make_unescape_strings_notifier(cfg.llm.embedding_inputs)), "Embeddings input texts; multiple values create a batch")
                 ("llm-embedding-options", po::value(&cfg.llm.embedding_options)->default_value(""), "Additional embeddings request fields as a JSON object")
-                ("llm-tokenize-target", po::value(&cfg.llm.tokenize_target), "llama.cpp tokenize API path")
-                ("llm-detokenize-target", po::value(&cfg.llm.detokenize_target), "llama.cpp detokenize API path")
+                ("llm-tokenize-target", po::value(&cfg.llm.tokenize_target), "llama.cpp Tokenize API path")
+                ("llm-detokenize-target", po::value(&cfg.llm.detokenize_target), "llama.cpp Detokenize API path")
                 ("llm-tokenize-options", po::value(&cfg.llm.tokenize_options)->default_value(""), "Tokenization options as a JSON object")
                 ("llm-json-to-grammar-options", po::value(&cfg.llm.json_to_grammar_options)->default_value(""), "KoboldCpp JSON schema request as a JSON object")
-                ("llm-token-ids", po::value<std::vector<int>>()->multitoken()->notifier([&cfg](const auto& ids) { cfg.llm.token_ids = ids; }), "Token IDs for detokenize")
+                ("llm-token-ids", po::value<std::vector<int>>()->multitoken()->notifier([&cfg](const auto& ids) { cfg.llm.token_ids = ids; }), "Token IDs for Detokenize")
                 ("llm-running-models-target", po::value(&cfg.llm.running_models_target), "Ollama running-models API path")
                 ("llm-model-info-target", po::value(&cfg.llm.model_info_target), "Ollama model-info API path")
                 ("llm-model-info-options", po::value(&cfg.llm.model_info_options)->default_value(""), "Ollama model-info request fields as a JSON object")
@@ -214,7 +214,7 @@ namespace hermit
                 ("llm-reasoning-suffix", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.llm.reasoning_suffix)), "LLM reasoning suffix")
                 ("llm-code-block-extract", po::bool_switch(&cfg.llm.code_block_extract)->default_value(false), "LLM code block extract switch")
 
-                ("llm-mode", po::value<std::string>()->default_value("completions")->notifier([&cfg](const std::string& value) { cfg.llm.mode = string_to_llm_mode(value); }), "LLM mode (completions | chat-completions)")
+                ("llm-mode", po::value<std::string>()->default_value("completions")->notifier([&cfg](const std::string& value) { cfg.llm.mode = StringToLlmMode(value); }), "LLM mode (Completions | chat-completions)")
 
                 ;
 
@@ -383,7 +383,7 @@ namespace hermit
                 ("sd-ad-negative-prompt", po::value(&cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_negative_prompt)->default_value(""), "SD ADetailer negative prompt")
                 ("sd-infotext", po::value(&cfg.sd.common.infotext)->default_value(""), "SD infotext")
 
-                ("sd-mode", po::value<std::string>()->default_value("txt2img")->notifier([&cfg](const std::string& value) { cfg.sd.mode = string_to_sd_mode(value); }), "SD mode (txt2img | img2img)")
+                ("sd-mode", po::value<std::string>()->default_value("txt2img")->notifier([&cfg](const std::string& value) { cfg.sd.mode = StringToSdMode(value); }), "SD mode (txt2img | img2img)")
 
                 ("sd-txt2img-target", po::value(&cfg.sd.txt2img.target)->default_value("/sdapi/v1/txt2img"), "SD txt2img target")
                 ("sd-enable-hr", po::bool_switch(&cfg.sd.txt2img.enable_hr)->default_value(false), "SD enable hr")
@@ -463,13 +463,13 @@ namespace hermit
                 ("cu-userdata-path", po::value(&cfg.cu.userdata_path)->default_value(""), "Relative ComfyUI userdata path")
                 ("cu-userdata-destination", po::value(&cfg.cu.userdata_destination)->default_value(""), "Destination path for comfy userdata-move")
                 ("cu-template-path", po::value(&cfg.cu.api_template_path)->default_value(""), "ComfyUI custom-node workflow template path module/relative-file")
-                ("cu-upload-file", po::value(&cfg.cu.upload_file)->default_value(""), "Local file for comfy upload-image/upload-mask/userdata-put")
+                ("cu-upload-file", po::value(&cfg.cu.UploadFile)->default_value(""), "Local file for comfy upload-image/upload-mask/userdata-put")
                 ("cu-client-id", po::value(&cfg.cu.client_id)->default_value(""), "ComfyUI WebSocket client ID")
                 ("cu-event-count", po::value(&cfg.cu.event_count)->default_value(0), "ComfyUI WebSocket event limit (0 means no limit)")
                 ("cu-prompt", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.cu.prompt)), "Comfy UI prompt")
                 ("cu-prompt-file", po::value(&cfg.cu.prompt_file)->default_value("prompt.json"), "Comfy UI prompt file")
                 ("cu-output-directory", po::value(&cfg.cu.output_directory)->default_value("output"), "Comfy UI output directory")
-                ("cu-upload-images", po::value(&cfg.cu.upload_images)->multitoken(), "Comfy UI upload images (macro_name=local_path)")
+                ("cu-upload-images", po::value(&cfg.cu.UploadImages)->multitoken(), "Comfy UI upload images (macro_name=local_path)")
                 ("cu-preserve-subdirectories", po::bool_switch(&cfg.cu.preserve_subdirectories)->default_value(false), "Comfy UI preserve server side sub-directories")
                 ;
 
@@ -480,7 +480,7 @@ namespace hermit
             return options_description;
         }
 
-        void parse_command_line(const boost::program_options::options_description& options_description, int argc, char** argv, boost::program_options::variables_map& vm)
+        void ParseCommandLine(const boost::program_options::options_description& options_description, int argc, char** argv, boost::program_options::variables_map& vm)
         {
             namespace po = boost::program_options;
 
@@ -501,19 +501,19 @@ namespace hermit
                 .run(), vm);
         }
 
-        void parse_config_stream(const boost::program_options::options_description& options_description, std::istream& config_stream, boost::program_options::variables_map& vm)
+        void ParseConfigStream(const boost::program_options::options_description& options_description, std::istream& config_stream, boost::program_options::variables_map& vm)
         {
             boost::program_options::store(boost::program_options::parse_config_file(config_stream, options_description), vm);
         }
 
-        parse_result parse(int argc, char** argv, config& cfg)
+        ParseResult Parse(int argc, char** argv, Config& cfg)
         {
-            const boost::program_options::options_description options_description{ make_options_description(cfg) };
+            const boost::program_options::options_description options_description{ MakeOptionsDescription(cfg) };
             boost::program_options::variables_map vm;
 
             try
             {
-                parse_command_line(options_description, argc, argv, vm);
+                ParseCommandLine(options_description, argc, argv, vm);
 
                 const auto config_file_iter{ vm.find("config") };
                 const auto base_path_iter{ vm.find("path-base") };
@@ -523,10 +523,10 @@ namespace hermit
                     const std::string base_path{ base_path_iter->second.as<std::string>() };
                     if (!config_file.empty())
                     {
-                        std::ifstream config_stream{ filesystem::string_to_path_by_base_path(config_file, base_path) };
+                        std::ifstream config_stream{ filesystem::StringToPathByBasePath(config_file, base_path) };
                         if (config_stream.is_open())
                         {
-                            parse_config_stream(options_description, config_stream, vm);
+                            ParseConfigStream(options_description, config_stream, vm);
                         }
                     }
                 }
@@ -536,7 +536,7 @@ namespace hermit
             catch (boost::program_options::error& error)
             {
                 boost::nowide::cerr << error.what() << '\n';
-                return parse_result::program_options_error;
+                return ParseResult::kProgramOptionsError;
             }
 
             if (vm.find("help") != vm.end())
@@ -569,6 +569,7 @@ namespace hermit
                     << "  Hermit loras <load|unload> --backend tg [--llm-model-action-options <json>] [options]\n"
                     << "  Hermit backend-api request --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama> --llm-api-path <path> [options]\n"
                     << "  Hermit backend-api stream --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama> --llm-api-path <path> [options]\n"
+                    << "  Hermit backend-api handshake --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama> --llm-api-path <path> [options]\n"
                     << "  Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|view|view-metadata|system-stats|default-workflow|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]\n"
                     << "  Hermit sd-api <request|stream|routes|pending-tasks|internal-progress|quicksettings-hint|ping|profile-startup|sysinfo|sysinfo-download|progress|interrogate|interrupt|skip|extra-single-image|extra-batch-images|png-info|options|options-set|create-embedding|create-hypernetwork|train-embedding|train-hypernetwork|cmd-flags|samplers|schedulers|upscalers|latent-upscale-modes|sd-models|sd-vae|hypernetworks|face-restorers|realesrgan-models|prompt-styles|embeddings|memory|scripts|script-info|extensions|refresh-embeddings|refresh-checkpoints|refresh-vae|unload-checkpoint|reload-checkpoint|server-kill|server-restart|server-stop> [options]\n"
                     << "  Hermit models <create|copy|delete|pull|push> --backend ollama --llm-model-action-options <json> [options]\n"
@@ -576,13 +577,13 @@ namespace hermit
                     << "  Hermit models <info|model|max-length|max-context-length|soft-prompt|soft-prompts-list|version|true-max-context-length|performance|preloadstory> --backend kc [options]\n"
                     << "  Hermit models <load|unload> --backend tg [--llm-model-action-options <json>] [options]\n"
                     << "  Hermit embeddings create --backend <tg|lmstudio|llama-cpp|vllm|ollama> --llm-model <model> [options]\n"
-                    << "  Hermit tokenize encode --backend <llama-cpp|tg|kc> [options]\n"
-                    << "  Hermit tokenize decode --backend <llama-cpp|tg|kc> --llm-token-ids <id...> [options]\n"
+                    << "  Hermit Tokenize encode --backend <llama-cpp|tg|kc> [options]\n"
+                    << "  Hermit Tokenize decode --backend <llama-cpp|tg|kc> --llm-token-ids <id...> [options]\n"
                     << "  Hermit grammar convert --backend kc --llm-json-to-grammar-options <json> [options]\n"
                     << "  Hermit png extract [options]\n\n"
                     << "設定ファイルの値よりコマンドラインの値が優先されます。\n\n"
                     << options_description << '\n';
-                return parse_result::help;
+                return ParseResult::kHelp;
             }
 
             const auto command_iterator{ vm.find("command") };
@@ -590,7 +591,7 @@ namespace hermit
             if (command_iterator == vm.end())
             {
                 boost::nowide::cerr << "コマンドを指定してください。詳しくは --help を参照してください。\n";
-                return parse_result::program_options_error;
+                return ParseResult::kProgramOptionsError;
             }
 
             const std::string command{ command_iterator->second.as<std::string>() };
@@ -600,14 +601,14 @@ namespace hermit
                 if (action_iterator != vm.end() || backend_iterator == vm.end() || backend_iterator->second.as<std::string>().empty())
                 {
                     boost::nowide::cerr << "generate には --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama|sd|sb|cu> が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 const std::string backend{ backend_iterator->second.as<std::string>() };
                 if (backend != "tg" && backend != "kc" && backend != "lmstudio" && backend != "llama-cpp"
                     && backend != "vllm" && backend != "ollama" && backend != "sd" && backend != "sb" && backend != "cu")
                 {
                     boost::nowide::cerr << "未対応の生成バックエンドです: " << backend << '\n';
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 try
                 {
@@ -657,7 +658,7 @@ namespace hermit
                 catch (const std::exception& error)
                 {
                     boost::nowide::cerr << error.what() << '\n';
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
             }
             else if (command == "server" && action_iterator != vm.end())
@@ -668,7 +669,7 @@ namespace hermit
                 else
                 {
                     boost::nowide::cerr << "server の操作は start または stop です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
             }
             else if (command == "models" && action_iterator != vm.end())
@@ -678,7 +679,7 @@ namespace hermit
                 if (backend_iterator == vm.end())
                 {
                     boost::nowide::cerr << "models 操作には --backend が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = backend_iterator->second.as<std::string>();
                 if ((action == "info" || action == "model" || action == "max-length"
@@ -718,7 +719,7 @@ namespace hermit
                     if (cfg.llm.model.empty())
                     {
                         boost::nowide::cerr << "models show には --llm-model が必要です。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
                     cfg.command_mode = CommandMode::kShowModel;
@@ -746,7 +747,7 @@ namespace hermit
                     if (cfg.llm.model.empty())
                     {
                         boost::nowide::cerr << "models show には --llm-model が必要です。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
                     if (cfg.llm.model_info_target.empty()) cfg.llm.model_info_target = "/api/show";
@@ -769,7 +770,7 @@ namespace hermit
                     if (cfg.llm.model_action_options.empty())
                     {
                         boost::nowide::cerr << "models " << action << " には --llm-model-action-options が必要です。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
                     cfg.llm.model_action = action;
@@ -780,12 +781,12 @@ namespace hermit
                     if (action == "load" && cfg.llm.model_action_options.empty())
                     {
                         boost::nowide::cerr << "models load には --llm-model-action-options が必要です。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     if (action == "unload" && !cfg.llm.model_action_options.empty())
                     {
                         boost::nowide::cerr << "models unload では --llm-model-action-options を指定できません。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
                     cfg.llm.model_action = action;
@@ -797,7 +798,7 @@ namespace hermit
                     if (cfg.llm.model_action_options.empty())
                     {
                         boost::nowide::cerr << "models " << action << " には --llm-model-action-options が必要です。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
                     cfg.llm.model_action = action;
@@ -806,7 +807,7 @@ namespace hermit
                 else
                 {
                     boost::nowide::cerr << "models " << action << " はこの backend に対応していません: " << cfg.llm.backend_name << '\n';
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
             }
             else if (command == "lmstudio-chat" && action_iterator != vm.end())
@@ -817,12 +818,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "lmstudio")
                 {
                     boost::nowide::cerr << "lmstudio-chat create は --backend lmstudio が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "lmstudio-chat create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "lmstudio";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
@@ -836,12 +837,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "lmstudio")
                 {
                     boost::nowide::cerr << "responses create は --backend lmstudio が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "responses create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "lmstudio";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
@@ -855,12 +856,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "lmstudio")
                 {
                     boost::nowide::cerr << "decisions create は --backend lmstudio が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "decisions create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "lmstudio";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
@@ -874,12 +875,12 @@ namespace hermit
                     || (backend_option->second.as<std::string>() != "lmstudio" && backend_option->second.as<std::string>() != "tg"))
                 {
                     boost::nowide::cerr << "messages create は --backend tg または lmstudio が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "messages create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = backend_option->second.as<std::string>();
                 cfg.llm.port = vm.at("llm-port").defaulted() ? (cfg.llm.backend_name == "tg" ? "5000" : "1234") : cfg.llm.port;
@@ -893,12 +894,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "lmstudio")
                 {
                     boost::nowide::cerr << "systemone create は --backend lmstudio が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "systemone create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "lmstudio";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
@@ -912,12 +913,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "vllm")
                 {
                     boost::nowide::cerr << "batch-chat create は --backend vllm が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "batch-chat create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "vllm";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
@@ -931,12 +932,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "tg")
                 {
                     boost::nowide::cerr << "moderations create は --backend tg が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "moderations create には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "tg";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
@@ -950,12 +951,12 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "tg")
                 {
                     boost::nowide::cerr << "images generate は --backend tg が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << "images generate には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "tg";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
@@ -969,7 +970,7 @@ namespace hermit
                     || backend_option->second.as<std::string>() != "tg")
                 {
                     boost::nowide::cerr << "health check は --backend tg が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "tg";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
@@ -983,14 +984,14 @@ namespace hermit
                     || (action != "list" && action != "load" && action != "unload"))
                 {
                     boost::nowide::cerr << "loras <list|load|unload> は --backend tg が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "load" && cfg.llm.model_action_options.empty())
                     || (action != "load" && !cfg.llm.model_action_options.empty()))
                 {
                     boost::nowide::cerr << (action == "load" ? "loras load には --llm-model-action-options が必要です。\n"
                         : "loras list/unload では --llm-model-action-options を指定できません。\n");
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "tg";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
@@ -1006,14 +1007,14 @@ namespace hermit
                     || (action != "stream" && action != "check" && action != "abort" && action != "logprobs"))
                 {
                     boost::nowide::cerr << "generation <stream|check|abort|logprobs> は --backend kc が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "stream" && cfg.llm.api_options.empty())
                     || ((action == "check" || action == "logprobs") && !cfg.llm.api_options.empty()
                         && cfg.llm.api_options.find("genkey") == std::string::npos))
                 {
                     boost::nowide::cerr << "generation stream は --llm-api-options が必要で、check/logprobs の POST には genkey が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "kc";
                 cfg.llm.kc_generation_action = action;
@@ -1034,12 +1035,12 @@ namespace hermit
                     || (command == "chat-prompt" && action != "create"))
                 {
                     boost::nowide::cerr << "generation stop / logits get / chat-prompt create は --backend tg が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (command != "generation" && cfg.llm.api_options.empty())
                 {
                     boost::nowide::cerr << command << " には --llm-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "tg";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
@@ -1051,36 +1052,43 @@ namespace hermit
                 const std::string action{ action_iterator->second.as<std::string>() };
                 const auto backend_option{ vm.find("backend") };
                 if (backend_option != vm.end()) cfg.llm.backend_name = backend_option->second.as<std::string>();
-                if ((action != "request" && action != "stream") || (cfg.llm.backend_name != "tg" && cfg.llm.backend_name != "kc"
+                if ((action != "request" && action != "stream" && action != "handshake") || (cfg.llm.backend_name != "tg" && cfg.llm.backend_name != "kc"
                     && cfg.llm.backend_name != "lmstudio" && cfg.llm.backend_name != "llama-cpp"
                     && cfg.llm.backend_name != "vllm" && cfg.llm.backend_name != "ollama"))
                 {
-                    boost::nowide::cerr << "backend-api <request|stream> は tg/kc/lmstudio/llama-cpp/vllm/ollama に対応します。\n";
-                    return parse_result::program_options_error;
+                    boost::nowide::cerr << "backend-api <request|stream|handshake> は tg/kc/lmstudio/llama-cpp/vllm/ollama に対応します。\n";
+                    return ParseResult::kProgramOptionsError;
                 }
                 const std::string& method{ cfg.llm.api_method };
                 if (method != "GET" && method != "POST" && method != "PUT" && method != "PATCH"
                     && method != "DELETE" && method != "HEAD" && method != "OPTIONS")
                 {
                     boost::nowide::cerr << "backend-api request の --llm-api-method は GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS のいずれかです。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.api_path.empty() || cfg.llm.api_path.front() != '/')
                 {
                     boost::nowide::cerr << "backend-api request には '/' から始まる --llm-api-path が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (!cfg.llm.api_options.empty() && !cfg.llm.api_body_file.empty())
                 {
                     boost::nowide::cerr << "--llm-api-options と --llm-api-body-file は併用できません。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "handshake" && (method != "GET" || !cfg.llm.api_options.empty()
+                    || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()))
+                {
+                    boost::nowide::cerr << "backend-api handshake は GET 専用で request body と Content-Type を指定できません。\n";
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.backend_name == "lmstudio") cfg.llm.port = vm.at("llm-port").defaulted() ? "1234" : cfg.llm.port;
                 else if (cfg.llm.backend_name == "llama-cpp") cfg.llm.port = vm.at("llm-port").defaulted() ? "8080" : cfg.llm.port;
                 else if (cfg.llm.backend_name == "vllm") cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
                 else if (cfg.llm.backend_name == "ollama") cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
                 else if (cfg.llm.backend_name == "kc") cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
-                cfg.command_mode = action == "stream" ? CommandMode::kStreamLlmApi : CommandMode::kRequestLlmApi;
+                cfg.command_mode = action == "stream" ? CommandMode::kStreamLlmApi
+                    : action == "handshake" ? CommandMode::kLlmApiWebSocketHandshake : CommandMode::kRequestLlmApi;
             }
             else if (command == "comfy" && action_iterator != vm.end())
             {
@@ -1100,68 +1108,68 @@ namespace hermit
                     && action != "jobs" && action != "job" && action != "job-cancel" && action != "jobs-cancel")
                 {
                     boost::nowide::cerr << "未対応の ComfyUI API 操作です: " << action << '\n';
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "queue-update" && cfg.cu.api_options.empty())
                 {
                     boost::nowide::cerr << "comfy queue-update には --cu-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "history-update" && cfg.cu.api_options.empty())
                 {
                     boost::nowide::cerr << "comfy history-update には --cu-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "history-item" && cfg.cu.api_prompt_id.empty())
                 {
                     boost::nowide::cerr << "comfy history-item には --cu-prompt-id が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "job" || action == "job-cancel") && cfg.cu.api_prompt_id.empty())
                 {
                     boost::nowide::cerr << "comfy " << action << " には --cu-prompt-id が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "userdata-list" && cfg.cu.api_options.empty())
                 {
                     boost::nowide::cerr << "comfy userdata-list には --cu-api-options dir が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "userdata-get" || action == "userdata-put" || action == "userdata-delete" || action == "userdata-move")
                     && cfg.cu.userdata_path.empty())
                 {
                     boost::nowide::cerr << "comfy " << action << " には --cu-userdata-path が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
-                if (action == "userdata-put" && cfg.cu.upload_file.empty())
+                if (action == "userdata-put" && cfg.cu.UploadFile.empty())
                 {
                     boost::nowide::cerr << "comfy userdata-put には --cu-upload-file が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "userdata-move" && cfg.cu.userdata_destination.empty())
                 {
                     boost::nowide::cerr << "comfy userdata-move には --cu-userdata-destination が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "events" && cfg.cu.event_count < 0)
                 {
                     boost::nowide::cerr << "comfy events の --cu-event-count は 0 以上で指定してください。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
-                if ((action == "upload-image" || action == "upload-mask") && cfg.cu.upload_file.empty())
+                if ((action == "upload-image" || action == "upload-mask") && cfg.cu.UploadFile.empty())
                 {
                     boost::nowide::cerr << "comfy " << action << " には --cu-upload-file が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "view-metadata" && cfg.cu.api_metadata_folder.empty())
                 {
                     boost::nowide::cerr << "comfy view-metadata には --cu-metadata-folder が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "template-file" && cfg.cu.api_template_path.empty())
                 {
                     boost::nowide::cerr << "comfy template-file には --cu-template-path が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.cu.api_action = action;
                 cfg.command_mode = CommandMode::kManageComfyuiApi;
@@ -1184,7 +1192,7 @@ namespace hermit
                     && action != "server-kill" && action != "server-restart" && action != "server-stop")
                 {
                     boost::nowide::cerr << "未対応の Stable Diffusion API 操作です: " << action << '\n';
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "request" || action == "stream")
                 {
@@ -1192,30 +1200,30 @@ namespace hermit
                     if (method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE" && method != "HEAD" && method != "OPTIONS")
                     {
                         boost::nowide::cerr << "sd-api request/stream の --sd-api-method は GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS のいずれかです。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     if (cfg.sd.api_path.empty() || cfg.sd.api_path.front() != '/')
                     {
                         boost::nowide::cerr << "sd-api request/stream には '/' から始まる --sd-api-path が必要です。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     if (!cfg.sd.api_body_file.empty() && !cfg.sd.api_options.empty())
                     {
                         boost::nowide::cerr << "sd-api request/stream では --sd-api-body-file と --sd-api-options を併用できません。\n";
-                        return parse_result::program_options_error;
+                        return ParseResult::kProgramOptionsError;
                     }
                     cfg.command_mode = action == "stream" ? CommandMode::kStreamSdApi : CommandMode::kRequestSdApi;
-                    return parse_result::success;
+                    return ParseResult::kSuccess;
                 }
                 if (!cfg.sd.api_body_file.empty() || !cfg.sd.api_content_type.empty() || !cfg.sd.api_headers.empty())
                 {
                     boost::nowide::cerr << "--sd-api-body-file、--sd-api-content-type、--sd-api-headers は sd-api request 専用です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "internal-progress" && cfg.sd.api_options.empty())
                 {
                     boost::nowide::cerr << "sd-api internal-progress には --sd-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "interrogate" || action == "extra-single-image" || action == "extra-batch-images"
                     || action == "png-info" || action == "options-set" || action == "create-embedding"
@@ -1223,7 +1231,7 @@ namespace hermit
                     && cfg.sd.api_options.empty())
                 {
                     boost::nowide::cerr << "sd-api " << action << " には --sd-api-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "interrupt" || action == "skip" || action == "routes" || action == "pending-tasks"
                     || action == "quicksettings-hint" || action == "ping" || action == "profile-startup" || action == "sysinfo" || action == "sysinfo-download"
@@ -1238,12 +1246,12 @@ namespace hermit
                     && !cfg.sd.api_options.empty())
                 {
                     boost::nowide::cerr << "sd-api " << action << " は --sd-api-options を受け取りません。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (action == "options" && !cfg.sd.api_options.empty())
                 {
                     boost::nowide::cerr << "sd-api options は --sd-api-options を受け取りません。値の変更には options-set を使ってください。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.sd.api_action = action;
                 cfg.command_mode = CommandMode::kManageSdApi;
@@ -1255,13 +1263,13 @@ namespace hermit
                 if (backend_iterator == vm.end())
                 {
                     boost::nowide::cerr << "embeddings create には --backend <tg|lmstudio|llama-cpp|vllm|ollama> が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = backend_iterator->second.as<std::string>();
                 if (cfg.llm.model.empty() && cfg.llm.backend_name != "tg")
                 {
                     boost::nowide::cerr << "embeddings create には --llm-model が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 if (cfg.llm.backend_name == "lmstudio")
                 {
@@ -1291,44 +1299,44 @@ namespace hermit
                 else
                 {
                     boost::nowide::cerr << "embeddings create はこの backend に対応していません: " << cfg.llm.backend_name << '\n';
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.command_mode = CommandMode::kCreateEmbeddings;
             }
-            else if (command == "tokenize" && action_iterator != vm.end())
+            else if (command == "Tokenize" && action_iterator != vm.end())
             {
                 const auto backend_iterator{ vm.find("backend") };
                 const std::string action{ action_iterator->second.as<std::string>() };
                 if (backend_iterator == vm.end() || (backend_iterator->second.as<std::string>() != "llama-cpp"
                     && backend_iterator->second.as<std::string>() != "tg" && backend_iterator->second.as<std::string>() != "kc"))
                 {
-                    boost::nowide::cerr << "tokenize には --backend llama-cpp、tg、または kc が必要です。\n";
-                    return parse_result::program_options_error;
+                    boost::nowide::cerr << "Tokenize には --backend llama-cpp、tg、または kc が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = backend_iterator->second.as<std::string>();
                 cfg.llm.port = vm.at("llm-port").defaulted() ? (cfg.llm.backend_name == "tg" ? "5000"
                     : cfg.llm.backend_name == "kc" ? "5001" : "8080") : cfg.llm.port;
                 if (action == "encode")
                 {
-                    if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/tokenize";
-                    if (cfg.llm.backend_name == "kc" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/api/extra/tokenize";
+                    if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/Tokenize";
+                    if (cfg.llm.backend_name == "kc" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/api/extra/Tokenize";
                     cfg.command_mode = CommandMode::kTokenize;
                 }
                 else if (action == "decode")
                 {
                     if (cfg.llm.token_ids.empty())
                     {
-                        boost::nowide::cerr << "tokenize decode には --llm-token-ids が必要です。\n";
-                        return parse_result::program_options_error;
+                        boost::nowide::cerr << "Tokenize decode には --llm-token-ids が必要です。\n";
+                        return ParseResult::kProgramOptionsError;
                     }
-                    if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/detokenize";
-                    if (cfg.llm.backend_name == "kc" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/api/extra/detokenize";
+                    if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/Detokenize";
+                    if (cfg.llm.backend_name == "kc" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/api/extra/Detokenize";
                     cfg.command_mode = CommandMode::kDetokenize;
                 }
                 else
                 {
-                    boost::nowide::cerr << "tokenize の操作は encode または decode です。\n";
-                    return parse_result::program_options_error;
+                    boost::nowide::cerr << "Tokenize の操作は encode または decode です。\n";
+                    return ParseResult::kProgramOptionsError;
                 }
             }
             else if (command == "grammar" && action_iterator != vm.end()
@@ -1339,7 +1347,7 @@ namespace hermit
                     || cfg.llm.json_to_grammar_options.empty())
                 {
                     boost::nowide::cerr << "grammar convert は --backend kc と --llm-json-to-grammar-options が必要です。\n";
-                    return parse_result::program_options_error;
+                    return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "kc";
                 cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
@@ -1353,22 +1361,22 @@ namespace hermit
             else
             {
                 boost::nowide::cerr << "未対応のコマンドです: " << command << '\n';
-                return parse_result::program_options_error;
+                return ParseResult::kProgramOptionsError;
             }
 
-            return parse_result::success;
+            return ParseResult::kSuccess;
         }
 
-        void after_parse(config& cfg)
+        void AfterParse(Config& cfg)
         {
             std::optional<std::filesystem::path> log_file_path;
             if (!cfg.log_file.empty())
             {
-                log_file_path = filesystem::string_to_path_by_config(filesystem::complement_extension(cfg.log_file, ".txt"), cfg);
+                log_file_path = filesystem::StringToPathByConfig(filesystem::ComplementExtension(cfg.log_file, ".txt"), cfg);
             }
-            log::init_log(cfg.verbose, log_file_path, cfg.log_level);
+            log::InitLog(cfg.verbose, log_file_path, cfg.log_level);
 
-            parse_user_defined_variables(cfg.user_defined_variables, cfg.ctx);
+            ParseUserDefinedVariables(cfg.user_defined_variables, cfg.ctx);
         }
     } // namespace command_line
 

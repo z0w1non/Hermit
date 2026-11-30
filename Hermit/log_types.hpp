@@ -3,14 +3,14 @@
 
 namespace hermit::log
 {
-    enum class severity_level
+    enum class SeverityLevel
     {
-        trace,
-        debug,
-        info,
-        warning,
-        error,
-        fatal
+        kTrace,
+        kDebug,
+        kInfo,
+        kWarning,
+        kError,
+        kFatal
     };
 }
 

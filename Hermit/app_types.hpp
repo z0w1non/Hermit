@@ -20,7 +20,7 @@ namespace hermit
         kCreateLmStudioMessages, kCreateLmStudioSystemone, kCreateVllmBatchChat, kCreateTgModerations, kCreateTgImageGeneration, kCheckTgHealth,
         kGetTgModelInfo, kManageTgModel, kStopTgGeneration, kGetTgLogits, kCreateTgChatPrompt, kGetKcInfo,
         kListTgLoras, kManageTgLoras,
-        kManageComfyuiApi, kManageSdApi, kRequestSdApi, kStreamSdApi, kRequestLlmApi, kStreamLlmApi,
+        kManageComfyuiApi, kManageSdApi, kRequestSdApi, kStreamSdApi, kRequestLlmApi, kStreamLlmApi, kLlmApiWebSocketHandshake,
         kCreateEmbeddings, kTokenize, kDetokenize, kConvertKcJsonToGrammar,
         kStreamKcGeneration, kCheckKcGeneration, kAbortKcGeneration, kGetKcLogprobs,
         kExtractPngParameters, kCreateProcess, kTerminateProcess

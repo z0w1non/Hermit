@@ -29,7 +29,7 @@ namespace hermit
     {
         namespace
         {
-            bool is_safe_userdata_path(std::string_view path, bool allow_empty = false)
+            bool IsSafeUserdataPath(std::string_view path, bool allow_empty = false)
             {
                 if (path.empty()) return allow_empty;
                 if (path.front() == '/' || path.front() == '\\' || path.find('\\') != std::string_view::npos
@@ -50,7 +50,7 @@ namespace hermit
                 return true;
             }
 
-            bool is_safe_comfy_user_id(std::string_view user_id)
+            bool IsSafeComfyUserId(std::string_view user_id)
             {
                 return !user_id.empty() && std::all_of(user_id.begin(), user_id.end(), [](unsigned char character)
                 {
@@ -60,27 +60,27 @@ namespace hermit
             }
         }
 
-        std::string make_websocket_target(const cu_parameters& cfg)
+        std::string MakeWebsocketTarget(const CuParameters& cfg)
         {
             boost::urls::url url{};
             url.set_path("/ws");
-            url_params_setter{ url }.set_if(!cfg.client_id.empty(), "clientId", cfg.client_id);
+            UrlParamsSetter{ url }.set_if(!cfg.client_id.empty(), "clientId", cfg.client_id);
             const boost::urls::pct_string_view target{ url.encoded_target() };
             return std::string{ target.data(), target.size() };
         }
 
-        void receive_events(const config& cfg, const websocket_executor& executor, const websocket_event_writer& writer)
+        void ReceiveEvents(const Config& cfg, const WebsocketExecutor& executor, const WebsocketEventWriter& writer)
         {
             if (!executor || !writer)
             {
                 throw std::invalid_argument{ "ComfyUI WebSocket executor and writer are required" };
             }
             std::size_t event_count{};
-            const websocket_event_handler handler{ [&cfg, &writer, &event_count](std::string_view message, bool binary)
+            const WebsocketEventHandler handler{ [&cfg, &writer, &event_count](std::string_view message, bool binary)
             {
                 if (binary)
                 {
-                    const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::base64_encode(message) } };
+                    const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::Base64Encode(message) } };
                     writer(event.dump());
                 }
                 else
@@ -90,23 +90,23 @@ namespace hermit
                 ++event_count;
                 return cfg.cu.event_count == 0 || event_count < static_cast<std::size_t>(cfg.cu.event_count);
             } };
-            executor(cfg.cu.host, cfg.cu.port, make_websocket_target(cfg.cu), handler);
+            executor(cfg.cu.host, cfg.cu.port, MakeWebsocketTarget(cfg.cu), handler);
         }
 
-        void receive_events(const config& cfg)
+        void ReceiveEvents(const Config& cfg)
         {
-            const websocket_executor executor{ [&cfg](std::string_view host, std::string_view port, std::string_view target,
-                const websocket_event_handler& handler)
+            const WebsocketExecutor executor{ [&cfg](std::string_view host, std::string_view port, std::string_view target,
+                const WebsocketEventHandler& handler)
             {
                 namespace asio = boost::asio;
                 namespace beast = boost::beast;
                 namespace websocket = boost::beast::websocket;
-                using tcp = asio::ip::tcp;
+                using Tcp = asio::ip::tcp;
 
-                asio::io_context context;
-                tcp::resolver resolver{ context };
-                websocket::stream<beast::tcp_stream> socket{ context };
-                const tcp::resolver::results_type endpoints{ resolver.resolve(std::string{ host }, std::string{ port }) };
+                asio::io_context Context;
+                Tcp::resolver resolver{ Context };
+                websocket::stream<beast::tcp_stream> socket{ Context };
+                const Tcp::resolver::results_type endpoints{ resolver.resolve(std::string{ host }, std::string{ port }) };
                 beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ cfg.timeout_connect });
                 beast::get_lowest_layer(socket).connect(endpoints);
                 beast::get_lowest_layer(socket).expires_never();
@@ -133,14 +133,14 @@ namespace hermit
                 boost::system::error_code ignored;
                 socket.close(websocket::close_code::normal, ignored);
             } };
-            const websocket_event_writer writer{ [](std::string_view message)
+            const WebsocketEventWriter writer{ [](std::string_view message)
             {
                 boost::nowide::cout << message << '\n' << std::flush;
             } };
-            receive_events(cfg, executor, writer);
+            ReceiveEvents(cfg, executor, writer);
         }
 
-        std::string generate_boundary()
+        std::string GenerateBoundary()
         {
             static thread_local std::mt19937_64 generator{ std::random_device{}() };
             std::ostringstream oss;
@@ -152,14 +152,14 @@ namespace hermit
             return oss.str();
         }
 
-        std::string make_image_body(std::string_view image_data, std::string_view filename, std::string_view boundary, bool overwrite)
+        std::string MakeImageBody(std::string_view image_data, std::string_view filename, std::string_view boundary, bool overwrite)
         {
             nlohmann::json fields{ nlohmann::json::object() };
             if (overwrite) fields["overwrite"] = "true";
-            return make_image_body(image_data, filename, boundary, fields);
+            return MakeImageBody(image_data, filename, boundary, fields);
         }
 
-        std::string make_image_body(std::string_view image_data, std::string_view filename, std::string_view boundary,
+        std::string MakeImageBody(std::string_view image_data, std::string_view filename, std::string_view boundary,
             const nlohmann::json& fields)
         {
             if (!fields.is_object()) throw std::invalid_argument{ "ComfyUI upload fields must be a JSON object" };
@@ -238,7 +238,7 @@ namespace hermit
             return body;
         }
 
-        std::string make_image_content_type(std::string_view boundary)
+        std::string MakeImageContentType(std::string_view boundary)
         {
             std::string content_type;
             content_type.reserve(30 + boundary.size());
@@ -247,75 +247,75 @@ namespace hermit
             return content_type;
         }
 
-        std::string upload_image(const config& cfg, std::string_view image_path, bool overwrite)
+        std::string UploadImage(const Config& cfg, std::string_view image_path, bool overwrite)
         {
-            tcp transport;
-            return upload_image(cfg, image_path, overwrite,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            return UploadImage(cfg, image_path, overwrite,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 });
         }
 
-        std::string upload_image(const config& cfg, std::string_view image_path, bool overwrite, const tcp::request_executor& executor)
+        std::string UploadImage(const Config& cfg, std::string_view image_path, bool overwrite, const Tcp::RequestExecutor& executor)
         {
             const std::string_view host{ cfg.cu.host };
             const std::string_view port{ cfg.cu.port };
             const std::string_view target{ cfg.cu.upload_image_target };
 
-            const std::string image_data{ filesystem::read_binary_file_to_string(image_path, cfg) };
+            const std::string image_data{ filesystem::ReadBinaryFileToString(image_path, cfg) };
             const std::string filename{ std::filesystem::path{ image_path }.filename().string() };
-            const std::string boundary{ generate_boundary() };
+            const std::string boundary{ GenerateBoundary() };
 
-            const std::string body{ make_image_body(image_data, filename, boundary, overwrite) };
-            const std::string content_type{ make_image_content_type(boundary) };
+            const std::string body{ MakeImageBody(image_data, filename, boundary, overwrite) };
+            const std::string content_type{ MakeImageContentType(boundary) };
 
-            tcp::request_type request{ tcp::make_post_json_request(host, target, body) };
+            Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, body) };
             request.set(boost::beast::http::field::content_type, content_type);
             request.prepare_payload();
 
-            const tcp::response_type response{ executor(host, port, request) };
-            tcp::ensure_success(response);
+            const Tcp::Response response{ executor(host, port, request) };
+            Tcp::EnsureSuccess(response);
             nlohmann::json response_json{ nlohmann::json::parse(response.body()) };
 
             return response_json.at("name").get<std::string>();
         }
 
-        std::string upload_image(const config& cfg, std::string_view image_path, bool overwrite, const public_api::http_executor& executor)
+        std::string UploadImage(const Config& cfg, std::string_view image_path, bool overwrite, const public_api::HttpExecutor& executor)
         {
             const nlohmann::json fields{ { "overwrite", overwrite } };
-            const filesystem::file_reader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
-                return filesystem::read_file_to_string(path, mode);
+                return filesystem::ReadFileToString(path, mode);
             } };
             const nlohmann::json response_json{ nlohmann::json::parse(
-                upload_file(cfg, image_path, cfg.cu.upload_image_target, fields, executor, reader)) };
+                UploadFile(cfg, image_path, cfg.cu.upload_image_target, fields, executor, reader)) };
             return response_json.at("name").get<std::string>();
         }
 
-        std::string upload_file(const config& cfg, std::string_view image_path, std::string_view target,
-            const nlohmann::json& fields, const public_api::http_executor& executor, const filesystem::file_reader& reader)
+        std::string UploadFile(const Config& cfg, std::string_view image_path, std::string_view target,
+            const nlohmann::json& fields, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
         {
             if (!executor || !reader) throw std::invalid_argument{ "ComfyUI upload executor and file reader are required" };
-            const std::string image_data{ filesystem::read_binary_file_to_string(image_path, cfg, reader) };
+            const std::string image_data{ filesystem::ReadBinaryFileToString(image_path, cfg, reader) };
             const std::string filename{ std::filesystem::path{ image_path }.filename().string() };
-            const std::string boundary{ generate_boundary() };
-            const std::string body{ make_image_body(image_data, filename, boundary, fields) };
-            public_api::http_transport_options options;
+            const std::string boundary{ GenerateBoundary() };
+            const std::string body{ MakeImageBody(image_data, filename, boundary, fields) };
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.cu.host, cfg.cu.port, target, body, std::move(options)) };
-            request.content_type = make_image_content_type(boundary);
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            request.content_type = MakeImageContentType(boundary);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response.body;
         }
 
-        void upload_images(const config& cfg, context& ctx)
+        void UploadImages(const Config& cfg, Context& ctx)
         {
-            for (const std::string& key_value_pair : cfg.cu.upload_images)
+            for (const std::string& key_value_pair : cfg.cu.UploadImages)
             {
                 const std::size_t separator_position{ key_value_pair.find('=') };
                 if (separator_position != std::string::npos)
@@ -324,7 +324,7 @@ namespace hermit
                     const std::string local_relative_path{ key_value_pair.substr(separator_position + 1) };
                     if (!variable_name.empty())
                     {
-                        const std::string server_path{ upload_image(cfg, local_relative_path) };
+                        const std::string server_path{ UploadImage(cfg, local_relative_path) };
                         ctx.set(variable_name, server_path);
                         HERMIT_LOG(info) << "Successfully uploaded. (" << variable_name << "=" << server_path << ")";
                     }
@@ -336,18 +336,18 @@ namespace hermit
             }
         }
 
-        std::string manage_api(const config& cfg, const public_api::http_executor& executor)
+        std::string ManageApi(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const filesystem::file_reader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
-                return filesystem::read_file_to_string(path, mode);
+                return filesystem::ReadFileToString(path, mode);
             } };
-            return manage_api(cfg, executor, reader);
+            return ManageApi(cfg, executor, reader);
         }
 
-        std::string manage_api(const config& cfg, const public_api::http_executor& executor, const filesystem::file_reader& reader)
+        std::string ManageApi(const Config& cfg, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
         {
-            public_api::http_method method{ public_api::http_method::post };
+            public_api::HttpMethod method{ public_api::HttpMethod::kPost };
             std::string target;
             std::string raw_body;
             nlohmann::json body{ nlohmann::json::object() };
@@ -356,7 +356,7 @@ namespace hermit
                 body = nlohmann::json::parse(cfg.cu.api_options);
                 if (!body.is_object())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "--cu-api-options must be a JSON object" });
                 }
             }
@@ -367,10 +367,10 @@ namespace hermit
             {
                 if (!cfg.cu.api_options.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy system-stats and default-workflow do not accept --cu-api-options" });
                 }
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 if (cfg.cu.api_action == "system-stats") target = "/system_stats";
                 else if (cfg.cu.api_action == "default-workflow") target = "/default_workflow";
                 else if (cfg.cu.api_action == "prompt-status") target = "/prompt";
@@ -382,9 +382,9 @@ namespace hermit
             {
                 const std::string_view path{ cfg.cu.api_template_path };
                 const std::size_t separator{ path.find('/') };
-                if (!is_safe_userdata_path(path) || separator == std::string_view::npos || separator + 1 >= path.size())
+                if (!IsSafeUserdataPath(path) || separator == std::string_view::npos || separator + 1 >= path.size())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy template-file requires --cu-template-path module/relative-file without traversal" });
                 }
                 boost::urls::url url{};
@@ -400,17 +400,17 @@ namespace hermit
                     if (segment_end == std::string_view::npos) break;
                     segment_start = segment_end + 1;
                 }
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
             else if (cfg.cu.api_action == "users")
             {
                 if (!body.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy users does not accept --cu-api-options" });
                 }
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = "/users";
             }
             else if (cfg.cu.api_action == "user-create")
@@ -418,7 +418,7 @@ namespace hermit
                 if (!body.contains("username") || body.size() != 1 || !body.at("username").is_string()
                     || body.at("username").get<std::string>().empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy user-create requires --cu-api-options username as a non-empty string" });
                 }
                 target = "/users";
@@ -429,7 +429,7 @@ namespace hermit
                 const bool legacy{ cfg.cu.api_action == "userdata-list" };
                 url.set_path(legacy ? "/userdata" : "/v2/userdata");
                 const std::vector<std::string> allowed_fields{ "dir", "recurse", "full_info", "split", "path" };
-                url_params_setter params{ url };
+                UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items())
                 {
                     const bool is_path{ legacy ? key == "dir" : key == "path" };
@@ -437,7 +437,7 @@ namespace hermit
                         || std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
                         || (is_path ? !value.is_string() : (!value.is_string() && !value.is_boolean())))
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy userdata listing requires string dir/path and string or boolean recurse/full_info/split fields" });
                     }
                     if (value.is_string()) params(key, value.get<std::string>());
@@ -445,30 +445,30 @@ namespace hermit
                 }
                 if (legacy && (!body.contains("dir") || body.at("dir").get<std::string>().empty()))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy userdata-list requires --cu-api-options dir" });
                 }
                 if (body.contains(legacy ? "dir" : "path")
-                    && !is_safe_userdata_path(body.at(legacy ? "dir" : "path").get<std::string>(), !legacy))
+                    && !IsSafeUserdataPath(body.at(legacy ? "dir" : "path").get<std::string>(), !legacy))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "ComfyUI userdata paths must be relative slash-separated paths without traversal" });
                 }
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
             else if (cfg.cu.api_action == "userdata-get" || cfg.cu.api_action == "userdata-put"
                 || cfg.cu.api_action == "userdata-delete" || cfg.cu.api_action == "userdata-move")
             {
                 const bool move{ cfg.cu.api_action == "userdata-move" };
-                if (!is_safe_userdata_path(cfg.cu.userdata_path))
+                if (!IsSafeUserdataPath(cfg.cu.userdata_path))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "ComfyUI userdata operations require a relative --cu-userdata-path without traversal" });
                 }
-                if (move && !is_safe_userdata_path(cfg.cu.userdata_destination))
+                if (move && !IsSafeUserdataPath(cfg.cu.userdata_destination))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy userdata-move requires a safe relative --cu-userdata-destination" });
                 }
                 const bool query_supported{ cfg.cu.api_action == "userdata-put" || move };
@@ -478,7 +478,7 @@ namespace hermit
                     if (!query_supported || std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
                         || (!value.is_string() && !value.is_boolean()))
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "ComfyUI userdata file options accept only string/boolean full_info and overwrite fields on put/move" });
                     }
                 }
@@ -491,26 +491,26 @@ namespace hermit
                     url.segments().push_back("move");
                     url.segments().push_back(cfg.cu.userdata_destination);
                 }
-                url_params_setter params{ url };
+                UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items())
                 {
                     if (value.is_string()) params(key, value.get<std::string>());
                     else params(key, value.get<bool>());
                 }
                 target = url.encoded_target();
-                if (cfg.cu.api_action == "userdata-get") method = public_api::http_method::get;
-                else if (cfg.cu.api_action == "userdata-delete") method = public_api::http_method::delete_;
+                if (cfg.cu.api_action == "userdata-get") method = public_api::HttpMethod::kGet;
+                else if (cfg.cu.api_action == "userdata-delete") method = public_api::HttpMethod::kDelete;
                 else
                 {
-                    method = public_api::http_method::post;
+                    method = public_api::HttpMethod::kPost;
                     if (cfg.cu.api_action == "userdata-put")
                     {
-                        if (cfg.cu.upload_file.empty() || !reader)
+                        if (cfg.cu.UploadFile.empty() || !reader)
                         {
-                            hermit::throw_exception(command_line_exception{} << error_info::description{
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
                                 "comfy userdata-put requires --cu-upload-file" });
                         }
-                        raw_body = filesystem::read_binary_file_to_string(cfg.cu.upload_file, cfg, reader);
+                        raw_body = filesystem::ReadBinaryFileToString(cfg.cu.UploadFile, cfg, reader);
                     }
                 }
             }
@@ -519,31 +519,31 @@ namespace hermit
                 static const std::vector<std::string> allowed_fields{ "status", "workflow_id", "sort_by", "sort_order", "limit", "offset" };
                 boost::urls::url url{};
                 url.set_path("/api/jobs");
-                url_params_setter params{ url };
+                UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items())
                 {
                     if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
                         || ((key == "limit" || key == "offset") ? !value.is_number_integer() : !value.is_string()))
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy jobs accepts status/workflow_id/sort_by/sort_order strings and integer limit/offset fields" });
                     }
                     if (value.is_string()) params(key, value.get<std::string>());
                     else params(key, value.get<std::int64_t>());
                 }
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
             else if (cfg.cu.api_action == "job" || cfg.cu.api_action == "job-cancel")
             {
                 if (cfg.cu.api_prompt_id.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy job operations require --cu-prompt-id" });
                 }
                 if (!body.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy job operations do not accept --cu-api-options" });
                 }
                 boost::urls::url url{};
@@ -554,9 +554,9 @@ namespace hermit
                 if (cfg.cu.api_action == "job-cancel")
                 {
                     url.segments().push_back("cancel");
-                    method = public_api::http_method::post;
+                    method = public_api::HttpMethod::kPost;
                 }
-                else method = public_api::http_method::get;
+                else method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
             else if (cfg.cu.api_action == "jobs-cancel")
@@ -565,7 +565,7 @@ namespace hermit
                     || std::any_of(body.at("job_ids").begin(), body.at("job_ids").end(), [](const nlohmann::json& id)
                         { return !id.is_string() || id.get<std::string>().empty(); }))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy jobs-cancel requires --cu-api-options job_ids as an array of non-empty IDs" });
                 }
                 target = "/api/jobs/cancel";
@@ -577,12 +577,12 @@ namespace hermit
                 if (!body.contains("filename") || !body.at("filename").is_string()
                     || body.at("filename").get<std::string>().empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy view operations require --cu-api-options filename" });
                 }
                 if (metadata && body.size() != 1)
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy view-metadata accepts only filename in --cu-api-options" });
                 }
                 boost::urls::url url{};
@@ -593,7 +593,7 @@ namespace hermit
                         || cfg.cu.api_metadata_folder.find('\\') != std::string::npos
                         || cfg.cu.api_metadata_folder.find('/') != std::string::npos)
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy view-metadata folder must be a single safe path segment" });
                     }
                     url.segments().push_back("view_metadata");
@@ -607,21 +607,21 @@ namespace hermit
                         if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
                             || !value.is_string())
                         {
-                            hermit::throw_exception(command_line_exception{} << error_info::description{
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
                                 "comfy view options accept string filename/type/subfolder/preview/channel fields" });
                         }
                     }
                 }
-                url_params_setter params{ url };
+                UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items()) params(key, value.get<std::string>());
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
             else if (cfg.cu.api_action == "upload-image" || cfg.cu.api_action == "upload-mask")
             {
-                if (cfg.cu.upload_file.empty())
+                if (cfg.cu.UploadFile.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "ComfyUI upload requires --cu-upload-file" });
                 }
                 const bool mask{ cfg.cu.api_action == "upload-mask" };
@@ -632,7 +632,7 @@ namespace hermit
                         || !body.at("original_ref").at("filename").is_string()
                         || body.at("original_ref").at("filename").get<std::string>().empty())
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy upload-mask requires --cu-api-options original_ref.filename" });
                     }
                     const std::string original_filename{ body.at("original_ref").at("filename").get<std::string>() };
@@ -640,7 +640,7 @@ namespace hermit
                         || original_filename.find('/') != std::string::npos
                         || original_filename.find('\\') != std::string::npos)
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy upload-mask original_ref.filename must be a filename without path traversal" });
                     }
                     if (body.contains("original_ref") && body.at("original_ref").contains("subfolder")
@@ -650,41 +650,41 @@ namespace hermit
                             || (!body.at("original_ref").at("subfolder").get<std::string>().empty()
                                 && body.at("original_ref").at("subfolder").get<std::string>().front() == '/')))
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy upload-mask original_ref.subfolder must not contain path traversal" });
                     }
                 }
                 else if (body.contains("original_ref"))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy upload-image does not accept original_ref" });
                 }
                 if (!mask && !body.contains("overwrite")) body["overwrite"] = true;
                 target = mask ? "/upload/mask" : cfg.cu.upload_image_target;
-                return upload_file(cfg, cfg.cu.upload_file, target, body, executor, reader);
+                return UploadFile(cfg, cfg.cu.UploadFile, target, body, executor, reader);
             }
             else if (cfg.cu.api_action == "queue")
             {
                 if (!cfg.cu.api_options.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy queue does not accept --cu-api-options" });
                 }
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = "/queue";
             }
             else if (cfg.cu.api_action == "object-info")
             {
                 if (!cfg.cu.api_options.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy object-info does not accept --cu-api-options" });
                 }
                 boost::urls::url url{};
                 url.set_path("/");
                 url.segments().push_back("object_info");
                 if (!cfg.cu.api_node_class.empty()) url.segments().push_back(cfg.cu.api_node_class);
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
             else if (cfg.cu.api_action == "models" || cfg.cu.api_action == "models-folder"
@@ -692,7 +692,7 @@ namespace hermit
             {
                 if (!cfg.cu.api_options.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "ComfyUI listing actions do not accept --cu-api-options" });
                 }
                 boost::urls::url url{};
@@ -701,7 +701,7 @@ namespace hermit
                 {
                     if (!cfg.cu.api_model_folder.empty())
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy models does not accept --cu-model-folder; use models-folder" });
                     }
                     url.segments().push_back("models");
@@ -710,7 +710,7 @@ namespace hermit
                 {
                     if (cfg.cu.api_model_folder.empty())
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy models-folder requires --cu-model-folder" });
                     }
                     url.segments().push_back("models");
@@ -719,7 +719,7 @@ namespace hermit
                 else if (cfg.cu.api_action == "embeddings") url.segments().push_back("embeddings");
                 else if (cfg.cu.api_action == "extensions") url.segments().push_back("extensions");
                 else url.segments().push_back("features");
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
             else if (cfg.cu.api_action == "history")
@@ -728,47 +728,47 @@ namespace hermit
                 {
                     if ((key != "max_items" && key != "offset") || !value.is_number_integer())
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy history options accept only integer max_items and offset fields" });
                     }
                 }
                 boost::urls::url url{};
                 url.set_path("/history");
-                url_params_setter params{ url };
+                UrlParamsSetter params{ url };
                 if (body.contains("max_items")) params("max_items", body.at("max_items").get<std::int64_t>());
                 if (body.contains("offset")) params("offset", body.at("offset").get<std::int64_t>());
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
             else if (cfg.cu.api_action == "history-item")
             {
                 if (cfg.cu.api_prompt_id.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy history-item requires --cu-prompt-id" });
                 }
                 if (!cfg.cu.api_options.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy history-item does not accept --cu-api-options" });
                 }
                 boost::urls::url url{};
                 url.set_path("/");
                 url.segments().push_back("history");
                 url.segments().push_back(cfg.cu.api_prompt_id);
-                method = public_api::http_method::get;
+                method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
             else if (cfg.cu.api_action == "history-update")
             {
                 if (body.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy history-update requires --cu-api-options" });
                 }
                 if (body.contains("clear") && !body.at("clear").is_boolean())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy history-update clear must be a boolean" });
                 }
                 if (body.contains("delete"))
@@ -777,13 +777,13 @@ namespace hermit
                     if (!ids.is_array() || std::any_of(ids.begin(), ids.end(), [](const nlohmann::json& id)
                         { return !id.is_string() || id.get<std::string>().empty(); }))
                     {
-                        hermit::throw_exception(command_line_exception{} << error_info::description{
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfy history-update delete must be an array of non-empty prompt IDs" });
                     }
                 }
                 if (!body.contains("clear") && !body.contains("delete"))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy history-update requires clear or delete" });
                 }
                 target = "/history";
@@ -793,7 +793,7 @@ namespace hermit
                 target = "/queue";
                 if (body.empty())
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfy queue-update requires --cu-api-options" });
                 }
             }
@@ -801,52 +801,52 @@ namespace hermit
             else if (cfg.cu.api_action == "free") target = "/free";
             else
             {
-                hermit::throw_exception(command_line_exception{} << error_info::description{
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "unsupported ComfyUI API action: " + cfg.cu.api_action });
             }
 
-            public_api::http_transport_options options;
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.cu.host, cfg.cu.port, target,
-                method == public_api::http_method::get || method == public_api::http_method::delete_
+                method == public_api::HttpMethod::kGet || method == public_api::HttpMethod::kDelete
                     || cfg.cu.api_action == "userdata-move" ? ""
                     : cfg.cu.api_action == "userdata-put" ? std::move(raw_body) : body.dump(), std::move(options)) };
             request.method = method;
             if (!cfg.cu.api_user_id.empty())
             {
-                if (!is_safe_comfy_user_id(cfg.cu.api_user_id))
+                if (!IsSafeComfyUserId(cfg.cu.api_user_id))
                 {
-                    hermit::throw_exception(command_line_exception{} << error_info::description{
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "--cu-user-id must contain only letters, digits, hyphens, and underscores" });
                 }
                 request.headers.emplace("comfy-user", cfg.cu.api_user_id);
             }
             if (cfg.cu.api_action == "userdata-put") request.content_type = "application/octet-stream";
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response.body;
         }
 
-        bool api_returns_binary(const cu_parameters& parameters)
+        bool ApiReturnsBinary(const CuParameters& parameters)
         {
             return parameters.api_action == "view" || parameters.api_action == "userdata-get";
         }
 
-        void send_request(const config& cfg, std::string_view prompt)
+        void SendRequest(const Config& cfg, std::string_view prompt)
         {
-            tcp transport;
-            send_request(cfg, prompt,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            SendRequest(cfg, prompt,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 });
         }
 
-        static void send_request_impl(const config& cfg, std::string_view prompt, const tcp::request_executor& executor,
-            const public_api::binary_storage* storage)
+        static void send_request_impl(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
+            const public_api::BinaryStorage* storage)
         {
             const std::string_view host{ cfg.cu.host };
             const std::string_view port{ cfg.cu.port };
@@ -859,84 +859,84 @@ namespace hermit
             const std::string request_body{ json.dump() };
             HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
 
-            tcp::request_type request{ tcp::make_post_json_request(host, target, request_body) };
+            Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
             request.prepare_payload();
 
-            const tcp::response_type response{ executor(host, port, request) };
-            tcp::ensure_success(response);
+            const Tcp::Response response{ executor(host, port, request) };
+            Tcp::EnsureSuccess(response);
             HERMIT_LOG(info) << "Response: " << response.body();
 
             nlohmann::json response_json{ nlohmann::json::parse(response.body()) };
             const std::string prompt_id{ response_json.at("prompt_id").get<std::string>() };
             HERMIT_LOG(info) << "Queued successfully. Prompt ID: " << prompt_id;
 
-            const std::vector<generated_file_info> target_files{ receive_generated_file_info(cfg, prompt_id, executor) };
+            const std::vector<GeneratedFileInfo> target_files{ ReceiveGeneratedFileInfo(cfg, prompt_id, executor) };
             HERMIT_LOG(info) << "Generation complete";
 
             if (storage)
             {
-                write_generated_files(cfg, target_files, executor, *storage);
+                WriteGeneratedFiles(cfg, target_files, executor, *storage);
             }
             else
             {
-                write_generated_files(cfg, target_files, executor);
+                WriteGeneratedFiles(cfg, target_files, executor);
             }
         }
 
-        void send_request(const config& cfg, std::string_view prompt, const tcp::request_executor& executor)
+        void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor)
         {
             send_request_impl(cfg, prompt, executor, nullptr);
         }
 
-        void send_request(const config& cfg, std::string_view prompt, const tcp::request_executor& executor,
-            const public_api::binary_storage& storage)
+        void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
+            const public_api::BinaryStorage& storage)
         {
             send_request_impl(cfg, prompt, executor, &storage);
         }
 
-        void send_request(const config& cfg, std::string_view prompt, const public_api::http_executor& executor)
+        void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor)
         {
-            send_request(cfg, prompt, public_api::make_tcp_executor(executor));
+            SendRequest(cfg, prompt, public_api::MakeTcpExecutor(executor));
         }
 
-        void send_request(const config& cfg, std::string_view prompt, const public_api::http_executor& executor,
-            const public_api::binary_storage& storage)
+        void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor,
+            const public_api::BinaryStorage& storage)
         {
-            send_request(cfg, prompt, public_api::make_tcp_executor(executor), storage);
+            SendRequest(cfg, prompt, public_api::MakeTcpExecutor(executor), storage);
         }
 
-        void send_request(const config& cfg, std::string_view prompt, const public_api::binary_storage& storage)
+        void SendRequest(const Config& cfg, std::string_view prompt, const public_api::BinaryStorage& storage)
         {
-            tcp transport;
-            send_request(cfg, prompt,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            SendRequest(cfg, prompt,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 }, storage);
         }
 
-        std::vector<generated_file_info> receive_generated_file_info(const config& cfg, std::string_view prompt_id)
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id)
         {
-            tcp transport;
-            return receive_generated_file_info(cfg, prompt_id,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            return ReceiveGeneratedFileInfo(cfg, prompt_id,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 },
                 [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
         }
 
-        std::vector<generated_file_info> receive_generated_file_info(const config& cfg, std::string_view prompt_id, const tcp::request_executor& executor)
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const Tcp::RequestExecutor& executor)
         {
-            return receive_generated_file_info(cfg, prompt_id, executor,
+            return ReceiveGeneratedFileInfo(cfg, prompt_id, executor,
                 [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
         }
 
-        std::vector<generated_file_info> receive_generated_file_info(const config& cfg, std::string_view prompt_id, const tcp::request_executor& executor, const wait_function& wait)
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const Tcp::RequestExecutor& executor, const WaitFunction& wait)
         {
-            std::vector<generated_file_info> target_files;
+            std::vector<GeneratedFileInfo> target_files;
 
             boost::urls::url url{};
             url.set_path("/history");
@@ -946,9 +946,9 @@ namespace hermit
             {
                 wait(std::chrono::milliseconds{ 1000 });
 
-                const tcp::request_type request{ tcp::make_get_json_request(cfg.cu.host, url.encoded_path()) };
-                const tcp::response_type history_response{ executor(cfg.cu.host, cfg.cu.port, request) };
-                tcp::ensure_success(history_response);
+                const Tcp::Request request{ Tcp::MakeGetJsonRequest(cfg.cu.host, url.encoded_path()) };
+                const Tcp::Response history_response{ executor(cfg.cu.host, cfg.cu.port, request) };
+                Tcp::EnsureSuccess(history_response);
 
                 nlohmann::json history_json{ nlohmann::json::parse(history_response.body()) };
 
@@ -967,7 +967,7 @@ namespace hermit
                         const std::string status_str{ status_object.at("status_str").get<std::string>() };
                         if (status_str == "error")
                         {
-                            hermit::throw_exception(comfy_ui_generation_exception{} << error_info::description{ "ComfyUI generation failed on server" });
+                            hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI generation failed on server" });
                         }
                     }
                     catch (const nlohmann::json::out_of_range&)
@@ -1025,41 +1025,41 @@ namespace hermit
             return target_files;
         }
 
-        std::vector<generated_file_info> receive_generated_file_info(const config& cfg, std::string_view prompt_id, const public_api::http_executor& executor, const wait_function& wait)
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const public_api::HttpExecutor& executor, const WaitFunction& wait)
         {
-            return receive_generated_file_info(cfg, prompt_id, public_api::make_tcp_executor(executor), wait);
+            return ReceiveGeneratedFileInfo(cfg, prompt_id, public_api::MakeTcpExecutor(executor), wait);
         }
 
-        std::vector<generated_file_info> receive_generated_file_info(const config& cfg, std::string_view prompt_id, const public_api::http_executor& executor)
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const public_api::HttpExecutor& executor)
         {
-            return receive_generated_file_info(cfg, prompt_id, executor,
+            return ReceiveGeneratedFileInfo(cfg, prompt_id, executor,
                 [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
         }
 
-        void write_generated_files(const config& cfg, const std::vector<generated_file_info>& target_files)
+        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files)
         {
-            tcp transport;
-            write_generated_files(cfg, target_files,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            WriteGeneratedFiles(cfg, target_files,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 });
         }
 
-        void write_generated_files(const config& cfg, const std::vector<generated_file_info>& target_files, const tcp::request_executor& executor)
+        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files, const Tcp::RequestExecutor& executor)
         {
-            write_generated_files(cfg, target_files, executor,
+            WriteGeneratedFiles(cfg, target_files, executor,
                 [&cfg](std::string_view path, std::string_view data)
                 {
-                    filesystem::write_file(cfg, data, path, std::ios::binary);
+                    filesystem::WriteFile(cfg, data, path, std::ios::binary);
                 });
         }
 
-        void write_generated_files(const config& cfg, const std::vector<generated_file_info>& target_files,
-            const tcp::request_executor& executor, const public_api::binary_storage& storage)
+        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
+            const Tcp::RequestExecutor& executor, const public_api::BinaryStorage& storage)
         {
-            for (const generated_file_info& file_info : target_files)
+            for (const GeneratedFileInfo& file_info : target_files)
             {
                 std::filesystem::path relative_file_path{ cfg.cu.output_directory };
                 if (cfg.cu.preserve_subdirectories)
@@ -1070,41 +1070,41 @@ namespace hermit
                         || std::any_of(normalized_subfolder.begin(), normalized_subfolder.end(),
                             [](const std::filesystem::path& component) { return component == ".."; }))
                     {
-                        hermit::throw_exception(comfy_ui_generation_exception{} << error_info::description{ "ComfyUI output subfolder escapes the configured output directory" });
+                        hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI output subfolder escapes the configured output directory" });
                     }
                     relative_file_path /= normalized_subfolder;
                 }
-                const std::string filename{ sanitize_as_filename(std::filesystem::path{ file_info.filename }.filename().string()) };
+                const std::string filename{ SanitizeAsFilename(std::filesystem::path{ file_info.filename }.filename().string()) };
                 if (filename.empty())
                 {
-                    hermit::throw_exception(comfy_ui_generation_exception{} << error_info::description{ "ComfyUI output filename is empty after sanitization" });
+                    hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI output filename is empty after sanitization" });
                 }
                 relative_file_path /= filename;
 
                 boost::urls::url target;
                 target.set_path("/");
-                url_params_setter{ target }
+                UrlParamsSetter{ target }
                     ("filename", file_info.filename)
                     ("subfolder", file_info.subfolder)
                     ("type", file_info.type);
 
-                const tcp::request_type request{ tcp::make_get_json_request(cfg.cu.host, target.encoded_target()) };
-                const tcp::response_type view_response{ executor(cfg.cu.host, cfg.cu.port, request) };
-                tcp::ensure_success(view_response);
+                const Tcp::Request request{ Tcp::MakeGetJsonRequest(cfg.cu.host, target.encoded_target()) };
+                const Tcp::Response view_response{ executor(cfg.cu.host, cfg.cu.port, request) };
+                Tcp::EnsureSuccess(view_response);
 
                 storage(relative_file_path.string(), view_response.body());
             }
         }
 
-        void write_generated_files(const config& cfg, const std::vector<generated_file_info>& target_files, const public_api::http_executor& executor)
+        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files, const public_api::HttpExecutor& executor)
         {
-            write_generated_files(cfg, target_files, public_api::make_tcp_executor(executor));
+            WriteGeneratedFiles(cfg, target_files, public_api::MakeTcpExecutor(executor));
         }
 
-        void write_generated_files(const config& cfg, const std::vector<generated_file_info>& target_files,
-            const public_api::http_executor& executor, const public_api::binary_storage& storage)
+        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
+            const public_api::HttpExecutor& executor, const public_api::BinaryStorage& storage)
         {
-            write_generated_files(cfg, target_files, public_api::make_tcp_executor(executor), storage);
+            WriteGeneratedFiles(cfg, target_files, public_api::MakeTcpExecutor(executor), storage);
         }
     } // namespace cu
 

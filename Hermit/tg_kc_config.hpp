@@ -11,7 +11,7 @@
 
 namespace hermit
 {
-    struct tg_common_parameters
+    struct TgCommonParameters
     {
         std::string model;
         int max_tokens{};
@@ -75,7 +75,7 @@ namespace hermit
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
-        tg_common_parameters,
+        TgCommonParameters,
         model, max_tokens, temperature, top_p, top_k, seed, stream, stop, user, preset,
         frequency_penalty, presence_penalty, repetition_penalty, encoder_repetition_penalty, no_repeat_ngram_size, repetition_penalty_range, penalty_alpha,
         dynamic_temperature, dynatemp_low, dynatemp_high, dynatemp_exponent, smoothing_factor, smoothing_curve, min_p, typical_p, xtc_threshold, xtc_probability, epsilon_cutoff, eta_cutoff, tfs, top_a, top_n_sigma,
@@ -85,7 +85,7 @@ namespace hermit
         sampler_priority, custom_token_bans, grammar_string
     );
 
-    struct tg_completions_parameters
+    struct TgCompletionsParameters
     {
         std::string suffix;
         bool echo{};
@@ -95,39 +95,39 @@ namespace hermit
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
-        tg_completions_parameters,
+        TgCompletionsParameters,
         suffix, echo, best_of, n, logprobs
     );
 
-    struct tg_chat_completions_parameters
+    struct TgChatCompletionsParameters
     {
         std::string negative_prompt;
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
-        tg_chat_completions_parameters,
+        TgChatCompletionsParameters,
         negative_prompt
     );
 
-    struct tg_parameters
+    struct TgParameters
         : LlmBackendParameters
     {
         bool openai_compatible{};
-        tg_common_parameters common{};
-        tg_completions_parameters completions{};
-        tg_chat_completions_parameters chat_completions{};
+        TgCommonParameters common{};
+        TgCompletionsParameters completions{};
+        TgChatCompletionsParameters chat_completions{};
 
-        nlohmann::json get_request_for_completions(std::string_view prompt, int max_tokens) const override;
-        std::string parse_response_for_completions(const std::string& response) const override;
-        nlohmann::json get_request_for_token_count(std::string_view prompt) const override;
-        int parse_response_for_token_count(const std::string& response) const override;
-        nlohmann::json get_request_for_chat_completions(const nlohmann::json& messages) const override;
-        std::string parse_response_for_chat_completions(const std::string& response) const override;
-        int get_max_tokens() const override { return common.max_tokens; }
-        int get_truncation_length() const override { return common.truncation_length; }
+        nlohmann::json GetRequestForCompletions(std::string_view prompt, int max_tokens) const override;
+        std::string ParseResponseForCompletions(const std::string& response) const override;
+        nlohmann::json GetRequestForTokenCount(std::string_view prompt) const override;
+        int ParseResponseForTokenCount(const std::string& response) const override;
+        nlohmann::json GetRequestForChatCompletions(const nlohmann::json& messages) const override;
+        std::string ParseResponseForChatCompletions(const std::string& response) const override;
+        int GetMaxTokens() const override { return common.max_tokens; }
+        int GetTruncationLength() const override { return common.truncation_length; }
     };
 
-    struct kc_common_parameters
+    struct KcCommonParameters
     {
         int max_context_length{};
         int max_length{};
@@ -178,7 +178,7 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        kc_common_parameters,
+        KcCommonParameters,
         max_context_length, max_length,
         temperature, tfs, top_a, top_k, top_p, min_p, typical,
         dynatemp_range, smoothing_factor, dynatemp_exponent,
@@ -190,7 +190,7 @@ namespace hermit
         genkey, grammar, grammar_retain_state, trim_stop, render_special, bypass_eos, logprobs
     );
 
-    struct kc_completions_parameters
+    struct KcCompletionsParameters
     {
         std::string prompt;
         std::string memory;
@@ -199,40 +199,40 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        kc_completions_parameters,
+        KcCompletionsParameters,
         prompt, memory, replace_instruct_placeholders
     );
 
-    struct kc_chat_completions_parameters
+    struct KcChatCompletionsParameters
     {
         std::vector<std::string> images;
     };
 
-    struct kc_parameters
+    struct KcParameters
         : LlmBackendParameters
     {
         bool ollama_compatible{};
         std::string model;
-        kc_common_parameters common{};
-        kc_completions_parameters completions{};
-        kc_chat_completions_parameters chat_completions{};
+        KcCommonParameters common{};
+        KcCompletionsParameters completions{};
+        KcChatCompletionsParameters chat_completions{};
 
-        nlohmann::json get_request_for_completions(std::string_view prompt, int max_tokens) const override;
-        std::string parse_response_for_completions(const std::string& response) const override;
-        nlohmann::json get_request_for_token_count(std::string_view prompt) const override;
-        int parse_response_for_token_count(const std::string& response) const override;
-        nlohmann::json get_request_for_chat_completions(const nlohmann::json& messages) const override;
-        std::string parse_response_for_chat_completions(const std::string& response) const override;
-        int get_max_tokens() const override { return common.max_length; }
-        int get_truncation_length() const override { return common.max_context_length; }
+        nlohmann::json GetRequestForCompletions(std::string_view prompt, int max_tokens) const override;
+        std::string ParseResponseForCompletions(const std::string& response) const override;
+        nlohmann::json GetRequestForTokenCount(std::string_view prompt) const override;
+        int ParseResponseForTokenCount(const std::string& response) const override;
+        nlohmann::json GetRequestForChatCompletions(const nlohmann::json& messages) const override;
+        std::string ParseResponseForChatCompletions(const std::string& response) const override;
+        int GetMaxTokens() const override { return common.max_length; }
+        int GetTruncationLength() const override { return common.max_context_length; }
     };
 
-    struct adetailer_parameters
+    struct AdetailerParameters
     {
         bool ad_enable{};
         bool skip_img2img{};
 
-        struct arg
+        struct Arg
         {
             std::string ad_model;
             std::string ad_model_classes;
@@ -278,15 +278,15 @@ namespace hermit
             double ad_controlnet_guidance_end{};
         };
 
-        arg args1;
+        Arg args1;
     };
 
-    struct alwayson_scripts
+    struct AlwaysOnScripts
     {
-        adetailer_parameters adetailer_parameters;
+        AdetailerParameters adetailer_parameters;
     };
 
-    int send_token_count_request(const config& cfg, std::string_view prompt);
+    int SendTokenCountRequest(const Config& cfg, std::string_view prompt);
 }
 
 #endif

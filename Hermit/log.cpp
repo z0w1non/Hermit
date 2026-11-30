@@ -20,10 +20,10 @@ namespace hermit
 {
     namespace log
     {
-        using text_ostream_backend = boost::log::sinks::text_ostream_backend;
-        using sinchronous_sink = boost::log::sinks::synchronous_sink<text_ostream_backend>;
+        using TextOstreamBackend = boost::log::sinks::text_ostream_backend;
+        using SynchronousSink = boost::log::sinks::synchronous_sink<TextOstreamBackend>;
 #if defined(HERMIT_LOGGING_SOURCE_LOCATION)
-        location_scope_guard::location_scope_guard(const char* file, int line, const char* function)
+        LocationScopeGuard::LocationScopeGuard(const char* file, int line, const char* function)
             : core(boost::log::core::get())
             , file_iterator{ core->add_thread_attribute("File", boost::log::attributes::make_constant(file)).first }
             , line_iterator{ core->add_thread_attribute("Line", boost::log::attributes::make_constant(line)).first }
@@ -31,7 +31,7 @@ namespace hermit
         {
         }
 
-        location_scope_guard::~location_scope_guard()
+        LocationScopeGuard::~LocationScopeGuard()
         {
             core->remove_thread_attribute(file_iterator);
             core->remove_thread_attribute(line_iterator);
@@ -40,7 +40,7 @@ namespace hermit
 #endif
 
         template<typename Sink>
-        void set_formatter(Sink& sink)
+        void SetFormatter(Sink& sink)
         {
             sink->set_formatter
             (
@@ -57,112 +57,112 @@ namespace hermit
             boost::log::core::get()->add_global_attribute("TimeStamp", boost::log::attributes::local_clock());
         }
 
-        boost::shared_ptr<sinchronous_sink> create_stream_sink(const boost::shared_ptr<std::ostream>& ostream)
+        boost::shared_ptr<SynchronousSink> CreateStreamSink(const boost::shared_ptr<std::ostream>& ostream)
         {
-            const boost::shared_ptr<text_ostream_backend> backend{ boost::make_shared<text_ostream_backend>() };
+            const boost::shared_ptr<TextOstreamBackend> backend{ boost::make_shared<TextOstreamBackend>() };
             backend->add_stream(ostream);
             backend->auto_flush(true);
 
-            const boost::shared_ptr<sinchronous_sink> sink{ boost::make_shared<sinchronous_sink>(backend) };
-            set_formatter(sink);
+            const boost::shared_ptr<SynchronousSink> sink{ boost::make_shared<SynchronousSink>(backend) };
+            SetFormatter(sink);
             return sink;
         }
 
-        std::shared_ptr<std::ostream> create_stream(const std::filesystem::path& log, const stream_factory& factory)
+        std::shared_ptr<std::ostream> CreateStream(const std::filesystem::path& log, const StreamFactory& factory)
         {
             std::shared_ptr<std::ostream> ostream{ factory(log) };
             if (!ostream || !*ostream)
             {
-                hermit::throw_exception(file_open_exception{} << error_info::path{ log });
+                hermit::ThrowException(FileOpenException{} << error_info::Path{ log });
             }
             return ostream;
         }
 
-        boost::shared_ptr<sinchronous_sink> create_file_sink(const std::filesystem::path& log,
-            const stream_factory& factory)
+        boost::shared_ptr<SynchronousSink> CreateFileSink(const std::filesystem::path& log,
+            const StreamFactory& factory)
         {
-            const std::shared_ptr<std::ostream> ostream{ create_stream(log, factory) };
+            const std::shared_ptr<std::ostream> ostream{ CreateStream(log, factory) };
             const boost::shared_ptr<std::ostream> boost_ostream{ ostream.get(), [keep_alive = std::move(ostream)](std::ostream*) {} };
-            return create_stream_sink(boost_ostream);
+            return CreateStreamSink(boost_ostream);
         }
 
-        boost::shared_ptr<sinchronous_sink> create_cout_sink()
+        boost::shared_ptr<SynchronousSink> CreateCoutSink()
         {
             const boost::shared_ptr<std::ostream> cout_stream{ &std::cout, boost::null_deleter{} };
-            return create_stream_sink(cout_stream);
+            return CreateStreamSink(cout_stream);
         }
 
-        void init_log_cout()
+        void InitLogCout()
         {
-            const boost::shared_ptr<sinchronous_sink> sink{ create_cout_sink() };
-            set_formatter(sink);
+            const boost::shared_ptr<SynchronousSink> sink{ CreateCoutSink() };
+            SetFormatter(sink);
             boost::log::core::get()->add_sink(sink);
         }
 
-        void init_log_file(const std::filesystem::path& log)
+        void InitLogFile(const std::filesystem::path& log)
         {
-            init_log_file(log, [](const std::filesystem::path& path)
+            InitLogFile(log, [](const std::filesystem::path& path)
             {
-                filesystem::create_parent_directories(path);
+                filesystem::CreateParentDirectories(path);
                 const std::shared_ptr<boost::nowide::ofstream> output{ std::make_shared<boost::nowide::ofstream>(path, std::ios::app) };
                 if (!output->is_open())
                 {
-                    hermit::throw_exception(file_open_exception{} << error_info::path{ path });
+                    hermit::ThrowException(FileOpenException{} << error_info::Path{ path });
                 }
                 return output;
             });
         }
 
-        void init_log_file(const std::filesystem::path& log, const stream_factory& factory)
+        void InitLogFile(const std::filesystem::path& log, const StreamFactory& factory)
         {
-            const boost::shared_ptr<sinchronous_sink> sink{ create_file_sink(log, factory) };
-            set_formatter(sink);
+            const boost::shared_ptr<SynchronousSink> sink{ CreateFileSink(log, factory) };
+            SetFormatter(sink);
             boost::log::core::get()->add_sink(sink);
         }
 
-        severity_level string_to_severity_level(std::string_view log_level)
+        SeverityLevel StringToSeverityLevel(std::string_view log_level)
         {
-            using map_type = string_unordered_map<severity_level>;
-            static const map_type map
+            using Map = StringUnorderedMap<SeverityLevel>;
+            static const Map map
             {
-                { "trace", severity_level::trace },
-                { "debug", severity_level::debug },
-                { "info", severity_level::info },
-                { "warning", severity_level::warning },
-                { "error", severity_level::error },
-                { "fatal", severity_level::fatal }
+                { "trace", SeverityLevel::kTrace },
+                { "debug", SeverityLevel::kDebug },
+                { "info", SeverityLevel::kInfo },
+                { "warning", SeverityLevel::kWarning },
+                { "error", SeverityLevel::kError },
+                { "fatal", SeverityLevel::kFatal }
             };
-            if (const map_type::const_iterator iter{ map.find(log_level) }; iter != map.end())
+            if (const Map::const_iterator iter{ map.find(log_level) }; iter != map.end())
             {
                 return iter->second;
             }
-            hermit::throw_exception(logic_error{} << error_info::description{ std::string{ log_level } });
+            hermit::ThrowException(LogicError{} << error_info::Description{ std::string{ log_level } });
         }
 
-        void init_log(bool verbose, const std::optional<std::filesystem::path> log_file, const severity_level log_level)
+        void InitLog(bool verbose, const std::optional<std::filesystem::path> log_file, const SeverityLevel log_level)
         {
             boost::log::core::get()->remove_all_sinks();
             const boost::log::trivial::severity_level boost_log_level{ [&log_level]
             {
                 switch (log_level)
                 {
-                case severity_level::trace: return boost::log::trivial::trace;
-                case severity_level::debug: return boost::log::trivial::debug;
-                case severity_level::info: return boost::log::trivial::info;
-                case severity_level::warning: return boost::log::trivial::warning;
-                case severity_level::error: return boost::log::trivial::error;
-                case severity_level::fatal: return boost::log::trivial::fatal;
+                case SeverityLevel::kTrace: return boost::log::trivial::trace;
+                case SeverityLevel::kDebug: return boost::log::trivial::debug;
+                case SeverityLevel::kInfo: return boost::log::trivial::info;
+                case SeverityLevel::kWarning: return boost::log::trivial::warning;
+                case SeverityLevel::kError: return boost::log::trivial::error;
+                case SeverityLevel::kFatal: return boost::log::trivial::fatal;
                 }
                 return boost::log::trivial::info;
             }() };
             boost::log::core::get()->set_filter(boost::log::trivial::severity >= boost_log_level);
             if (verbose)
             {
-                log::init_log_cout();
+                log::InitLogCout();
             }
             if (log_file)
             {
-                log::init_log_file(*log_file);
+                log::InitLogFile(*log_file);
             }
         }
     } // namespace log

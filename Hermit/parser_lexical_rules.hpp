@@ -7,12 +7,12 @@
 namespace hermit::parser
 {
     template<typename Iterator>
-    struct lexical_rules
+    struct LexicalRules
     {
         boost::spirit::qi::rule<Iterator, std::string()> name;
         boost::spirit::qi::rule<Iterator, char()> character;
         boost::spirit::qi::rule<Iterator, std::string()> string;
-        boost::spirit::qi::rule<Iterator, value_type()> value;
+        boost::spirit::qi::rule<Iterator, Value()> value;
     };
 }
 

@@ -12,35 +12,35 @@
 
 namespace hermit
 {
-    struct config;
+    struct Config;
     namespace detail::lru_cache
     {
-        struct by_key {};
-        struct by_lru {};
-        using key_index = boost::multi_index::hashed_unique<boost::multi_index::tag<by_key>, boost::multi_index::member<token_count_string, std::string, &token_count_string::str>, string_hash, std::equal_to<std::string_view>>;
-        using lru_sequenced_index = boost::multi_index::sequenced<boost::multi_index::tag<by_lru>>;
-        using indices = boost::multi_index::indexed_by<key_index, lru_sequenced_index>;
-        using base = boost::multi_index::multi_index_container<token_count_string, indices>;
+        struct ByKey {};
+        struct ByLru {};
+        using KeyIndex = boost::multi_index::hashed_unique<boost::multi_index::tag<ByKey>, boost::multi_index::member<TokenCountString, std::string, &TokenCountString::str>, StringHash, std::equal_to<std::string_view>>;
+        using LruSequencedIndex = boost::multi_index::sequenced<boost::multi_index::tag<ByLru>>;
+        using Indices = boost::multi_index::indexed_by<KeyIndex, LruSequencedIndex>;
+        using Base = boost::multi_index::multi_index_container<TokenCountString, Indices>;
     }
     template<std::size_t Capacity>
-    struct lru_cache : private detail::lru_cache::base
+    struct LruCache : private detail::lru_cache::Base
     {
-        using by_key = detail::lru_cache::by_key;
-        using by_lru = detail::lru_cache::by_lru;
-        using callback_type = std::function<int(std::string_view)>;
-        static constexpr std::size_t capacity{ Capacity };
-        lru_cache(const callback_type& callback);
-        lru_cache(const lru_cache&) = default;
-        lru_cache(lru_cache&&) = default;
-        lru_cache& operator=(const lru_cache&) = default;
-        lru_cache& operator=(lru_cache&&) = default;
-        int get_tokens(std::string_view str);
-        void to_file(const config& cfg) const;
-        void to_file(const config& cfg, const filesystem::file_writer& writer) const;
-        void from_file(const config& cfg);
-        void from_file(const config& cfg, const filesystem::file_reader& reader);
+        using ByKey = detail::lru_cache::ByKey;
+        using ByLru = detail::lru_cache::ByLru;
+        using Callback = std::function<int(std::string_view)>;
+        static constexpr std::size_t kCapacity{ Capacity };
+        LruCache(const Callback& callback);
+        LruCache(const LruCache&) = default;
+        LruCache(LruCache&&) = default;
+        LruCache& operator=(const LruCache&) = default;
+        LruCache& operator=(LruCache&&) = default;
+        int GetTokens(std::string_view str);
+        void ToFile(const Config& cfg) const;
+        void ToFile(const Config& cfg, const filesystem::FileWriter& writer) const;
+        void FromFile(const Config& cfg);
+        void FromFile(const Config& cfg, const filesystem::FileReader& reader);
     private:
-        callback_type callback;
+        Callback callback_;
     };
 
 }

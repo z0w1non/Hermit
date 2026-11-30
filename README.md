@@ -166,9 +166,10 @@ Hermit.exe loras unload --backend tg --llm-admin-key "admin-token"
 ```powershell
 Hermit.exe backend-api request --backend lmstudio --llm-api-method POST --llm-api-path /v1/responses --llm-api-options '{"model":"openai/gpt-oss-20b","input":"Hello"}'
 Hermit.exe backend-api stream --backend tg --llm-api-method POST --llm-api-path /v1/chat/completions --llm-api-options '{"model":"loaded-model","messages":[{"role":"user","content":"Hello"}],"stream":true}' --llm-api-key "api-token"
+Hermit.exe backend-api handshake --backend kc --llm-api-path /ws
 ```
 
-`--llm-api-body-file` で raw/multipart body、`--llm-api-content-type` で Content-Type、`--llm-api-headers` で追加 header を指定できます。`request` は応答全体を出力し、`stream` は SSE 等の response chunk を受信順に出力します。streamed events は raw のまま転送され、生成テキストや会話履歴へ変換しません。WebSocket は未対応です。operation inventory は [バックエンド API 対応台帳](docs/BACKEND_WEB_API_COVERAGE.md) を参照してください。
+`--llm-api-body-file` で raw/multipart body、`--llm-api-content-type` で Content-Type、`--llm-api-headers` で追加 header を指定できます。`request` は応答全体を出力し、`stream` は SSE 等の response chunk を受信順に出力します。streamed events は raw のまま転送され、生成テキストや会話履歴へ変換しません。`handshake` は WebSocket Upgrade を行い、normal close を送って終了します。frame の送受信は行わず、KoboldCpp `/ws` の handshake-only route などに使います。operation inventory は [バックエンド API 対応台帳](docs/BACKEND_WEB_API_COVERAGE.md) を参照してください。
 
 Text Generation Web UI の音声 transcription は multipart body に `file` field と音声ファイルを含め、必要なら `language` と Whisper `model` fields を加えます。画像生成には `/v1/images/generations` へ prompt や size 等の JSON body を送ります。
 
@@ -177,7 +178,18 @@ Hermit.exe backend-api request --backend tg --llm-api-method POST --llm-api-path
 Hermit.exe backend-api request --backend tg --llm-api-method POST --llm-api-path /v1/images/generations --llm-api-content-type application/json --llm-api-options '{"prompt":"blue square","size":"512x512","steps":4}' --llm-api-key "api-token"
 ```
 
-KoboldCpp の docs・metadata・UI GET route（例 `/api`、`/props`、`/.well-known/serviceinfo`、`/manifest.json`）も `backend-api request --backend kc --llm-api-method GET --llm-api-path <path>` で取得できます。`/ws` は WebSocket 専用で、この HTTP request command では利用できません。
+vLLM の音声 API は `POST /v1/audio/transcriptions` と `POST /v1/audio/translations` を指定できます。multipart body file は利用者側で組み立て、`file` と必須の `model` field を含めてください。transcription では `language`、`prompt`、`response_format`、`temperature` など、translation では `language`、`to_language` などを追加できます。`stream=true` の form field を使う場合は `backend-api stream` を選択してください。Hermit は POST、body file、非空 body、multipart Content-Type を確認して転送します。応答 JSON/text の形式と SSE event は raw のまま返し、ASR model と vLLM audio extra が必要です。
+
+```powershell
+Hermit.exe backend-api request --backend vllm --llm-api-method POST --llm-api-path /v1/audio/transcriptions --llm-api-body-file transcription-form.bin --llm-api-content-type 'multipart/form-data; boundary=vllm-boundary' --llm-api-key "api-token"
+Hermit.exe backend-api stream --backend vllm --llm-api-method POST --llm-api-path /v1/audio/translations --llm-api-body-file translation-form.bin --llm-api-content-type 'multipart/form-data; boundary=vllm-boundary' --llm-api-key "api-token"
+```
+
+KoboldCpp の docs・metadata・UI GET route（例 `/api`、`/props`、`/.well-known/serviceinfo`、`/manifest.json`）も `backend-api request --backend kc --llm-api-method GET --llm-api-path <path>` で取得できます。`/ws` は次の WebSocket handshake command で接続し、frame を送受信せずに切断します。
+
+```powershell
+Hermit.exe backend-api handshake --backend kc --llm-api-path /ws
+```
 
 KoboldCpp の legacy `/request` は `{text,max}` を Bearer password 付き POST で送ります。A1111 の schedulers・LoRA・upscaler list は GET で取得できます。
 

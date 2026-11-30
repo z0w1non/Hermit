@@ -18,7 +18,7 @@ namespace hermit
     namespace sd
     {
         // unused
-        std::string make_png_parameters(const sd_parameters& parameters, std::string_view prompt, std::string_view negative_prompt)
+        std::string MakePngParameters(const SdParameters& parameters, std::string_view prompt, std::string_view negative_prompt)
         {
             std::ostringstream oss;
             oss
@@ -38,28 +38,28 @@ namespace hermit
             return oss.str();
         }
 
-        nlohmann::json make_txt2img_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt)
+        nlohmann::json MakeTxt2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
             nlohmann::json json(cfg.sd.txt2img);
             if (!cfg.sd.txt2img.firstpass_image.empty())
             {
-                json["firstpass_image"] = filesystem::image_path_to_base64_encoded_string(cfg.sd.txt2img.firstpass_image, cfg);
+                json["firstpass_image"] = filesystem::ImagePathToBase64EncodedString(cfg.sd.txt2img.firstpass_image, cfg);
             }
             return json;
         }
 
-        static nlohmann::json make_txt2img_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::file_reader& reader)
+        static nlohmann::json MakeTxt2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
             nlohmann::json json(cfg.sd.txt2img);
             if (!cfg.sd.txt2img.firstpass_image.empty())
             {
-                const auto image{ image_info_type::from_file(cfg.sd.txt2img.firstpass_image, cfg, reader) };
+                const auto image{ ImageInfo::FromFile(cfg.sd.txt2img.firstpass_image, cfg, reader) };
                 json["firstpass_image"] = image.base64_image;
             }
             return json;
         }
 
-        nlohmann::json make_img2img_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt)
+        nlohmann::json MakeImg2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
             nlohmann::json json(cfg.sd.img2img);
             if (cfg.sd.img2img.seed_resize_from_h == -1)
@@ -70,13 +70,13 @@ namespace hermit
             {
                 json["seed_resize_from_w"] = cfg.sd.common.seed_resize_from_w;
             }
-            json["init_images"] = filesystem::image_paths_to_base64_encoded_strings(cfg.sd.img2img.init_images, cfg);
-            json["mask"] = filesystem::image_path_to_base64_encoded_string(cfg.sd.img2img.mask, cfg);
-            json["latent_mask"] = filesystem::image_path_to_base64_encoded_string(cfg.sd.img2img.latent_mask, cfg);
+            json["init_images"] = filesystem::ImagePathsToBase64EncodedStrings(cfg.sd.img2img.init_images, cfg);
+            json["mask"] = filesystem::ImagePathToBase64EncodedString(cfg.sd.img2img.mask, cfg);
+            json["latent_mask"] = filesystem::ImagePathToBase64EncodedString(cfg.sd.img2img.latent_mask, cfg);
             return json;
         }
 
-        static nlohmann::json make_img2img_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::file_reader& reader)
+        static nlohmann::json MakeImg2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
             nlohmann::json json(cfg.sd.img2img);
             if (cfg.sd.img2img.seed_resize_from_h == -1)
@@ -90,15 +90,15 @@ namespace hermit
             nlohmann::json images{ nlohmann::json::array() };
             for (const auto& path : cfg.sd.img2img.init_images)
             {
-                images.push_back(image_info_type::from_file(path, cfg, reader).base64_image);
+                images.push_back(ImageInfo::FromFile(path, cfg, reader).base64_image);
             }
             json["init_images"] = std::move(images);
-            json["mask"] = cfg.sd.img2img.mask.empty() ? std::string{} : image_info_type::from_file(cfg.sd.img2img.mask, cfg, reader).base64_image;
-            json["latent_mask"] = cfg.sd.img2img.latent_mask.empty() ? std::string{} : image_info_type::from_file(cfg.sd.img2img.latent_mask, cfg, reader).base64_image;
+            json["mask"] = cfg.sd.img2img.mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.sd.img2img.mask, cfg, reader).base64_image;
+            json["latent_mask"] = cfg.sd.img2img.latent_mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.sd.img2img.latent_mask, cfg, reader).base64_image;
             return json;
         }
 
-        static void apply_generation_options(const config& cfg, nlohmann::json& request)
+        static void apply_generation_options(const Config& cfg, nlohmann::json& request)
         {
             if (cfg.sd.generation_options.empty()) return;
             const nlohmann::json options{ nlohmann::json::parse(cfg.sd.generation_options) };
@@ -109,7 +109,7 @@ namespace hermit
             request.update(options);
         }
 
-        nlohmann::json make_adetailer_request(const config& cfg)
+        nlohmann::json MakeAdetailerRequest(const Config& cfg)
         {
             nlohmann::json json(nlohmann::json::object());
             nlohmann::json alwayson_scripts{ nlohmann::json::object() };
@@ -130,7 +130,7 @@ namespace hermit
             return json;
         }
 
-        nlohmann::json make_abg_remover_request()
+        nlohmann::json MakeAbgRemoverRequest()
         {
             nlohmann::json json(nlohmann::json::object());
             json["script_name"] = "abg remover";
@@ -145,7 +145,7 @@ namespace hermit
             return json;
         }
 
-        nlohmann::json make_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt)
+        nlohmann::json MakeRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
             nlohmann::json json(cfg.sd.common);
 
@@ -162,23 +162,23 @@ namespace hermit
                 json["sampler_index"] = cfg.sd.common.sampler_index;
             }
 
-            if (cfg.sd.mode == sd_mode::txt2img)
+            if (cfg.sd.mode == SdMode::kTxt2img)
             {
-                json.update(make_txt2img_request(cfg, prompt, negative_prompt));
+                json.update(MakeTxt2ImgRequest(cfg, prompt, negative_prompt));
             }
-            else if (cfg.sd.mode == sd_mode::img2img)
+            else if (cfg.sd.mode == SdMode::kImg2img)
             {
-                json.update(make_img2img_request(cfg, prompt, negative_prompt));
+                json.update(MakeImg2ImgRequest(cfg, prompt, negative_prompt));
             }
 
             if (cfg.sd.common.alwayson_scripts.adetailer_parameters.ad_enable)
             {
-                json.update(make_adetailer_request(cfg));
+                json.update(MakeAdetailerRequest(cfg));
             }
 
             if (cfg.sd.abg_remover_enable)
             {
-                json.update(make_abg_remover_request());
+                json.update(MakeAbgRemoverRequest());
             }
 
             apply_generation_options(cfg, json);
@@ -186,67 +186,67 @@ namespace hermit
             return json;
         }
 
-        nlohmann::json make_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::file_reader& reader)
+        nlohmann::json MakeRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
             nlohmann::json json(cfg.sd.common);
             json["prompt"] = prompt;
             json["negative_prompt"] = negative_prompt;
             if (!cfg.sd.common.sampler_name.empty()) json["sampler_name"] = cfg.sd.common.sampler_name;
             if (!cfg.sd.common.sampler_index.empty()) json["sampler_index"] = cfg.sd.common.sampler_index;
-            if (cfg.sd.mode == sd_mode::txt2img)
+            if (cfg.sd.mode == SdMode::kTxt2img)
             {
-                json.update(make_txt2img_request(cfg, prompt, negative_prompt, reader));
+                json.update(MakeTxt2ImgRequest(cfg, prompt, negative_prompt, reader));
             }
-            else if (cfg.sd.mode == sd_mode::img2img)
+            else if (cfg.sd.mode == SdMode::kImg2img)
             {
-                json.update(make_img2img_request(cfg, prompt, negative_prompt, reader));
+                json.update(MakeImg2ImgRequest(cfg, prompt, negative_prompt, reader));
             }
             if (cfg.sd.common.alwayson_scripts.adetailer_parameters.ad_enable)
             {
-                json.update(make_adetailer_request(cfg));
+                json.update(MakeAdetailerRequest(cfg));
             }
             if (cfg.sd.abg_remover_enable)
             {
-                json.update(make_abg_remover_request());
+                json.update(MakeAbgRemoverRequest());
             }
             apply_generation_options(cfg, json);
             return json;
         }
 
-        std::string send_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt)
+        std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
-            tcp transport;
-            return send_request(cfg, prompt, negative_prompt,
-                [&transport, &cfg](std::string_view host, std::string_view port, const tcp::request_type& request)
+            Tcp transport;
+            return SendRequest(cfg, prompt, negative_prompt,
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                 {
-                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).connect(host, port);
-                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).request(request);
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
                 });
         }
 
-        std::string send_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const tcp::request_executor& executor)
+        std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const Tcp::RequestExecutor& executor)
         {
-            return send_request(cfg, prompt, negative_prompt, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            return SendRequest(cfg, prompt, negative_prompt, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
-                return filesystem::read_file_to_string(path, mode);
+                return filesystem::ReadFileToString(path, mode);
             });
         }
 
-        std::string send_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const tcp::request_executor& executor, const filesystem::file_reader& reader)
+        std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const Tcp::RequestExecutor& executor, const filesystem::FileReader& reader)
         {
             const std::string_view host{ cfg.sd.host };
             const std::string_view port{ cfg.sd.port };
 
-            const nlohmann::json json{ make_request(cfg, prompt, negative_prompt, reader) };
+            const nlohmann::json json{ MakeRequest(cfg, prompt, negative_prompt, reader) };
             const std::string request_body{ json.dump() };
             HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
 
-            const std::string target{ sd_mode_to_target(cfg.sd.mode, cfg) };
-            tcp::request_type request{ tcp::make_post_json_request(host, target, request_body) };
+            const std::string target{ SdModeToTarget(cfg.sd.mode, cfg) };
+            Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
             request.prepare_payload();
 
-            const tcp::response_type response{ executor(host, port, request) };
-            tcp::ensure_success(response);
+            const Tcp::Response response{ executor(host, port, request) };
+            Tcp::EnsureSuccess(response);
             HERMIT_LOG(trace) << "Receive JSON\n```\n" << response.body() << "\n```";
 
             nlohmann::json response_json{ nlohmann::json::parse(response.body()) };
@@ -255,51 +255,51 @@ namespace hermit
 
             if (base64_image_data.empty())
             {
-                hermit::throw_exception(image_generation_exception{} << error_info::description{ "No image data found in the response" });
+                hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
             }
 
-            const std::string decoded_image{ string_utils::base64_decode(base64_image_data) };
+            const std::string decoded_image{ string_utils::Base64Decode(base64_image_data) };
 
             return decoded_image;
         }
 
-        std::string send_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const public_api::http_executor& executor)
+        std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const public_api::HttpExecutor& executor)
         {
-            return send_request(cfg, prompt, negative_prompt, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            return SendRequest(cfg, prompt, negative_prompt, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
-                return filesystem::read_file_to_string(path, mode);
+                return filesystem::ReadFileToString(path, mode);
             });
         }
 
 
 
-        std::string send_request(const config& cfg, std::string_view prompt, std::string_view negative_prompt, const public_api::http_executor& executor, const filesystem::file_reader& reader)
+        std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
         {
-            const nlohmann::json json{ make_request(cfg, prompt, negative_prompt, reader) };
-            public_api::http_transport_options options;
+            const nlohmann::json json{ MakeRequest(cfg, prompt, negative_prompt, reader) };
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const public_api::http_request_data request{ public_api::make_http_request_data(
-                cfg.sd.host, cfg.sd.port, sd_mode_to_target(cfg.sd.mode, cfg), json.dump(), std::move(options)) };
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.sd.host, cfg.sd.port, SdModeToTarget(cfg.sd.mode, cfg), json.dump(), std::move(options)) };
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
             const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
-            if (base64_image_data.empty()) hermit::throw_exception(image_generation_exception{} << error_info::description{ "No image data found in the response" });
-            return string_utils::base64_decode(base64_image_data);
+            if (base64_image_data.empty()) hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
+            return string_utils::Base64Decode(base64_image_data);
         }
 
-        std::string manage_api(const config& cfg, const public_api::http_executor& executor)
+        std::string ManageApi(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            using public_api::http_method;
+            using public_api::HttpMethod;
             const std::string& action{ cfg.sd.api_action };
             std::string target;
             std::string body;
-            http_method method{ http_method::post };
+            HttpMethod method{ HttpMethod::kPost };
             if (action == "progress")
             {
                 target = "/sdapi/v1/progress";
-                method = http_method::get;
+                method = HttpMethod::kGet;
                 if (!cfg.sd.api_options.empty())
                 {
                     const nlohmann::json options{ nlohmann::json::parse(cfg.sd.api_options) };
@@ -319,14 +319,14 @@ namespace hermit
             else if (action == "routes")
             {
                 target = "/openapi.json";
-                method = http_method::get;
+                method = HttpMethod::kGet;
                 if (!cfg.sd.api_options.empty()) throw std::invalid_argument{ "sd-api routes does not accept --sd-api-options" };
             }
             else if (action == "pending-tasks" || action == "quicksettings-hint" || action == "ping"
                 || action == "profile-startup" || action == "sysinfo" || action == "sysinfo-download")
             {
                 target = "/internal/" + action;
-                method = http_method::get;
+                method = HttpMethod::kGet;
                 if (!cfg.sd.api_options.empty()) throw std::invalid_argument{ "sd-api " + action + " does not accept --sd-api-options" };
             }
             else if (action == "internal-progress")
@@ -339,7 +339,7 @@ namespace hermit
             else if (action == "options")
             {
                 target = "/sdapi/v1/options";
-                method = http_method::get;
+                method = HttpMethod::kGet;
                 if (!cfg.sd.api_options.empty())
                 {
                     throw std::invalid_argument{ "sd-api options does not accept --sd-api-options" };
@@ -375,7 +375,7 @@ namespace hermit
                 || action == "memory" || action == "scripts" || action == "script-info" || action == "extensions")
             {
                 target = "/sdapi/v1/" + action;
-                method = http_method::get;
+                method = HttpMethod::kGet;
                 if (!cfg.sd.api_options.empty())
                 {
                     throw std::invalid_argument{ "sd-api " + action + " does not accept --sd-api-options" };
@@ -431,37 +431,37 @@ namespace hermit
             else if (action == "skip") target = "/sdapi/v1/skip";
             else throw std::invalid_argument{ "unsupported Stable Diffusion API action: " + action };
 
-            public_api::http_transport_options options;
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.sd.host, cfg.sd.port, target, std::move(body), std::move(options)) };
             request.method = method;
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response.body;
         }
 
-        public_api::http_response_data make_api_request(const config& cfg, const public_api::http_executor& executor)
+        public_api::HttpResponseData MakeApiRequest(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            return make_api_request(cfg, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            return MakeApiRequest(cfg, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
-                return filesystem::read_file_to_string(path, mode);
+                return filesystem::ReadFileToString(path, mode);
             });
         }
 
-        static public_api::http_request_data BuildApiRequestData(const config& cfg, const filesystem::file_reader& reader)
+        static public_api::HttpRequestData BuildApiRequestData(const Config& cfg, const filesystem::FileReader& reader)
         {
-            using public_api::http_method;
-            http_method method;
+            using public_api::HttpMethod;
+            HttpMethod method;
             const std::string& method_name{ cfg.sd.api_method };
-            if (method_name == "GET") method = http_method::get;
-            else if (method_name == "POST") method = http_method::post;
-            else if (method_name == "PUT") method = http_method::put;
-            else if (method_name == "PATCH") method = http_method::patch;
-            else if (method_name == "DELETE") method = http_method::delete_;
-            else if (method_name == "HEAD") method = http_method::head;
-            else if (method_name == "OPTIONS") method = http_method::options;
+            if (method_name == "GET") method = HttpMethod::kGet;
+            else if (method_name == "POST") method = HttpMethod::kPost;
+            else if (method_name == "PUT") method = HttpMethod::kPut;
+            else if (method_name == "PATCH") method = HttpMethod::kPatch;
+            else if (method_name == "DELETE") method = HttpMethod::kDelete;
+            else if (method_name == "HEAD") method = HttpMethod::kHead;
+            else if (method_name == "OPTIONS") method = HttpMethod::kOptions;
             else throw std::invalid_argument{ "sd-api request method must be GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS" };
 
             const std::string& path{ cfg.sd.api_path };
@@ -495,8 +495,8 @@ namespace hermit
             std::string body;
             if (!cfg.sd.api_body_file.empty())
             {
-                const std::filesystem::path body_path{ filesystem::string_to_path_by_config(cfg.sd.api_body_file, cfg) };
-                body = filesystem::read_file_to_string(body_path, std::ios::binary, reader);
+                const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.sd.api_body_file, cfg) };
+                body = filesystem::ReadFileToString(body_path, std::ios::binary, reader);
             }
             else if (!cfg.sd.api_options.empty())
             {
@@ -507,10 +507,10 @@ namespace hermit
                 }
                 body = options.dump();
             }
-            public_api::http_transport_options options;
+            public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            public_api::http_request_data request{ public_api::make_http_request_data(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.sd.host, cfg.sd.port, path, std::move(body), std::move(options)) };
             request.method = method;
             if (!cfg.sd.api_content_type.empty())
@@ -557,26 +557,26 @@ namespace hermit
             return request;
         }
 
-        public_api::http_response_data make_api_request(const config& cfg, const public_api::http_executor& executor,
-            const filesystem::file_reader& reader)
+        public_api::HttpResponseData MakeApiRequest(const Config& cfg, const public_api::HttpExecutor& executor,
+            const filesystem::FileReader& reader)
         {
-            const public_api::http_request_data request{ BuildApiRequestData(cfg, reader) };
-            const public_api::http_response_data response{ executor(request) };
-            public_api::ensure_success(response);
+            const public_api::HttpRequestData request{ BuildApiRequestData(cfg, reader) };
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response;
         }
 
-        public_api::http_stream_response_data StreamApiRequest(const config& cfg,
-            const public_api::http_stream_executor& executor, const public_api::http_stream_handler& handler)
+        public_api::HttpStreamResponseData StreamApiRequest(const Config& cfg,
+            const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
             if (!executor || !handler) throw std::invalid_argument{ "sd-api stream executor and handler are required" };
-            const filesystem::file_reader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
-                return filesystem::read_file_to_string(path, mode);
+                return filesystem::ReadFileToString(path, mode);
             } };
-            const public_api::http_request_data request{ BuildApiRequestData(cfg, reader) };
-            const public_api::http_stream_response_data response{ executor(request, handler) };
-            public_api::ensure_success({ response.status_code, {}, response.content_type, false });
+            const public_api::HttpRequestData request{ BuildApiRequestData(cfg, reader) };
+            const public_api::HttpStreamResponseData response{ executor(request, handler) };
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
             return response;
         }
     } // namespace sd

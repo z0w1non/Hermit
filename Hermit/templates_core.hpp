@@ -9,7 +9,7 @@ namespace hermit
 {
     namespace detail
     {
-        struct unwrap
+        struct Unwrap
         {
             template<typename T> decltype(auto) operator()(T&& value) { return std::forward<T>(value); }
             template<typename T> T& operator()(std::reference_wrapper<T> ref) { return ref.get(); }
@@ -17,11 +17,11 @@ namespace hermit
         };
     }
 
-    template<typename T> struct unwrap_reference { using type = T; };
-    template<typename T> struct unwrap_reference<std::reference_wrapper<T>> { using type = T; };
-    template<typename T> using unwrap_reference_t = typename unwrap_reference<T>::type;
-    template<typename T> decltype(auto) unwrap(T&& arg) { return detail::unwrap{}(std::forward<T>(arg)); }
-    template<typename T> using decay_t = typename unwrap_reference<std::decay_t<T>>::type;
+    template<typename T> struct UnwrapReference { using Type = T; };
+    template<typename T> struct UnwrapReference<std::reference_wrapper<T>> { using Type = T; };
+    template<typename T> using UnwrapReferenceT = typename UnwrapReference<T>::Type;
+    template<typename T> decltype(auto) Unwrap(T&& arg) { return detail::Unwrap{}(std::forward<T>(arg)); }
+    template<typename T> using DecayT = typename UnwrapReference<std::decay_t<T>>::Type;
 }
 
 #endif
