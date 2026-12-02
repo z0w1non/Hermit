@@ -6814,6 +6814,89 @@ TEST(llm_backend_parameters, generates_koboldcpp_png_and_validates_response)
     }
 }
 
+TEST(llm_backend_parameters, edits_koboldcpp_images_with_openai_multipart_contract)
+{
+    hermit::Config cfg;
+    cfg.llm.host = "kobold-host";
+    cfg.llm.port = "5001";
+    cfg.llm.image_file = "input.png";
+    cfg.llm.image_files = { "reference.jpg" };
+    cfg.llm.image_mask_file = "mask.png";
+    cfg.llm.api_options = R"({"prompt":"make it blue","model":"kcpp","size":"512x512","response_format":"b64_json"})";
+    cfg.timeout_connect = 2;
+    cfg.timeout_request = 7;
+    std::vector<std::string> read_paths;
+    const hermit::filesystem::FileReader reader{ [&read_paths](const std::filesystem::path& path, std::ios_base::openmode mode)
+    {
+        EXPECT_EQ(mode, std::ios::binary);
+        read_paths.push_back(path.filename().string());
+        return path.filename() == "input.png" ? "input-image"
+            : path.filename() == "reference.jpg" ? "reference-image" : "mask-image";
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/v1/images/edits");
+        EXPECT_EQ(request.host, "kobold-host");
+        EXPECT_EQ(request.port, "5001");
+        EXPECT_FALSE(request.options.authorization.has_value());
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 7 });
+        EXPECT_THAT(request.content_type, testing::StartsWith("multipart/form-data; boundary=HermitBoundary"));
+        const std::string boundary{ request.content_type.substr(request.content_type.find("boundary=") + 9U) };
+        EXPECT_THAT(request.body, testing::HasSubstr("name=\"image\"; filename=\"image.png\""));
+        EXPECT_THAT(request.body, testing::HasSubstr("name=\"image\"; filename=\"image.jpg\""));
+        EXPECT_THAT(request.body, testing::HasSubstr("name=\"mask\"; filename=\"image.png\""));
+        EXPECT_THAT(request.body, testing::HasSubstr("Content-Type: image/jpeg\r\n\r\nreference-image"));
+        EXPECT_THAT(request.body, testing::HasSubstr("\r\n\r\ninput-image\r\n"));
+        EXPECT_THAT(request.body, testing::HasSubstr("\r\n\r\nmask-image\r\n"));
+        EXPECT_THAT(request.body, testing::HasSubstr("name=\"prompt\"\r\n\r\nmake it blue\r\n"));
+        EXPECT_THAT(request.body, testing::HasSubstr("name=\"model\"\r\n\r\nkcpp\r\n"));
+        EXPECT_THAT(request.body, testing::EndsWith("--" + boundary + "--\r\n"));
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"created":1730000000,"data":[{"b64_json":"iVBORw0KGgo="}]})", "application/json" };
+    } };
+    const hermit::public_api::HttpResponseData image{ hermit::llm::EditKcImage(cfg, executor, reader) };
+    EXPECT_EQ(image.content_type, "image/png");
+    EXPECT_TRUE(image.is_binary);
+    const std::string expected_png{ "\x89PNG\r\n\x1a\n", 8 };
+    EXPECT_EQ(image.body, expected_png);
+    EXPECT_EQ(read_paths, (std::vector<std::string>{ "input.png", "reference.jpg", "mask.png" }));
+
+    cfg.llm.api_path = "/images/edits";
+    cfg.llm.api_headers = R"({"x-request-id":"edit-1"})";
+    const hermit::public_api::HttpExecutor alias_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/images/edits");
+        const auto request_id{ std::find_if(request.headers.begin(), request.headers.end(), [](const auto& header)
+        {
+            return header.first == "x-request-id";
+        }) };
+        EXPECT_NE(request_id, request.headers.end());
+        EXPECT_EQ(request_id->second, "edit-1");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"created":1730000000,"data":[{"b64_json":"iVBORw0KGgo="}]})", "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::EditKcImage(cfg, alias_executor, reader));
+
+    cfg.llm.api_headers.clear();
+    for (const std::string& options : { "{}", R"({"prompt":""})", R"({"prompt":"ok","response_format":"url"})",
+        R"({"prompt":"ok","image":"not-a-file"})", R"({"prompt":"ok","mask":"not-a-file"})" })
+    {
+        cfg.llm.api_options = options;
+        EXPECT_THROW(hermit::llm::EditKcImage(cfg, executor, reader), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"prompt":"edit"})";
+    cfg.llm.image_files.clear();
+    cfg.llm.image_file.clear();
+    EXPECT_THROW(hermit::llm::EditKcImage(cfg, executor, reader), hermit::CommandLineException);
+    cfg.llm.image_file = "input.png";
+    cfg.llm.image_mask_file.clear();
+    cfg.llm.api_options = R"({"prompt":"edit"})";
+    const hermit::filesystem::FileReader absent_reader{};
+    EXPECT_THROW(hermit::llm::EditKcImage(cfg, executor, absent_reader), std::invalid_argument);
+}
+
 TEST(llm_backend_parameters, validates_textgen_openai_model_list_schema)
 {
     hermit::Config cfg;

@@ -30,7 +30,7 @@ namespace hermit
         kListKcSpeakers, kTranscribeTgAudio, kTranscribeKcAudio, kTranscribeVllmAudio, kTranslateVllmAudio, kTranscribeOllamaAudio, kTranslateOllamaAudio,
         kTranscribeLlamaCppRealtime, kTranscribeVllmRealtime,
         kCreateLlamaCppChatControl, kResumeLlamaCppStream, kLookupLlamaCppStreams, kCancelLlamaCppStream,
-        kCreateTgModerations, kCreateTgImageGeneration, kCreateKcImageGeneration, kCheckTgHealth,
+        kCreateTgModerations, kCreateTgImageGeneration, kCreateKcImageGeneration, kEditKcImage, kInterrogateKcImage, kGetKcImageProgress, kListKcImageUpscalers, kUpscaleKcImage, kUpscaleKcImagesBatch, kCheckTgHealth,
         kGetTgModelInfo, kManageTgModel, kStopTgGeneration, kGetTgLogits, kCreateTgChatPrompt, kGetKcInfo,
         kListKcAdminOptions, kReloadKcConfig, kManageKcAdminState,
         kListTgLoras, kManageTgLoras, kListVllmLoras, kManageVllmLora, kListLlamaCppLoras, kSetLlamaCppLoras,

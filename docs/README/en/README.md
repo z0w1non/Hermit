@@ -137,11 +137,14 @@ Hermit.exe systemone create --backend lmstudio --llm-api-options '{"model":"deci
 
 llama.cpp Vertex AI prediction compatibility is available with `vertex-ai predict --backend llama-cpp --llm-api-options <json>`. It defaults to `/predict` on port 9931; the server must run with `AIP_MODE=PREDICTION`. Vertex `instances` requests specify `@requestFormat` per instance and return a validated `predictions` array. Direct chat requests return the OpenAI chat response. A single instance can stream SSE. Set `--llm-api-path` to match a custom server-side `AIP_PREDICT_ROUTE` and `--llm-port` to match `AIP_HTTP_PORT`.
 
-`token-generation create --backend vllm` calls `POST /inference/v1/generate` with token IDs and sampling parameters. Standard `vllm serve` requires `--enable-scale-out` (or use `--tokens-only`). Set `stream:true` to validate and forward SSE choice/token-ID chunks, optional usage and the `[DONE]` terminator byte-for-byte. `output_mode` supports `tokens`, `text`, and `derender`; derender mode accepts `parse_context` from a compatible render operation. Text and derender modes require a compatible server tokenizer/parser.
+`server collective-rpc --backend vllm` calls `POST /collective_rpc` and runs the selected method on every worker. Its JSON body requires `method` and accepts optional string-array `args`, string-valued `kwargs`, and a non-negative `timeout`. This development-only API can invoke arbitrary worker methods, is registered only in development mode, and is outside the API-key prefix protection. Use it only on a trusted administrative network.
+
+`token-generation create --backend vllm` calls `POST /inference/v1/generate` with `token_ids` and `sampling_params`. `output_mode` supports `tokens`, `text`, and `derender`; derender accepts `parse_context` from an Anthropic Messages render operation to produce assistant messages for tool/reasoning parsers. With `stream:true`, Hermit validates SSE choice/token-ID chunks, output mode, usage, and `[DONE]` while preserving and forwarding the original bytes. Standard `vllm serve` requires `--enable-scale-out` (or `--tokens-only`). Text and derender output depend on the server tokenizer and parser configuration.
 
 ```powershell
-Hermit.exe token-generation create --backend vllm --llm-api-key "api-token" --llm-api-options '{"token_ids":[151644,872,198],"sampling_params":{"max_tokens":32},"output_mode":"tokens","stream":true}'
+Hermit.exe token-generation create --backend vllm --llm-api-options '{"token_ids":[151644,872,198],"sampling_params":{"max_tokens":32},"output_mode":"tokens","stream":true}' --llm-api-key "api-token"
 ```
+
 
 vLLM batch chat sends multiple conversations in one request. Streaming and tools are not supported for this operation.
 
@@ -260,6 +263,31 @@ KoboldCpp OpenAI-compatible image generation is available through `images genera
 Hermit.exe images generate --backend kc --llm-api-options '{"prompt":"A blue square","size":"512x512","n":1}' --llm-output-file image
 ```
 
+KoboldCpp image edits use `images edit --backend kc`. Hermit uploads the primary image, optional additional `--llm-image-files`, and optional `--llm-image-mask-file` as multipart data, then validates and decodes the single PNG response to `--llm-output-file`. The operation does not use the server password; the default port is 5001.
+
+```powershell
+Hermit.exe images edit --backend kc --llm-image-file input.png --llm-image-files reference.jpg --llm-image-mask-file mask.png --llm-api-options '{"prompt":"Make it blue"}' --llm-output-file edited.png
+```
+
+KoboldCpp's A1111-compatible image interrogation is available through `images interrogate --backend kc`. It sends one image to `/sdapi/v1/interrogate`, accepts `clip` (default) or `deepdanbooru`, and prints the validated caption. The endpoint does not use the server password; the default port is 5001.
+
+```powershell
+Hermit.exe images interrogate --backend kc --llm-image-file input.png --llm-api-options '{"model":"clip"}'
+```
+
+Check KoboldCpp A1111-compatible image generation progress with `images progress --backend kc`. Optional JSON fields are `genkey` and boolean `skip_current_image`; the latter avoids transferring a large current-image preview. Hermit validates progress, ETA, state, and optional image/text fields before returning the response JSON.
+
+```powershell
+Hermit.exe images progress --backend kc --llm-api-options '{"genkey":"job-42","skip_current_image":true}'
+```
+
+List available upscalers with `images upscalers --backend kc`, then upscale one image with `images upscale --backend kc`. The upscale operation posts a documented A1111 Extras request, validates and decodes its PNG/JPEG/WebP response, and saves it with the matching extension. Batch processing is available with `images upscale-batch --backend kc`; it sends multiple files in one request and saves numbered outputs based on `--llm-output-file`. The endpoint does not require the server password; the default port is 5001.
+
+```powershell
+Hermit.exe images upscalers --backend kc
+Hermit.exe images upscale-batch --backend kc --llm-image-file input.png --llm-image-files second.png third.jpg --llm-api-options '{"upscaler_1":"Lanczos","upscaling_resize":2}' --llm-output-file upscaled
+Hermit.exe images upscale --backend kc --llm-image-file input.png --llm-api-options '{"upscaler_1":"Lanczos","upscaling_resize":2}' --llm-output-file upscaled
+```
 
 For image input, use a vision-capable KoboldCpp model and configuration, then set `--llm-mode chat-completions` and `--llm-image-file`.
 
@@ -300,7 +328,6 @@ Ollama uses `/api/generate` and `/api/chat` on port 11434 by default. Set the lo
 Hermit.exe generate --backend ollama --llm-model "llama3.2:latest" --llm-mode chat-completions --llm-prompt-file prompt
 Hermit.exe embeddings create --backend ollama --llm-model "embeddinggemma" --llm-embedding-input "first text" "second text" --llm-embedding-options '{"truncate":false,"dimensions":256}'
 ```
-
 
 List models with `models list`.
 For KoboldCpp KV cache state, use `admin-state check|save|load|clear --backend kc --llm-api-key <admin-password>`. Save/load take a slot number in `--llm-api-options '{"slot":0}'`. Saving overwrites that slot; clear frees every saved state.
@@ -365,7 +392,6 @@ Hermit.exe Tokenize decode --backend tg --llm-token-ids 123 456
 Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high detail","custom_extension_field":{"enabled":true}}'
 Hermit.exe generate --backend sd --sd-host localhost --sd-port 7860 --sd-steps 30 --sd-prompt "sky" --sd-output-file "{{datetime}}.png"
 ```
-
 
 #### Image generation and image operations
 
@@ -503,12 +529,13 @@ Hermit.exe comfy models-folder --cu-model-folder checkpoints
 Hermit.exe comfy system-stats
 Hermit.exe comfy upload-image --cu-upload-file images/input.png --cu-api-options '{"type":"input","subfolder":"references"}'
 Hermit.exe comfy asset-upload --cu-upload-file renders/image.png --cu-api-options '{"name":"image","tags":["output"],"user_metadata":{"workflow":"demo"}}'
+Hermit.exe comfy asset-list --cu-api-options '{"tags_all":["output"],"limit":50,"sort":"created_at","order":"desc"}'
 Hermit.exe comfy asset-upload --cu-api-options '{"hash":"blake3:<existing-64-hex-hash>","tags":["output"]}'
 Hermit.exe comfy view --cu-api-options '{"filename":"image.png","type":"output","subfolder":""}' > image.png
 Hermit.exe comfy view-metadata --cu-metadata-folder checkpoints --cu-api-options '{"filename":"model.safetensors"}'
 ```
 
-`asset-upload` uses the optional Asset API, which requires ComfyUI to start with `--enable-assets`. Replace the hash placeholder with a known content hash to create an asset reference without a local file. Include exactly one destination tag (`input`, `models`, or `output`); `models` also requires `model_type:<folder>`. Each call creates an asset reference, so inspect the response before retrying.
+`asset-list` queries the optional Asset API by tags, name, and cursor/offset pagination. The Assets API requires ComfyUI to start with `--enable-assets`. `asset-upload` uses the same API. Replace the hash placeholder with a known content hash to create an asset reference without a local file. Include exactly one destination tag (`input`, `models`, or `output`); `models` also requires `model_type:<folder>`. Each call creates an asset reference, so inspect the response before retrying.
 
 #### Users and userdata
 

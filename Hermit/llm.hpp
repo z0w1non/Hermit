@@ -99,6 +99,16 @@ namespace hermit
         std::string CreateTgModerations(const Config&, const public_api::HttpExecutor&);
         std::string CreateTgImageGeneration(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData CreateKcImageGeneration(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpResponseData EditKcImage(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        std::string InterrogateKcImage(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        std::string GetKcImageProgress(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcImageUpscalers(const Config&, const public_api::HttpExecutor&);
+        std::vector<public_api::HttpResponseData> UpscaleKcImagesBatch(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        public_api::HttpResponseData UpscaleKcImage(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
         std::string CheckTgHealth(const Config&, const public_api::HttpExecutor&);
         std::string GetTgModelInfo(const Config&, const public_api::HttpExecutor&);
         std::string ManageTgModel(const Config&, const public_api::HttpExecutor&);

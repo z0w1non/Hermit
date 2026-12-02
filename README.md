@@ -535,7 +535,6 @@ Hermit.exe generate --backend kc --llm-host localhost --llm-port 5000 --llm-prom
 
 テキスト生成では `--llm-prompt-file prompt` の代わりに `--llm-prompt "質問"` を使えます。ファイルを使う場合は作業ディレクトリに `prompt.txt` を用意してください。以降では、起動コマンドや埋め込み・管理操作などの追加例をバックエンドごとに説明します。
 
-
 ### text-generation-webui (`tg`)
 
 text-generation-webui の起動設定で API を有効にし、サーバーを起動します。
@@ -569,6 +568,18 @@ Dynamic temperature の幅は `--kc-dynatemp-range` で指定します。例: `H
 ### OpenAI 互換のローカル LLM server
 
 LM Studio、llama.cpp server、vLLM は OpenAI 互換の `/v1/completions` と `/v1/chat/completions` を使います。既定ポートはそれぞれ 1234、9931、8000 です。`--llm-model` でサーバーが認識するモデル ID を指定し、API key が必要な場合は `--llm-api-key` を設定します。token count は completions API の `usage.prompt_tokens` を使います。LM Studio 0.3.6 以降では旧 REST v0 の `POST /api/v0/completions` と `POST /api/v0/chat/completions` も使用できます。それぞれ `--llm-completions-target` と `--llm-chat-completions-target` で route を選択し、completion または assistant の本文を取り出します。旧 REST v0 の streaming は `backend-api stream --backend lmstudio --llm-api-path <route> --llm-api-options <json>` で利用でき、OpenAI SSE choice と `[DONE]` を検証しつつ元の chunk を出力します。
+
+
+`server collective-rpc --backend vllm` は `POST /collective_rpc` に JSON を送り、指定 method を全 worker で実行します。
+```powershell
+Hermit.exe server collective-rpc --backend vllm --llm-server-collective-rpc-options '{"method":"<worker_method>","args":[],"kwargs":{},"timeout":10}' --llm-api-key "api-token"
+```body は `method` と、任意の文字列配列 `args`、文字列値だけの `kwargs`、任意の非負 `timeout` です。任意の worker method を実行できる開発用 API で、開発モードでのみ登録され、API key の prefix 認証対象外です。信頼できる管理ネットワークでのみ使用してください。
+
+`token-generation create --backend vllm` は `POST /inference/v1/generate` に `token_ids` と `sampling_params` を送信します。`output_mode` は `tokens`、`text`、`derender` を受け付け、選択した形式の結果を検証します。`derender` は Anthropic Messages render の `parse_context` を同じ request に含めると、tool/reasoning parser 向け assistant message を返します。`stream:true` では SSE の choice/token IDs、output mode、usage、`[DONE]` を検証して、受信 bytes を保持したまま逐次出力します。standard serve では `--enable-scale-out` または `--tokens-only` が必要です。text/derender の出力は tokenizer や parser 設定に依存します。
+
+```powershell
+Hermit.exe token-generation create --backend vllm --llm-api-options '{"token_ids":[151644,872,198],"sampling_params":{"max_tokens":32},"output_mode":"tokens","stream":true}' --llm-api-key "api-token"
+```
 
 llama.cpp の multimodal chat は `--llm-mode chat-completions` に加え、必要な media file を `--llm-image-file`、`--llm-audio-file`、`--llm-video-file` で指定できます。audio/video bytes は base64 化して `input_audio` / `input_video` content part として同じ user message に追加します。audio は PCM/WAV/MP3/FLAC 等の server 対応形式、video は server の FFmpeg 対応形式が必要です。server は multimodal projector と対応モデルで起動してください。形式・モデル対応は llama.cpp の [multimodal guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/multimodal.md) と [Chat Completions API](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1chatcompletions-openai-compatible-chat-completions-api) を参照してください。
 
@@ -794,15 +805,20 @@ Hermit.exe backend-api request --backend kc --llm-api-method GET --llm-api-path 
 
 使用可能な field とモデル条件は KoboldCpp の版・ロード済み機能で異なります。実行中 server の `/api` docs と公式 [speech-to-text](https://koboldcpp.net/docs/features/speech-to-text/)、[TTS](https://koboldcpp.net/docs/features/text-to-speech/)、[embeddings](https://koboldcpp.net/docs/features/embeddings/)、[music](https://koboldcpp.net/docs/features/music/) を確認してください。
 
-OpenAI 互換 API の audio/images も利用できます。`/v1/audio/*` は audio/TTS model が必要で password 対象です。画像生成は上記の `images generate --backend kc` で PNG として保存できます。image edits は image model が必要で password 認証されず、multipart input を汎用 request の raw body file と Content-Type で指定します。
+OpenAI 互換 API と A1111 互換画像 API も利用できます。`/v1/audio/*` は audio/TTS model が必要で password 対象です。画像生成は `images generate --backend kc`、画像編集は `images edit --backend kc` で PNG として保存できます。`images upscale --backend kc` は1枚の画像を指定した upscaler で拡大し、PNG/JPEG/WebP の形式を保って保存します。`images upscale-batch --backend kc` は複数画像を一度に処理し、指定した出力名を基に `-1`、`-2` の連番を付けて個別保存します。利用可能な名前は `images upscalers --backend kc` で確認できます。`images interrogate --backend kc` は画像ファイルから CLIP または DeepDanbooru の caption を取得します。image endpoints は image model が必要で password 認証されません。
 
 ```powershell
 Hermit.exe backend-api request --backend kc --llm-api-method POST --llm-api-path /v1/audio/speech --llm-api-options '{"model":"tts","input":"Hello","response_format":"mp3"}' > speech.mp3
-Hermit.exe backend-api request --backend kc --llm-api-method POST --llm-api-path /v1/images/edits --llm-api-body-file edit-form.bin --llm-api-content-type 'multipart/form-data; boundary=edit'
+Hermit.exe images edit --backend kc --llm-image-file input.png --llm-image-files reference.jpg --llm-image-mask-file mask.png --llm-api-options '{"prompt":"Make it blue"}' --llm-output-file edited.png
+Hermit.exe images interrogate --backend kc --llm-image-file input.png --llm-api-options '{"model":"clip"}'
+Hermit.exe images progress --backend kc --llm-api-options '{"genkey":"job-42","skip_current_image":true}'
+Hermit.exe images upscalers --backend kc
+Hermit.exe images upscale-batch --backend kc --llm-image-file input.png --llm-image-files second.png third.jpg --llm-api-options '{"upscaler_1":"Lanczos","upscaling_resize":2}' --llm-output-file upscaled
+Hermit.exe images upscale --backend kc --llm-image-file input.png --llm-api-options '{"upscaler_1":"Lanczos","upscaling_resize":2}' --llm-output-file upscaled
 Hermit.exe backend-api request --backend kc --llm-api-method GET --llm-api-path /v1/audio/voices
 ```
 
-対応 path・auth・モデル条件は KoboldCpp の [endpoint 一覧](https://koboldcpp.net/docs/api/endpoints/) と [image generation](https://koboldcpp.net/docs/features/image-generation/) を参照してください。`images generate` は documented request/response schema と PNG signature を検証します。他の route は JSON field をそのまま server へ転送します。
+対応 path・auth・モデル条件は KoboldCpp の [endpoint 一覧](https://koboldcpp.net/docs/api/endpoints/) と [image generation](https://koboldcpp.net/docs/features/image-generation/) を参照してください。typed image commands は documented request/response schema と PNG signature を検証します。その他の route は JSON field をそのまま server へ転送します。
 KoboldCpp は Anthropic Messages と Ollama API も提供します。Anthropic SDK の `x-api-key` は受け付けないため、password を設定した server では generic request の Bearer 認証を使ってください。Ollama emulation を使う場合は KoboldCpp を port `11434` で起動します。Ollama の `generate`/`chat` は既定で NDJSON streaming なので、汎用 request は応答を全受信してから表示し、逐次出力しません。
 
 ```powershell
@@ -820,7 +836,6 @@ Hermit.exe backend-api request --backend kc --llm-api-method POST --llm-api-path
 Hermit.exe backend-api request --backend kc --llm-api-method GET --llm-api-path '/view?filename=image.png&type=output' > image.png
 ```
 
-
 ### AUTOMATIC1111 Stable Diffusion WebUI (`sd`)
 
 `--sd-generation-options` は txt2img/img2img request に任意の JSON object fields を追加します。使用中の WebUI に固有の field、script/extension fields を指定でき、同じキーが既存設定にもある場合は JSON object 側が優先されます。生成枚数は `--sd-batch-size` で指定します（既定値: 1）。旧 underscore 表記は受け付けません。
@@ -828,7 +843,6 @@ Hermit.exe backend-api request --backend kc --llm-api-method GET --llm-api-path 
 ```powershell
 Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high detail","custom_extension_field":{"enabled":true}}'
 ```
-
 
 #### 画像生成と画像操作
 
@@ -996,11 +1010,12 @@ Hermit.exe comfy request --cu-api-method GET --cu-api-path '/api/assets?tags_all
 Hermit.exe comfy request --cu-api-method POST --cu-api-path /api/assets/from-hash --cu-api-content-type application/json --cu-api-options '{"hash":"blake3:...","tags":["output"]}'
 Hermit.exe comfy request --cu-api-method GET --cu-api-path /api/assets/01234567-89ab-cdef-0123-456789abcdef/content --cu-api-raw-response > asset.bin
 Hermit.exe comfy asset-upload --cu-upload-file renders/image.png --cu-api-options '{"name":"image","tags":["output"],"user_metadata":{"workflow":"demo"}}'
+Hermit.exe comfy asset-list --cu-api-options '{"tags_all":["output"],"limit":50,"sort":"created_at","order":"desc"}'
 Hermit.exe comfy asset-upload --cu-api-options '{"hash":"blake3:<existing-64-hex-hash>","tags":["output"]}'
 Hermit.exe comfy request --cu-api-method POST --cu-api-path /settings/theme --cu-api-prefix api --cu-user-id example_user_id --cu-api-content-type application/json --cu-api-options '"dark"'
 ```
 
-`asset-upload` は `--enable-assets` で有効化された Asset API を使います。既存 content hash が分かる場合は、例の hash placeholder を実在する値へ置き換えて file を省略できます。`tags` には `input`、`models`、`output` のいずれか1つを含め、`models` では `model_type:<folder>` も指定します。呼び出しごとに asset reference が作成されるため、再試行前に応答を確認してください。
+`asset-list` は `--enable-assets` で有効化された Asset API からタグ・名前・cursor/offset で一覧を絞り込みます。`asset-upload` も同じ Asset API を使います。既存 content hash が分かる場合は、例の hash placeholder を実在する値へ置き換えて file を省略できます。`tags` には `input`、`models`、`output` のいずれか1つを含め、`models` では `model_type:<folder>` も指定します。呼び出しごとに asset reference が作成されるため、再試行前に応答を確認してください。
 
 #### Users と userdata
 
@@ -1107,7 +1122,3 @@ Hermit.exe server abort-token-requests --backend vllm --llm-server-abort-request
 ## ライセンス
 
 本プロジェクトは [MIT License](LICENSE) の下で提供されています。
-
-server collective-rpc --backend vllm は /collective_rpc に --llm-server-collective-rpc-options の JSON を渡し、指定 method を全 worker へ実行して結果配列を返します。body は必須の method、任意の文字列配列 args、文字列値だけの kwargs、任意の非負 timeout です。任意の worker method を実行する強力な開発用 API で、開発モードでのみ登録され、API key の prefix 保護外です。信頼できる管理ネットワークでのみ利用してください。
-
-`token-generation create --backend vllm` は vLLM `POST /inference/v1/generate` へ、必須 `token_ids` と `sampling_params` を含む JSON を送り、token ID choices と usage 等を返します。`--llm-api-options` で request を指定します。standard serve では `--enable-scale-out` または `--tokens-only` が必要です。API key を設定すると `/inference` prefix の認証を利用できます。`stream:true` は typed operation が SSE chunks の choice/token IDs、output mode、usage と `[DONE]` を検証し、受信 bytes を保持して逐次出力します。`output_mode` は `tokens`、`text`、`derender` を受け付け、選択した mode に応じて choices の token IDs、text、assistant message/delta を検証します。Anthropic Messages render の返す `parse_context` を同じ JSON に含めて `output_mode: "derender"` を指定すると、tool/reasoning parser 向け assistant message を取得できます。text/derender は tokenizer や parser 設定に依存します。

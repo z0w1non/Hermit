@@ -12,7 +12,8 @@ namespace hermit
     struct LlmParameters
     {
         std::string prompt, prompt_file, output_file, chat_file;
-        std::string generation_prefix, generation_suffix, paragraphs_file, image_file;
+        std::string generation_prefix, generation_suffix, paragraphs_file, image_file, image_mask_file;
+        std::vector<std::string> image_files;
         std::string audio_file, video_file;
         std::string host, port, api_key, admin_api_key, model, backend_name;
         std::string completions_target, token_count_target, chat_completions_target, models_target, embedding_target;

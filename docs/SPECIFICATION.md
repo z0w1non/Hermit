@@ -130,7 +130,7 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `Hermit/llm_task_api.cpp` | vLLM batch chat・rerank・pooling・classification・score・generative scoring・token generation・Cohere Embed API、llama.cpp rerank、および KoboldCpp JSON-to-grammar conversion. |
 | `Hermit/llm_render_api.cpp` | vLLM OpenAI/Anthropic renderer and derenderer request/response contracts. |
 | `Hermit/llm_embedding_api.cpp` | Backend-specific embedding request/response validation for native, OpenAI-compatible, and multimodal embedding APIs. |
-| `Hermit/llm_image_api.cpp` | KoboldCpp OpenAI-compatible image generation request/response validation and base64 PNG decoding. |
+| `Hermit/llm_image_api.cpp` | KoboldCpp OpenAI-compatible image generation and multipart image-edit request/response validation and base64 PNG decoding. |
 | `Hermit/llm_token_api.cpp` | KoboldCpp/vLLM tokenization and detokenization request/response validation. |
 | `Hermit/llm_tg_api.cpp` | Text Generation Web UI moderation/health/model admin/chat prompt/LoRA/token encode/decode API。 |
 | `Hermit/llm_http_api.cpp` | 汎用 HTTP request/response execution、TG audio/billing response validation、Style-Bert-VITS2 Editor の JSON request schemas、version/G2P/normalize/model-list/user-dictionary read response schemas、synthesis WAV、user dictionary mutation response validation. |
@@ -296,7 +296,7 @@ llm_task_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann
 llm_render_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <string> <utility>
 llm_tg_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <string> <string_view> <utility>
 llm_embedding_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <cstdint> <string> <string_view> <utility>
-llm_image_api.cpp: llm.hpp public_http_adapter.hpp string_utils.hpp config.hpp errors.hpp nlohmann/json.hpp <chrono> <stdexcept> <string> <string_view> <utility>
+llm_image_api.cpp: llm.hpp public_http_adapter.hpp string_utils.hpp config.hpp errors.hpp filesystem.hpp llm_http_api_internal.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <filesystem> <stdexcept> <string> <string_view> <utility> <vector>
 llm_token_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstdint> <string> <string_view> <utility>
 llm_http_api_internal.hpp: config.hpp filesystem.hpp public_types.hpp <string_view>
 llm_http_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp filesystem.hpp errors.hpp nlohmann/json.hpp <filesystem> <ios>
@@ -410,6 +410,12 @@ Hermit render|derender create --backend vllm --llm-api-path <path> --llm-api-opt
 Hermit cohere-embed create --backend vllm --llm-api-options <json> [options]
 Hermit moderations create --backend tg --llm-api-options <json> [options]
 Hermit images generate --backend <tg|kc> --llm-api-options <json> [--llm-output-file <file>] [options]
+Hermit images edit --backend kc --llm-image-file <file> --llm-api-options <json> [--llm-image-files <files...>] [--llm-image-mask-file <file>] [--llm-output-file <file>] [options]
+Hermit images interrogate --backend kc --llm-image-file <file> [--llm-api-options <json>] [options]
+Hermit images progress --backend kc [--llm-api-options <json>] [options]
+Hermit images upscalers --backend kc [options]
+Hermit images upscale --backend kc --llm-image-file <file> [--llm-api-options <json>] [--llm-output-file <file>] [options]
+Hermit images upscale-batch --backend kc [--llm-image-file <file>] --llm-image-files <files...> [--llm-api-options <json>] [--llm-output-file <prefix>] [options]
 Hermit health check --backend tg [options]
 Hermit health check --backend llama-cpp [options]
 Hermit health check --backend ollama [options]
@@ -426,7 +432,7 @@ Hermit loras set --backend llama-cpp --llm-api-options <json-array> [options]
 Hermit models info --backend tg [options]
 Hermit models <info|model|max-length|max-context-length|soft-prompt|soft-prompts-list|version|true-max-context-length|performance|preloadstory> --backend kc [options]
 Hermit models <load|unload> --backend tg [--llm-model-action-options <json>] [options]
-Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|asset-upload|view|view-metadata|system-stats|default-workflow|prompt-status|workflow-templates|template-file|i18n|web-ui|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]
+Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|asset-upload|asset-list|view|view-metadata|system-stats|default-workflow|prompt-status|workflow-templates|template-file|i18n|web-ui|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]
 Hermit sd-api <request|stream|websocket|gradio|routes|pending-tasks|internal-progress|quicksettings-hint|ping|profile-startup|sysinfo|sysinfo-download|progress|interrogate|interrupt|skip|extra-single-image|extra-batch-images|png-info|options|options-set|create-embedding|create-hypernetwork|train-embedding|train-hypernetwork|cmd-flags|samplers|schedulers|upscalers|latent-upscale-modes|sd-models|sd-vae|hypernetworks|face-restorers|realesrgan-models|prompt-styles|embeddings|refresh-embeddings|refresh-checkpoints|refresh-vae|memory|scripts|script-info|extensions|unload-checkpoint|reload-checkpoint|server-kill|server-restart|server-stop> [options]
 Hermit embeddings create --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama> --llm-model <model> [options]
 Hermit Tokenize <encode|decode> --backend <llama-cpp|tg|kc|vllm> [options]
@@ -492,6 +498,7 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg|kc|vllm> [options]
 | `comfy features` | ComfyUI の `GET /features` で server capability を取得 |
 | `comfy upload-image` | ComfyUI の `POST /upload/image` へ multipart で画像をアップロード |
 | `comfy upload-mask` | ComfyUI の `POST /upload/mask` へ元画像参照付き multipart mask をアップロード |
+| `comfy asset-list` | Optional Asset API の `GET /api/assets` へ repeated tag filters と name/cursor/offset pagination を query で送り、AssetsList と各 Asset record を検証 |
 | `comfy asset-upload` | Optional Asset API の `POST /api/assets` へ file または既存 content hash、repeated tags、任意 metadata を multipart 送信し、AssetCreated response を検証 |
 | `comfy view` | ComfyUI の `GET /view` から画像 bytes を取得して標準出力へ出力 |
 | `comfy view-metadata` | ComfyUI の `GET /view_metadata/{folder_name}` から safetensors metadata を取得 |
@@ -598,6 +605,12 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg|kc|vllm> [options]
 | `moderations create --backend tg` | Text Generation Web UI `POST /v1/moderations` へ input を送り、moderation results JSON を標準出力へ出力 |
 | `images generate --backend tg` | Text Generation Web UI `POST /v1/images/generations` へ prompt と任意の画像生成 JSON fields を送り、`created` と `data[]` の画像 JSON 応答を検証して出力 |
 | `images generate --backend kc` | KoboldCpp `POST /v1/images/generations` または `/images/generations` へ JSON body を送り、base64 PNG を検証・復号して `--llm-output-file` へ保存 |
+| `images edit --backend kc` | KoboldCpp `POST /v1/images/edits` または `/images/edits` へ画像・任意 mask と JSON options を multipart で送り、単一 base64 PNG を検証・復号して保存 |
+| `images interrogate --backend kc` | KoboldCpp の A1111互換 `POST /sdapi/v1/interrogate` へ1画像を Base64 JSON で送り、CLIP/DeepDanbooru caption を検証して出力 |
+| `images progress --backend kc` | KoboldCpp の A1111互換 `GET /sdapi/v1/progress` から genkey/skip_current_image を指定して進捗 JSON を検証・取得 |
+| `images upscalers --backend kc` | KoboldCpp の A1111互換 `GET /sdapi/v1/upscalers` を呼び、利用可能な upscaler 名と任意 metadata を検証・取得 |
+| `images upscale --backend kc` | KoboldCpp の A1111互換 `POST /sdapi/v1/upscale` へ1画像と Extras options を送り、base64 PNG/JPEG/WebP を検証・復号して拡張子を合わせて保存 |
+| `images upscale-batch --backend kc` | KoboldCpp の A1111互換 `POST /sdapi/v1/extra-batch-images` へ複数画像を一括送信し、結果数と各画像データを検証して `--llm-output-file` を基に連番・形式別ファイルへ保存 |
 | `health check --backend tg` | Text Generation Web UI `GET /v1/internal/health` を呼び、health JSON を標準出力へ出力 |
 | `health check --backend llama-cpp` | llama.cpp public `GET /health` を呼び、`status=ok` を含む JSON を検証して出力。`--llm-api-path /v1/health` で versioned alias を選択可能。モデル準備中の HTTP 503 は失敗、API key は送信しない |
 | `health check --backend ollama` | Ollama の `GET /` を呼び、HTTP 成功と本文 `Ollama is running` を検証して出力。既定 port は `11434` |

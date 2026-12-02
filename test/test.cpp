@@ -1440,6 +1440,39 @@ TEST(ParseCommandLine, configures_koboldcpp_image_generation)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_koboldcpp_image_edit)
+{
+    CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "kc", "--llm-image-file", "input.png",
+        "--llm-image-files", "reference.jpg", "extra.webp", "--llm-image-mask-file", "mask.png",
+        "--llm-api-options", R"({"prompt":"make it blue"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kEditKcImage);
+    EXPECT_EQ(cfg.llm.backend_name, "kc");
+    EXPECT_EQ(cfg.llm.port, "5001");
+    EXPECT_EQ(cfg.llm.image_file, "input.png");
+    EXPECT_EQ(cfg.llm.image_files, (std::vector<std::string>{ "reference.jpg", "extra.webp" }));
+    EXPECT_EQ(cfg.llm.image_mask_file, "mask.png");
+
+    CommandLineArgs alias{ "Hermit.exe", "images", "edit", "--backend", "kc", "--llm-image-file", "input.png",
+        "--llm-api-path", "/images/edits", "--llm-api-options", R"({"prompt":"make it blue"})" };
+    hermit::Config alias_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(alias.argc(), alias.argv(), alias_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(alias_cfg.llm.api_path, "/images/edits");
+
+    CommandLineArgs missing_image{ "Hermit.exe", "images", "edit", "--backend", "kc",
+        "--llm-api-options", R"({"prompt":"make it blue"})" };
+    hermit::Config missing_image_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_image.argc(), missing_image.argv(), missing_image_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_method{ "Hermit.exe", "images", "edit", "--backend", "kc", "--llm-image-file", "input.png",
+        "--llm-api-method", "PUT", "--llm-api-options", R"({"prompt":"make it blue"})" };
+    hermit::Config invalid_method_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_method.argc(), invalid_method.argv(), invalid_method_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, configures_tg_health_check)
 {
     CommandLineArgs args{ "Hermit.exe", "health", "check", "--backend", "tg" };

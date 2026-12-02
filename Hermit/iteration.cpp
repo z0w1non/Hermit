@@ -1,8 +1,11 @@
-#include <chrono>
 #include <algorithm>
+#include <chrono>
 #include <cctype>
+#include <cstddef>
 #include <iostream>
 #include <random>
+#include <string>
+#include <string_view>
 
 #include <boost/exception/diagnostic_information.hpp>
 #include <boost/nowide/args.hpp>
@@ -28,6 +31,18 @@ namespace hermit
     {
         return mode == CommandMode::kTg || mode == CommandMode::kKc || mode == CommandMode::kLmStudio
             || mode == CommandMode::kLlamaCpp || mode == CommandMode::kVllm || mode == CommandMode::kOllama;
+    }
+
+    static std::string KcUpscaleOutputPath(std::string output_file, std::string_view extension,
+        std::size_t image_index = 0U)
+    {
+        const std::size_t separator{ output_file.find_last_of("/\\") };
+        const std::size_t dot{ output_file.find_last_of('.') };
+        if (dot != std::string::npos && (separator == std::string::npos || dot > separator + 1U))
+            output_file.erase(dot);
+        if (image_index != 0U) output_file += "-" + std::to_string(image_index);
+        output_file += extension;
+        return output_file;
     }
 
     static void GenerateAndOutputImpl(const Config& cfg, const filesystem::FileWriter* writer,
@@ -305,6 +320,11 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCreateOllamaSpeech
                 || cfg.command_mode == CommandMode::kCreateKcTts
                 || cfg.command_mode == CommandMode::kCreateKcImageGeneration
+                || cfg.command_mode == CommandMode::kEditKcImage
+                || cfg.command_mode == CommandMode::kInterrogateKcImage
+                || cfg.command_mode == CommandMode::kGetKcImageProgress
+                || cfg.command_mode == CommandMode::kListKcImageUpscalers
+                || cfg.command_mode == CommandMode::kUpscaleKcImage
                 || cfg.command_mode == CommandMode::kPrepareKcMusic
                 || cfg.command_mode == CommandMode::kGenerateKcMusic
                 || cfg.command_mode == CommandMode::kTranscribeKcMusic
@@ -620,6 +640,70 @@ namespace hermit
                     const public_api::HttpResponseData response{ llm::CreateKcImageGeneration(cfg, executor) };
                     filesystem::WriteFile(cfg, response.body,
                         filesystem::ComplementExtension(cfg.llm.output_file, ".png"), std::ios::binary);
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kEditKcImage)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const public_api::HttpResponseData response{ llm::EditKcImage(cfg, executor, reader) };
+                    filesystem::WriteFile(cfg, response.body,
+                        filesystem::ComplementExtension(cfg.llm.output_file, ".png"), std::ios::binary);
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kUpscaleKcImage)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const public_api::HttpResponseData response{ llm::UpscaleKcImage(cfg, executor, reader) };
+                    std::string extension{ ".png" };
+                    if (response.content_type == "image/jpeg") extension = ".jpg";
+                    else if (response.content_type == "image/webp") extension = ".webp";
+                    filesystem::WriteFile(cfg, response.body,
+                        KcUpscaleOutputPath(cfg.llm.output_file, extension), std::ios::binary);
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kUpscaleKcImagesBatch)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const std::vector<public_api::HttpResponseData> images{ llm::UpscaleKcImagesBatch(cfg, executor, reader) };
+                    for (std::size_t index{}; index < images.size(); ++index)
+                    {
+                        std::string extension{ ".png" };
+                        if (images[index].content_type == "image/jpeg") extension = ".jpg";
+                        else if (images[index].content_type == "image/webp") extension = ".webp";
+                        filesystem::WriteFile(cfg, images[index].body,
+                            KcUpscaleOutputPath(cfg.llm.output_file, extension, index + 1U), std::ios::binary);
+                    }
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kInterrogateKcImage)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const std::string response{ llm::InterrogateKcImage(cfg, executor, reader) };
+                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kGetKcImageProgress)
+                {
+                    const std::string response{ llm::GetKcImageProgress(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kListKcImageUpscalers)
+                {
+                    const std::string response{ llm::ListKcImageUpscalers(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateLlamaCppSpeech

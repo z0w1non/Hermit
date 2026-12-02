@@ -244,6 +244,41 @@ namespace hermit
                 return body;
             }
 
+            void ValidateAssetListResponse(const public_api::HttpResponseData& response)
+            {
+                const nlohmann::json result{ nlohmann::json::parse(response.body) };
+                if (response.status_code != 200 || !result.is_object() || !result.contains("assets") || !result.at("assets").is_array()
+                    || !result.contains("total") || !result.at("total").is_number_integer() || result.at("total") < 0
+                    || !result.contains("has_more") || !result.at("has_more").is_boolean()
+                    || (result.contains("next_cursor") && !result.at("next_cursor").is_null() && !result.at("next_cursor").is_string()))
+                {
+                    throw std::runtime_error{ "ComfyUI asset list returned an invalid AssetsList response" };
+                }
+                for (const nlohmann::json& asset : result.at("assets"))
+                {
+                    if (!asset.is_object() || !asset.contains("id") || !asset.at("id").is_string()
+                        || asset.at("id").get_ref<const std::string&>().empty() || !asset.contains("name")
+                        || !asset.at("name").is_string() || !asset.contains("created_at") || !asset.at("created_at").is_string()
+                        || !asset.contains("updated_at") || !asset.at("updated_at").is_string()
+                        || !asset.contains("tags") || !asset.at("tags").is_array()
+                        || std::any_of(asset.at("tags").begin(), asset.at("tags").end(), [](const auto& tag) { return !tag.is_string(); })
+                        || !asset.contains("user_metadata") || !asset.at("user_metadata").is_object()
+                        || (asset.contains("size") && !asset.at("size").is_null()
+                            && (!asset.at("size").is_number_integer() || asset.at("size") < 0))
+                        || (asset.contains("is_immutable") && !asset.at("is_immutable").is_boolean()))
+                    {
+                        throw std::runtime_error{ "ComfyUI asset list contains an invalid Asset record" };
+                    }
+                    for (const std::string field : { "hash", "loader_path", "display_name", "asset_hash", "mime_type",
+                        "preview_url", "preview_id", "job_id", "prompt_id", "last_access_time" })
+                    {
+                        if (asset.contains(field) && !asset.at(field).is_null() && !asset.at(field).is_string())
+                            throw std::runtime_error{ "ComfyUI asset list contains an invalid optional string field" };
+                    }
+                    if (asset.contains("metadata") && !asset.at("metadata").is_null() && !asset.at("metadata").is_object())
+                        throw std::runtime_error{ "ComfyUI asset list contains invalid metadata" };
+                }
+            }
             void ValidateAssetCreatedResponse(const public_api::HttpResponseData& response)
             {
                 const nlohmann::json result{ nlohmann::json::parse(response.body) };
@@ -760,6 +795,69 @@ namespace hermit
                 method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
+            else if (cfg.cu.api_action == "asset-get")
+            {
+                const std::string& id{ cfg.cu.api_asset_id };
+                if (id.size() != 36 || std::any_of(id.begin(), id.end(), [position = std::size_t{}](char value) mutable
+                    { const bool separator{ position == 8 || position == 13 || position == 18 || position == 23 }; const bool valid{ separator ? value == '-' : (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f') || (value >= 'A' && value <= 'F') }; ++position; return !valid; }))
+                    throw std::invalid_argument{ "ComfyUI asset ID must be a canonical UUID" };
+                boost::urls::url url{};
+                url.set_path("/");
+                url.segments().push_back("api");
+                url.segments().push_back("assets");
+                url.segments().push_back(id);
+                target = url.encoded_target();
+                method = public_api::HttpMethod::kGet;
+            }            else if (cfg.cu.api_action == "asset-list")
+            {
+                static const std::vector<std::string> list_fields{
+                    "include_tags", "exclude_tags", "tags_all", "tags_any", "tags_none", "name_contains",
+                    "limit", "offset", "after", "sort", "order" };
+                boost::urls::url url{};
+                url.set_path("/api/assets");
+                for (const auto& [key, value] : body.items())
+                {
+                    if (std::find(list_fields.begin(), list_fields.end(), key) == list_fields.end())
+                        throw std::invalid_argument{ "Unsupported ComfyUI asset list option: " + key };
+                    if (key == "include_tags" || key == "exclude_tags" || key == "tags_all" || key == "tags_any" || key == "tags_none")
+                    {
+                        if (!value.is_array() || std::any_of(value.begin(), value.end(), [](const auto& tag)
+                            { return !tag.is_string() || tag.get_ref<const std::string&>().empty(); }))
+                            throw std::invalid_argument{ "ComfyUI asset list tag filters must be arrays of non-empty strings" };
+                        for (const auto& tag : value) url.params().append({ { key, tag.get_ref<const std::string&>() } });
+                    }
+                    else if (key == "limit" || key == "offset")
+                    {
+                        if (!value.is_number_integer() || (key == "limit" && (value < 1 || value > 500))
+                            || (key == "offset" && value < 0))
+                            throw std::invalid_argument{ "ComfyUI asset list limit must be 1-500 and offset must be non-negative" };
+                        const std::string number{ value.dump() };
+                        url.params().append({ { key, number } });
+                    }
+                    else
+                    {
+                        if (!value.is_string()) throw std::invalid_argument{ "ComfyUI asset list string filters must be strings" };
+                        const std::string& text{ value.get_ref<const std::string&>() };
+                        if ((key == "sort" && text != "name" && text != "created_at" && text != "updated_at"
+                                && text != "size" && text != "last_access_time")
+                            || (key == "order" && text != "asc" && text != "desc"))
+                            throw std::invalid_argument{ "ComfyUI asset list sort or order is not supported" };
+                        url.params().append({ { key, text } });
+                    }
+                }
+                const auto has_filter = [&](std::string_view key)
+                {
+                    return body.contains(key) && body.at(key).is_array() && !body.at(key).empty();
+                };
+                if ((has_filter("include_tags") && has_filter("tags_all"))
+                    || (has_filter("exclude_tags") && has_filter("tags_none")))
+                    throw std::invalid_argument{ "ComfyUI asset list cannot combine deprecated and replacement tag filters" };
+                if (body.contains("after") && body.at("after").is_string() && !body.at("after").get_ref<const std::string&>().empty()
+                    && body.contains("sort") && body.at("sort") == "last_access_time")
+                    throw std::invalid_argument{ "ComfyUI asset cursor pagination does not support sort=last_access_time" };
+                target = url.encoded_target();
+                method = public_api::HttpMethod::kGet;
+            }
             else if (cfg.cu.api_action == "asset-upload")
             {
                 const std::filesystem::path file_path{ cfg.cu.upload_file };
@@ -995,6 +1093,18 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (cfg.cu.api_action == "asset-upload") ValidateAssetCreatedResponse(response);
+            if (cfg.cu.api_action == "asset-list") ValidateAssetListResponse(response);            if (cfg.cu.api_action == "asset-get")
+            {
+                const nlohmann::json asset{ nlohmann::json::parse(response.body) };
+                if (response.status_code != 200 || !asset.is_object() || !asset.contains("id") || !asset.at("id").is_string()
+                    || !asset.contains("name") || !asset.at("name").is_string()
+                    || !asset.contains("created_at") || !asset.at("created_at").is_string()
+                    || !asset.contains("updated_at") || !asset.at("updated_at").is_string()
+                    || !asset.contains("tags") || !asset.at("tags").is_array()
+                    || std::any_of(asset.at("tags").begin(), asset.at("tags").end(), [](const auto& tag) { return !tag.is_string(); })
+                    || !asset.contains("user_metadata") || !asset.at("user_metadata").is_object())
+                    throw std::runtime_error{ "ComfyUI asset detail returned an invalid Asset response" };
+            }
             return response.body;
         }
 

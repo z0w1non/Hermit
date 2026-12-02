@@ -197,6 +197,12 @@ namespace hermit
                     << "  Hermit cohere-embed create --backend vllm --llm-api-options <json> [options]\n"
                     << "  Hermit moderations create --backend tg --llm-api-options <json> [options]\n"
                     << "  Hermit images generate --backend <tg|kc> --llm-api-options <json> [options]\n"
+                    << "  Hermit images edit --backend kc --llm-image-file <file> --llm-api-options <json> [--llm-image-files <files...>] [--llm-image-mask-file <file>] [--llm-output-file <file>] [options]\n"
+                    << "  Hermit images interrogate --backend kc --llm-image-file <file> [--llm-api-options <json>] [options]\n"
+                    << "  Hermit images progress --backend kc [--llm-api-options <json>] [options]\n"
+                    << "  Hermit images upscalers --backend kc [options]\n"
+                    << "  Hermit images upscale --backend kc --llm-image-file <file> [--llm-api-options <json>] [--llm-output-file <file>] [options]\n"
+                    << "  Hermit images upscale-batch --backend kc [--llm-image-file <file>] --llm-image-files <files...> [--llm-api-options <json>] [--llm-output-file <prefix>] [options]\n"
                     << "  Hermit health check --backend tg [options]\n"
                     << "  Hermit health check --backend llama-cpp [options]\n"
                     << "  Hermit health check --backend ollama [options]\n"
@@ -218,7 +224,7 @@ namespace hermit
                     << "  Hermit backend-api handshake --backend <tg|kc|sb|lmstudio|llama-cpp|vllm|ollama> --llm-api-path <path> [options]\n"
                     << "  Hermit backend-api websocket --backend <tg|kc|sb|lmstudio|llama-cpp|vllm|ollama> --llm-api-path <path> --llm-api-ws-receive-count <n> [--llm-api-ws-send <JSON event> ...]\n"
                     << "  Hermit comfy websocket --cu-api-path <path> --cu-api-ws-receive-count <n> [--cu-api-ws-send <JSON frame> ...] [options]\n"
-                    << "  Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|asset-upload|view|view-metadata|system-stats|default-workflow|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]\n"
+                    << "  Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|asset-upload|asset-list|asset-get|view|view-metadata|system-stats|default-workflow|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]\n"
                     << "  Hermit sd-api <request|stream|websocket|gradio|routes|pending-tasks|internal-progress|quicksettings-hint|ping|profile-startup|sysinfo|sysinfo-download|progress|interrogate|interrupt|skip|extra-single-image|extra-batch-images|png-info|options|options-set|create-embedding|create-hypernetwork|train-embedding|train-hypernetwork|cmd-flags|samplers|schedulers|upscalers|latent-upscale-modes|sd-models|sd-vae|hypernetworks|face-restorers|realesrgan-models|prompt-styles|embeddings|memory|scripts|script-info|extensions|refresh-embeddings|refresh-checkpoints|refresh-vae|unload-checkpoint|reload-checkpoint|server-kill|server-restart|server-stop> [options]\n"
                     << "  Hermit models <create|copy|delete|pull|push> --backend ollama --llm-model-action-options <json> [options]\n"
                     << "  Hermit models info --backend tg [options]\n"
@@ -1067,24 +1073,26 @@ namespace hermit
             {
                 const std::string action{ action_iterator->second.as<std::string>() };
                 const auto backend_option{ vm.find("backend") };
-                if (action != "generate" || backend_option == vm.end())
+                if ((action != "generate" && action != "edit" && action != "interrogate" && action != "progress"
+                    && action != "upscalers" && action != "upscale" && action != "upscale-batch")
+                    || backend_option == vm.end())
                 {
-                    boost::nowide::cerr << "images generate は対応する --backend が必要です。\n";
+                    boost::nowide::cerr << "images <generate|edit|interrogate|progress|upscalers|upscale|upscale-batch> は対応する --backend が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
-                if (cfg.llm.api_options.empty())
+                if ((action == "generate" || action == "edit") && cfg.llm.api_options.empty())
                 {
-                    boost::nowide::cerr << "images generate には --llm-api-options が必要です。\n";
+                    boost::nowide::cerr << "images には --llm-api-options が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 const std::string backend{ backend_option->second.as<std::string>() };
-                if (backend == "tg")
+                if (action == "generate" && backend == "tg")
                 {
                     cfg.llm.backend_name = "tg";
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "5000" : cfg.llm.port;
                     cfg.command_mode = CommandMode::kCreateTgImageGeneration;
                 }
-                else if (backend == "kc")
+                else if (action == "generate" && backend == "kc")
                 {
                     if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/images/generations"
                         && cfg.llm.api_path != "/images/generations")
@@ -1096,9 +1104,150 @@ namespace hermit
                     cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
                     cfg.command_mode = CommandMode::kCreateKcImageGeneration;
                 }
+                else if (action == "edit" && backend == "kc")
+                {
+                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/images/edits"
+                        && cfg.llm.api_path != "/images/edits")
+                    {
+                        boost::nowide::cerr << "images edit --backend kc の --llm-api-path は /v1/images/edits または /images/edits です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.llm.image_file.empty() && cfg.llm.image_files.empty())
+                    {
+                        boost::nowide::cerr << "images edit には --llm-image-file または --llm-image-files が必要です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || !vm.at("llm-api-body-file").defaulted() || !vm.at("llm-api-content-type").defaulted()
+                        || !vm.at("llm-api-method").defaulted())
+                    {
+                        boost::nowide::cerr << "images edit は POST multipart request を内部生成します。--llm-api-method、--llm-api-body-file、--llm-api-content-type は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.llm.backend_name = "kc";
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kEditKcImage;
+                }
+                else if (action == "interrogate" && backend == "kc")
+                {
+                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/interrogate")
+                    {
+                        boost::nowide::cerr << "images interrogate --backend kc の --llm-api-path は /sdapi/v1/interrogate のみです。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty())
+                    {
+                        boost::nowide::cerr << "images interrogate には --llm-image-file を1つ指定してください。追加画像と mask は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || !vm.at("llm-api-body-file").defaulted() || !vm.at("llm-api-content-type").defaulted()
+                        || !vm.at("llm-api-method").defaulted())
+                    {
+                        boost::nowide::cerr << "images interrogate は POST JSON request を内部生成します。--llm-api-method、--llm-api-body-file、--llm-api-content-type は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.llm.backend_name = "kc";
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kInterrogateKcImage;
+                }
+                else if (action == "progress" && backend == "kc")
+                {
+                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/progress")
+                    {
+                        boost::nowide::cerr << "images progress --backend kc の --llm-api-path は /sdapi/v1/progress のみです。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty())
+                    {
+                        boost::nowide::cerr << "images progress は画像ファイルを受け取りません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || !vm.at("llm-api-body-file").defaulted() || !vm.at("llm-api-content-type").defaulted()
+                        || !vm.at("llm-api-method").defaulted())
+                    {
+                        boost::nowide::cerr << "images progress は GET 専用で body/method/content-type の override はできません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.llm.backend_name = "kc";
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kGetKcImageProgress;
+                }
+                else if (action == "upscale" && backend == "kc")
+                {
+                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/upscale"
+                        && cfg.llm.api_path != "/sdapi/v1/extra-single-image")
+                    {
+                        boost::nowide::cerr << "images upscale --backend kc の --llm-api-path は /sdapi/v1/upscale または /sdapi/v1/extra-single-image です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty())
+                    {
+                        boost::nowide::cerr << "images upscale には --llm-image-file を1つ指定してください。追加画像と mask は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || !vm.at("llm-api-body-file").defaulted() || !vm.at("llm-api-content-type").defaulted()
+                        || !vm.at("llm-api-method").defaulted())
+                    {
+                        boost::nowide::cerr << "images upscale は POST JSON request を内部生成します。--llm-api-method、--llm-api-body-file、--llm-api-content-type は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.llm.backend_name = "kc";
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kUpscaleKcImage;
+                }
+                else if (action == "upscale-batch" && backend == "kc")
+                {
+                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/extra-batch-images")
+                    {
+                        boost::nowide::cerr << "images upscale-batch --backend kc の --llm-api-path は /sdapi/v1/extra-batch-images のみです。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if ((cfg.llm.image_file.empty() && cfg.llm.image_files.size() < 2U)
+                        || (!cfg.llm.image_file.empty() && cfg.llm.image_files.empty()) || !cfg.llm.image_mask_file.empty())
+                    {
+                        boost::nowide::cerr << "images upscale-batch には --llm-image-file と1件以上の --llm-image-files、または2件以上の --llm-image-files が必要です。mask は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || !vm.at("llm-api-body-file").defaulted() || !vm.at("llm-api-content-type").defaulted()
+                        || !vm.at("llm-api-method").defaulted())
+                    {
+                        boost::nowide::cerr << "images upscale-batch は POST JSON request を内部生成します。--llm-api-method、--llm-api-body-file、--llm-api-content-type は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.llm.backend_name = "kc";
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kUpscaleKcImagesBatch;
+                }
+                else if (action == "upscalers" && backend == "kc")
+                {
+                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/upscalers")
+                    {
+                        boost::nowide::cerr << "images upscalers --backend kc の --llm-api-path は /sdapi/v1/upscalers のみです。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty()
+                        || !cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
+                    {
+                        boost::nowide::cerr << "images upscalers は body/options/image input を受け取りません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!vm.at("llm-api-options").defaulted() || !vm.at("llm-api-body-file").defaulted()
+                        || !vm.at("llm-api-content-type").defaulted() || !vm.at("llm-api-method").defaulted())
+                    {
+                        boost::nowide::cerr << "images upscalers は GET 専用で body/method/content-type override はできません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.llm.backend_name = "kc";
+                    cfg.llm.port = vm.at("llm-port").defaulted() ? "5001" : cfg.llm.port;
+                    cfg.command_mode = CommandMode::kListKcImageUpscalers;
+                }
                 else
                 {
-                    boost::nowide::cerr << "images generate は --backend tg または kc に対応します。\n";
+                    boost::nowide::cerr << "images generate は --backend tg|kc、images edit|interrogate|progress|upscalers|upscale|upscale-batch は --backend kc に対応します。\n";
                     return ParseResult::kProgramOptionsError;
                 }
             }
@@ -1361,7 +1510,7 @@ namespace hermit
                     && action != "history-update" && action != "interrupt" && action != "free" && action != "events"
                     && action != "object-info" && action != "models" && action != "models-folder"
                     && action != "embeddings" && action != "extensions" && action != "features"
-                    && action != "upload-image" && action != "upload-mask" && action != "asset-upload" && action != "view" && action != "view-metadata"
+                    && action != "upload-image" && action != "upload-mask" && action != "asset-upload" && action != "asset-list" && action != "asset-get" && action != "view" && action != "view-metadata"
                     && action != "system-stats" && action != "default-workflow"
                     && action != "prompt-status"
                     && action != "workflow-templates" && action != "i18n" && action != "web-ui"
@@ -1448,6 +1597,11 @@ namespace hermit
                 if (action == "history-item" && cfg.cu.api_prompt_id.empty())
                 {
                     boost::nowide::cerr << "comfy history-item には --cu-prompt-id が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "asset-get" && cfg.cu.api_asset_id.empty())
+                {
+                    boost::nowide::cerr << "comfy asset-get には --cu-asset-id が必要です。" << std::endl;
                     return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "job" || action == "job-cancel") && cfg.cu.api_prompt_id.empty())
