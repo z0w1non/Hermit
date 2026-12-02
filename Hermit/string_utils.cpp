@@ -60,9 +60,9 @@ namespace hermit
 
         std::string JsonEscapeString(std::string_view str)
         {
-            constexpr std::size_t escape_overhead_denominator{ 8 };
+            constexpr std::size_t kEscapeOverheadDenominator{ 8 };
             std::string result;
-            result.reserve(str.size() + str.size() / escape_overhead_denominator);
+            result.reserve(str.size() + str.size() / kEscapeOverheadDenominator);
 
             for (const char c : str)
             {

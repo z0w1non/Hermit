@@ -44,29 +44,35 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `Hermit/errors.hpp` | PascalCase の Hermit 例外階層、`ThrowException` / `ThrowNestedException` と Boost error_info 型別名。HTTP 実装の Boost.Beast 型は公開せず、Boost.System のエラーコードと整数ステータスを使用。 |
 | `Hermit/value.hpp` | 透過コンテナ別名、`StringHash`、`StringMap` / `StringViewMap` / unordered 版の文字列キー用コンテナ。 |
 | `Hermit/platform.hpp` | Windows API の最小インクルードと汎用マクロ隔離。 |
-| `Hermit/context.hpp` | 値型、マクロ値参照、実行コンテキスト（MakePushed）、GetOptional template helper、トークン数結果型。 |
+| `Hermit/context.hpp` | 値型、マクロ値参照、実行コンテキスト（MakePushed）、GetOrThrow / GetOptional template helper、トークン数結果型。 |
 | `Hermit/llm_types.hpp` | LLM バックエンド共通インターフェース（GetRequestForCompletions / ParseResponseForCompletions / GetRequestForTokenCount / ParseResponseForTokenCount / GetRequestForChatCompletions / ParseResponseForChatCompletions / GetMaxTokens / GetTruncationLength）と生成モード。 |
 | `Hermit/command_line.hpp` | CLI 解析 API と `ParseResult` の軽量宣言。Boost.Program_options/Describe は実装境界へ限定。 |
+| `Hermit/command_line_models_internal.hpp` | 複数 backend の models command と KoboldCpp Admin state command configuration helper の private 宣言。 |
+| `Hermit/command_line_ollama_service_internal.hpp` | Ollama cloud/account/blob/web command parser helper の private 宣言。 |
+| `Hermit/command_line_sb_editor_internal.hpp` | Style-Bert-VITS2 Editor parser helper の private 宣言。 |
+| `Hermit/command_line_server_internal.hpp` | server action parser helper の private 宣言。 |
+| `Hermit/command_line_sd_api_internal.hpp` | Stable Diffusion API command parser helper の private 宣言。 |
+| `Hermit/app_types.hpp` | 実行モードの列挙型 `CommandMode` と共通 `Item` を定義する。 |
 | `Hermit/string_utils.hpp` | `Base64Encode` / `UnescapeString` など文字列、Base64、エスケープ、トークン処理 API。prompt truncation は token-count callback を受け取れる。 |
 | `Hermit/filesystem.hpp` | `ReadFileToString` / `WriteFile` などのファイル入出力、パス解決、画像 MIME 変換 API。`FileReader` / `FileWriter` callback で読み書きの最終パスと mode を受け取る。 |
 | `Hermit/tcp.hpp` | `Tcp` transport 型と HTTP request/response/callback alias、TCP 接続、HTTP リクエスト、タイムアウト API。注入 transport を含む HTTP response status の検証境界。応答 body は最大128 MiBに制限する。 |
 | `Hermit/types.hpp` | 共通型ヘッダー。例外、値型、コンテキストを束ねる安定した入口。 |
 | `Hermit/aux_config.hpp` | PNG パラメーターとサーバープロセス設定型。 |
-| `Hermit/llm_config.hpp` | LLM 接続先、backend 名、生成、モデル一覧・embeddings API path、会話、推論設定。 |
-| `Hermit/media_config.hpp` | `SbParameters` / `CuParameters` と画像情報型 `ImageInfo`。Style-Bert-VITS2 と ComfyUI の設定型。filesystem の `FileReader` を利用した画像／userdata file 読込注入境界と、ComfyUI API action・upload file・userdata path/user ID・metadata folder・node class・WebSocket 接続設定を宣言する。 |
-| `Hermit/sd_config.hpp` | Stable Diffusion のモード・共通・txt2img・img2img 設定型、生成 request の追加 JSON fields、API action/options。img2img 専用 seed resize 値は `-1` を既定値とし、未指定時は共通値を使う。 |
+| `Hermit/llm_config.hpp` | LLM 接続先、backend 名、生成、モデル一覧・embeddings API path、Ollama blob digest・hosted/local web API target、会話、推論設定、llama.cpp Realtime PCM sample rate、vLLM process checkpoint drain mode と Elastic EP request options。 |
+| `Hermit/media_config.hpp` | Style-Bert-VITS2 `SbParameters` は server/editor 接続、音声設定、output と editor dictionary word UUID を保持する。ComfyUI `CuParameters` と画像情報型 `ImageInfo` は ComfyUI 設定、filesystem `FileReader` による画像/userdata/API body 読込注入境界、generic HTTP/WebSocket/API path 設定を保持する。 |
+| `Hermit/sd_config.hpp` | Stable Diffusion のモード・共通・txt2img・img2img 設定型、生成 request の追加 JSON fields、API action/options/response header 表示、Gradio API info/queue status/reset/dependency index/API name/file input/output directory/session/path prefix。img2img 専用 seed resize 値は `-1` を既定値とし、未指定時は共通値を使う。 |
 | `Hermit/tg_kc_config.hpp` | text-generation-webui、KoboldCpp、OpenAI 互換 LLM server、Ollama native API の設定型（`TgParameters`、`KcParameters`、`AdetailerParameters`、`AlwaysOnScripts` など）・要求応答 adapter。 |
 | `Hermit/config.hpp` | 全バックエンド設定を束ねる実行時構成型 `Config`。ログレベルは Boost.Log 非依存の `log::SeverityLevel` で保持する。 |
 | `Hermit/builtin.hpp` | PascalCase の組み込み macro callback、macro context、file reader / environment / process runner / generated・summary LLM HTTP executor の注入 API。登録される macro key は外部文法として小文字を維持する。 |
 | `Hermit/http.hpp` | URL パラメーター設定テンプレート `UrlParamsSetter`。 |
-| `Hermit/llm.hpp` | `Completions` / `ChatCompletions`、`ListModels`、embedding・model lifecycle・汎用 HTTP streaming・WebSocket handshake API、段落、コードブロック処理 API。 |
-| `Hermit/generation.hpp` | `Make*Request` / `SendRequest` 系の Stable Diffusion・Style-Bert-VITS2・ComfyUI 生成 API、progress/interrogate/control/generic HTTP・raw streaming API、モデル一覧・更新・状態・G2P・音声取得 API、ComfyUI queue/control/history/object-info/upload/WebSocket event API・`GeneratedFileInfo`・PascalCase WebSocket callback alias・HTTP/file reader/binary storage 注入境界を公開。 |
+| `Hermit/llm.hpp` | `Completions` / `ChatCompletions`、`ListModels`、OpenAI-compatible `ListOpenaiModels` / `GetOpenaiModel`、llama.cpp / Ollama OpenAI-compatible speech、TG audio transcription、Ollama native chat/generate JSON/NDJSON streaming and System One、Ollama account/cloud-status/model-recommendation/health/blob/web-search/web-fetch operations、llama.cpp chat-template application / completion control / LoRA management / rerank / audio transcription and Realtime transcription, Ollama と vLLM の audio transcription/translation multipart API・Realtime transcription / rerank / pooling / classification / score / generative scoring / renderer / derenderer / LoRA management / Cohere Embed API、embedding・model lifecycle・汎用 HTTP streaming（file reader 注入 overload を含む）・WebSocket handshake/frame/session API、段落、コードブロック処理 API。 |
+| `Hermit/generation.hpp` | `Make*Request` / `SendRequest` 系の Stable Diffusion・Style-Bert-VITS2・ComfyUI 生成 API、progress/interrogate/control/generic HTTP・raw streaming・任意 route WebSocket・Gradio function API、モデル一覧・更新・状態・G2P・音声取得 API、ComfyUI queue/control/history/object-info/upload/WebSocket event API・`GeneratedFileInfo`・PascalCase WebSocket callback alias・HTTP/HTTP stream/file reader/binary storage 注入境界を公開。 |
 | `Hermit/log.hpp` | `StringToSeverityLevel`、`CreateStream` / `InitLogCout` / `InitLogFile` / `InitLog`、ログマクロ、差し替え可能なログ stream factory。sink・書式実装ヘッダーは `.cpp` に限定。 |
 | `Hermit/log_types.hpp` | Boost.Log に依存しない `SeverityLevel` 型と kPascalCase 列挙子。実行時設定が保持するログレベル境界。 |
 | `Hermit/runtime.hpp` | `SetPhaseVariables` / `Iterate`、seed、process launch/termination、差し替え可能な port connector・process launcher・process terminator・生成物 writer・SD/SB HTTP executor と画像 reader、アプリケーション実行 API。 |
 | `Hermit/core.hpp` | コマンド・モード変換、`ValueToString` / `ValueReferenceToString`、基盤処理の公開宣言。 |
-| `Hermit/png.hpp` | PNG tEXt の `ExtractParameters` API。 |
-| `Hermit/app_types.hpp` | 段落項目とアプリケーション実行モード（model list/info、embeddings、Tokenize、汎用 HTTP request/stream/WebSocket handshake、Stable Diffusion の定型 API・汎用 request/stream、ComfyUI queue/control/history/object-info/WebSocket event command を含む）。 |
+| `Hermit/png.hpp` | `png_text` 名前空間の PNG tEXt `ExtractParameters` API。 |
+| `Hermit/app_types.hpp` | 段落項目とアプリケーション実行モード（Anthropic Messages/count-tokens、Ollama account/cloud status/model recommendations/health check/Responses compaction/tool-calling chat、OpenAI-compatible model list/detail、model list/info、vLLM task/render/derender API commands、embeddings、Tokenize、汎用 HTTP request/stream/WebSocket handshake、Stable Diffusion の定型 API・汎用 request/stream/WebSocket、ComfyUI queue/control/history/object-info/WebSocket event command を含む）。 |
 | `Hermit/lru.hpp` | トークン数 LRU キャッシュ型 `LruCache` と `GetTokens` / `ToFile` / `FromFile` API。 |
 | `Hermit/lru_impl.hpp` | LRU のテンプレート実体と CBOR ファイル永続化。設定・filesystem・ログに依存する非公開実装境界。reader/writer callback で保存と復元を差し替え可能。 |
 | `Hermit/templates.hpp` | 乱数、unwrap、値変換、variant 取得の共通テンプレート。 |
@@ -88,10 +94,12 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `Hermit/parser_assignment_document_rules.hpp` | conditional／document と実験的 statement rule の component。Stage 1式statement、Stage 2単独代入、Stage 3複合代入、Stage 4複合文、Stage 5 if/else、Stage 6 while、Stage 7増減式を専用実験flagで構築する。Stage 8は専用flagで全statement構文を統合し、実験構成128/128 testsで検証済み。通常構成ではstatement全体のruleを構築せず、公開grammarは式placeholderのみ。 |
 | `Hermit/public.hpp` | `ExpandMacro` の軽量な公開 API 宣言。`Config` と `Context` は前方宣言し、重い実装ヘッダーに依存しない。 |
 | `Hermit/legacy.hpp` | 既存 `Hermit.hpp` の互換用集約ヘッダー。 |
-| `Hermit/public_types.hpp` | Beast 型を公開しない LLM／HTTP 型消去境界。`HttpMethod`、`HttpRequestData`、`HttpResponseData`、`HttpExecutor`、`HttpStreamExecutor`、`WebsocketHandshakeExecutor`、`LlmBackend` などの公開型と GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS の HTTP method、Content-Type、binary response metadata、timeout、authorization、追加 request headers、stream callback、wait/storage callback を定義する。 |
-| `Hermit/public_http_adapter.hpp` / `.cpp` | 既存 Tcp executor と型消去 HTTP 境界の内部 adapter。EnsureSuccess / MakeHttpRequestData / MakeHttpRequest / MakeHttpExecutor / MakeHttpStreamExecutor / MakeTcpExecutor が応答と request を変換し、2xx HTTP status を検証し、headers と逐次 response chunks を伝達する。 |
-| `Hermit/public_websocket_adapter.hpp` / `.cpp` | Beast 型を公開せず、MakeWebsocketHandshakeExecutor が接続先・route・認証・追加 headers・timeout を使って WebSocket Upgrade handshake を完了し、normal close で終了する内部 adapter。application frame は処理しない。 |
-| `test/test_public_api.cpp` | 軽量公開 API と型消去契約、loopback WebSocket Upgrade/close adapter の互換性テスト。 |
+| `Hermit/llm_http_api_internal.hpp` | LLM HTTP translation units 用の内部 request builder と backend request validation 宣言。public API ではない。 |
+| `Hermit/public_types.hpp` | Beast 型を公開しない LLM／HTTP 型消去境界。`HttpMethod`、`HttpRequestData`、`HttpResponseData`、`HttpExecutor`、`HttpStreamExecutor`、WebSocket handshake/message/session executor、message source/handler、`LlmBackend` などの公開型と GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS の HTTP method、Content-Type、binary response metadata、response header pairs、timeout、authorization、追加 request headers、secure transport、stream callback、wait/storage callback を定義する。 |
+| `Hermit/public_http_adapter.hpp` / `.cpp` | 既存 Tcp executor と型消去 HTTP 境界の内部 adapter。EnsureSuccess / MakeHttpRequestData / MakeHttpRequest / MakeHttpExecutor / MakeHttpStreamExecutor / MakeTcpExecutor が応答と request を変換し、2xx HTTP status を検証し、headers と逐次 response chunks を伝達する。`http://` / `https://` scheme を接続先から解釈し、HTTPS は secure executor へ振り分ける。 |
+| `Hermit/public_winhttp_adapter.cpp` | WinHTTP による HTTPS request / streaming transport。OS の既定証明書検証を使い、通常 HTTP の Beast/TCP adapter から分離する。 |
+| `Hermit/public_websocket_adapter.hpp` / `.cpp` | Beast 型を公開せず、handshake-only executor、bounded text-frame executor、duplex session executor を提供する adapter。session executor は JSON event/audio frame の送信と受信を同時に進め、注入 source と handler を呼び出す。接続先・route・認証・追加 headers・timeout を適用し、handshake adapter の graceful close も request timeout 内に完了させる。 |
+| `test/test_public_api.cpp` | 軽量公開 API と型消去契約、HTTP response header 保持、loopback WebSocket Upgrade/close adapter の互換性テスト。 |
 | `docs/PARSER_TEMPLATE_BOUNDARY.md` | parser の内部 API、Spirit 文法、評価 visitor のテンプレート境界設計。 |
 | `docs/DEVELOPMENT_KNOWLEDGE.md` | Qi属性伝播・AST実験・依存注入テストで得た観測、採否、根拠をID付き表形式で管理する知見台帳。 |
 | `docs/DEVELOPMENT_PLAN.md` | 要求別の進捗、横断的な実行順、保留中の決定を管理する計画の正本。 |
@@ -115,23 +123,41 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `Hermit/tcp.cpp` | TCP 接続確認とサーバー待機。 |
 | `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
 | `Hermit/llm.cpp` | Completions/Chat Completions、token count、段落・会話履歴、Markdown code block と reasoning 処理。 |
-| `Hermit/llm_model_api.cpp` | backend model list/detail と Ollama/LM Studio model lifecycle API。 |
-| `Hermit/llm_conversation_api.cpp` | LM Studio native/OpenAI-compatible/REST v0 chat・Responses・Decisions・Anthropic Messages・Jev System One、vLLM batch chat API。 |
+| `Hermit/llm_model_api.cpp` | backend model list/detail、OpenAI-compatible model list/detail、served-model/LoRA list・dynamic LoRA load/unload、KoboldCpp Admin config reload、llama.cpp model load/unload/download/delete・slot status/prompt-cache actions、Ollama version/cloud status/model recommendations/model lifecycle/blob API、LM Studio model lifecycle API。 |
+| `Hermit/llm_server_api.cpp` | Ollama root health check、vLLM liveness/readiness/version/Prometheus metrics・SageMaker invocation/ping・Elastic EP scaling/status・development server controls/cache reset・process checkpoint lifecycle・token-generation request abort。vLLM server action path resolution is isolated in `GetVllmServerActionTarget`; response status and action-specific payload contracts are isolated in `ValidateVllmServerActionResponse`, preserving action contracts. |
+| `Hermit/llm_ollama_cloud_api.cpp` | Ollama local account profile/signout、cloud usage/balance、hosted direct and local-server-proxied web search/fetch request, authentication, query, and response contract validation. |
+| `Hermit/llm_conversation_api.cpp` | LM Studio native/OpenAI-compatible/REST v0 chat・Responses・Decisions・Jev System One、llama.cpp OpenAI Responses/Chat Completions input token counting、Ollama native generate/chat/System One、OpenAI Responses create/compact と共有 Anthropic Messages API（TG の JSON/SSE response contract と Ollama compatibility request/response validation を含む）、vLLM Decisions・System One と共有 Anthropic message token count。 |
+| `Hermit/llm_task_api.cpp` | vLLM batch chat・rerank・pooling・classification・score・generative scoring・token generation・Cohere Embed API、llama.cpp rerank、および KoboldCpp JSON-to-grammar conversion. |
+| `Hermit/llm_render_api.cpp` | vLLM OpenAI/Anthropic renderer and derenderer request/response contracts. |
+| `Hermit/llm_embedding_api.cpp` | Backend-specific embedding request/response validation for native, OpenAI-compatible, and multimodal embedding APIs. |
+| `Hermit/llm_image_api.cpp` | KoboldCpp OpenAI-compatible image generation request/response validation and base64 PNG decoding. |
+| `Hermit/llm_token_api.cpp` | KoboldCpp/vLLM tokenization and detokenization request/response validation. |
 | `Hermit/llm_tg_api.cpp` | Text Generation Web UI moderation/health/model admin/chat prompt/LoRA/token encode/decode API。 |
-| `Hermit/llm_http_api.cpp` | 汎用 HTTP request/stream・WebSocket handshake、embedding・tokenize/detokenize、KoboldCpp info/generation API。 |
-| `Hermit/sd.cpp` | Stable Diffusion の画像生成要求、定型 API および汎用 JSON/raw HTTP request・response streaming 呼び出し。 |
-| `Hermit/sb.cpp` | Style-Bert-VITS2 の音声生成要求。 |
-| `Hermit/cu.cpp` | ComfyUI の画像・userdata upload と汎用 API request 作成。 |
+| `Hermit/llm_http_api.cpp` | 汎用 HTTP request/response execution、TG audio/billing response validation、Style-Bert-VITS2 Editor の JSON request schemas、version/G2P/normalize/model-list/user-dictionary read response schemas、synthesis WAV、user dictionary mutation response validation. |
+| `Hermit/llm_kc_mcp_api.cpp` | KoboldCpp MCP JSON-RPC `initialize`/`tools/list`/`tools/call` request/response validation. |
+| `Hermit/llm_generation_api.cpp` | llama.cpp Vertex AI prediction・completion/infill/chat control/resumable streams と KoboldCpp generation operations. |
+| `Hermit/llm_http_request.cpp` | 汎用 HTTP request data construction、method/path/header/body validation、auth・timeout 設定。 |
+| `Hermit/llm_http_stream_api.cpp` | 汎用 HTTP stream forwarding と TG/vLLM/Ollama OpenAI-compatible completion、llama.cpp versioned/unversioned OpenAI-compatible completion aliases、multipart typed requests 用 OpenAI Chat Completions SSE validation executor、llama.cpp router model SSE、vLLM diarized transcription SSE の契約検証。 |
+| `Hermit/llm_speech_api.cpp` | llama.cpp/Ollama/KoboldCpp speech synthesis、KoboldCpp TTS voice list、TG/vLLM/Ollama/KoboldCpp audio transcription、KoboldCpp music prepare/generate/transcribe、llama.cpp native TTS/transcription、vLLM transcription/translation multipart と JSON response validation、vLLM transcription chunk/diarized・translation Chat Completions SSE と Ollama transcription/translation SSE contracts。 |
+| `Hermit/llm_websocket_api.cpp` | 汎用 WebSocket handshake/frame/session API と llama.cpp/vLLM realtime transcription sessions。 |
+| `Hermit/sd.cpp` | Stable Diffusion の画像生成要求、定型 API および汎用 JSON/raw HTTP request・response streaming・任意 route WebSocket・Gradio file upload、HTTP/queue 呼び出し、iterator reset。 |
+| `Hermit/sb.cpp` | Style-Bert-VITS2 の音声生成要求、WAV response header、G2P mora/tone pair、model metadata と status response の schema validation。 |
+| `Hermit/cu.cpp` | ComfyUI の画像・userdata upload と汎用 API request 作成。専用操作に加えて `comfy request` の任意 HTTP method/path/raw body/header/content type を転送する。`--cu-api-prefix` による legacy / `/api` duplicate route の選択と、既に `/api` で始まる target の二重 prefix 防止を行う。Generic `/internal/...` route は alias を持たない frontend sub-app のため `/api` prefix を付加しない。 |
 | `Hermit/cu_generation.cpp` | ComfyUI prompt 送信と生成完了待機、generated-file metadata 取得。 |
 | `Hermit/cu_output.cpp` | 生成画像の保存先検証と binary response storage。 |
-| `Hermit/cu_websocket.cpp` | ComfyUI WebSocket `/ws` event stream と binary event encoding。 |
-| `Hermit/command_line.cpp` | CLI/INI の parsing、command routing、設定後処理。 |
-| `Hermit/command_line_options.cpp` | Boost.Program_options の CLI/INI option schema と default/notifier 定義。 |
+| `Hermit/cu_websocket.cpp` | ComfyUI `/ws` / `/api/ws` event receive と arbitrary route の generic WebSocket text frame send/receive。汎用 route の method/path/header/timeout 構築も担当する。 |
+| `Hermit/command_line.cpp` | CLI/INI の parsing、general command routing、設定後処理。models と Stable Diffusion API command groups は backend 別の private helper 翻訳単位へ委譲する。 |
+| `Hermit/command_line_models.cpp` | Text Generation Web UI、KoboldCpp、LM Studio、llama.cpp、vLLM、Ollama、Style-Bert-VITS2 の model list/show/lifecycle CLI validation と Config dispatch。 KoboldCpp Admin state actions も構成する。 |
+| `Hermit/command_line_ollama_service.cpp` | Ollama usage/balance, cloud status, account, blob, hosted/local web operations の CLI validation と Config dispatch。 |
+| `Hermit/command_line_sb_editor.cpp` | Style-Bert-VITS2 Editor の version、text、synthesis、dictionary 操作を HTTP request 設定へ変換する private parser helper。 |
+| `Hermit/command_line_server.cpp` | server start/stop、llama.cpp slots/metrics/properties、vLLM server operations の validation と Config dispatch。 |
+| `Hermit/command_line_sd_api.cpp` | Stable Diffusion WebUI API action 群の CLI validation と Config dispatch。全 action と method/path/body rules を保持する。 |
+| `Hermit/command_line_options.cpp` | Boost.Program_options の CLI/INI option schema と default/notifier 定義。ComfyUI generic request は `cu-api-method/path/options/body-file/content-type/headers/raw-response`、route prefix は `cu-api-prefix`。Style-Bert-VITS2 Editor dictionary update/delete は `sb-editor-word-id` を使う。SD の `sd-api-show-response-headers` は generic request の応答 header を stderr へ表示する。 |
 | `Hermit/string_utils.cpp` | 文字列変換・分割・URL 関連の共通処理。 |
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
 | `Hermit/log.cpp` | ログ出力とログレベル制御。 |
 | `Hermit/process.cpp` | サーバープロセスの起動・終了。 |
-| `Hermit/iteration.cpp` | モード実行、seed、phase、反復制御、ComfyUI WebSocket dispatch と汎用 backend handshake、汎用 API binary response と SD/API raw stream の stdout 出力、例外安全な main。 |
+| `Hermit/iteration.cpp` | モード実行、seed、phase、反復制御、ComfyUI/Stable Diffusion WebSocket dispatch、Gradio function dispatch と汎用 backend handshake、汎用 API binary response と SD/ComfyUI raw response・API stream の stdout 出力、SD request response header の opt-in stderr 出力、llama.cpp speech WAV/PCM の binary file 保存と transcription response 出力、例外安全な main。 |
 | `Hermit/main.cpp` | Windows エントリーポイント。 |
 | `test/test.cpp` | Google Test のテストケース。 |
 | `test/test_support.hpp` | テスト共通ヘルパー、出力リダイレクタ、Mock 型。 |
@@ -139,11 +165,11 @@ parser grammar と visitor のテンプレート境界は分割済みで、c1xx 
 | `test/test_parser.cpp` | parser の AST 構造、公開式評価、演算子優先順位と重複token境界、無効statement構文の拒否、再帰展開・停止条件テスト。実験的statementテストは機能フラグで隔離。 |
 | `test/test_filesystem.cpp` | filesystem のパス、拡張子、MIME 変換テスト。 |
 | `test/test_llm.cpp` | LLM の純粋な Markdown・項目リスト変換テスト。 |
-| `test/test_cu.cpp` | ComfyUI multipart 要求生成、queue/control/history/object-info/models/embeddings/extensions/features/upload-image/upload-mask/view/metadata と WebSocket event stream 契約テスト。 |
-| `test/test_sb.cpp` | Style-Bert-VITS2 の URL・transport テスト。 |
-| `test/test_sd.cpp` | Stable Diffusion の要求生成・PNG パラメーター・HTTP method/path/header/raw body・binary response・generic response streaming 契約テスト。 |
+| `test/test_cu.cpp` | ComfyUI multipart 要求生成、Asset API asset-upload、queue/control/history/object-info/models/embeddings/extensions/features/upload-image/upload-mask/view/metadata と WebSocket event stream 契約テスト。 |
+| `test/test_sb.cpp` | Style-Bert-VITS2 の URL・transport・WAV/G2P/model/status response schema contract tests。 |
+| `test/test_sd.cpp` | Stable Diffusion の要求生成・PNG パラメーター・HTTP method/path/header/raw body・binary response・generic response streaming/WebSocket message・Gradio `/info` schema、`/reset` response、built-in route family forwarding、caller-serialized custom component values、file upload/HTTP/queue 契約テスト。 |
 | `test/test_tcp.cpp` | TCP transport 注入・Content-Type からの text/binary response 判定テスト。 |
-| `test/test_llm_backend.cpp` | TG／Kobold backend の要求・応答、Chat 形式、共通モック契約のテスト。 |
+| `test/test_llm_backend.cpp` | TG／Kobold backend と OpenAI-compatible API の要求・応答、Style-Bert-VITS2 Editor route forwarding/response schemas、Chat/tool-call delta 形式、音声 multipart / SSE、共通モック契約のテスト。 |
 | `Hermit/HermitLib.vcxproj` | Hermit 実装を Static Library としてビルドする共通ライブラリプロジェクト。 |
 
 ### テスト記録の参照
@@ -202,6 +228,11 @@ aux_config.hpp: <string>
 app_types.hpp: <string> <string_view> <vector>
 config.hpp: context.hpp lru.hpp app_types.hpp llm_config.hpp tg_kc_config.hpp sd_config.hpp media_config.hpp aux_config.hpp log_types.hpp
 command_line.hpp: context.hpp <istream> <string> <string_view> <vector>
+command_line_models_internal.hpp: command_line.hpp <string_view> boost/program_options/variables_map forward declaration
+command_line_ollama_service_internal.hpp: command_line.hpp <string_view> boost/program_options/options_description.hpp
+command_line_sb_editor_internal.hpp: <string> boost/program_options/variables_map forward declaration
+command_line_server_internal.hpp: command_line.hpp <string_view> boost/program_options/variables_map forward declaration
+command_line_sd_api_internal.hpp: command_line.hpp <string_view> boost/program_options/variables_map forward declaration
 string_utils.hpp: context.hpp <functional> <string> <string_view> <vector> nlohmann/json.hpp boost/archive/iterators/base64_from_binary.hpp boost/archive/iterators/binary_from_base64.hpp boost/archive/iterators/transform_width.hpp
 filesystem.hpp: <filesystem> <functional> <ios> <string> <string_view> <vector>
 parser_types.hpp: context.hpp boost/fusion/include/adapt_struct.hpp boost/optional.hpp boost/variant.hpp
@@ -215,8 +246,9 @@ parser.cpp: parser.hpp parser_internal.hpp parser_grammar_impl.hpp parser_evalua
 parser_visitors.cpp: parser_visitor_impl.hpp parser_evaluation_internal.hpp builtin.hpp config.hpp log.hpp
 tcp.hpp: <chrono> <cstdint> <functional> <optional> <string_view> boost/asio/io_context.hpp boost/asio/ip/tcp.hpp boost/beast/core.hpp boost/beast/http.hpp
 http.hpp: boost/url.hpp
-public_types.hpp: <functional> <chrono> <map> <optional> <string> <string_view>
+  public_types.hpp: <functional> <chrono> <map> <optional> <string> <string_view> <vector>
 public_http_adapter.hpp: public_types.hpp tcp.hpp
+  public_winhttp_adapter.cpp: public_http_adapter.hpp Windows.h winhttp.h <algorithm> <array> <cctype> <chrono> <cstdint> <memory> <stdexcept> <string> <string_view>
 public_websocket_adapter.hpp: public_types.hpp
 llm.hpp: config.hpp tcp.hpp public_types.hpp filesystem.hpp nlohmann/json.hpp
 config.hpp filesystem.hpp media_config.hpp sd_config.hpp tcp.hpp public_http_adapter.hpp public_types.hpp nlohmann/json.hpp
@@ -238,23 +270,42 @@ string_extra.cpp: llm.hpp filesystem.hpp tcp.hpp public_http_adapter.hpp media_c
 log.cpp: log.hpp errors.hpp filesystem.hpp value.hpp
 process.cpp: runtime.hpp app_types.hpp value.hpp log.hpp platform.hpp command_line.hpp builtin.hpp boost/algorithm/string.hpp boost/asio/io_context.hpp boost/asio/ip/tcp.hpp boost/scope/scope_exit.hpp boost/process/v2/*.hpp
 tcp.cpp: tcp.hpp errors.hpp log.hpp boost/beast/version.hpp
-sd.cpp: generation.hpp filesystem.hpp tcp.hpp log.hpp errors.hpp string_utils.hpp public_http_adapter.hpp <algorithm> <chrono> <cctype> <stdexcept> <utility> boost/url.hpp
-public_http_adapter.cpp: public_http_adapter.hpp errors.hpp <algorithm> <cctype> <limits> <string> <utility>
-public_websocket_adapter.cpp: public_websocket_adapter.hpp <chrono> <string> boost/asio/connect.hpp boost/asio/ip/tcp.hpp boost/beast/core.hpp boost/beast/websocket.hpp
+sd.cpp: generation.hpp filesystem.hpp tcp.hpp log.hpp errors.hpp string_utils.hpp public_http_adapter.hpp <algorithm> <charconv> <cctype> <chrono> <filesystem> <iterator> <optional> <random> <stdexcept> <string> <string_view> <utility> <vector> boost/url.hpp nlohmann/json.hpp
+  public_http_adapter.cpp: public_http_adapter.hpp errors.hpp <algorithm> <cctype> <limits> <string> <utility>
+public_websocket_adapter.cpp: public_websocket_adapter.hpp <chrono> <exception> <string> <utility> <vector> boost/asio/connect.hpp boost/asio/ip/tcp.hpp boost/asio/steady_timer.hpp boost/beast/core.hpp boost/beast/websocket.hpp
 sb.cpp: generation.hpp http.hpp tcp.hpp log.hpp public_http_adapter.hpp
 cu.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp log.hpp errors.hpp public_http_adapter.hpp string_utils.hpp boost/beast/http.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <iomanip> <random> <sstream> <stdexcept> <string> <string_view> <utility> <vector>
 cu_generation.cpp: generation.hpp tcp.hpp log.hpp errors.hpp public_http_adapter.hpp boost/url.hpp nlohmann/json.hpp <chrono> <string> <string_view> <thread> <vector>
 cu_output.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp runtime.hpp public_http_adapter.hpp errors.hpp boost/url.hpp <algorithm> <chrono> <filesystem> <ios> <string> <vector>
-cu_websocket.cpp: generation.hpp http.hpp string_utils.hpp boost/asio/connect.hpp boost/beast/core.hpp boost/beast/websocket.hpp boost/nowide/iostream.hpp boost/system/system_error.hpp boost/url.hpp <chrono> <stdexcept> <string> <string_view>
-command_line.cpp: command_line.hpp config.hpp filesystem.hpp string_utils.hpp log.hpp boost/program_options.hpp boost/tokenizer.hpp boost/nowide/iostream.hpp <exception> <filesystem> <fstream> <optional> <string> <string_view> <vector>
+cu_websocket.cpp: <algorithm> <cctype> <chrono> <iterator> <stdexcept> <string> <string_view> <vector> boost/asio/connect.hpp boost/beast/core.hpp boost/beast/websocket.hpp boost/nowide/iostream.hpp boost/system/system_error.hpp boost/url.hpp nlohmann/json.hpp generation.hpp http.hpp string_utils.hpp
+command_line.cpp: command_line.hpp command_line_models_internal.hpp command_line_ollama_service_internal.hpp command_line_sb_editor_internal.hpp command_line_server_internal.hpp config.hpp filesystem.hpp string_utils.hpp log.hpp boost/program_options.hpp boost/tokenizer.hpp boost/nowide/iostream.hpp <exception> <filesystem> <fstream> <optional> <string> <string_view> <vector>
+command_line_models.cpp: command_line_models_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options/variables_map.hpp <string>
+command_line_sd_api.cpp: command_line_sd_api_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp <exception> <stdexcept> <string>
+command_line_ollama_service.cpp: command_line_ollama_service_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options.hpp <algorithm> <string> <string_view>
+command_line_sb_editor.cpp: command_line_sb_editor_internal.hpp config.hpp filesystem.hpp boost/program_options.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <string>
+command_line_server.cpp: command_line_server_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options.hpp <algorithm> <string> <string_view>
 command_line_options.cpp: command_line.hpp config.hpp log.hpp string_utils.hpp boost/describe.hpp boost/algorithm/string.hpp boost/program_options.hpp nlohmann/json.hpp <string> <vector>
 filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp
-iteration.cpp: runtime.hpp config.hpp filesystem.hpp builtin.hpp llm.hpp generation.hpp public_http_adapter.hpp public_websocket_adapter.hpp command_line.hpp png.hpp log.hpp lru.hpp boost/exception/diagnostic_information.hpp boost/nowide/args.hpp boost/nowide/iostream.hpp <chrono> <iostream> <random>
+iteration.cpp: runtime.hpp config.hpp filesystem.hpp builtin.hpp llm.hpp generation.hpp public_http_adapter.hpp public_websocket_adapter.hpp command_line.hpp png.hpp log.hpp lru.hpp string_utils.hpp boost/exception/diagnostic_information.hpp boost/nowide/args.hpp boost/nowide/iostream.hpp <algorithm> <cctype> <chrono> <iostream> <random>
 llm.cpp: llm.hpp public_http_adapter.hpp config.hpp filesystem.hpp builtin.hpp string_utils.hpp tcp.hpp log.hpp errors.hpp runtime.hpp templates.hpp boost/algorithm/string.hpp boost/beast/core.hpp boost/beast/http.hpp boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <fstream> <iomanip> <iterator> <regex> <sstream> <utility>
-llm_model_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <map> <string> <string_view> <utility>
-llm_conversation_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstdint> <stdexcept> <string> <string_view> <utility>
+llm_model_api.cpp: llm.hpp llm_http_api_internal.hpp filesystem.hpp public_http_adapter.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <ios> <map> <string> <string_view> <utility> <vector>
+llm_server_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <array> <chrono> <cctype> <cstdint> <string> <string_view> <utility>
+llm_ollama_cloud_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cstdint> <string> <string_view> <utility>
+llm_conversation_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstddef> <cstdint> <stdexcept> <string> <string_view> <utility>
+llm_task_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <cstdint> <string> <string_view> <utility>
+llm_render_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <string> <utility>
 llm_tg_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <string> <string_view> <utility>
-llm_http_api.cpp: llm.hpp public_http_adapter.hpp config.hpp filesystem.hpp tcp.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstddef> <filesystem> <ios> <stdexcept> <string> <string_view> <utility>
+llm_embedding_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstddef> <cstdint> <string> <string_view> <utility>
+llm_image_api.cpp: llm.hpp public_http_adapter.hpp string_utils.hpp config.hpp errors.hpp nlohmann/json.hpp <chrono> <stdexcept> <string> <string_view> <utility>
+llm_token_api.cpp: llm.hpp public_http_adapter.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <chrono> <cstdint> <string> <string_view> <utility>
+llm_http_api_internal.hpp: config.hpp filesystem.hpp public_types.hpp <string_view>
+llm_http_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp filesystem.hpp errors.hpp nlohmann/json.hpp <filesystem> <ios>
+llm_kc_mcp_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp filesystem.hpp errors.hpp nlohmann/json.hpp <filesystem> <ios> <stdexcept> <string> <string_view>
+llm_generation_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstddef> <stdexcept> <string> <string_view> <utility>
+llm_http_request.cpp: llm_http_api_internal.hpp public_http_adapter.hpp config.hpp filesystem.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstddef> <filesystem> <ios> <stdexcept> <string> <string_view> <utility>
+llm_http_stream_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp errors.hpp filesystem.hpp nlohmann/json.hpp <algorithm> <cstddef> <cstdint> <filesystem> <ios> <limits> <stdexcept> <string> <string_view>
+llm_speech_api.cpp: llm.hpp llm_http_api_internal.hpp public_http_adapter.hpp config.hpp filesystem.hpp errors.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstddef> <cstdint> <filesystem> <ios> <stdexcept> <string> <string_view> <utility>
+llm_websocket_api.cpp: llm.hpp llm_http_api_internal.hpp config.hpp filesystem.hpp errors.hpp string_utils.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <cctype> <filesystem> <ios> <iterator> <stdexcept> <string> <string_view>
 builtin.cpp: builtin.hpp config.hpp filesystem.hpp string_utils.hpp llm.hpp parser.hpp templates.hpp errors.hpp boost/asio/error.hpp boost/asio/io_context.hpp boost/asio/read.hpp boost/asio/readable_pipe.hpp boost/date_time/posix_time/posix_time.hpp boost/lexical_cast.hpp boost/nowide/cstdlib.hpp boost/nowide/iostream.hpp boost/process/v2/environment.hpp boost/process/v2/process.hpp boost/process/v2/stdio.hpp
 builtin_path.cpp: builtin.hpp templates.hpp
 builtin_environment.cpp: builtin.hpp templates.hpp boost/nowide/cstdlib.hpp
@@ -270,10 +321,15 @@ main.cpp: runtime.hpp
 | 実装 | 現状 | 追加分割を保留する理由 |
 | --- | --- | --- |
 | `builtin.cpp` | 機能別ヘッダーと Boost の直接依存 | 組み込みマクロ、parser 評価、LLM 呼び出し、プロセス実行を直接参照し、`Hermit.hpp` 依存を除去済み。 |
-| `command_line.cpp` | `command_line.hpp`, `config.hpp`, `filesystem.hpp`, `log.hpp`, `string_utils.hpp`, Boost.Program_options/tokenizer | parse、Config file merge、command routing、validation は同じ variables_map と Config を共有する。option schema は `command_line_options.cpp` へ分離済み。追加分割は private dispatch context を導入するため、差分ビルド計測または変更範囲の縮小が確認できる場合に行う。 |
+| `command_line.cpp` | `command_line.hpp`, `command_line_ollama_service_internal.hpp`, `command_line_sb_editor_internal.hpp`, `command_line_server_internal.hpp`, `command_line_models_internal.hpp`, `command_line_sd_api_internal.hpp`, `config.hpp`, `filesystem.hpp`, `log.hpp`, `string_utils.hpp`, Boost.Program_options/tokenizer | parse、Config file merge、general command routing、validation は同じ variables_map と Config を共有する。option schema は `command_line_options.cpp` へ分離済み。server commands、Ollama service command groups、Style-Bert-VITS2 Editor request configuration、backend-specific models command configuration と Stable Diffusion API command group は private helper 翻訳単位へ分離した。models と sd-api は独立した backend 固有 validation/Config dispatch を持つため専用 helper へ抽出し、公開構文と全操作分岐を保持した。 |
+| `command_line_models.cpp` | `command_line_models_internal.hpp`, `config.hpp`, Boost.Nowide, Boost.Program_options | backend ごとの models action validation、既定 port、route/mode dispatch を担当する。全既存 model 操作を保持する。 |
+| `command_line_ollama_service.cpp` | `command_line_ollama_service_internal.hpp`, `config.hpp`, Boost.Program_options | Ollama usage/balance, cloud status, account, blobs, hosted/local web operation の option validation と接続先・command mode 設定を担当する。 |
+| `command_line_sb_editor.cpp` | `command_line_sb_editor_internal.hpp`, `config.hpp`, `filesystem.hpp`, Boost.Program_options, nlohmann/json | Style-Bert-VITS2 Editor version/text/synthesis/dictionary operation を method・path・body・port 設定へ変換する。Editor 固有 request rules と汎用 CLI routing を分離する。 |
+| `command_line_server.cpp` | `command_line_server_internal.hpp`, `config.hpp`, Boost.Program_options | server start/stop、llama.cpp server status、vLLM action の option validation と port・command mode 設定を担当する。 |
+| `command_line_sd_api.cpp` | `command_line_sd_api_internal.hpp`, `config.hpp`, Boost.Nowide, Boost.Program_options, nlohmann/json | Stable Diffusion API action allowlist、option compatibility、request/body validation と command mode dispatch を担当する。 |
 | `core.cpp` | `core.hpp`, `templates.hpp`, `lru_impl.hpp` | 基盤 API、コンテキスト、値変換、モード変換を実装。LRU のテンプレート実体と JSON/filesystem 永続化は専用実装ヘッダーへ分離済み。 |
 | `parser.cpp` | 標準ヘッダー + `parser.hpp` + `parser_internal.hpp` + `parser_grammar_impl.hpp` + `parser_evaluation_internal.hpp` + builtin/errors/log API | Spirit grammar 構築と非テンプレート AST 評価境界を参照する。評価 visitor 実装は別翻訳単位へ分離。 |
-| `iteration.cpp` | `runtime.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `llm.hpp`, `generation.hpp`, HTTP/WebSocket adapter, command-line, png/log/lru API | CLI command mode を runtime service へ結ぶ application coordinator。command ごとの setup を別 translation unit に移すと内部 dispatch API と重複 orchestration が増えるため、明確な差分ビルド上の効果が出るまで維持する。 |
+| `iteration.cpp` | `runtime.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `llm.hpp`, `generation.hpp`, HTTP/WebSocket adapter, command-line, png/log/lru API | CLI command mode を runtime service に結ぶ coordinator。Gradio は注入された HTTP/HTTP stream/WebSocket service と file reader/output storage を使い、backend の protocol 選択・serializer は `sd.cpp` に置く。 |
 | `llm.cpp` | `llm.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `runtime.hpp`, `templates.hpp`, `boost/algorithm/string.hpp`, `boost/beast/core.hpp`, `boost/beast/http.hpp`, `boost/date_time/posix_time/posix_time.hpp`, `boost/nowide/iostream.hpp`, `nlohmann/json.hpp` | Completion/chat request flow、token count、conversation history、markdown output を担当する。model/provider API は別翻訳単位へ分割済み。残る依存は同じ会話・出力処理で共有される。 |
 | `sd.cpp` | `generation.hpp`, `filesystem.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `string_utils.hpp`, HTTP adapter, Boost.URL | Stable Diffusion request composition と typed/raw HTTP execution を同じ backend operation flow で扱う。生成・設定・response processing をさらに分ける公開されない共有境界を作る利点が、現時点では直接依存の削減を上回らない。 |
 
@@ -290,35 +346,90 @@ CLI は位置引数のサブコマンドで操作を選択し、生成・モデ�
 ```text
 Hermit generate --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama|sd|sb|cu> [options]
 Hermit server <start|stop> [options]
+Hermit server slots --backend llama-cpp [options]
+Hermit slot-cache <save|restore|erase> --backend llama-cpp --llm-slot-id <id> [--llm-slot-cache-file <name>] [options]
+Hermit server metrics --backend llama-cpp [--llm-model <model-id>] [options]
+Hermit server properties --backend llama-cpp [--llm-model <model-id>] [options]
+Hermit apply-template create --backend llama-cpp --llm-api-options <json> [options]
+Hermit infill complete --backend llama-cpp --llm-api-options <json> [options]
+Hermit speech create --backend <kc|llama-cpp|ollama> [--llm-api-path </api/extra/tts|/v1/audio/speech|/audio/speech|/tts>] [--llm-api-options <json>|--llm-api-body-file <multipart-body>] [options]
+Hermit speech speakers --backend kc [options]
+Hermit music prepare --backend kc --llm-api-options <json> [options]
+Hermit music generate --backend kc (--llm-api-options <json>|--llm-api-body-file <plan.json>) [options]
+Hermit music transcribe --backend kc --llm-audio-file <audio-file> [--llm-api-options <json>] [options]
+Hermit speech transcribe --backend llama-cpp --llm-api-body-file <multipart-body> --llm-api-content-type <multipart-content-type> [options]
+Hermit speech transcribe --backend kc --llm-audio-file <wav|mp3|flac> [--llm-api-options <json>] [options]
+Hermit speech transcribe --backend tg --llm-audio-file <audio-file> [--llm-model <whisper-model>] [--llm-api-options <json>] [options]
+Hermit speech transcribe --backend vllm --llm-audio-file <audio-file> --llm-model <model> [--llm-api-options <json>] [options]
+Hermit speech translate --backend vllm --llm-audio-file <audio-file> --llm-model <model> [--llm-api-options <json>] [options]
+Hermit speech transcribe|translate --backend ollama --llm-audio-file <audio-file> --llm-model <model> [--llm-api-options <json>] [options]
+Hermit speech transcribe|translate --backend ollama --llm-audio-file <audio-file> --llm-model <model> [--llm-api-options <json>] [options]
+Hermit speech realtime-transcribe --backend <llama-cpp|vllm> --llm-audio-file <pcm16-mono> [--llm-realtime-sample-rate <rate>] [options]
+Hermit chat-control reasoning-end --backend llama-cpp --llm-api-options <json> [options]
+Hermit stream-session <resume|lookup|cancel> --backend llama-cpp [options]
+Hermit server <version|load|metrics|kv-event-sources|tokenizer-info|info|fault-tolerance-apply|fault-tolerance-status|pause|resume|is-paused|weight-info|world-size|is-sleeping|sleep|wake-up|release-kv-cache|reset-prefix-cache|reset-mm-cache|reset-encoder-cache|start-profile|stop-profile|init-weight-transfer|start-weight-update|start-draft-weight-update|update-weights|finish-weight-update|set-weight-version|shutdown-weight-transfer|abort-requests|abort-token-requests|collective-rpc> --backend vllm [options]
+Hermit server abort-token-requests --backend vllm --llm-server-abort-request-ids <request-id...> [options]
+Hermit server abort-token-requests --backend vllm --llm-api-path /abort_requests --llm-server-abort-request-ids <request-id...> [options] # --tokens-only server only
+Hermit token-generation create --backend vllm --llm-api-options <json> [options]
 Hermit png extract [options]
-Hermit models list --backend <lmstudio|llama-cpp|vllm|ollama|tg> [options]
-Hermit models openai-list --backend <tg|lmstudio> [options]
-Hermit models show --backend <lmstudio|ollama> --llm-model <model> [options]
-Hermit models running --backend ollama [options]
+Hermit models list --backend <lmstudio|llama-cpp|vllm|ollama|tg|kc> [options]
+Hermit models <load|unload> --backend llama-cpp --llm-model <model> [options]
+Hermit models download --backend llama-cpp --llm-model-action-options <json> [options]
+Hermit models delete --backend llama-cpp --llm-model <model> [--llm-model-action-options <json>] [options]
+Hermit models openai-list --backend <tg|kc|lmstudio|ollama> [options]
+Hermit models admin-list --backend kc --llm-api-key <admin-password> [options]
+Hermit models reload-config --backend kc --llm-model <filename> [--llm-model-action-options <json>] [options]
+Hermit admin-state <check|save|load|clear> --backend kc --llm-api-key <admin-password> [--llm-api-options <json>] [options]
+Hermit models openai-show --backend <tg|ollama> --llm-model <model> [options]
+Hermit models show --backend <lmstudio|ollama|kc> --llm-model <model> [options]
+Hermit models running --backend <ollama|kc> [options]
 Hermit models version --backend ollama [options]
+Hermit models ollama-version --backend kc [options]
+Hermit models recommendations --backend ollama [options]
+Hermit usage show --backend ollama [--ollama-usage-range <24h|7d|30d>] [--ollama-usage-scope <self|team>] [--ollama-usage-group-by model] [options]
+Hermit balance show --backend ollama [options]
+Hermit cloud status --backend ollama [options]
+Hermit account <show|signout> --backend ollama [options]
+Hermit web search --backend ollama --ollama-web-query <query> [--ollama-web-max-results <1-10>] [options]
+Hermit web fetch --backend ollama --ollama-web-url <url> [options]
 Hermit models <create|copy|delete|pull|push> --backend ollama --llm-model-action-options <json> [options]
 Hermit models <load|unload|download|download-status> --backend lmstudio --llm-model-action-options <json> [options]
-Hermit responses create --backend lmstudio --llm-api-options <json> [options]
+Hermit responses <create|compact|count-tokens> --backend <lmstudio|llama-cpp|ollama> --llm-api-options <json> [options]
 Hermit lmstudio-chat create --backend lmstudio --llm-api-options <json> [options]
-Hermit decisions create --backend lmstudio --llm-api-options <json> [options]
-Hermit messages create --backend <tg|lmstudio> --llm-api-options <json> [options]
-Hermit systemone create --backend lmstudio --llm-api-options <json> [options]
+Hermit ollama-chat create --backend ollama --llm-api-options <json> [options]
+Hermit ollama-generate create --backend ollama --llm-api-options <json> [options]
+Hermit decisions create --backend <lmstudio|vllm> --llm-api-options <json> [options]
+Hermit messages create --backend <tg|lmstudio|vllm|llama-cpp|ollama> --llm-api-options <json> [options]
+Hermit messages count-tokens --backend <vllm|llama-cpp> --llm-api-options <json> [options]
+Hermit vertex-ai predict --backend llama-cpp --llm-api-options <json> [--llm-api-path <path>] [options]
+Hermit systemone create --backend <lmstudio|ollama|vllm> --llm-api-options <json> [options]
 Hermit batch-chat create --backend vllm --llm-api-options <json> [options]
+Hermit rerank create --backend <vllm|llama-cpp> --llm-api-options <json>
+Hermit pooling|classify|score|generative-score create --backend vllm --llm-api-options <json> [options]
+Hermit render|derender create --backend vllm --llm-api-path <path> --llm-api-options <json> [options]
+Hermit cohere-embed create --backend vllm --llm-api-options <json> [options]
 Hermit moderations create --backend tg --llm-api-options <json> [options]
-Hermit images generate --backend tg --llm-api-options <json> [options]
+Hermit images generate --backend <tg|kc> --llm-api-options <json> [--llm-output-file <file>] [options]
 Hermit health check --backend tg [options]
+Hermit health check --backend llama-cpp [options]
+Hermit health check --backend ollama [options]
+Hermit completion create --backend llama-cpp --llm-api-options <json> [options]
+Hermit health <check|ready> --backend vllm [options]
 Hermit generation stop --backend tg [options]
 Hermit logits get --backend tg --llm-api-options <json> [options]
 Hermit chat-prompt create --backend tg --llm-api-options <json> [options]
 Hermit loras list --backend tg [options]
 Hermit loras <load|unload> --backend tg [--llm-model-action-options <json>] [options]
+Hermit loras <list|load|unload|sagemaker-load|sagemaker-unload> --backend vllm [--llm-model-action-options <json>] [options]
+Hermit loras list --backend llama-cpp [options]
+Hermit loras set --backend llama-cpp --llm-api-options <json-array> [options]
 Hermit models info --backend tg [options]
 Hermit models <info|model|max-length|max-context-length|soft-prompt|soft-prompts-list|version|true-max-context-length|performance|preloadstory> --backend kc [options]
 Hermit models <load|unload> --backend tg [--llm-model-action-options <json>] [options]
-Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|view|view-metadata|system-stats|default-workflow|prompt-status|workflow-templates|template-file|i18n|web-ui|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]
-Hermit sd-api <progress|interrogate|interrupt|skip|extra-single-image|extra-batch-images|png-info|options|options-set|create-embedding|create-hypernetwork|train-embedding|train-hypernetwork|cmd-flags|samplers|schedulers|upscalers|latent-upscale-modes|sd-models|sd-vae|hypernetworks|face-restorers|realesrgan-models|prompt-styles|embeddings|refresh-embeddings|refresh-checkpoints|refresh-vae|memory|scripts|script-info|extensions|unload-checkpoint|reload-checkpoint|server-kill|server-restart|server-stop> [options]
-Hermit embeddings create --backend <lmstudio|llama-cpp|vllm|ollama> --llm-model <model> [options]
-Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
+Hermit comfy <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|asset-upload|view|view-metadata|system-stats|default-workflow|prompt-status|workflow-templates|template-file|i18n|web-ui|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]
+Hermit sd-api <request|stream|websocket|gradio|routes|pending-tasks|internal-progress|quicksettings-hint|ping|profile-startup|sysinfo|sysinfo-download|progress|interrogate|interrupt|skip|extra-single-image|extra-batch-images|png-info|options|options-set|create-embedding|create-hypernetwork|train-embedding|train-hypernetwork|cmd-flags|samplers|schedulers|upscalers|latent-upscale-modes|sd-models|sd-vae|hypernetworks|face-restorers|realesrgan-models|prompt-styles|embeddings|refresh-embeddings|refresh-checkpoints|refresh-vae|memory|scripts|script-info|extensions|unload-checkpoint|reload-checkpoint|server-kill|server-restart|server-stop> [options]
+Hermit embeddings create --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama> --llm-model <model> [options]
+Hermit Tokenize <encode|decode> --backend <llama-cpp|tg|kc|vllm> [options]
 ```
 
 `--mode` とドット区切りの旧オプション名は廃止しました。設定オプションは `--llm-api-options value` のように小文字 kebab-case、INI キーは `llm-api-options = value` とし、両方で同じ名前を使います。短縮形は `-h`（`--help`）のみです。CLI 値は設定ファイルより優先されます。
@@ -330,13 +441,20 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `generate --backend lmstudio` | LM Studio の OpenAI 互換 Completions / Chat Completions。Completions / Chat Completions target を `/api/v0/completions` / `/api/v0/chat/completions` に上書きすると REST v0 を使用 |
 | `models load|unload|download|download-status --backend lmstudio` | LM Studio native REST のモデル管理・download status |
 | `generate --backend llama-cpp` | llama.cpp server の OpenAI 互換 Completions / Chat Completions |
+| `models load|unload --backend llama-cpp` | llama.cpp router mode のモデル instance をロードまたは unload |
 | `generate --backend vllm` | vLLM の OpenAI 互換 Completions / Chat Completions |
 | `generate --backend ollama` | Ollama native `/api/generate` / `/api/chat` |
 | `generate --backend sd` | AUTOMATIC1111 Stable Diffusion WebUI との画像生成 |
 | `sd-api progress` | A1111 の `GET /sdapi/v1/progress`。`--sd-api-options` で `skip_current_image` query を指定 |
 | `sd-api routes` | A1111 FastAPI の `GET /openapi.json` から実行中 API schema を取得 |
-| `sd-api request` | 任意 A1111 route に HTTP method/path/body/header を指定。JSON object/array body は `--sd-api-options`、raw/binary body は `--sd-api-body-file`、Content-Type は `--sd-api-content-type`、追加 headers は JSON map の `--sd-api-headers`。非 text/JSON/XML 応答は bytes を stdout へ出力 |
-| `sd-api stream` | 同じ任意 HTTP request 設定を使用し、応答 body chunk を解析せず stdout へ逐次出力。SSE 等に対応し WebSocket は対象外 |
+| `sd-api request` | 任意 A1111 route に HTTP method/path/body/header を指定。JSON object/array body は `--sd-api-options`、raw/binary body は `--sd-api-body-file`、Content-Type は `--sd-api-content-type`、追加 headers は JSON map の `--sd-api-headers`。非 text/JSON/XML 応答は bytes を stdout へ出力し、`--sd-api-show-response-headers` 指定時は response headers を stderr に出力 |
+| `sd-api stream` | 同じ任意 HTTP request 設定を使用し、応答 body chunk を解析せず stdout へ逐次出力。SSE 等に対応 |
+| `sd-api websocket` | 任意 path に WebSocket 接続し、`--sd-api-ws-send` の JSON object text frame を順次送信、`--sd-api-ws-receive-count` 件の text/binary frame を stdout へ出力 |
+| `sd-api gradio-info` | Gradio `/info` の named/unnamed endpoint schema を取得し、`serialize` boolean を query option として指定できる。reverse proxy path prefix に対応 |
+| `sd-api gradio-queue-status` | GET `/queue/status` の queue size、推定 wait time、任意 metrics を取得し schema を検証する。reverse proxy path prefix に対応 |
+| `sd-api gradio-startup-events` | GET `/startup-events` を呼び、startup callback を今回実行したかを boolean で返す。未実行の場合は callback を起動する。reverse proxy path prefix に対応 |
+| `sd-api gradio-reset` | POST `/reset` に指定 session hash と function index を送り iterator をリセットし、boolean success を検証する。reverse proxy path prefix に対応 |
+| `sd-api gradio` | `/config` dependency index または `api_name` を指定して Gradio function を呼ぶ。file/uploadbutton multipart upload と標準 image/file/video/JSON component serializer に対応。Gradio 3.2+ の queue 有効時は WebSocket、その他は `/api/predict/` HTTP を使用 |
 | `sd-api pending-tasks`, `internal-progress` | A1111 `GET /internal/pending-tasks` と `POST /internal/progress`。後者の request は `--sd-api-options` |
 | `sd-api quicksettings-hint`, `ping`, `profile-startup`, `sysinfo`, `sysinfo-download` | A1111 の UI 内部 API。download は応答 bytes を stdout に出力 |
 | `sd-api interrogate` | A1111 の `POST /sdapi/v1/interrogate`。`--sd-api-options` に Base64 `image` と `clip` / `deepdanbooru` の `model` を指定 |
@@ -365,6 +483,7 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `comfy interrupt` | ComfyUI の `POST /interrupt` で実行中処理を停止 |
 | `comfy free` | ComfyUI の `POST /free` で指定モデルを unload、memory を解放 |
 | `comfy events` | ComfyUI の WebSocket `/ws` からイベントを受信。text frame は JSON のまま、binary frame は Base64 JSON envelope で出力 |
+| `comfy websocket` | `--cu-api-path` の WebSocket route へ JSON object の text frame を送り、指定数を受信。handshake header と binary frame envelope に対応 |
 | `comfy object-info` | ComfyUI の `GET /object_info` または `GET /object_info/{node_class}` で node schema を取得 |
 | `comfy models` | ComfyUI の `GET /models` で model folder type を取得 |
 | `comfy models-folder` | ComfyUI の `GET /models/{folder}` で指定 folder の model list を取得 |
@@ -373,6 +492,7 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `comfy features` | ComfyUI の `GET /features` で server capability を取得 |
 | `comfy upload-image` | ComfyUI の `POST /upload/image` へ multipart で画像をアップロード |
 | `comfy upload-mask` | ComfyUI の `POST /upload/mask` へ元画像参照付き multipart mask をアップロード |
+| `comfy asset-upload` | Optional Asset API の `POST /api/assets` へ file または既存 content hash、repeated tags、任意 metadata を multipart 送信し、AssetCreated response を検証 |
 | `comfy view` | ComfyUI の `GET /view` から画像 bytes を取得して標準出力へ出力 |
 | `comfy view-metadata` | ComfyUI の `GET /view_metadata/{folder_name}` から safetensors metadata を取得 |
 | `comfy system-stats` | ComfyUI の `GET /system_stats` から system/device 状態を取得 |
@@ -394,41 +514,148 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `comfy job` | ComfyUI の `GET /api/jobs/{job_id}` で `--cu-prompt-id` の job を取得 |
 | `comfy job-cancel` | ComfyUI の `POST /api/jobs/{job_id}/cancel` で `--cu-prompt-id` の job を取消 |
 | `comfy jobs-cancel` | ComfyUI の `POST /api/jobs/cancel` で `--cu-api-options` の `job_ids` 配列にある job を取消 |
-| `models list --backend lmstudio|llama-cpp|vllm|ollama|tg` | 指定した LLM server のモデル一覧 API を呼び出し、JSON を標準出力へ出力。TG は admin key を使う |
-| `models openai-list --backend tg|lmstudio` | Text Generation Web UI または LM Studio の OpenAI 互換 `/v1/models` を取得する。list envelope と model ID を検証し、TG は `created`/`owned_by` も検証して JSON を出力 |
+| `models list --backend lmstudio|llama-cpp|vllm|ollama|tg|kc` | 指定した LLM server のモデル一覧 API を呼び出し、JSON を標準出力へ出力。llama.cpp は既定 `/v1/models` の list envelope/model ID と router `/models` の `data`/model ID を検証し、TG は admin key を使う |
+| `models download --backend llama-cpp` | Router mode の `POST /models` で model と任意 sidecar の非同期取得を開始し、`success: true` を検証 |
+| `models delete --backend llama-cpp` | Router mode の `DELETE /models` で指定 model または停止中 cache の sidecar を削除し、`success: true` を検証 |
+| `models openai-list --backend tg|kc|lmstudio|ollama` | OpenAI 互換 `/v1/models` を取得する。list envelope と model ID を検証し、TG/Ollama は `object`/`created`/`owned_by` も検証して JSON を出力。KoboldCpp の既定 port は `5001`、model discovery は password 不要 |
+| `models admin-list --backend kc` | KoboldCpp Admin `/api/admin/list_options` から切替可能な config/model filename 配列を取得する。非 router Admin mode を含み、既定 port は 5001、`--llm-api-key` の Admin password が必須 |
+| `models reload-config --backend kc` | KoboldCpp Admin `/api/admin/reload_config` へ `--llm-model` の filename を送り、任意の `baseconfig` を加えたうえで `success: true` を検証する。既定 port は 5001、Bearer admin password は `--llm-api-key` で渡す |
+| `admin-state check|save|load|clear --backend kc` | KoboldCpp Admin `/api/admin/{check_state,save_state,load_state,clear_state}` を Bearer 認証付きで呼び出す。save/load は `--llm-api-options` の非負整数 `slot`、check/clear は body なし。成功フラグと既知の数値 response fields を検証し JSON を出力。save は既存 slot を上書きし、clear は全保存 state を解放する |
+| `models openai-show --backend tg|ollama` | OpenAI 互換 `/v1/models/{model}` から詳細を取得する。model ID を path segment として encode し、`id`/`object`/`created`/`owned_by` を検証して JSON を出力 |
 | `models show --backend lmstudio` | LM Studio REST v0 `GET /api/v0/models/{model}` で指定モデルの詳細を取得し、モデル schema を検証して JSON を出力 |
-| `models show --backend ollama` | Ollama の `/api/show` で指定モデルの詳細を取得して JSON を出力 |
-| `models running --backend ollama` | Ollama の `/api/ps` で稼働中モデル一覧を取得して JSON を出力 |
-| `models version --backend ollama` | Ollama の `/api/version` でサーバーバージョンを取得して JSON を出力 |
+| `models show --backend ollama|kc` | Ollama の `/api/show` で指定モデルの詳細を取得し、Ollama は既知 metadata field 型、KoboldCpp は固定 placeholder object を検証して JSON を出力 |
+| `models running --backend ollama|kc` | Ollama/KoboldCpp の `/api/ps` で稼働中モデル一覧を取得。Ollama の model record schema、KoboldCpp の `models` object array を検証して JSON を出力 |
+| `models version --backend ollama` / `models ollama-version --backend kc` | Ollama/KoboldCpp の `/api/version` で非空の version string を取得して JSON を出力。KoboldCpp の native `/api/v1/info/version` は `models version --backend kc` を維持 |
 | `models info --backend tg` | Text Generation Web UI `/v1/internal/model/info` から現在のモデル名と LoRA 名を取得し、JSON を出力 |
+| `models editor-list --backend sb` | Style-Bert-VITS2 Editor `/api/models_info` から TTS model metadata を取得する。既定 port は 8000、既知の response schema を検証する |
+| `editor version --backend sb` | Style-Bert-VITS2 Editor `/api/version` から version string を取得し、JSON string response を検証する。method/path/body は固定し、既定 port は 8000 |
+| `editor g2p|normalize --backend sb` | `--llm-prompt` または `--llm-prompt-file` のテキストを JSON request として Editor `/api/g2p` または `/api/normalize` へ送り、既知の response schema を検証する |
+| `editor synthesis|multi-synthesis --backend sb` | `--llm-api-options` の `SynthesisRequest` または `lines` request を Editor へ POST し、WAV response を検証して `--sb-output-file` へ保存する |
+| `editor dictionary-list|dictionary-add|dictionary-update|dictionary-delete --backend sb` | `/api/user_dict` の取得と `/api/user_dict_word` の CRUD を行う。update/delete は `--sb-editor-word-id` の canonical UUID を使用し、既存 request/response schema を検証する |
 | `models info|model|max-length|max-context-length|soft-prompt|soft-prompts-list|version|true-max-context-length|performance|preloadstory --backend kc` | KoboldCpp のモデル・設定・バージョン・性能情報・preloaded story を取得して出力 |
 | `models load --backend tg` | Text Generation Web UI `/v1/internal/model/load` へ `model_name` と任意の loader/template field を送り、`"OK"` を受け取る |
 | `models unload --backend tg` | Text Generation Web UI `/v1/internal/model/unload` を呼び、`"OK"` を受け取る |
 | `models create|copy|delete|pull|push --backend ollama` | Ollama の model lifecycle API を呼び、JSON/NDJSON 応答を標準出力へ出力 |
 | `models load|unload|download|download-status --backend lmstudio` | LM Studio native REST のモデル管理・download status API を呼び、JSON 応答を標準出力へ出力 |
-| `responses create --backend lmstudio` | LM Studio `POST /v1/responses` へ model/input を含む JSON を送り、通常は response object、`stream:true` では受信 SSE bytes を逐次標準出力へ出力 |
-| `lmstudio-chat create --backend lmstudio` | LM Studio native `POST /api/v1/chat` へ model/input を含む JSON を送り、通常は chat response object、`stream:true` では named SSE events を逐次標準出力へ出力 |
+| `models load|unload --backend llama-cpp` | llama.cpp router mode の `/models/load`・`/models/unload` に `--llm-model` を送り、`success=true` を検証 |
+| `server slots --backend llama-cpp` | llama.cpp `GET /slots` から slot state array を取得し、各 record の `id` と `is_processing` を検証して JSON を出力 |
+| `slot-cache <save|restore|erase> --backend llama-cpp` | llama.cpp `POST /slots/{id_slot}?action=...` で prompt cache を保存・復元・消去する。router mode は body の `model` で選択し、成功応答の slot ID、cache filename、件数を検証 |
+| `server metrics --backend llama-cpp` | llama.cpp `GET /metrics` の Prometheus text を標準出力へ出力し、`llamacpp:` metric records を検証。`--llm-model` があれば `model` query として URL encode する。server 起動時に `--metrics` が必要で、router mode では model が必須 |
+| `server properties --backend llama-cpp` | llama.cpp `GET /props` から既定 generation settings、slot 数、modalities、sleep 状態などの JSON を取得・検証。runtime metadata を保持し、router mode では `--llm-model` を `model` query に encode する |
+| `apply-template create --backend llama-cpp` | llama.cpp `POST /apply-template` に chat `messages` を送り、推論せず model chat template 適用後の `prompt` を取得・検証する |
+| `speech transcribe --backend llama-cpp` | llama.cpp `POST /v1/audio/transcriptions` または `--llm-api-path /audio/transcriptions` で選ぶ alias へ multipart body file と Content-Type boundary を送り、JSON 応答の `text` field を検証する。他応答形式は body をそのまま出力する |
+| `speech transcribe --backend tg` | TG `POST /v1/audio/transcriptions` へ `--llm-audio-file` から multipart `file` と optional `language` / Whisper `model` を送り、JSON response の string `text` を検証して出力する。model 省略時は `tiny` |
+| `speech transcribe --backend kc` | KoboldCpp native `POST /api/extra/transcribe` へ `--llm-audio-file` から multipart `file` を送り、optional `language` / `prompt` を form fields として渡す。WAV/MP3/FLAC を受け付け、JSON response の string `text` を検証する。model field は送らない。既定 port は 5001 |
+| `speech transcribe --backend vllm` | vLLM `POST /v1/audio/transcriptions` へ `--llm-audio-file` と `--llm-model` から multipart `file` / `model` を作り、`--llm-api-options` の追加 form fields を送る。JSON 応答の `text` と optional transcription metadata を検証する。`stream:true` は既定の `json` response format で `transcription.chunk` choice/delta/usage と `[DONE]` を検証する。`response_format:diarized_json` は SSE event と `transcript.text.done` / `[DONE]` 終端を検証する。どちらも受信 chunk を逐次出力する |
+| `speech translate --backend vllm` | vLLM `POST /v1/audio/translations` へ `--llm-audio-file` と `--llm-model` から multipart `file` / `model` を作り、`--llm-api-options` の追加 form fields を送る。JSON 応答の `text` と optional translation metadata を検証する。`stream:true` は Chat Completions 形式の SSE choice/delta/usage と `[DONE]` を検証し、受信 chunk を逐次出力する |
+| `speech transcribe|translate --backend ollama` | Ollama OpenAI-compatible transcription / translation routes へ multipart `file` / `model` と追加 form fields を送り、JSON `text` / segment / word metadata を検証する。両 operation の `stream:true` は SSE transcript delta/final event を検証しながら逐次出力。text / subtitle 応答は内容をそのまま出力する |
+| `speech translate --backend ollama` | Ollama v0.40.12+ `POST /v1/audio/translations` へ multipart `file` / `model` と `to_language` などの追加 form fields を送り、JSON `text` / metadata を検証する。text / subtitle 応答は内容をそのまま出力する |
+| `speech realtime-transcribe --backend llama-cpp` | llama.cpp WebSocket `/v1/realtime?intent=transcription` へ PCM16 mono 音声ファイルを約100 ms単位で送る。`session.created` 後に sample rate を設定し、`session.updated` の確認後に音声を開始する。transcript delta を標準出力へ逐次出力し completion event まで受信する |
+| `speech realtime-transcribe --backend vllm` | vLLM WebSocket `/v1/realtime` へ Realtime 対応 model を設定し、PCM16 mono 16 kHz 音声 file を送る。`session.created` 後に session.update と初期 commit を送り、最後の commit の後に `transcription.done` を受信するまで transcript delta を標準出力へ逐次出力する |
+| `chat-control reasoning-end --backend llama-cpp` | llama.cpp `POST /v1/chat/completions/control` に in-flight chat `id` と `reasoning_end` action、任意 router model を送り、`success` と optional `message` を検証する。対象 completion は開始時に `reasoning_control:true` を指定している必要がある |
+| `stream-session resume|lookup|cancel --backend llama-cpp` | native streaming completion に `--llm-conversation-id` を付けて開始し、`X-Conversation-Id` で同じ ID を登録する。resume は `GET /v1/stream` へ `conv_id` と byte `from` offset を送り SSE を逐次出力。lookup は `POST /v1/streams/lookup`、cancel は `DELETE /v1/stream` を使う |
+| `loras list|set --backend llama-cpp` | `GET /lora-adapters` から loaded adapter と global scale を取得し、`POST /lora-adapters` で adapter ID ごとの global scale を更新。POST 応答の `success:true` を検証する。router mode の list は `--llm-model` で対象を選択できる。set は router の POST body routing と endpoint の array body が両立しないため single-model server のみ対応 |
+| `completion create --backend llama-cpp` | llama.cpp native `POST /completion` に prompt/options JSON を送り、completion object または複数 prompt の array を検証。`--llm-api-path /completions` で同一 handler alias を選択できる。`stream:true` は SSE を逐次出力 |
+| `infill complete --backend llama-cpp` | llama.cpp native `POST /infill` に prefix/suffix、optional extra code context、generation options を送り、completion response または `stream:true` の SSE を出力。FIM token のある model が必要 |
+| `speech create --backend llama-cpp|ollama` | OpenAI-compatible `POST /v1/audio/speech` の WAV/PCM binary response を `--llm-output-file` へ保存。llama.cpp は `--llm-api-path /audio/speech` で unversioned alias も選択可能。Ollama は v0.40.8+、model、voice string、speed 1 に対応し、既定 port は 11434。llama.cpp は任意で native `POST /tts` を選択でき、JSON/multipart speaker reference、WAV/PCM/PCM16、音声生成 response streaming に対応 |
+| `speech create --backend kc` | 既定では KoboldCpp native `POST /api/extra/tts` へ JSON `input` と voice/language/seed options を送信する。`--llm-api-path /tts_to_audio` では XTTS `POST /tts_to_audio` へ JSON `text`、optional `speaker_wav`/`language` を送信する。両経路で WAV/MP3 content type の非空 binary response を検証し `--llm-output-file` へ保存。native 経路のみ `use_mp3` alias を受け付ける。既定 port は 5001 |
+| `speech speakers --backend kc` | KoboldCpp `GET /api/extra/speakers_list` を既定で呼び出し、または `--llm-api-path /v1/audio/voices|/audio/voices|/speakers_list|/speakers` で OpenAI/XTTS 互換 route を選択する。ネイティブ/XTTS speaker-list JSON string array、OpenAI 互換 `{status:"ok",voices:string[]}`、XTTS `/speakers` JSON object array を検証し、応答 JSON を標準出力へ返す。endpoint は API password 不要。既定 port は 5001 |
+| `music prepare|generate|transcribe --backend kc` | KoboldCpp native `/api/extra/music/prepare` は JSON options を送り plan object を出力。`/api/extra/music/generate` は `--llm-api-options` または JSON `--llm-api-body-file` から plan を読み、requested WAV/MP3 binary response を `--llm-output-file` に保存。`/api/extra/music/transcribe` は `--llm-audio-file` を multipart upload し、`text` と `abc` を含む JSON を出力する。JSON の generation options で MP3 を選べる。既定 port は 5001 |
+| `--llm-realtime-sample-rate` | llama.cpp Realtime transcription の PCM16 mono sample rate。`speech realtime-transcribe --backend llama-cpp` では 8000〜192000 Hz を必須とする。vLLM は 16000 Hz 固定のため省略でき、指定する場合は 16000 のみ受け付ける。入力 file に WAV header は含めない |
+| `responses create --backend kc|lmstudio|llama-cpp|ollama` | OpenAI Responses `POST /v1/responses` へ model/input を含む JSON を送り、通常は response object、`stream:true` では受信 SSE bytes を逐次標準出力へ出力。KoboldCpp は既定 port 5001 で `--llm-api-path /responses` により documented alias を選択可能。llama.cpp は既定 port 9931 で同 alias を選択可能、Responses input を Chat Completions request に変換する。Ollama は v0.13.3+ の stateless API のみ対応し、`previous_response_id` と `conversation` を拒否 |
+| `responses compact --backend ollama` | Ollama `POST /v1/responses/compact` へ stateless `model`/`input` を送り、response envelope と compaction item / usage を検証して `encrypted_content` を保持した JSON を出力 |
+| `responses count-tokens --backend llama-cpp` | `POST /v1/responses/input_tokens` へ Responses input を送り、`response.input_tokens` object と非負の `input_tokens` を検証して出力。`--llm-api-path /responses/input_tokens` で route alias を選択可能 |
+| `chat-completions count-tokens --backend llama-cpp` | `POST /v1/chat/completions/input_tokens` へ model/messages を送り、`response.input_tokens` object と非負の `input_tokens` を検証して出力。`--llm-api-path /chat/completions/input_tokens` で unversioned alias を選択可能 |
+| `lmstudio-chat create --backend lmstudio` | LM Studio native `POST /api/v1/chat` へ model/input を含む JSON を送り、通常は chat response object、`stream:true` では named SSE events を byte 単位で逐次標準出力へ出力。event 名と JSON type、`chat.start` / `chat.end` の完了、終端 result を検証し、`error` event は出力後に command failure とする |
+| `ollama-chat create --backend ollama` | Ollama native `POST /api/chat` へ model/messages/tools を含む JSON を送り、非 streaming response JSON または `stream:true` の NDJSON records を出力。streaming records は assistant message、metrics、終端 chunk を検証し、原文を保持する。API key は Bearer authorization で送る。 |
+| `ollama-generate create --backend ollama` | Ollama native `POST /api/generate` へ model/prompt と API 固有 JSON fields を送り、`stream:false` の JSON response または既定/`stream:true` の NDJSON records を出力。response field、metrics、終端 record、NDJSON media type を検証し、record bytes を保持する。 |
+| `usage show --backend ollama` | `GET https://ollama.com/api/usage` に Bearer API key と `range`/`scope`/optional `group_by=model` を送り、totals、buckets、model groups の response contract を検証して JSON を出力。既定 range は7日。 |
+| `balance show --backend ollama` | `GET https://ollama.com/api/balance` に Bearer API key を送り、current credits または legacy session/weekly limits を検証して JSON を出力。 |
+| `cloud status --backend ollama` | Local Ollama の experimental `GET /api/status` を呼び出し、`cloud.disabled` と `cloud.source` (`none`/`env`/`config`/`both`) を検証して JSON を出力。v0.16.2 以降。 |
+| `account show --backend ollama` | Local Ollama `POST /api/me` を呼び出す。signed-in 時は UUID/email/name と optional profile fields の JSON を検証し、signed-out の HTTP 401 は `error: unauthorized` と HTTPS `signin_url` を検証して JSON を出力。 |
+| `account signout --backend ollama` | Local Ollama `POST /api/signout` を呼び出し、HTTP success と JSON `null` または空 body を検証。サーバーに保持された account を Ollama Cloud から切断する。 |
+| `blobs exists --backend ollama --ollama-blob-digest sha256:<64-lowercase-hex>` | `HEAD /api/blobs/{digest}` を呼び出し、200/404 を `exists` JSON に変換。 |
+| `blobs create --backend ollama --ollama-blob-digest sha256:<64-lowercase-hex> --llm-api-body-file <file>` | file reader 注入で raw bytes を読み、`application/octet-stream` の `POST /api/blobs/{digest}` を行い、新規作成の201または既存 blob の200を検証。 |
+| `models recommendations --backend ollama` | Ollama の experimental `GET /api/experimental/model-recommendations` を呼び出し、model recommendation fields、thinking controls、app mapping の schema を検証して JSON を出力。v0.22.1 以降。 |
+| `web search --backend ollama` | `POST https://ollama.com/api/web_search` に query と 1～10 の max_results を送信し、各 result の title/url/content 文字列を検証して JSON を出力。 |
+| `web fetch --backend ollama` | `POST https://ollama.com/api/web_fetch` に URL を送り、title/content 文字列と links[] の string 要素を検証して JSON を出力。 |
+| `embeddings create --backend ollama|kc` | Native `/api/embed` を既定で使い、入力数と一致する同一次元ベクトルを検証。KC は既定 port 5001、Ollama は 11434。KC は `--llm-embedding-target /v1/embeddings` で OpenAI-compatible route、`/api/extra/embeddings` で native route を選択できる。後者は単一の非空 `input` 文字列と任意の boolean `truncate` を送り、OpenAI-style records/model/usage response を検証する。`--llm-embedding-target /api/embeddings` では `--llm-prompt` に単一の非空入力を要求し、deprecated な旧形式の `embedding` vector を扱う。`/v1/embeddings` では OpenAI-compatible の data record/vector/index/model/usage schema を検証する。 |
+| `generate --backend ollama` with OpenAI completion target override | `/v1/completions` または `/v1/chat/completions` を選択すると OpenAI-compatible request/response path を使う。片方だけを指定したときはもう片方も compatibility endpoint を既定にする。`--llm-api-options` で completion の suffix/best_of/echo/logit_bias/user/n:1 と chat の response_format/reasoning_effort/reasoning を追加できる。generated fields は override 不可。native `/api/generate` / `/api/chat` は default routes。 |
 | `decisions create --backend lmstudio` | LM Studio `POST /v1/decisions` へ model/input/questions JSON を送り、answers を含む response JSON を標準出力へ出力 |
-| `messages create --backend tg|lmstudio` | Anthropic `POST /v1/messages` へ Messages JSON を送り、message JSON または `stream:true` の SSE events を標準出力へ出力。既定 port は TG 5000、LM Studio 1234。TG は model 省略時にロード中の model を使い、LM Studio では model が必須。API key は `x-api-key` header で送信 |
+| `decisions create --backend vllm` | vLLM `POST /v1/decisions` へ text input と predicate/choice/score questions を送り、1質問ごとの answers と optional usage を検証して response JSON を出力 |
+| `messages create --backend tg|lmstudio|vllm|llama-cpp|ollama` | Anthropic `POST /v1/messages` へ Messages JSON を送り、message JSON または `stream:true` の SSE events を標準出力へ出力。既定 port は TG 5000、LM Studio 1234、vLLM 8000、llama.cpp 9931、Ollama 11434。TG は model 省略時にロード中の model を使い、LM Studio/vLLM/llama.cpp/Ollama では model が必須。TG/LM Studio は `x-api-key`、vLLM/llama.cpp/Ollama は Bearer API key を使う。Ollama には既定 `anthropic-version: 2023-06-01` を付け、未対応の `tool_choice`、`metadata`、prompt cache fields を拒否する。Ollama の count-tokens は非対応で、count-tokens は vLLM/llama.cpp のみ |
+| `messages count-tokens --backend vllm|llama-cpp` | Anthropic `POST /v1/messages/count_tokens` へ model/messages と optional token-count settings を送り、非負整数 `input_tokens` と任意の context-management summary を検証して出力。既定 port は vLLM 8000、llama.cpp 9931。 |
+| `vertex-ai predict --backend llama-cpp` | llama.cpp `AIP_MODE=PREDICTION` の `POST /predict`（`AIP_PREDICT_ROUTE` により変更可能）へ Vertex AI JSON を送り、direct chat response、`instances` / `predictions` envelope、単一 instance の SSE を処理。`@requestFormat` で内部 route の alias/path を選択。既定 port は 9931。 |
 | `systemone create --backend lmstudio` | LM Studio Jev-compatible `POST /v1/systemone` へ model/state/questions JSON を送り、question ID 対応の answers JSON を標準出力へ出力 |
+| `systemone create --backend vllm` | vLLM `POST /v1/systemone` へ model/state/questions JSON を送り、各 question ID に対応する answers を検証して JSON を標準出力へ出力 |
+| `systemone create --backend ollama` | Ollama `POST /v1/systemone` へ model/state/questions と任意 images/keep_alive を送り、各 question ID の answer と input/output token usage を検証して JSON を標準出力へ出力。Ollama v0.35.0+。クラウド model はサインイン済み local server 経由で v0.40.5+。 |
 | `batch-chat create --backend vllm` | vLLM `POST /v1/chat/completions/batch` へ複数 conversation を送り、conversation ごとの choices JSON を標準出力へ出力 |
+| `rerank create --backend vllm|llama-cpp` | vLLM の `/v1/rerank` または llama.cpp の `/reranking` へ request JSON を送り、結果形式別に index と score を検証して標準出力へ出力。llama.cpp は Jina `documents` / object response と TEI `texts` / array response に対応 |
+| `pooling create --backend vllm` | vLLM `POST /pooling` へ model/input と任意 task を送り、任意の入れ子構造を保った pooling JSON を検証して標準出力へ出力 |
+| `classify create --backend vllm` | vLLM `POST /classify` へ input を送り、各入力の label・probability vector・class 数を検証して標準出力へ出力 |
+| `score create --backend vllm` | vLLM `POST /score` または `/v1/score` へ queries/documents を送り、各 score と input index を検証して出力。route は `--llm-api-path` で選択 |
+| `cohere-embed create --backend vllm` | vLLM `POST /v2/embed` へ Cohere Embed v2 の texts/images/inputs と embedding options を送り、各 requested type の vector 数・値型を検証して出力 |
 | `moderations create --backend tg` | Text Generation Web UI `POST /v1/moderations` へ input を送り、moderation results JSON を標準出力へ出力 |
 | `images generate --backend tg` | Text Generation Web UI `POST /v1/images/generations` へ prompt と任意の画像生成 JSON fields を送り、`created` と `data[]` の画像 JSON 応答を検証して出力 |
+| `images generate --backend kc` | KoboldCpp `POST /v1/images/generations` または `/images/generations` へ JSON body を送り、base64 PNG を検証・復号して `--llm-output-file` へ保存 |
 | `health check --backend tg` | Text Generation Web UI `GET /v1/internal/health` を呼び、health JSON を標準出力へ出力 |
+| `health check --backend llama-cpp` | llama.cpp public `GET /health` を呼び、`status=ok` を含む JSON を検証して出力。`--llm-api-path /v1/health` で versioned alias を選択可能。モデル準備中の HTTP 503 は失敗、API key は送信しない |
+| `health check --backend ollama` | Ollama の `GET /` を呼び、HTTP 成功と本文 `Ollama is running` を検証して出力。既定 port は `11434` |
+| `health check --backend vllm` | vLLM `GET /health` liveness probe を呼び、2xx 応答を成功として body を標準出力へ出力 |
+| `health ready --backend vllm` | vLLM `GET /health_generate` readiness probe を呼び、2xx 応答を成功、HTTP 503 等を失敗として扱う |
+| `server version --backend vllm` | vLLM `GET /version` を呼び、`version` が空でない文字列の JSON object を検証 |
+| `server load --backend vllm` | vLLM `GET /load` を呼び、非負整数 `server_load` を含む JSON object を検証 |
+| `server metrics --backend vllm` | vLLM `GET /metrics` を呼び、Prometheus HELP/TYPE records を含む body を標準出力へ出力 |
+| `server tokenizer-info --backend vllm` | vLLM `GET /tokenizer_info` を呼び、tokenizer configuration JSON object を標準出力へ出力。endpoint は server 起動時の `--enable-tokenizer-info-endpoint` が必要 |
+| `server info --backend vllm` | vLLM `GET /server_info?config_format=json` を呼び、設定・環境情報を含む JSON object を検証して出力。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server pause --backend vllm` | vLLM `POST /pause?mode=<abort|wait|keep>` で generation を pause。`--llm-server-pause-mode` の既定 `abort` は実行中 request を中断する。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server checkpoint-prepare|checkpoint-status|checkpoint-restore --backend vllm` | vLLM process checkpoint lifecycle を実行・照会する。prepare は POST で `--llm-server-checkpoint-mode` (`abort`/`wait`/`keep`、既定 `wait`) を渡し、status は GET で200/503/500の state response を返し、restore は POST で復帰する。server 起動時に `--enable-sleep-mode` が必要 |
+| `server ping --backend vllm` / `server invocations --backend vllm` | SageMaker health check は GET (任意 `--llm-api-method POST`) で空応答、invocations は JSON `--llm-api-options` を POST し model task に応じた inference response をそのまま返す。どちらも `--api-key` で保護されない |
+| `server scale-elastic-ep --backend vllm` / `is-scaling-elastic-ep` | POST `/scale_elastic_ep` に `--llm-server-elastic-ep-options` (`new_data_parallel_size` 必須正整数、`drain_timeout` 任意正整数) を送り、POST `/is_scaling_elastic_ep` で status metadata を取得する。API key 保護外。Elastic EP/EPLB runtime configuration が必要 |
+| `server resume --backend vllm` | vLLM `POST /resume` で generation を再開。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server is-paused --backend vllm` | vLLM `GET /is_paused` から pause 状態の boolean を取得。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server weight-info --backend vllm` | vLLM `GET /weight_info` から最新の確定済み weight version JSON object を取得。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server world-size --backend vllm` | vLLM `GET /get_world_size?include_dp=true` から data parallelism を含む positive integer `world_size` を取得。`--llm-server-world-size-include-dp false` で data parallelism を除外。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server is-sleeping --backend vllm` | vLLM `GET /is_sleeping` から boolean `is_sleeping` を取得。server 起動時の `VLLM_SERVER_DEV_MODE=1` と `--enable-sleep-mode` が必要 |
+| `server sleep --backend vllm` | vLLM `POST /sleep` で level 0〜2 の sleep と既存 request の処理 mode を指定 |
+| `server wake-up --backend vllm` | vLLM `POST /wake_up` で engine を復帰。`--llm-server-wake-up-tags` により weights、KV cache、scheduling を選択可能 |
+| `server release-kv-cache --backend vllm` | level 0 pause 完了後に vLLM `POST /release_kv_cache_memory` で KV cache の物理 GPU memory を解放 |
+| `server reset-prefix-cache --backend vllm` | vLLM `POST /reset_prefix_cache` で prefix cache を reset。`--llm-server-reset-running-requests` と `--llm-server-reset-external-cache` で実行中 request と external connector cache の扱いを指定 |
+| `server reset-mm-cache --backend vllm` | vLLM `POST /reset_mm_cache` で multimodal processor cache を reset。`VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server reset-encoder-cache --backend vllm` | vLLM `POST /reset_encoder_cache` で encoder output cache を reset。weight update 後の stale encoder output invalidation に使う。`VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server kv-event-sources --backend vllm` | vLLM `GET /kv_event_sources` から DP rank ごとの KV event publisher 設定 object を取得する。engine core のない render-only server では空 object を返す。internal endpoint の情報を含む場合があり、API key 保護対象外 |
+| `server fault-tolerance-apply --backend vllm` / `fault-tolerance-status` | vLLM `POST /v1/fault_tolerance/apply` で retry/scale_down を各 engine に指示し、`GET /v1/fault_tolerance/status` で `schema_version`、engine count、rank status を取得する。apply body は `--llm-api-options` で渡す。両 operation は `--enable-fault-tolerance`、`--enable-expert-parallel`、FT 対応 all2all backend が必要で、scale_down は EPLB/redundant experts と checkpoint へのアクセスも必要 |
+| `server start-profile --backend vllm` / `stop-profile` | vLLM `POST /start_profile` / `POST /stop_profile` で profiler を開始・停止。開始時は `--llm-server-profile-options` に任意の JSON object を指定可能 |
+| `server init-weight-transfer|start-weight-update|start-draft-weight-update|update-weights|finish-weight-update|set-weight-version|shutdown-weight-transfer --backend vllm` | vLLM `POST /init_weight_transfer_engine`、`/start_weight_update`、`/start_draft_weight_update`、`/update_weights`、`/finish_weight_update`、`/update_weight_version`、`/shutdown_weight_transfer_engine` の control plane lifecycle。init/update には `init_info` / `update_info`、set-version には `new_version` を `--llm-server-weight-transfer-options` で指定 |
+| `server abort-requests --backend vllm` | vLLM `POST /abort_requests` で request を中断。`--llm-server-abort-request-ids` を省略すると全 in-flight request を対象とする |
+| `server abort-token-requests --backend vllm` | vLLM `POST /inference/v1/abort_requests` で token-generation request ID を非同期中断。`--llm-server-abort-request-ids` は必須で、`/inference` の API-key 認証を適用する。`--tokens-only` server では `--llm-api-path /abort_requests` で非認証 alias を明示できる |
+| `server collective-rpc --backend vllm` | vLLM `POST /collective_rpc` を実行。`--llm-server-collective-rpc-options` に method、文字列 args/kwargs、任意 timeout を指定し、worker result array を受け取る。任意 worker method 実行のため開発環境に限定する |
+| `server weight-checker --backend vllm` | vLLM `POST /weight_checker` に `action=checksum|reset|compare` を送り、checksum map、reset status、または baseline 比較結果を検証する。`reset` は全 model weight をゼロにする |
+| `token-generation create --backend vllm` | token ID prompt と `sampling_params` を vLLM `POST /inference/v1/generate` へ渡す。`output_mode` に応じ token IDs、text、または `parse_context` を使った assistant message/delta を検証する。`stream:true` では SSE choices、usage chunk、`[DONE]` を検証し、raw bytes を逐次出力する。route は `--enable-scale-out` または `--tokens-only` で利用可能 |
 | `generation stop --backend tg` | Text Generation Web UI `POST /v1/internal/stop-generation` を呼び、JSON string `"OK"` を受け取る |
 | `logits get --backend tg` | Text Generation Web UI `POST /v1/internal/logits` へ prompt/options を送り、logits JSON を出力 |
 | `chat-prompt create --backend tg` | Text Generation Web UI `POST /v1/internal/chat-prompt` へ messages/options を送り、整形済み prompt JSON を出力 |
 | `loras list --backend tg` | Text Generation Web UI の admin API `GET /v1/internal/lora/list` から LoRA 名一覧を取得 |
 | `loras load --backend tg` | admin API `POST /v1/internal/lora/load` に `lora_names` 配列を送り、`"OK"` を受け取る |
 | `loras unload --backend tg` | admin API `POST /v1/internal/lora/unload` を呼び、`"OK"` を受け取る |
-| `backend-api request|stream --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama>` | 任意 backend HTTP route へ method/path と JSON または raw body、Content-Type、追加 header を送る。`request` は応答全体、`stream` は受信 chunk を標準出力へ逐次出力。KC は websearch、multiplayer、server-side data API もこの経路で利用できる |
-| `backend-api handshake --backend <tg|kc|lmstudio|llama-cpp|vllm|ollama>` | 指定 route へ WebSocket Upgrade handshake を送り、成功後に normal close する。request body と Content-Type は使わず、application frame の送受信はしない。 |
-| `embeddings create --backend tg|lmstudio|llama-cpp|vllm|ollama` | 指定した LLM server の embeddings API を呼び出し、応答 JSON を標準出力へ出力 |
-| `Tokenize encode --backend llama-cpp` | llama.cpp の `/Tokenize` へテキストと tokenizer option を送り、token JSON を標準出力へ出力 |
-| `Tokenize decode --backend llama-cpp` | llama.cpp の `/Detokenize` へ token ID を送り、テキスト JSON を標準出力へ出力 |
+| `loras list --backend vllm` | `GET /v1/models` を呼び、served model とロード済み LoRA adapter を確認できるモデル一覧を検証して出力 |
+| `loras load --backend vllm` | `POST /v1/load_lora_adapter` に `lora_name` / `lora_path` と任意 dynamic load option を送り、成功 body を出力 |
+| `loras unload --backend vllm` | `POST /v1/unload_lora_adapter` に `lora_name` を送り、成功 body を出力 |
+| `loras sagemaker-load --backend vllm` | `POST /adapters` に `name` / `src` と任意 dynamic load option を送り、成功 body を出力。入力 options は `lora_name` / `lora_path` を受け付ける |
+| `loras sagemaker-unload --backend vllm` | `DELETE /adapters/{adapter_name}` を呼ぶ。入力 options の `lora_name` を path segment として URL encode する |
+| `backend-api request|stream --backend <tg|kc|sb|lmstudio|llama-cpp|vllm|ollama>` | 任意 backend HTTP route へ method/path と JSON または raw body、Content-Type、追加 header を送る。`request` は応答全体、`stream` は受信 chunk を標準出力へ逐次出力。SB は `--sb-host` / `--sb-port` を既定接続先とし、FastAPI OpenAPI/docs/custom routes にもアクセスできる。KC は websearch、multiplayer、server-side data API、llama.cpp は conditional `/tools/tasks` JSON/SSE management API もこの経路で利用できる |
+| `backend-api mcp --backend kc` | JSON-RPC 2.0 `initialize`、`tools/list`、`tools/call` を KoboldCpp `/mcp` へ POST し、request params、response ID、success/error envelope、および method-specific result を検証する。JSON-RPC error と tool content はそのまま出力 |
+| `backend-api request|stream --backend <tg|kc|sb|lmstudio|llama-cpp|vllm|ollama>` | 任意 backend HTTP route へ method/path と JSON または raw body、Content-Type、追加 header を送る。`request` は応答全体、`stream` は受信 chunk を標準出力へ逐次出力。SB は `--sb-host` / `--sb-port` を既定接続先とし、FastAPI OpenAPI/docs/custom routes にもアクセスできる。KC は websearch、multiplayer、server-side data API、llama.cpp は conditional `/tools/tasks` JSON/SSE management API もこの経路で利用できる |
+| `backend-api handshake --backend <tg|kc|sb|lmstudio|llama-cpp|vllm|ollama>` | 指定 route へ WebSocket Upgrade handshake を送り、成功後に normal close する。request body と Content-Type は使わず、application frame の送受信はしない。 |
+| `backend-api websocket --backend <tg|kc|sb|lmstudio|llama-cpp|vllm|ollama>` | 指定 route で JSON object text frames を送受信する。frame 数は `--llm-api-ws-receive-count`、送信 frame は `--llm-api-ws-send` で指定し、`sb` では `--sb-host` / `--sb-port` を既定接続先に使う。 |
+| `embeddings create --backend tg|kc|lmstudio|llama-cpp|vllm|ollama` | 指定した LLM server の embeddings API を呼び出し、応答 JSON を標準出力へ出力 |
+| `Tokenize encode --backend llama-cpp` | llama.cpp の既定 `/tokenize` へテキストと tokenizer option を送り、token JSON を標準出力へ出力 |
+| `Tokenize decode --backend llama-cpp` | llama.cpp の既定 `/detokenize` へ token ID を送り、テキスト JSON を標準出力へ出力 |
 | `Tokenize encode --backend tg` | Text Generation Web UI の `/v1/internal/encode` へ text を送り、token ID と長さの JSON を標準出力へ出力 |
 | `Tokenize decode --backend tg` | Text Generation Web UI の `/v1/internal/decode` へ token ID を送り、text の JSON を標準出力へ出力 |
 | `Tokenize encode|decode --backend kc` | KoboldCpp の `/api/extra/Tokenize` または `/api/extra/Detokenize` へ prompt / token ID を送り、応答 JSON を出力 |
+| `Tokenize encode --backend vllm` | vLLM `POST /tokenize` へ prompt と任意 tokenizer fields を送り、token/count/model-length response schema を検証 |
+| `Tokenize decode --backend vllm` | vLLM `POST /detokenize` へ token ID を送り、`prompt` string response を検証 |
 | `grammar convert --backend kc` | `schema` object を KoboldCpp `/api/extra/json_to_grammar` へ送り、生成 grammar を JSON で出力 |
 | `generation stream --backend kc` | generation JSON を `/api/extra/generate/stream` へ送り、SSE event を逐次標準出力へ出力 |
 | `generation check|abort|logprobs --backend kc` | generation check/abort または `/api/extra/last_logprobs` を呼び出す。check/logprobs は `--llm-api-options` に `genkey` を指定すると対象 request を選択する |
@@ -436,7 +663,9 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `server stop` | 実行ファイル名またはフルパスに一致するプロセスを終了 |
 | `png extract` | PNG ファイルから生成パラメーターを抽出して標準出力へ出力 |
 
-テキスト生成バックエンドでは `--llm-mode completions`（既定）または `chat-Completions` を選べます。Completions はプロンプト文字列を API に送り、トークン数を確認しながら複数回に分けて生成を継続できます。Text Generation Web UI は `/v1/internal/token-count` に `{text}` を送り、`length` を読みます。OpenAI-compatible backends は標準 Completions/chat request JSON を使い、token count を `usage.prompt_tokens` から読みます。Ollama は native generate/chat JSON を使い、token count は `prompt_eval_count` から読みます。Chat Completions は会話 JSON を保存します。画像入力は既存の chat message 形式で送信します。専用 adapter のない HTTP operation は `backend-api request` で呼び出せます。SSE 等の HTTP streaming response は `backend-api stream` で raw chunk を逐次転送します。WebSocket handshake-only route は `backend-api handshake` で Upgrade と close を実行し、application frame は処理しません。対応 route と request field は [バックエンド API 対応台帳](BACKEND_WEB_API_COVERAGE.md) を参照してください。
+vLLM の route 登録は対応 task、`VLLM_SERVER_DEV_MODE`、sleep/fault-tolerance flags、FastAPI docs flags で変わる。endpoint plugin は `VLLM_PLUGINS` の明示 allowlist と task 条件を満たすと core route を追加または同じ method/path で置換でき、`--middleware` も認証挙動を変更できる。標準 `--api-key` middleware が保護する path prefix は `/v1`、`/v2`、`/inference`、`/cohere` に限られる。管理 route は専用 command を使う前に接続先の frontend、task、feature flags、plugin/middleware、外部認証を確認する。
+
+テキスト生成バックエンドでは `--llm-mode completions`（既定）または `chat-Completions` を選べます。Completions はプロンプト文字列を API に送り、トークン数を確認しながら複数回に分けて生成を継続できます。Text Generation Web UI は `/v1/internal/token-count` に `{text}` を送り、`length` を読みます。OpenAI-compatible backends は標準 Completions/chat request JSON を使い、token count を `usage.prompt_tokens` から読みます。Ollama は native generate/chat JSON を使い、token count は `prompt_eval_count` から読みます。Chat Completions は会話 JSON を保存します。画像入力は既存の chat message 形式で送信します。専用 adapter のない HTTP operation は `backend-api request` で呼び出せます。SSE 等の HTTP streaming response は `backend-api stream` で raw chunk を逐次転送します。Text Generation Web UI、KoboldCpp、vLLM、Ollama、LM Studio、llama.cpp の OpenAI-compatible Completions/chat streams は request mode、SSE choice/usage fields、`[DONE]` 終端を検証します。LM Studio は OpenAI-compatible `/v1/*` に加え、旧 REST v0 の `/api/v0/completions` と `/api/v0/chat/completions` を同じ validator で扱います。llama.cpp の `/completions` と `/chat/completions` unversioned aliases も同じ validator を使い、query string と元の response chunks を保持します。llama.cpp router `/models/sse` は `model` / `event` と optional `data` envelope を検証します。KoboldCpp stream が `finish_reason: "error"` または error object を返した場合、Hermit は raw chunk を転送した後に command failure を返します。`backend-api handshake` は WebSocket Upgrade と normal close を実行し、application frame は処理しません。`backend-api websocket` は text frame の送受信を行います。WebSocket connect、handshake、frame 操作、close はそれぞれ設定した network connect/request timeout を TCP stream の期限として適用します。対応 route と request field は [バックエンド API 対応台帳](BACKEND_WEB_API_COVERAGE.md) を参照してください。
 
 ### 共通オプション
 
@@ -467,7 +696,9 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | オプション名 | 省略形 | デフォルト値 | 機能 |
 | --- | --- | --- | --- |
 | `--help` | `-h` | — | ヘルプを表示する。 |
-| `--backend` | — | — | `generate`、`models`、`lmstudio-chat create`、`responses create`、`decisions create`、`messages create`、`systemone create`、`batch-chat create`、`moderations create`、`images generate`、`health check`、`embeddings create`、`Tokenize` の backend を選択する。 |
+| `--backend` | — | — | `generate`、`models`、`lmstudio-chat create`、`ollama-chat create`、`ollama-generate create`、`responses create|count-tokens`、`chat-completions count-tokens`、`decisions create`、`messages create`、`systemone create`、`batch-chat create`、`rerank create`、`pooling create`、`classify create`、`score create`、`cohere-embed create`、`moderations create`、`images generate`、`health check|ready`、`server version|load|metrics|kv-event-sources|tokenizer-info|info|pause|resume|is-paused|weight-info|world-size|is-sleeping|sleep|wake-up|release-kv-cache|reset-prefix-cache|reset-mm-cache|reset-encoder-cache|start-profile|stop-profile|init-weight-transfer|start-weight-update|start-draft-weight-update|update-weights|finish-weight-update|set-weight-version|shutdown-weight-transfer|abort-requests|collective-rpc`、`embeddings create`、`Tokenize` の backend を選択する。両方の `count-tokens` は llama.cpp のみ対応する。 `decisions create` は LM Studio と vLLM をサポートし、backend 別の request validation を行う。 |
+| `--llm-server-collective-rpc-options` | — | vLLM collective RPC の JSON object。必須 `method`、任意の string array `args`、string value の `kwargs`、非負 numeric または null `timeout`。 |
+| `--llm-server-weight-checker-options` | — | vLLM weight checker の action と optional baseline を JSON object で指定する。compare baseline は tensor name から64桁 SHA-256 hex への object。reset は全 model weight をゼロにする破壊的操作。 |
 | `--path-base` | — | `.` | 相対パスの基準ディレクトリを指定する。 |
 | `--logging-level` | — | `info` | 記録する最低ログレベルを指定する。 |
 | `--logging-file` | — | `log` | ログファイルを指定する。 |
@@ -499,19 +730,31 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | --- | --- | --- |
 | `--llm-prompt` | — | LLM に渡すプロンプト文字列を指定する。 |
 | `--llm-prompt-file` | — | プロンプトファイルを指定する。 |
-| `--llm-output-file` | — | 生成結果の出力先を指定する。 |
+| `--llm-output-file` | — | 生成結果の出力先を指定する。llama.cpp speech の binary response では WAV/PCM を保存し、拡張子がなければ response format に合わせて補う。 |
 | `--llm-chat-file` | — | 会話履歴 JSON の入出力先を指定する。 |
 | `--llm-generation-prefix` | — | 生成前にプロンプトへ加える接頭文字列を指定する。 |
 | `--llm-generation-suffix` | — | 生成結果へ加える接尾文字列を指定する。 |
 | `--llm-paragraphs-file` | — | phase を読み込む段落ファイルを指定する。 |
 | `--llm-image-file` | — | LLM に送る画像ファイルを指定する。 |
+| `--llm-audio-file` | — | multimodal Chat Completions の user message に base64 `input_audio` part として追加する音声ファイル。 |
+| `--llm-video-file` | — | multimodal Chat Completions の user message に base64 `input_video` part として追加する動画ファイル。 |
 | `--llm-host` | — | LLM サーバーのホストを指定する。 |
 | `--llm-port` | — | LLM サーバーのポートを指定する。 |
 | `--llm-api-key` | — | Bearer 認証に使う API key を指定する。 |
+| `--ollama-usage-range` | `7d` | `usage show --backend ollama` の期間。`24h`、`7d`、`30d` を指定する。 |
+| `--ollama-usage-scope` | `self` | `usage show --backend ollama` の対象。`self` または team admin 用 `team` を指定する。 |
+| `--ollama-usage-group-by` | — | `usage show --backend ollama` の grouping。省略または `model` を指定する。 |
+| `--ollama-web-query` | — | Ollama hosted web search の検索語。 |
+| `--ollama-web-max-results` | `5` | Ollama hosted web search の検索結果数。1～10 を指定する。 |
+| `--ollama-web-url` | — | Ollama hosted web fetch の取得 URL。 |
 | `--llm-admin-key` | — | Text Generation Web UI の admin route 認証に使う key を指定する。TG の `models list` は未指定時に `--llm-api-key` を使う。 |
 | `--llm-api-method` | `GET` | `backend-api request|stream` の HTTP method。GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS を指定する。`handshake` は GET 固定。 |
-| `--llm-api-path` | `/` | `backend-api request|stream|handshake` の `/` 始まりの route path。authority、fragment、traversal、空白を含められない。 |
-| `--llm-api-options` | — | `backend-api request|stream` や endpoint 固有コマンドの JSON body。`handshake` では指定できない。 |
+| `--llm-api-path` | `/` | `backend-api request|stream|handshake` の `/` 始まりの route path。また `score create --backend vllm` では `/score` と `/v1/score` を選択する。authority、fragment、traversal、空白を含められない。 |
+| `--llm-api-options` | — | `backend-api request|stream` や endpoint 固有コマンドの JSON body。Ollama の OpenAI-compatible `generate` target では限定された追加 generation fields を指定できる。`handshake` では指定できない。 |
+| `--llm-conversation-id` | `""` | llama.cpp native completion stream の再接続 ID。開始時に `X-Conversation-Id` として送信する。`stream-session resume|cancel` でも使用する。 |
+| `--llm-stream-offset` | `0` | `stream-session resume` で再取得する SSE byte offset。 |
+| `--llm-slot-id` | `-1` | llama.cpp `slot-cache save|restore|erase` の対象 slot ID。0以上を指定する。 |
+| `--llm-slot-cache-file` | `""` | llama.cpp `slot-cache save|restore` の server-side cache filename。server の `--slot-save-path` 内で解決する。 |
 | `--llm-api-body-file` | — | `backend-api request|stream` の raw/binary body file。`--llm-api-options` と併用できず、`handshake` では指定できない。 |
 | `--llm-api-content-type` | — | `backend-api request|stream` の body Content-Type。multipart では boundary を含める。`handshake` では指定できない。 |
 | `--llm-api-headers` | — | `backend-api request|stream|handshake` の追加 header を JSON string map で指定する。Host、Content-Length、Transfer-Encoding、Connection、Content-Type と WebSocket handshake 固有 headers は指定できない。 |
@@ -519,20 +762,33 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `--llm-completions-target` | — | Completions API のパスを指定する。LM Studio 0.3.6+ は `/api/v0/completions` に override できる。 |
 | `--llm-token-count-target` | — | トークン数 API のパスを指定する。 |
 | `--llm-chat-completions-target` | — | Chat Completions API のパスを指定する。 |
-| `--llm-models-target` | — | `models list` で呼び出すモデル一覧 API のパスを指定する。 |
-| `--llm-embedding-target` | — | `embeddings create` で呼び出す embeddings API のパスを指定する。LM Studio 0.3.6+ は `/api/v0/embeddings` に override できる。 |
+| `--llm-models-target` | — | `models list` で呼び出すモデル一覧 API のパスを指定する。llama.cpp router の `/models?reload=1` は model source を再読込して一覧を返す。 |
+| `--llm-embedding-target` | — | `embeddings create` で呼び出す embeddings API のパスを指定する。LM Studio 0.3.6+ は `/api/v0/embeddings`、KoboldCpp は `/api/extra/embeddings` または `/v1/embeddings` に override できる。 |
 | `--llm-embedding-input` | — | 埋め込み対象のテキストを複数指定する。省略時は `--llm-prompt` を使う。 |
-| `--llm-embedding-options` | — | backend 固有の追加 request field を JSON object で指定する。`input` と `model` は指定できない。 |
-| `--llm-tokenize-target` | — | llama.cpp `/Tokenize` の接続先 path を上書きする。 |
-| `--llm-detokenize-target` | — | llama.cpp `/Detokenize` の接続先 path を上書きする。 |
-| `--llm-tokenize-options` | — | `/Tokenize` に送る `add_special`、`parse_special`、`with_pieces` などを JSON object で指定する。 |
+| `--llm-embedding-options` | — | backend 固有の追加 request field を JSON object で指定する。通常 `input` と `model` は指定できない。llama.cpp の `/v1/embeddings`・`/embeddings` では multimodal `input`、`/embedding` では native `content` override を指定できる。 |
+| `--llm-tokenize-target` | — | llama.cpp の既定 `/tokenize` 接続先 path を上書きする。 |
+| `--llm-detokenize-target` | — | llama.cpp の既定 `/detokenize` 接続先 path を上書きする。 |
+| `--llm-tokenize-options` | — | Tokenize request の backend-specific fields を JSON object で指定する。llama.cpp は `add_special` / `parse_special` / `with_pieces`、vLLM は boolean `add_special_tokens` / `return_token_strs` を受け付ける。 |
 | `--llm-token-ids` | — | `Tokenize decode` に渡す整数 token ID を複数指定する。 |
 | `--llm-json-to-grammar-options` | — | KoboldCpp `grammar convert` に渡す `schema` object を含む JSON request body を指定する。 |
 | `--llm-running-models-target` | — | Ollama の稼働中モデル一覧 path を上書きする。 |
 | `--llm-model-info-target` | — | Ollama のモデル詳細 API path を上書きする。 |
 | `--llm-model-info-options` | — | `/api/show` の追加 field を JSON object で指定する。`model` は予約 field。 |
 | `--llm-model-action-target` | — | Ollama pull/push API の path を上書きする。 |
-| `--llm-model-action-options` | — | Ollama model lifecycle、LM Studio load/unload/download、TG model load の request body を JSON object で指定する。LM Studio download-status は `job_id` のみを指定する。 |
+| `--llm-model-action-options` | — | Ollama model lifecycle、LM Studio load/unload/download、TG model load、vLLM LoRA load/unload、および llama.cpp router model download の JSON body を指定する。llama.cpp `models delete` では任意の `sidecar` string だけを指定する。LM Studio download-status は `job_id` のみを指定する。 |
+| `--llm-server-pause-mode` | `abort` | vLLM `server pause` の in-flight request 処理を `abort`、`wait`、`keep` から選択する。 |
+| `--llm-server-checkpoint-mode` | `wait` | vLLM `server checkpoint-prepare` が checkpoint 前に request を drain する方法 (`abort`、`wait`、`keep`) を選択する。 |
+| `--llm-server-elastic-ep-options` | — | vLLM `server scale-elastic-ep` request fields (`new_data_parallel_size` と任意 `drain_timeout`) を JSON object で指定する。 |
+| `--llm-server-sleep-level` | `1` | vLLM sleep level (`0`、`1`、`2`) を指定する。 |
+| `--llm-server-sleep-mode` | `abort` | vLLM sleep 中の in-flight request を `abort`、`wait`、`keep` から選択する。 |
+| `--llm-server-sleep-reset-connector` | `true` | vLLM sleep と KV cache 解放時に KV connector cache を reset するかを指定する。 |
+| `--llm-server-wake-up-tags` | すべて | vLLM wake-up で再確保する `weights`、`kv_cache`、`scheduling` tag を指定する。省略時はすべて復帰する。 |
+| `--llm-server-abort-request-ids` | vLLM `server abort-requests` または `abort-token-requests` | 開発用 abort は省略時に全件を対象とし、token-generation abort は対象 ID が必須。 |
+| `--llm-server-reset-running-requests` | `false` | vLLM `server reset-prefix-cache` で実行中 request を preempt して待機列へ戻す。 |
+| `--llm-server-reset-external-cache` | `false` | vLLM `server reset-prefix-cache` で external connector-managed prefix cache も reset する。 |
+| `--llm-server-profile-options` | — | vLLM `server start-profile` の optional request body を JSON object で指定する。`profiler_kwargs` を含む。 |
+| `--llm-server-weight-transfer-options` | — | vLLM weight-transfer action の JSON request body。init は `init_info`、update は `update_info` object、set-version は `new_version` string を必須とし、finish は optional `weight_version` を受け付ける。 |
+| `--llm-server-world-size-include-dp` | `true` | vLLM `server world-size` の `include_dp` query を指定し、false の場合 data parallelism を除外する。 |
 | `--llm-min-completion-tokens` | — | 継続生成を終了する最小追加トークン数を指定する。 |
 | `--llm-max-completion-iterations` | — | Completions の最大継続回数を指定する。 |
 | `--llm-reasoning-prefix` | — | 除去対象 reasoning の開始文字列を指定する。 |
@@ -620,7 +876,7 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 | `--kc-min-p` | — | バックエンド設定の「Min-p sampling value. (minimum: 0.0, maximum: 1.0)」に対応する値を指定する。 |
 | `--kc-typical` | — | バックエンド設定の「Typical sampling value. (minimum: 0.0, maximum: 1.0)」に対応する値を指定する。 |
 | `--kc-use-default-badwordsids` | — | バックエンド設定の「If true, prevents the EOS token from being generated (Ban EOS).」に対応する値を指定する。 |
-| `--kc-dynatemp_range` | — | バックエンド設定の「If not equal to 0, uses dynamic temperature. Dynamic temperature range will be between Temp+Range and Temp-Range. If equal to 0 , uses static temperature. (default: 0, minimum: -5.0, maximum: 5.0)」に対応する値を指定する。 |
+| `--kc-dynatemp-range` | — | バックエンド設定の「If not equal to 0, uses dynamic temperature. Dynamic temperature range will be between Temp+Range and Temp-Range. If equal to 0 , uses static temperature. (default: 0, minimum: -5.0, maximum: 5.0)」に対応する値を指定する。 |
 | `--kc-smoothing-factor` | — | バックエンド設定の「Modifies temperature behavior. If greater than 0 uses smoothing factor. (default: 0.0, minimum: 0.0)」に対応する値を指定する。 |
 | `--kc-dynatemp-exponent` | — | バックエンド設定の「Exponent used in dynatemp. (default: 0.0)」に対応する値を指定する。 |
 | `--kc-mirostat` | — | バックエンド設定の「KoboldCpp ONLY. Sets the mirostat mode, 0=disabled, 1=mirostat_v1, 2=mirostat_v2. (minimum: 0, maximum: 2)」に対応する値を指定する。 |
@@ -650,9 +906,11 @@ Hermit Tokenize <encode|decode> --backend <llama-cpp|tg> [options]
 
 TG (`tg`) は既定 port 5000 の OpenAI-compatible API を使います。生成時は既定 stop sequence を送らず、`--tg-stop` が明示された場合だけ stop 値を送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。TG の `embeddings create` は `/v1/embeddings` に入力と `encoding_format` を送り、モデルはサーバー起動時の `OPENEDAI_EMBEDDING_MODEL` / `OPENEDAI_EMBEDDING_DEVICE` で選択するため `--llm-model` は不要です。
 
-LM Studio (`lmstudio`)、llama.cpp server (`llama-cpp`)、vLLM (`vllm`) は OpenAI 互換 Completions / Chat Completions / Embeddings API を利用できます。既定 port はそれぞれ 1234 / 8080 / 8000 です。`--llm-model` にサーバーが返す model ID を指定してください。LM Studio 0.3.6+ の legacy REST v0 Completions、Chat Completions、Embeddings は、それぞれ `--llm-completions-target /api/v0/completions`、`--llm-chat-completions-target /api/v0/chat/completions`、`--llm-embedding-target /api/v0/embeddings` で選択できます。REST v0 embeddings は単一のテキスト入力を送り、OpenAI 専用の `encoding_format` は送信しません。TG の既定 stop sequence は送信せず、`--tg-stop` が明示された場合にだけ stop 値を送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。OpenAI-compatible `embeddings create` は `/v1/embeddings` に `--llm-embedding-input` のテキスト配列（省略時は `--llm-prompt`）を送り、返された JSON を標準出力へ出します。`--llm-embedding-options` は encoding format や server 固有 field を JSON object で指定します。対象サーバーで embedding 対応モデルを読み込んでください。
+LM Studio (`lmstudio`)、llama.cpp server (`llama-cpp`)、vLLM (`vllm`) は OpenAI 互換 Completions / Chat Completions / Embeddings API を利用できます。既定 port はそれぞれ 1234 / 9931 / 8000 です。`--llm-model` にサーバーが返す model ID を指定してください。LM Studio 0.3.6+ の legacy REST v0 Completions、Chat Completions、Embeddings は、それぞれ `--llm-completions-target /api/v0/completions`、`--llm-chat-completions-target /api/v0/chat/completions`、`--llm-embedding-target /api/v0/embeddings` で選択できます。REST v0 embeddings は単一のテキスト入力を送り、OpenAI 専用の `encoding_format` は送信しません。TG の既定 stop sequence は送信せず、`--tg-stop` が明示された場合にだけ stop 値を送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。OpenAI-compatible `embeddings create` は `/v1/embeddings` に `--llm-embedding-input` のテキスト配列（省略時は `--llm-prompt`）を送り、返された JSON を標準出力へ出します。 llama.cpp では `--llm-embedding-target` で native `/embedding`（`content` / `embd_normalize`。`content` は native `prompt_string` / `multimodal_data` object も可）、全 token pooling の `/embeddings`、multimodal object input を受け付ける `/v1/embeddings` を選択できます。`--llm-embedding-options` は encoding format や server 固有 field を JSON object で指定します。対象サーバーで embedding 対応モデルを読み込んでください。`rerank create --backend vllm` は `/v1/rerank` へ query/documents を送り、各結果の index と relevance score を検証します。llama.cpp は `--rerank`/`--reranking` 起動時に `/reranking` と3 aliasを使え、Jina `documents` / object response と TEI `texts` / array response を検証します。
 
-Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使い、既定 port は 11434 です。`--llm-model` に model name/tag を指定します。token count は `/api/generate` を `stream: false` と `num_predict: 0` で呼び、`prompt_eval_count` を読みます。`embeddings create` は `/api/embed` に入力テキスト配列を送り、返された JSON を標準出力へ出します。`--llm-embedding-options` で `truncate`、`dimensions`、`keep_alive`、`options` などの native field を指定できます。各 backend の request/response schema は `test/test_llm_backend.cpp` の固定 JSON 契約で検証します。vLLM Responses lifecycle はユーザー指示により対応を保留しています。Ollama の一部管理 API 等の endpoint 状況は [対応台帳](BACKEND_WEB_API_COVERAGE.md) を参照してください。Anthropic Messages compatibility は `messages create --backend tg|lmstudio` で JSON/SSE を送信します。Jev System One は `systemone create --backend lmstudio` で question ID 対応 JSON を送信します。
+Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使い、既定 port は 11434 です。`--llm-model` に model name/tag を指定します。token count は `/api/generate` を `stream: false` と `num_predict: 0` で呼び、`prompt_eval_count` を読みます。`embeddings create` は `/api/embed` に入力テキスト配列を送り、返された JSON を標準出力へ出します。`--llm-embedding-options` で `truncate`、`dimensions`、`keep_alive`、`options` などの native field を指定できます。各 backend の request/response schema は `test/test_llm_backend.cpp` の固定 JSON 契約で検証します。vLLM Responses lifecycle はユーザー指示により対応を保留しています。llama.cpp OpenAI Responses create は `responses create --backend llama-cpp` で既定 port 9931 の `/v1/responses` を呼び出し、JSON と `stream:true` の SSE を扱います。追加の llama.cpp 生成 field は `extra_params` object で指定できます。Ollama OpenAI Responses API は `responses create --backend ollama` で `/v1/responses` を呼び出せます（v0.13.3 以降）。JSON response と `stream:true` の SSE を扱い、stateful continuation field は拒否します。Ollama native tool-calling chat は `ollama-chat create --backend ollama` で `/api/chat` を呼び、`stream:false` の JSON response と `stream:true` の schema 検証付き NDJSON を扱います。native generation は `ollama-generate create --backend ollama` で `/api/generate` を呼び、endpoint 固有 request fields を転送して JSON または既定/`stream:true` の schema 検証付き NDJSON を扱います。Anthropic Messages compatibility は `messages create --backend ollama` で `/v1/messages` の JSON/SSE を扱い、既定 `anthropic-version: 2023-06-01` を付与します。Ollama Cloud 向け Bearer key を送り、`tool_choice`、`metadata`、prompt cache fields を拒否します。Ollama には count-tokens route がないため、`messages count-tokens` は vLLM/llama.cpp のみ対応します。各 stream record は検証後に原文で出力し、Bearer API key を転送します。応答内の tool execution は呼び出し側で行い、結果を次の messages に含めます。Ollama の一部管理 API 等の endpoint 状況は [対応台帳](BACKEND_WEB_API_COVERAGE.md) を参照してください。Anthropic Messages compatibility の他 backend と vLLM/llama.cpp の `messages count-tokens` は共通 operation を使います。Jev System One は `systemone create --backend lmstudio` で question ID 対応 JSON を送信します。
+
+vLLM `pooling create` は model の pooling task を `/pooling` へ送り、任意の入れ子構造を持つ `data` を保ちます。`classify create` は `/classify` へ input を送り、各結果の index、label、probability vector、class 数を検証します。pooling/classification model と task の組み合わせは vLLM の版と model config に依存します。
 
 #### Stable Diffusion (`sd`)
 
@@ -660,12 +918,21 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 | --- | --- | --- |
 | `--sd-host` | — | バックエンド設定の「host」に対応する値を指定する。 |
 | `--sd-port` | — | バックエンド設定の「port」に対応する値を指定する。 |
-| `--sd-api-options` | — | `sd-api progress` の query option、`internal-progress` の body、または `sd-api` の画像・interrogate・options・create/train request fields を JSON object で指定する。汎用 `request` は JSON object/array body を指定する。create/train fields は WebUI の版・設定に応じて指定する。 |
-| `--sd-api-method` | `GET` | `sd-api request|stream` の HTTP method。GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS を指定する。 |
-| `--sd-api-path` | `/openapi.json` | `sd-api request|stream` の `/` 始まりの path。authority、fragment、traversal、空白および制御文字を含められない。 |
+| `--sd-api-options` | — | `sd-api progress` の query option、`internal-progress` の body、画像・interrogate・options・create/train request fields を JSON object で指定する。汎用 `request` は JSON object/array body、`gradio` は component 入力順 JSON array、`gradio-info` は `serialize` boolean query option、`gradio-queue-status` は options なしで queue metrics を取得し、`gradio-reset` は `session_hash` と非負 `fn_index` を JSON object で POST `/reset` に渡して boolean `success` を検証する。 |
+| `--sd-api-method` | `GET` | `sd-api request|stream` の HTTP method。GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS を指定する。WebSocket は GET 固定。 |
+| `--sd-api-path` | `/openapi.json` | `sd-api request|stream|websocket` の `/` 始まりの path。authority、fragment、traversal、空白および制御文字を含められない。 |
 | `--sd-api-body-file` | — | `sd-api request|stream` の raw/binary body file。`--sd-api-options` とは併用できない。相対 path は設定 base path から解決する。 |
 | `--sd-api-content-type` | — | `sd-api request|stream` body の Content-Type。multipart/form-data では boundary を含める。 |
-| `--sd-api-headers` | — | `sd-api request|stream` の追加 HTTP headers を JSON string map で指定する。Host、Content-Length、Transfer-Encoding、Connection、Content-Type は指定できない。 |
+| `--sd-api-headers` | — | `sd-api request|stream|websocket` と Gradio typed operations の追加 HTTP headers を JSON string map で指定する。Cookie は Gradio 認証に利用できる。Host、Content-Length、Transfer-Encoding、Connection、Content-Type と WebSocket handshake header は指定できない。 |
+| `--sd-api-show-response-headers` | `false` | `sd-api request` の response headers を stderr に表示する。`Set-Cookie` 等の認証情報を含み得るため、必要な場合のみ指定する。 |
+| `--sd-api-ws-send` | — | `sd-api websocket` から送る JSON object text frame。複数回または複数値を指定できる。 |
+| `--sd-api-ws-receive-count` | `0` | `sd-api websocket` が受信する frame 数。websocket 操作では正数が必要。 |
+| `--sd-api-gradio-fn-index` | `-1` | `sd-api gradio` が `/config` dependency から呼ぶ関数 index。API 名 selector と排他で、どちらか一方が必要。 |
+| `--sd-api-gradio-api-name` | 空 | `/config` dependency の `api_name` で Gradio function を選ぶ。function index selector と排他。 |
+| `--sd-api-gradio-files` | — | input index とローカル path または path array の JSON object。component type/serializer により file upload、data URI、FileData、JSON value へ変換する。Gallery は `captions.json` を含む画像 directory を1つ指定する。 |
+| `--sd-api-gradio-output-dir` | — | image/file/video/gallery/標準 JSON serializer の出力を保存し、response JSON の値を保存 path に置換する。Gallery は画像と `captions.json` を持つ directory にする。server-side file は `/file=`、streaming FileData は `/stream/{session_hash}/{run}/{component_id}` から取得する。空なら response をそのまま返す。 |
+| `--sd-api-gradio-session-hash` | — | `sd-api gradio` の共有 state session 識別子。省略時は実行ごとに生成する。 |
+| `--sd-api-gradio-path-prefix` | — | reverse proxy 下の Gradio route (`gradio`, `gradio-info`, `gradio-queue-status`, `gradio-startup-events`, `gradio-reset`) に付ける絶対 path prefix。 |
 | `--sd-generation-options` | — | `generate --backend sd` の txt2img/img2img request に追加する server-specific JSON object。既存 field を含む場合は設定値を上書きする。 |
 | `--sd-prompt-file` | — | バックエンド設定の「prompt file」に対応する値を指定する。 |
 | `--sd-negative-prompt-file` | — | バックエンド設定の「negative prompt file」に対応する値を指定する。 |
@@ -680,7 +947,7 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 | `--sd-seed-resize-from-w` | — | バックエンド設定の「seed resize from width」に対応する値を指定する。 |
 | `--sd-sampler-name` | — | バックエンド設定の「sampler name」に対応する値を指定する。 |
 | `--sd-scheduler` | — | バックエンド設定の「scheduler」に対応する値を指定する。 |
-| `--sd-batch_size` | — | バックエンド設定の「batch size」に対応する値を指定する。 |
+| `--sd-batch-size` | — | バックエンド設定の「batch size」に対応する値を指定する。 |
 | `--sd-n-iter` | — | バックエンド設定の「n iter」に対応する値を指定する。 |
 | `--sd-steps` | — | バックエンド設定の「steps」に対応する値を指定する。 |
 | `--sd-cfg-scale` | — | バックエンド設定の「cfg scale」に対応する値を指定する。 |
@@ -752,9 +1019,12 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 | `--sb-host` | — | バックエンド設定の「host」に対応する値を指定する。 |
 | `--sb-port` | — | バックエンド設定の「port」に対応する値を指定する。 |
 | `--sb-target` | — | バックエンド設定の「voice endpoint target」に対応する値を指定する。 |
+| `--sb-audio-target` | — | サーバー上の音声を取得する route を指定する。既定値は `/tools/get_audio`。 |
+| `--sb-audio-path` | — | 指定時は音声合成の代わりに、このサーバー側 WAV path を取得する。 |
 | `--sb-text-file` | — | バックエンド設定の「text file」に対応する値を指定する。 |
 | `--sb-output-file` | — | バックエンド設定の「output WAV」に対応する値を指定する。 |
 | `--sb-text` | — | バックエンド設定の「text」に対応する値を指定する。 |
+| `--sb-encoding` | — | `/voice` の `text` query をサーバー側で再デコードする encoding を指定する。省略時は送信しない。 |
 | `--sb-model-name` | — | バックエンド設定の「model name」に対応する値を指定する。 |
 | `--sb-model-id` | — | バックエンド設定の「model id」に対応する値を指定する。 |
 | `--sb-speaker-name` | — | バックエンド設定の「speaker name」に対応する値を指定する。 |
@@ -789,9 +1059,12 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 | `--cu-node-class` | — | `comfy object-info` で schema を取得する node class を指定する。未指定時は全 node class を取得する。 |
 | `--cu-model-folder` | — | `comfy models-folder` で model list を取得する folder を指定する。 |
 | `--cu-metadata-folder` | — | `comfy view-metadata` で metadata を取得する model folder を指定する。 |
-| `--cu-upload-file` | — | `comfy upload-image` / `upload-mask` または `userdata-put` で送信するローカルファイルを指定する。 |
+| `--cu-upload-file` | — | `comfy upload-image` / `upload-mask` / `asset-upload` または `userdata-put` で送信するローカルファイルを指定する。`asset-upload` は既知 content hash の指定時に省略できる。 |
 | `--cu-client-id` | — | ComfyUI WebSocket `/ws` 接続の clientId query を指定する。 |
 | `--cu-event-count` | — | `comfy events` が終了するまでに受信する frame 数。0 は無制限。 |
+| `--cu-api-ws-send` | — | `comfy websocket` handshake 後に送る JSON object text frame。複数指定可能。 |
+| `--cu-api-ws-receive-count` | — | `comfy websocket` が受信してから正常終了する frame 数。正の整数が必要。 |
+| `--cu-api-ws-token` | — | `comfy websocket` の URL query に `token` を追加する。既存 query を保持し、値を URL encode する。 |
 | `--cu-prompt` | — | バックエンド設定の「prompt」に対応する値を指定する。 |
 | `--cu-prompt-file` | — | バックエンド設定の「prompt file」に対応する値を指定する。 |
 | `--cu-output-directory` | — | バックエンド設定の「output directory」に対応する値を指定する。 |
@@ -809,17 +1082,18 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 | --- | --- |
 | `--llm-prompt` | 空。値を設定すると prompt file の内容を使わない |
 | `--llm-prompt-file` | `prompt` |
-| `--llm-output-file` | `output`。生成結果を追記 |
+| `--llm-output-file` | `output`。通常の LLM テキスト生成結果は追記し、llama.cpp speech は binary response を保存（拡張子なしなら `.wav` / `.pcm` を補完） |
 | `--llm-chat-file` | 空。空の場合は日時と UUID を含むチャット JSON ファイル名を自動生成 |
 | `--llm-generation-prefix`, `--llm-generation-suffix` | 空 |
 | `--llm-paragraphs-file` | 空。指定すると段落リストを phase に読み込む |
 | `--llm-image-file` | 空。Chat Completions で画像を送信 |
+| `--llm-audio-file`, `--llm-video-file` | 空。Chat Completions で音声・動画を base64 typed content として送信 |
 | `--llm-host`, `--llm-port` | `localhost`, `5000` |
 | `--llm-api-key` | 空。Text Generation Web UI token count など API key 対応 route で Bearer Authorization を付ける |
 | `--llm-admin-key` | 空。TG `models list` では `--llm-api-key` に fallback |
-| `--llm-completions-target` | `tg` / LM Studio / llama.cpp / vLLM: `/v1/completions`; `kc`: `/api/v1/generate`; Ollama: `/api/generate` |
+| `--llm-completions-target` | `tg` / LM Studio / llama.cpp / vLLM: `/v1/completions`; `kc`: `/api/v1/generate`; Ollama: `/api/generate` default, `/v1/completions` for OpenAI-compatible completion requests |
 | `--llm-token-count-target` | `tg`: `/v1/internal/token-count`; `kc`: `/api/extra/tokencount`; OpenAI-compatible: `/v1/completions`; Ollama: `/api/generate` |
-| `--llm-chat-completions-target` | `tg` / `kc` / LM Studio / llama.cpp / vLLM: `/v1/chat/completions`; LM Studio 0.3.6+ REST v0: `/api/v0/chat/completions` に override 可; Ollama: `/api/chat` |
+| `--llm-chat-completions-target` | `tg` / `kc` / LM Studio / llama.cpp / vLLM: `/v1/chat/completions`; LM Studio 0.3.6+ REST v0: `/api/v0/chat/completions` に override 可; Ollama: `/api/chat` default, `/v1/chat/completions` for OpenAI-compatible chat |
 | `--llm-mode` | `Completions`。`completions` または `chat-completions` |
 | `--llm-min-completion-tokens` | `256`。この追加生成量に達するか、最大継続回数に達すると終了 |
 | `--llm-max-completion-iterations` | `5` |
@@ -828,12 +1102,12 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 
 Completions のプロンプトは、テンプレート展開と generation prefix の追加後にトークン数を問い合わせます。残りコンテキストと backend の最大生成数を考慮して生成し、応答を次の要求の末尾に加えて継続します。`Completions()` が generation suffix を追加し、ファイル出力側では追加しません。通常の `tg` / `kc` 出力と `generated()` などのマクロで suffix は一度だけ付加されます。
 
-Chat Completions はプロンプトを user message として追加し、必要に応じて画像も含めます。応答後に assistant message を追加し、messages JSON をチャットファイルに保存します。既存チャットファイルが読めない場合は空の会話から開始します。プロンプトにはサーバー側のチャットテンプレートを使うための本文を渡します。
+Chat Completions はプロンプトを user message として追加し、必要に応じて画像、音声、動画を typed content part として含めます。音声・動画ファイルは base64 にして `input_audio.data` / `input_video.data` へ設定します。応答後に assistant message を追加し、messages JSON をチャットファイルに保存します。既存チャットファイルが読めない場合は空の会話から開始します。プロンプトにはサーバー側のチャットテンプレートを使うための本文を渡します。
 
 ### 画像・音声・ComfyUI
 
 - `sd` は `--sd-*` で指定した txt2img または img2img パラメーターを JSON API に送り、画像をバイナリ保存します。主な設定は host `localhost`、port `7860`、mode `txt2img`、output `{{datetime}}.png` です。
-- `sb` は `--sb-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5001`、target は `/voice`、出力名は `{{datetime}}.wav` です。
+- `sb` は `--sb-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5001`、voice target は `/voice`、audio retrieval target は `/tools/get_audio`、出力名は `{{datetime}}.wav` です。`--sb-audio-path` を指定すると、音声合成を行わず server-side WAV を取得します。
 - `cu` は `--cu-*` で指定した ComfyUI prompt JSON を送信します。既定 host は `localhost`、port は `8188`、target は `/prompt`。画像のアップロード指定、サーバー側サブディレクトリ保持も設定できます。
 - 各 mode の prompt/text の直接指定が空の場合、対応するファイルから読み込みます。`sd` の正負 prompt と `sb` の text は送信前にマクロ展開されます。
 

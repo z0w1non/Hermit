@@ -1,12 +1,14 @@
 #ifndef HERMIT_PUBLIC_TYPES_HPP
 #define HERMIT_PUBLIC_TYPES_HPP
 
-#include <functional>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace hermit::public_api
 {
@@ -30,6 +32,7 @@ namespace hermit::public_api
         std::string body;
         std::string content_type;
         HttpMethod method{ HttpMethod::kPost };
+        bool secure_transport{};
         HttpTransportOptions options;
         std::map<std::string, std::string> headers;
     };
@@ -40,10 +43,28 @@ namespace hermit::public_api
         std::string body;
         std::string content_type;
         bool is_binary{};
+        std::vector<std::pair<std::string, std::string>> headers;
     };
 
     using HttpExecutor = std::function<HttpResponseData(const HttpRequestData&)>;
     using WebsocketHandshakeExecutor = std::function<void(const HttpRequestData&)>;
+    struct WebsocketMessage
+    {
+        std::string data;
+        bool binary{};
+    };
+    using WebsocketMessageHandler = std::function<bool(const WebsocketMessage&)>;
+    using WebsocketExecutor = std::function<void(const HttpRequestData&, const std::vector<std::string>&,
+        std::size_t, const WebsocketMessageHandler&)>;
+    enum class WebsocketMessageSourceResult
+    {
+        kMessage,
+        kWait,
+        kDone
+    };
+    using WebsocketMessageSource = std::function<WebsocketMessageSourceResult(std::string&)>;
+    using WebsocketSessionExecutor = std::function<void(const HttpRequestData&, const WebsocketMessageSource&,
+        const WebsocketMessageHandler&)>;
     using HttpStreamHandler = std::function<bool(std::string_view)>;
     struct HttpStreamResponseData
     {

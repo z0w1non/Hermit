@@ -201,6 +201,15 @@ namespace hermit
         std::string api_body_file;
         std::string api_content_type;
         std::string api_headers;
+        bool api_show_response_headers{};
+        std::vector<std::string> api_websocket_messages;
+        int api_websocket_receive_count{};
+        int api_gradio_fn_index{ -1 };
+        std::string api_gradio_api_name;
+        std::string api_gradio_files;
+        std::string api_gradio_output_dir;
+        std::string api_gradio_session_hash;
+        std::string api_gradio_path_prefix;
         std::string generation_options;
 
         std::string prompt_file;

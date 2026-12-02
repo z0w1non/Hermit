@@ -14,7 +14,7 @@ namespace hermit::parser
 {
     namespace
     {
-        constexpr std::size_t maximum_statement_loop_iterations{ 10'000 };
+        constexpr std::size_t kMaximumStatementLoopIterations{ 10'000 };
 
         struct StatementEvaluationVisitor : boost::static_visitor<void>
         {
@@ -104,7 +104,7 @@ namespace hermit::parser
             const auto* statements{ boost::get<std::vector<Statement>>(&value.content) };
             if (statements != nullptr)
             {
-                std::size_t remaining_loop_iterations{ maximum_statement_loop_iterations };
+                std::size_t remaining_loop_iterations{ kMaximumStatementLoopIterations };
                 for (const Statement& statement : *statements)
                 {
                     boost::apply_visitor(StatementEvaluationVisitor{ cfg, ctx, remaining_loop_iterations }, statement);

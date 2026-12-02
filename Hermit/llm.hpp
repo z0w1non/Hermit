@@ -17,29 +17,88 @@ namespace hermit
     {
         void ReadParagraphsFile(Config& cfg);
         std::string ListModels(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string ListVllmLoras(const Config&, const public_api::HttpExecutor&);
+        std::string ManageVllmLora(const Config&, const public_api::HttpExecutor&);
+        std::string ListLlamaCppLoras(const Config&, const public_api::HttpExecutor&);
+        std::string SetLlamaCppLoras(const Config&, const public_api::HttpExecutor&);
+        std::string CheckVllmHealth(const Config&, const public_api::HttpExecutor&);
+        std::string CheckLlamaCppHealth(const Config&, const public_api::HttpExecutor&);
+        std::string CheckOllamaHealth(const Config&, const public_api::HttpExecutor&);
+        std::string ExecuteVllmServerAction(const Config&, const public_api::HttpExecutor&);
         std::string ListOpenaiModels(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string GetOpenaiModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetKcInfo(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string ListKcAdminOptions(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string ReloadKcConfig(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string ManageKcAdminState(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ListRunningModels(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetOllamaVersion(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string GetOllamaUsage(const Config&, const public_api::HttpExecutor&);
+        std::string GetOllamaBalance(const Config&, const public_api::HttpExecutor&);
+        std::string GetOllamaCloudStatus(const Config&, const public_api::HttpExecutor&);
+        std::string GetOllamaAccount(const Config&, const public_api::HttpExecutor&);
+        std::string SignoutOllamaAccount(const Config&, const public_api::HttpExecutor&);
+        std::string CheckOllamaBlob(const Config&, const public_api::HttpExecutor&);
+        std::string CreateOllamaBlob(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        std::string ListOllamaModelRecommendations(const Config&, const public_api::HttpExecutor&);
+        std::string SearchOllamaWeb(const Config&, const public_api::HttpExecutor&);
+        std::string FetchOllamaWeb(const Config&, const public_api::HttpExecutor&);
         std::string ShowModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ManageOllamaModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ManageLmstudioModel(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string ManageLlamaCppModel(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string DownloadLlamaCppModel(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string DeleteLlamaCppModel(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string GetLlamaCppSlots(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string GetLlamaCppMetrics(const Config&, const public_api::HttpExecutor&);
+        std::string GetLlamaCppProperties(const Config&, const public_api::HttpExecutor&);
+        std::string ManageLlamaCppSlot(const Config&, const public_api::HttpExecutor&);
+        std::string CreateLlamaCppApplyTemplate(const Config&, const public_api::HttpExecutor&);
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string CreateOllamaChat(const Config&, const public_api::HttpExecutor&);
+        std::string CreateOllamaChat(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string CreateOllamaGenerate(const Config&, const public_api::HttpExecutor&);
+        std::string CreateOllamaGenerate(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler);
-        std::string CreateLmstudioResponse(const Config&, const public_api::HttpExecutor&);
-        std::string CreateLmstudioResponse(const Config&, const public_api::HttpExecutor&,
+        std::string CreateOpenAiResponse(const Config&, const public_api::HttpExecutor&);
+        std::string CountOpenAiResponseInputTokens(const Config&, const public_api::HttpExecutor&);
+        std::string CountOpenAiChatCompletionInputTokens(const Config&, const public_api::HttpExecutor&);
+        std::string CreateOllamaResponse(const Config&, const public_api::HttpExecutor&);
+        std::string CompactOllamaResponse(const Config&, const public_api::HttpExecutor&);
+        std::string CreateOpenAiResponse(const Config&, const public_api::HttpExecutor&,
             const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
-        public_api::HttpStreamResponseData CreateLmstudioResponseStream(const Config&,
+        std::string CreateOllamaResponse(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        public_api::HttpStreamResponseData CreateOpenAiResponseStream(const Config&,
             const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
         std::string CreateLmstudioDecision(const Config&, const public_api::HttpExecutor&);
-        std::string CreateLmstudioMessages(const Config&, const public_api::HttpExecutor&);
-        std::string CreateLmstudioMessages(const Config&, const public_api::HttpExecutor&,
+        std::string CreateVllmDecision(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmSystemOne(const Config&, const public_api::HttpExecutor&);
+        std::string CreateAnthropicMessages(const Config&, const public_api::HttpExecutor&);
+        std::string CreateAnthropicMessages(const Config&, const public_api::HttpExecutor&,
             const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string CountAnthropicMessageTokens(const Config&, const public_api::HttpExecutor&);
         std::string CreateLmstudioSystemOne(const Config&, const public_api::HttpExecutor&);
+        std::string CreateOllamaSystemOne(const Config&, const public_api::HttpExecutor&);
         std::string CreateVllmBatchChat(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmRerank(const Config&, const public_api::HttpExecutor&);
+        std::string CreateLlamaCppRerank(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmPooling(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmClassify(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmScore(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmGenerativeScore(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmRender(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmDerender(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmTokenGeneration(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmTokenGeneration(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string CreateVllmCohereEmbed(const Config&, const public_api::HttpExecutor&);
         std::string CreateTgModerations(const Config&, const public_api::HttpExecutor&);
         std::string CreateTgImageGeneration(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpResponseData CreateKcImageGeneration(const Config&, const public_api::HttpExecutor&);
         std::string CheckTgHealth(const Config&, const public_api::HttpExecutor&);
         std::string GetTgModelInfo(const Config&, const public_api::HttpExecutor&);
         std::string ManageTgModel(const Config&, const public_api::HttpExecutor&);
@@ -51,10 +110,57 @@ namespace hermit
         std::string EncodeTgTokens(const Config&, const public_api::HttpExecutor&);
         std::string DecodeTgTokens(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData MakeApiRequest(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpResponseData CallKcMcp(const Config&, const public_api::HttpExecutor&);
+        std::string CreateLlamaCppCompletion(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string CreateLlamaCppInfill(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        public_api::HttpResponseData CreateLlamaCppSpeech(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&);
+        public_api::HttpResponseData CreateOllamaSpeech(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&);
+        public_api::HttpResponseData CreateKcTts(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcSpeakers(const Config&, const public_api::HttpExecutor&);
+        std::string PrepareKcMusic(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpResponseData GenerateKcMusic(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        public_api::HttpResponseData CreateLlamaCppTts(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const filesystem::FileReader&);
+        std::string CreateLlamaCppTranscription(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        std::string PredictLlamaCppVertexAi(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string TranscribeVllmAudio(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        std::string TranscribeTgAudio(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        std::string TranscribeKcAudio(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        std::string TranscribeKcMusic(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        bool TranscribeVllmAudio(const Config&, const public_api::HttpExecutor&, const public_api::HttpStreamExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        std::string TranslateVllmAudio(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        bool TranslateVllmAudio(const Config&, const public_api::HttpExecutor&, const public_api::HttpStreamExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        std::string TranscribeOllamaAudio(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        bool TranscribeOllamaAudio(const Config&, const public_api::HttpExecutor&, const public_api::HttpStreamExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        std::string TranslateOllamaAudio(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        bool TranslateOllamaAudio(const Config&, const public_api::HttpExecutor&, const public_api::HttpStreamExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        void TranscribeLlamaCppRealtime(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        void TranscribeVllmRealtime(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        std::string ControlLlamaCppChatCompletion(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpStreamResponseData ResumeLlamaCppStream(const Config&, const public_api::HttpStreamExecutor&,
+            const public_api::HttpStreamHandler&);
+        std::string LookupLlamaCppStreams(const Config&, const public_api::HttpExecutor&);
+        void CancelLlamaCppStream(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData MakeApiRequest(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
         void PerformApiWebsocketHandshake(const Config&, const public_api::WebsocketHandshakeExecutor&);
+        void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const public_api::WebsocketMessageHandler&);
         public_api::HttpStreamResponseData StreamApiRequest(const Config&, const public_api::HttpStreamExecutor&,
             const public_api::HttpStreamHandler&);
+        public_api::HttpStreamResponseData StreamApiRequest(const Config&, const public_api::HttpStreamExecutor&,
+            const public_api::HttpStreamHandler&, const filesystem::FileReader&);
         std::string CreateEmbeddings(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string Tokenize(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string Detokenize(const Config& cfg, const public_api::HttpExecutor& executor);

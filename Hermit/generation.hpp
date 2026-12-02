@@ -36,6 +36,10 @@ namespace hermit
         public_api::HttpResponseData MakeApiRequest(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
         public_api::HttpStreamResponseData StreamApiRequest(const Config&, const public_api::HttpStreamExecutor&,
             const public_api::HttpStreamHandler&);
+        void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const public_api::WebsocketMessageHandler&);
+        void CallGradioApi(const Config&, const public_api::HttpExecutor&, const public_api::WebsocketSessionExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::WebsocketMessageHandler&,
+            const filesystem::FileReader&, const public_api::BinaryStorage&);
     }
     namespace sb
     {
@@ -55,6 +59,7 @@ namespace hermit
         nlohmann::json GetPhonemes(const Config&, std::string_view);
         nlohmann::json GetPhonemes(const Config&, std::string_view, const public_api::HttpExecutor&);
         std::string GetAudio(const Config&, std::string_view);
+        std::string GetAudio(const Config&, std::string_view, const Tcp::RequestExecutor&);
         std::string GetAudio(const Config&, std::string_view, const public_api::HttpExecutor&);
     }
     namespace cu
@@ -66,6 +71,7 @@ namespace hermit
         std::string MakeWebsocketTarget(const CuParameters&);
         void ReceiveEvents(const Config&, const WebsocketExecutor&, const WebsocketEventWriter&);
         void ReceiveEvents(const Config&);
+        void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const public_api::WebsocketMessageHandler&);
         std::string GenerateBoundary();
         std::string MakeImageBody(std::string_view, std::string_view, std::string_view, bool);
         std::string MakeImageBody(std::string_view, std::string_view, std::string_view, const nlohmann::json&);

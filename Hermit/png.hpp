@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace hermit::tEXt
+namespace hermit::png_text
 {
     std::string ExtractParameters(std::string_view image, std::string_view target_key = "parameters");
 }

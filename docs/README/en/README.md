@@ -12,6 +12,7 @@ Supported backends include [text-generation-webui](https://github.com/oobabooga/
 - Generate and save images through Stable Diffusion WebUI, and audio through Style-Bert-VITS2.
 - Submit ComfyUI workflows, upload input images, and save generated files.
 - Call selected backend APIs directly with `backend-api request` and Stable Diffusion APIs with `sd-api`.
+- llama.cpp's unversioned OpenAI-compatible `/completions` and `/chat/completions` aliases also receive SSE choice, usage, and `[DONE]` validation through `backend-api stream`, preserving any query string.
 - Evaluate `{{...}}` expressions in prompts and supported file paths. Built-ins include file reading, text truncation, dates, random values, environment variables, and sub-prompts.
 - Run multiple iterations and phases, and extract named Markdown code blocks to files.
 - Extract generation parameters from PNG files and start or stop server processes on Windows.
@@ -54,19 +55,92 @@ Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prom
 
 The main backends are `tg`, `kc`, `lmstudio`, `llama-cpp`, `vllm`, `ollama`, `sd`, `sb`, and `cu`. Common commands include `generate`, `backend-api request`, `models`, `responses`, `decisions`, `embeddings`, `Tokenize`, `server`, and `png`. Option names use lowercase kebab-case, such as `--llm-api-options`; INI files use the same key, as in `llm-api-options = ...`. Only `-h` is a short option. The old `--mode` and dotted option names are not accepted. See the [CLI option reference](../../SPECIFICATION.md) for details.
 
-LM Studio Responses API accepts a JSON request through `--llm-api-options`. A normal request returns a JSON object; `stream:true` writes incoming SSE bytes to standard output as they arrive. Tool execution and response lifecycle operations are not implemented.
+Ollama's local account can be inspected with `account show --backend ollama`. It returns the profile JSON when signed in, or a `signin_url` when the local server is signed out. `account signout --backend ollama` disconnects that server's account from Ollama Cloud. These commands use the local server's stored credential and do not send `--llm-api-key`.
+
+Use a lowercase 64-character hexadecimal `sha256:<digest>` for Ollama blobs. To create a model from GGUF or safetensors files, register each file with `blobs create` and include every filename-to-digest mapping in the `/api/create` `files` object. This example creates a model from one GGUF file.
+
+```powershell
+Hermit.exe account show --backend ollama
+Hermit.exe account signout --backend ollama
+$blobFile = ".\model.gguf"
+$digest = (Get-FileHash $blobFile -Algorithm SHA256).Hash.ToLowerInvariant()
+$fileName = Split-Path -Leaf $blobFile
+Hermit.exe blobs create --backend ollama --ollama-blob-digest "sha256:$digest" --llm-api-body-file $blobFile
+$files = @{}
+$files[$fileName] = "sha256:$digest"
+$createOptions = @{ model = "my-gguf-model"; files = $files; stream = $false } | ConvertTo-Json -Compress
+Hermit.exe models create --backend ollama --llm-model-action-options $createOptions
+```
+
+For split GGUF or safetensors, register each file the same way and include all original filenames and digests in `files`. To only check whether a blob exists, use `blobs exists --backend ollama --ollama-blob-digest sha256:<digest>`.
+
+OpenAI-compatible speech synthesis is available through `speech create --backend llama-cpp|ollama`. llama.cpp defaults to `POST /v1/audio/speech` and accepts `--llm-api-path /audio/speech` to select its unversioned alias. Ollama requires a model, an input of at most 4096 characters, a string voice when specified, and `speed:1`; it returns WAV or PCM audio at 16-bit mono 24 kHz. The current handler rejects non-empty `instructions` and `mp3`, `opus`, `aac`, or `flac` output. Both backends accept `response_format` `wav` (default) or `pcm`, and `stream_format:audio`; Hermit collects the binary response and saves it to `--llm-output-file`. llama.cpp also supports native `/tts`, selected with `--llm-api-path /tts`; JSON options support `input`/`prompt`, speaker and sampling fields, and `wav`, `pcm`, or `pcm16` output. To upload a speaker-reference file, pass a prepared multipart body with `--llm-api-body-file` and `--llm-api-content-type`.
+
+KoboldCpp native TTS uses `speech create --backend kc --llm-api-options <json>` and `POST /api/extra/tts`; provide `input` and optional voice, language, and generation fields. To use the XTTS-compatible `POST /tts_to_audio`, set `--llm-api-path /tts_to_audio` and provide `text` with optional `speaker_wav` and `language`. Both routes return WAV by default and accept `response_format:mp3`; Hermit validates the audio MIME type and saves the binary response to `--llm-output-file`. The XTTS route does not require the KoboldCpp password.
+
+```powershell
+Hermit.exe speech create --backend ollama --llm-api-options '{"model":"tts-model","input":"Hello","voice":"af_heart"}' --llm-output-file greeting.wav
+Hermit.exe speech create --backend llama-cpp --llm-api-path /tts --llm-api-options '{"prompt":"Hello","response_format":"pcm16","seed":42}' --llm-output-file greeting.pcm
+Hermit.exe speech create --backend llama-cpp --llm-api-path /audio/speech --llm-api-options '{"input":"Hello"}' --llm-output-file greeting.wav
+```
+
+Text Generation Web UI transcription is available through `speech transcribe --backend tg --llm-audio-file <audio-file>`. Hermit builds the multipart `file` part; `--llm-model` selects the Whisper model and defaults to `tiny`, while `--llm-api-options` can supply optional form fields such as `language`. The JSON response must contain string `text`.
+
+```powershell
+Hermit.exe speech transcribe --backend tg --llm-audio-file speech.wav --llm-api-options '{"language":"ja"}' --llm-api-key "api-token"
+```
+
+Ollama OpenAI-compatible audio transcription and translation are available through `speech transcribe|translate --backend ollama`. Hermit builds multipart `file` and `model` fields; use `--llm-api-options` for optional fields such as `language`, `prompt`, `response_format`, `temperature`, and `timestamp_granularities`. Translation also accepts `to_language`. With `stream:true`, either operation validates the SSE `transcript.text.delta` and `transcript.text.done` events and writes received chunks to standard output. Translation requires Ollama v0.40.12 or later.
+
+vLLM audio transcription and translation are available through `speech transcribe|translate --backend vllm`. Hermit builds multipart `file` and `model` fields and accepts additional form fields through `--llm-api-options`. With transcription `stream:true`, the default JSON response format validates `transcription.chunk` choices/deltas, optional usage, and `[DONE]`; `response_format:diarized_json` validates transcript delta/segment/final events and `[DONE]`. Translation also supports `stream:true`, validates Chat Completions-style SSE chunks and `[DONE]`, and forwards original response bytes to standard output as they arrive. `stream_include_usage` and `stream_continuous_usage_stats` are passed as form fields. Model and audio dependency support varies by vLLM installation.
+
+```powershell
+Hermit.exe speech transcribe --backend vllm --llm-audio-file speech.wav --llm-model openai/whisper-large-v3-turbo --llm-api-options '{"stream":true}' --llm-api-key "api-token"
+Hermit.exe speech translate --backend vllm --llm-audio-file speech.wav --llm-model openai/whisper-large-v3 --llm-api-options '{"language":"it","stream":true}' --llm-api-key "api-token"
+```
+
+```powershell
+Hermit.exe speech transcribe --backend ollama --llm-audio-file speech.wav --llm-model gemma3n --llm-api-options '{"language":"ja","response_format":"verbose_json"}'
+Hermit.exe speech translate --backend ollama --llm-audio-file speech.wav --llm-model gemma3n --llm-api-options '{"to_language":"ja","stream":true}'
+```
+
+OpenAI Responses API is available through `responses create --backend kc|lmstudio|llama-cpp|ollama`. A normal request returns a JSON object; `stream:true` writes incoming SSE bytes to standard output as they arrive. KoboldCpp uses `/v1/responses` on its default port 5001; set `--llm-api-path /responses` to select its documented alias. llama.cpp also supports `responses count-tokens --backend llama-cpp` for Responses input and `chat-completions count-tokens --backend llama-cpp` for Chat Completions messages. The latter uses `/v1/chat/completions/input_tokens`; set `--llm-api-path /chat/completions/input_tokens` to select the unversioned alias. Set `--llm-api-path /responses` or `/responses/input_tokens` to use its unversioned route aliases. llama.cpp converts Responses input to a Chat Completions request and does not provide server-side response retrieval. Ollama supports its stateless API (v0.13.3+) and rejects `previous_response_id` and `conversation` continuation fields.
+
+LM Studio Responses requests can include function or Remote MCP tools in `tools`. Enable Remote MCP in LM Studio Developer settings before using it. Hermit returns the response JSON, including MCP call/result items, unchanged; callers execute function tools themselves.
+
+Ollama also supports `responses compact --backend ollama`, which sends conversation input to `/v1/responses/compact` and returns a compaction item. Pass its opaque `encrypted_content` into a later Responses input; Hermit preserves this payload without interpreting it.
 
 ```powershell
 Hermit.exe responses create --backend lmstudio --llm-api-options '{"model":"openai/gpt-oss-20b","input":"Hello"}'
+Hermit.exe responses create --backend llama-cpp --llm-api-options '{"model":"local-model","input":"Hello","extra_params":{"min_p":0.05}}'
+Hermit.exe responses create --backend kc --llm-api-options '{"model":"koboldcpp/model","input":"Hello"}'
 Hermit.exe responses create --backend lmstudio --llm-api-options '{"model":"openai/gpt-oss-20b","input":"Hello","stream":true}'
+Hermit.exe responses create --backend llama-cpp --llm-api-options '{"model":"local-model","input":"Hello","stream":true}'
+Hermit.exe responses create --backend kc --llm-api-options '{"model":"koboldcpp/model","input":"Hello","stream":true}'
+Hermit.exe responses compact --backend ollama --llm-api-options '{"model":"qwen3:8b","input":[{"type":"message","role":"user","content":"Hello"}]}'
+Hermit.exe responses count-tokens --backend llama-cpp --llm-api-options '{"model":"local-model","input":"Hello"}'
+Hermit.exe chat-completions count-tokens --backend llama-cpp --llm-api-options '{"model":"local-model","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-Other implemented LM Studio operations include native stateful chat, Anthropic Messages, and Jev System One. `stream:true` passes their native SSE events through to standard output.
+Anthropic Messages is available through `messages create` for LM Studio, Text Generation Web UI, vLLM, llama.cpp, and Ollama. Default ports are 1234, 5000, 8000, 9931, and 11434 respectively. TG can omit `model` to use its loaded model; LM Studio, vLLM, llama.cpp, and Ollama require it. TG/LM Studio send `--llm-api-key` as `x-api-key`; vLLM, llama.cpp, and Ollama use Bearer authentication. TG JSON responses validate stop metadata, non-negative token usage, and text/thinking/tool-use content blocks. `stream:true` passes Anthropic SSE events through to standard output; TG additionally validates event envelopes, content block lifecycle, and the terminal event while preserving the original bytes. vLLM and llama.cpp token counting is available through `messages count-tokens`.
+
+Other implemented LM Studio operations include native stateful chat and Jev System One. For native chat, `stream:true` writes named SSE events byte-for-byte to standard output and validates the event name against its JSON type, the `chat.start` to `chat.end` lifecycle, and the terminal result. An `error` event is forwarded before the command reports failure. Jev System One streaming remains raw passthrough.
 
 ```powershell
 Hermit.exe lmstudio-chat create --backend lmstudio --llm-api-options '{"model":"ibm/granite-4-micro","input":"Hello","stream":true}'
 Hermit.exe messages create --backend lmstudio --llm-api-options '{"model":"ibm/granite-4-micro","max_tokens":128,"messages":[{"role":"user","content":"Hello"}],"stream":true}'
+Hermit.exe messages create --backend vllm --llm-api-key "api-token" --llm-api-options '{"model":"Qwen/Qwen3-8B","max_tokens":128,"messages":[{"role":"user","content":"Hello"}]}'
+Hermit.exe messages count-tokens --backend vllm --llm-api-key "api-token" --llm-api-options '{"model":"Qwen/Qwen3-8B","messages":[{"role":"user","content":"Hello"}]}'
+Hermit.exe messages count-tokens --backend llama-cpp --llm-api-key "api-token" --llm-api-options '{"model":"local-model","messages":[{"role":"user","content":"Hello"}]}'
 Hermit.exe systemone create --backend lmstudio --llm-api-options '{"model":"decision-model","state":"I was charged twice.","questions":{"angry":{"type":"noul","instructions":"Is the customer angry?"}}}'
+```
+
+llama.cpp Vertex AI prediction compatibility is available with `vertex-ai predict --backend llama-cpp --llm-api-options <json>`. It defaults to `/predict` on port 9931; the server must run with `AIP_MODE=PREDICTION`. Vertex `instances` requests specify `@requestFormat` per instance and return a validated `predictions` array. Direct chat requests return the OpenAI chat response. A single instance can stream SSE. Set `--llm-api-path` to match a custom server-side `AIP_PREDICT_ROUTE` and `--llm-port` to match `AIP_HTTP_PORT`.
+
+`token-generation create --backend vllm` calls `POST /inference/v1/generate` with token IDs and sampling parameters. Standard `vllm serve` requires `--enable-scale-out` (or use `--tokens-only`). Set `stream:true` to validate and forward SSE choice/token-ID chunks, optional usage and the `[DONE]` terminator byte-for-byte. `output_mode` supports `tokens`, `text`, and `derender`; derender mode accepts `parse_context` from a compatible render operation. Text and derender modes require a compatible server tokenizer/parser.
+
+```powershell
+Hermit.exe token-generation create --backend vllm --llm-api-key "api-token" --llm-api-options '{"token_ids":[151644,872,198],"sampling_params":{"max_tokens":32},"output_mode":"tokens","stream":true}'
 ```
 
 vLLM batch chat sends multiple conversations in one request. Streaming and tools are not supported for this operation.
@@ -80,6 +154,7 @@ Text Generation Web UI also supports moderation, health checks, current model in
 ```powershell
 Hermit.exe moderations create --backend tg --llm-api-options '{"input":"Example text to classify"}'
 Hermit.exe health check --backend tg
+Hermit.exe health check --backend ollama
 Hermit.exe generation stop --backend tg
 Hermit.exe logits get --backend tg --llm-api-options '{"prompt":"Hello","top_logits":10}'
 Hermit.exe chat-prompt create --backend tg --llm-api-options '{"messages":[{"role":"user","content":"Hello"}]}'
@@ -102,7 +177,13 @@ For an HTTP route without a dedicated command, use `backend-api request`. JSON o
 
 ```powershell
 Hermit.exe backend-api request --backend lmstudio --llm-api-method POST --llm-api-path /v1/responses --llm-api-options '{"model":"openai/gpt-oss-20b","input":"Hello"}'
+Hermit.exe backend-api request --backend ollama --llm-api-method GET --llm-api-path "/debug/pprof/goroutine?debug=1"
+Hermit.exe backend-api request --backend sb --llm-api-path /openapi.json
 ```
+
+`backend-api request|stream|handshake|websocket` also supports Style-Bert-VITS2. It uses `--sb-host` and `--sb-port` as the default connection address, so the generic transport can reach the server's generated `/openapi.json`, documentation pages, and custom routes while the typed `generate --backend sb` operations remain available.
+
+The Ollama server also registers Go runtime pprof handlers. The profile index and goroutine stack are available at `GET /debug/pprof/` and `/debug/pprof/goroutine?debug=1`; profile and trace responses are binary and are written to standard output.
 
 Use `--llm-api-body-file` for raw or multipart bodies, `--llm-api-content-type` for Content-Type, and `--llm-api-headers` for additional headers. HTTP response bodies are limited to 128 MiB. See the [API coverage ledger](../../BACKEND_WEB_API_COVERAGE.md) for operation status.
 
@@ -138,7 +219,7 @@ Start the server, then run `generate` with its model and connection settings. Ch
 | text-generation-webui (`tg`) | Enable API in startup settings | 5000 | `Hermit.exe generate --backend tg --llm-host localhost --llm-port 5000 --llm-prompt-file prompt` |
 | KoboldCpp (`kc`) | Start as an API server | 5001 | `Hermit.exe generate --backend kc --llm-host localhost --llm-port 5001 --llm-prompt-file prompt` |
 | LM Studio | Start Local Server and load a model | 1234 | `Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
-| llama.cpp server | Start server with a loaded model | 8080 | `Hermit.exe generate --backend llama-cpp --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
+| llama.cpp server | Start server with a loaded model | 9931 | `Hermit.exe generate --backend llama-cpp --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
 | vLLM | Start the OpenAI-compatible API server | 8000 | `Hermit.exe generate --backend vllm --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt` |
 | Ollama | Start Ollama and pull a model | 11434 | `Hermit.exe generate --backend ollama --llm-model "llama3.2:latest" --llm-mode chat-completions --llm-prompt-file prompt` |
 | Stable Diffusion WebUI (`sd`) | Enable API at startup | 7860 | `Hermit.exe generate --backend sd --sd-prompt "sky" --sd-output-file image.png` |
@@ -169,11 +250,30 @@ Then run Hermit:
 Hermit.exe generate --backend kc --llm-host localhost --llm-port 5001 --llm-prompt-file prompt --llm-output-file output
 ```
 
+KoboldCpp also exposes a typed music workflow: `music prepare --backend kc` returns a plan JSON from caption/lyrics/options; save it and pass it with `music generate --backend kc --llm-api-body-file <plan.json>` to save WAV by default or MP3 when requested. Inline plans can use `--llm-api-options`. `music transcribe --backend kc --llm-audio-file <file>` uploads an audio file and returns JSON `text` and ABC notation. Generic `backend-api request` remains available for other routes.
+
+List available KoboldCpp TTS voices with `speech speakers --backend kc`. By default, it calls `GET /api/extra/speakers_list` and returns the JSON string array. Set `--llm-api-path /v1/audio/voices` or `/audio/voices` to select the OpenAI-compatible route; set `/speakers_list` or `/speakers` to select an XTTS-compatible route. The OpenAI-compatible response is `{"status":"ok","voices":[...]}`; the XTTS `/speakers` response is a JSON array of speaker objects. Each endpoint's JSON response is returned unchanged, and none requires the API password.
+
+KoboldCpp OpenAI-compatible image generation is available through `images generate --backend kc`. It requires a non-empty `prompt`; `response_format` is limited to `b64_json`. KoboldCpp returns one image even when `n` requests more, so Hermit validates the base64 PNG and writes it to `--llm-output-file` (adding `.png` when no extension is supplied). This endpoint does not use the server password; the default port is 5001.
+
+```powershell
+Hermit.exe images generate --backend kc --llm-api-options '{"prompt":"A blue square","size":"512x512","n":1}' --llm-output-file image
+```
+
+
 For image input, use a vision-capable KoboldCpp model and configuration, then set `--llm-mode chat-completions` and `--llm-image-file`.
+
+KoboldCpp exposes its configured MCP tools through `POST /mcp`. Use the dedicated command for JSON-RPC `initialize`, `tools/list`, and `tools/call` requests. It validates the request ID and method-specific result shape while preserving the response JSON. Configure MCP servers with KoboldCpp's `--mcpfile`; when a password is enabled, pass it with `--llm-api-key`.
+
+```powershell
+Hermit.exe backend-api mcp --backend kc --llm-api-options '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' --llm-api-key "<server-password>"
+```
+
+Set the dynamic-temperature range with `--kc-dynatemp-range`, for example `Hermit.exe generate --backend kc --kc-dynatemp-range 0.5`. The old underscore spelling is rejected.
 
 ### OpenAI-compatible local LLM servers
 
-LM Studio, llama.cpp server, and vLLM use OpenAI-compatible `/v1/completions` and `/v1/chat/completions` endpoints. Their default ports are 1234, 8080, and 8000. Set the server's model ID with `--llm-model`; use `--llm-api-key` if authentication is required. Token counts use `usage.prompt_tokens` from the Completions API.
+LM Studio, llama.cpp server, and vLLM use OpenAI-compatible `/v1/completions` and `/v1/chat/completions` endpoints. Their default ports are 1234, 9931, and 8000. Set the server's model ID with `--llm-model`; use `--llm-api-key` if authentication is required. Token counts use `usage.prompt_tokens` from the Completions API. LM Studio 0.3.6+ also supports the legacy REST v0 routes `/api/v0/completions` and `/api/v0/chat/completions`; select them with `--llm-completions-target` and `--llm-chat-completions-target`. Stream either route with `backend-api stream --backend lmstudio --llm-api-path <route> --llm-api-options <json>`. Hermit validates the OpenAI SSE choices and `[DONE]` terminator while preserving each chunk. Chat Completion streams also validate `tool_calls` and legacy `function_call` delta indexes, function names, and string argument fragments. Tool execution and applying tool results to conversation history remain the caller's responsibility.
 
 ```powershell
 Hermit.exe generate --backend lmstudio --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt
@@ -181,11 +281,14 @@ Hermit.exe generate --backend llama-cpp --llm-model "model-id" --llm-mode chat-c
 Hermit.exe generate --backend vllm --llm-model "model-id" --llm-mode chat-completions --llm-prompt-file prompt --llm-api-key "token"
 ```
 
-Embeddings use `POST /v1/embeddings`; the selected model must support embeddings.
+llama.cpp supports OpenAI-compatible `POST /v1/embeddings` and native `POST /embedding` and `/embeddings` through `embeddings create`. For multimodal models, pass an `input` array containing `content` parts (text, image, audio, or video) through `--llm-embedding-options`. Native `/embedding` accepts `content` and `embd_normalize`; `content` can use the native `prompt_string` / `multimodal_data` form. `/embeddings` returns llama.cpp token-pooling output. The model and projector must support the requested modalities.
 
 ```powershell
 Hermit.exe embeddings create --backend lmstudio --llm-model "embedding-model" --llm-embedding-input "first text" "second text"
 Hermit.exe embeddings create --backend llama-cpp --llm-model "embedding-model" --llm-prompt "text to embed"
+Hermit.exe embeddings create --backend llama-cpp --llm-model "vision-model" --llm-embedding-options '{"input":[{"content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}},{"type":"text","text":"Describe this image"}]}]}'
+Hermit.exe embeddings create --backend llama-cpp --llm-model "embedding-model" --llm-prompt "text to embed" --llm-embedding-target /embedding --llm-embedding-options '{"embd_normalize":2}'
+Hermit.exe embeddings create --backend llama-cpp --llm-model "embedding-model" --llm-embedding-input "first" "second" --llm-embedding-target /embeddings
 Hermit.exe embeddings create --backend vllm --llm-model "embedding-model" --llm-prompt "text to embed" --llm-api-key "token"
 ```
 
@@ -198,16 +301,31 @@ Hermit.exe generate --backend ollama --llm-model "llama3.2:latest" --llm-mode ch
 Hermit.exe embeddings create --backend ollama --llm-model "embeddinggemma" --llm-embedding-input "first text" "second text" --llm-embedding-options '{"truncate":false,"dimensions":256}'
 ```
 
-List models with `models list`. LM Studio uses `/api/v1/models`; llama.cpp and vLLM use `/v1/models`; Ollama uses `/api/tags`; and Text Generation Web UI uses its admin route `/v1/internal/model/list`. Use `models openai-list --backend tg|lmstudio` to query the OpenAI-compatible `/v1/models` endpoint and validate its list envelope and model IDs. When `--llm-api-key` is set, the request uses Bearer authentication. Override the `models list` route with `--llm-models-target`.
+
+List models with `models list`.
+For KoboldCpp KV cache state, use `admin-state check|save|load|clear --backend kc --llm-api-key <admin-password>`. Save/load take a slot number in `--llm-api-options '{"slot":0}'`. Saving overwrites that slot; clear frees every saved state.
+
+For KoboldCpp Admin mode, `models admin-list --backend kc --llm-api-key <admin-password>` lists switchable config/model filenames from `/api/admin/list_options`, including in non-router mode. `models reload-config --backend kc --llm-model <filename>` switches to one of those names; `initial_model` and `unload_model` are also supported. The optional `--llm-model-action-options` accepts only `{"baseconfig":"..."}`. This operation changes the running model/config. In llama.cpp router mode, set `--llm-models-target /models?reload=1` to refresh configured model sources; Hermit validates the returned `data` array and string model IDs. Receive router model events (including download progress and completion) as SSE with `backend-api stream --backend llama-cpp --llm-api-method GET --llm-api-path /models/sse`; event JSON envelopes are validated while original bytes are preserved. The upstream event stream defines no reconnect ID. `rerank create --backend llama-cpp` supports the server Jina and TEI formats when reranking is enabled; select among `/reranking`, `/rerank`, `/v1/rerank`, and `/v1/reranking` with `--llm-api-path`. LM Studio uses `/api/v1/models`; llama.cpp and vLLM use `/v1/models`; Ollama native listing uses `/api/tags`; KoboldCpp typed speech transcription uses multipart `POST /api/extra/transcribe` through `speech transcribe --backend kc`, with WAV/MP3/FLAC input and optional language/prompt; `speech create --backend kc` calls native `POST /api/extra/tts` by default or XTTS `POST /tts_to_audio` with `--llm-api-path /tts_to_audio`, validates and saves WAV/MP3 audio; its typed embeddings use Ollama-compatible `/api/embed` by default, OpenAI-compatible `/v1/embeddings`, or native `/api/extra/embeddings` with one text input and optional boolean `truncate`; and Text Generation Web UI uses its admin route `/v1/internal/model/list`. KoboldCpp Ollama-compatible model routes are also available through `models list|show|running --backend kc` and `models ollama-version --backend kc`; native KoboldCpp `models version` remains unchanged. These commands validate the documented list/show envelopes and version field while preserving the original response JSON. Use `models openai-list --backend tg|lmstudio|ollama` and `models openai-show --backend tg|ollama --llm-model <model>` to query OpenAI-compatible model list and detail routes. TG detail responses validate the requested ID and `object`, `created`, and `owned_by`; Ollama model responses include `created` and `owned_by` metadata. When `--llm-api-key` is set, the request uses Bearer authentication. Override the `models list` route with `--llm-models-target`.
+
+In llama.cpp router mode, `models download` starts a background model download from a JSON body in `--llm-model-action-options`; optional `sidecars` select projector or draft files. `models delete --llm-model <id>` deletes a cached model, and `--llm-model-action-options '{"sidecar":"mmproj"}'` deletes one sidecar instead. Deletion removes local cache files, so verify the selected model first. Both operations validate the documented `success: true` response and support Bearer authentication.
 
 ```powershell
+Hermit.exe models admin-list --backend kc --llm-api-key "admin-password"
+Hermit.exe admin-state check --backend kc --llm-api-key "admin-password"
+Hermit.exe admin-state save --backend kc --llm-api-options '{"slot":0}' --llm-api-key "admin-password"
+Hermit.exe admin-state load --backend kc --llm-api-options '{"slot":0}' --llm-api-key "admin-password"
+Hermit.exe admin-state clear --backend kc --llm-api-key "admin-password"
+Hermit.exe models reload-config --backend kc --llm-model "chat.kcpps" --llm-api-key "admin-password"
 Hermit.exe models list --backend lmstudio
 Hermit.exe models list --backend llama-cpp
 Hermit.exe models list --backend vllm --llm-api-key "token"
 Hermit.exe models list --backend ollama
 Hermit.exe models list --backend tg --llm-admin-key "admin-token"
 Hermit.exe models openai-list --backend tg --llm-api-key "api-token"
+Hermit.exe models openai-show --backend tg --llm-model "loaded-model" --llm-api-key "api-token"
 Hermit.exe models openai-list --backend lmstudio --llm-api-key "api-token"
+Hermit.exe models openai-list --backend ollama
+Hermit.exe models openai-show --backend ollama --llm-model "publisher/model"
 ```
 
 Ollama model details, running models, and server version are available through `models show`, `models running`, and `models version`. Model lifecycle commands accept JSON objects through `--llm-model-action-options`.
@@ -230,7 +348,7 @@ Hermit.exe models download --backend lmstudio --llm-model-action-options '{"mode
 Hermit.exe models download-status --backend lmstudio --llm-model-action-options '{"job_id":"job-id"}'
 ```
 
-The llama.cpp and Text Generation Web UI tokenization APIs are available through `Tokenize encode` and `Tokenize decode`.
+The llama.cpp and Text Generation Web UI tokenization APIs are available through `Tokenize encode` and `Tokenize decode`. llama.cpp uses `/tokenize` and `/detokenize`; override these paths with `--llm-tokenize-target` or `--llm-detokenize-target` for server variants with different routes.
 
 ```powershell
 Hermit.exe Tokenize encode --backend llama-cpp --llm-prompt "Hello world" --llm-tokenize-options '{"with_pieces":true}'
@@ -241,7 +359,7 @@ Hermit.exe Tokenize decode --backend tg --llm-token-ids 123 456
 
 ### AUTOMATIC1111 Stable Diffusion WebUI (`sd`)
 
-`--sd-generation-options` adds arbitrary JSON fields to txt2img/img2img requests. Server-specific extension fields are supported; fields in this JSON object take precedence over existing settings with the same key.
+`--sd-generation-options` adds arbitrary JSON fields to txt2img/img2img requests. Server-specific extension fields are supported; fields in this JSON object take precedence over existing settings with the same key. Set the image count with `--sd-batch-size` (default: 1). The old underscore spelling is rejected.
 
 ```powershell
 Hermit.exe generate --backend sd --sd-generation-options '{"hr_prompt":"high detail","custom_extension_field":{"enabled":true}}'
@@ -291,9 +409,23 @@ Hermit.exe sd-api unload-checkpoint
 Hermit.exe sd-api reload-checkpoint
 Hermit.exe sd-api routes
 Hermit.exe sd-api request --sd-api-method GET --sd-api-path /internal/ping
+Hermit.exe sd-api websocket --sd-api-path /queue/join --sd-api-ws-send '{"fn_index":0,"session_hash":"<session>"}' --sd-api-ws-receive-count 5
+Hermit.exe sd-api gradio --sd-api-gradio-api-name /predict --sd-api-options '["prompt text"]'
+Hermit.exe sd-api gradio-info --sd-api-gradio-path-prefix /webui --sd-api-options '{"serialize":false}'
+Hermit.exe sd-api gradio-queue-status --sd-api-gradio-path-prefix /webui
+Hermit.exe sd-api gradio-startup-events --sd-api-gradio-path-prefix /webui
+# Returns whether this call triggered Gradio startup callbacks; it may trigger them.
+Hermit.exe sd-api request --sd-api-method POST --sd-api-path /login --sd-api-body-file gradio-login-form.txt --sd-api-content-type application/x-www-form-urlencoded --sd-api-show-response-headers
+Hermit.exe sd-api gradio --sd-api-gradio-api-name /predict --sd-api-options '["prompt"]' --sd-api-headers '{"Cookie":"access-token-unsecure=<cookie>"}'
+Hermit.exe sd-api gradio-reset --sd-api-gradio-path-prefix /webui --sd-api-options '{"session_hash":"shared-session","fn_index":0}'
+Hermit.exe sd-api gradio --sd-api-gradio-fn-index 0 --sd-api-options '["prompt text"]'
+Hermit.exe sd-api gradio --sd-api-gradio-fn-index 1 --sd-api-options '[null]' --sd-api-gradio-files '{"0":"input.png"}'
+Hermit.exe sd-api gradio --sd-api-gradio-fn-index 2 --sd-api-options '["prompt"]' --sd-api-gradio-output-dir output
 ```
 
-Generic `request` and `stream` accept a method, path, body, and headers. Pass JSON with `--sd-api-options`; raw / multipart data with `--sd-api-body-file` and `--sd-api-content-type`; and extra headers with `--sd-api-headers`. Text, JSON, and XML responses print as text; other responses write bytes to stdout. `stream` forwards received chunks as they arrive. WebSocket is unsupported. The `server-kill`, `server-restart`, and `server-stop` commands require `--api-server-stop` at WebUI startup.
+`gradio-startup-events` calls GET `/startup-events` and returns `true` when this request starts the startup callbacks or `false` when they have already run. This route can trigger startup work. Cookie headers and reverse-proxy path prefixes are supported.
+
+Generic `request` and `stream` accept a method, path, body, and headers. Pass JSON with `--sd-api-options`; raw / multipart data with `--sd-api-body-file` and `--sd-api-content-type`; and extra headers with `--sd-api-headers`. Text, JSON, and XML responses print as text; other responses write bytes to stdout. `stream` forwards received chunks as they arrive. `websocket` connects to any local path, sends JSON objects with `--sd-api-ws-send`, then receives the requested number of frames with `--sd-api-ws-receive-count`. Binary frames print as Base64 JSON envelopes. `request --sd-api-show-response-headers` prints response headers to stderr. Send a Gradio `/login` application/x-www-form-urlencoded body file with `request`, then pass a returned `Set-Cookie` pair through `--sd-api-headers '{"Cookie":"..."}'` to Gradio operations. Response headers may contain authentication cookies; enable their output only when needed and treat the output as secret. `gradio-info` retrieves the named and unnamed endpoint schemas from Gradio `/info`; `gradio-queue-status` returns queue size and estimated wait time; `gradio`, `gradio-info`, `gradio-queue-status`, and `gradio-reset` accept a Cookie header through `--sd-api-headers`; `gradio-reset` stops a function iterator using `session_hash` and `fn_index` from `--sd-api-options`. Set the same explicit session hash on the related `gradio` call with `--sd-api-gradio-session-hash`. `--sd-api-options '{"serialize":false}'` requests raw, unserialized schema details. Use `--sd-api-gradio-path-prefix` for a reverse-proxy mount path. `gradio` selects a `/config` dependency with either `--sd-api-gradio-fn-index` or `--sd-api-gradio-api-name`. The API name is matched against dependency `api_name`; specify exactly one selector. Pass a JSON input array in component input order with `--sd-api-options`. It uses the queued WebSocket protocol for Gradio 3.2+ when queueing is enabled, and `/api/predict/` HTTP otherwise. Map component input indexes to local paths with `--sd-api-gradio-files`: `file` / `uploadbutton` inputs use `/upload`, image inputs become data URIs, audio/video/model3d inputs use Gradio FileData, standard JSON serializers parse local JSON files, and Gallery inputs use a directory containing images and `captions.json`. Path arrays support multi-file inputs where the serializer accepts them. Set `--sd-api-gradio-output-dir` to save image, file, video, gallery, and standard JSON serializer outputs and replace those response values with saved paths; server-side files are fetched through `/file=`, and streamed FileData is read to completion through `/stream/{session_hash}/{run}/{component_id}`. Gallery output is stored as a directory with its images and `captions.json`. Optional session hash and reverse proxy path prefix are set with `--sd-api-gradio-session-hash` and `--sd-api-gradio-path-prefix`. For other inputs and custom serializers, pass the component-serialized JSON value directly through `--sd-api-options`. Hermit forwards it unchanged and returns unknown serializer outputs as JSON. It does not automatically convert custom files for `--sd-api-gradio-output-dir`. The `server-kill`, `server-restart`, and `server-stop` commands require `--api-server-stop` at WebUI startup.
 `--sd-seed-resize-from-h/w` applies to both generation modes. Use `--sd-img2img-seed-resize-from-h/w` for img2img-specific values; a value of `-1` inherits the common setting.
 
 ### Style-Bert-VITS2 (`sb`)
@@ -302,7 +434,28 @@ Start the Style-Bert-VITS2 API server and configure its host and port:
 
 ```powershell
 Hermit.exe generate --backend sb --sb-host localhost --sb-port 5001 --sb-model-name "amitaro" --sb-speaker-id 0 --sb-language JP --sb-text "Hello" --sb-output-file "{{datetime}}.wav"
+Hermit.exe generate --backend sb --sb-audio-path "models/amitaro/output.wav" --sb-output-file retrieved.wav
 ```
+
+Set `--sb-audio-path` to retrieve a server-side WAV through the default `GET /tools/get_audio?path=...` route instead of synthesizing speech. For older servers that use a capitalized route, select it with `--sb-audio-target /tools/GetAudio`.
+
+For both synthesis and retrieval, Hermit checks for `Content-Type: audio/wav` and a RIFF/WAVE header before saving the response.
+
+When the `/voice` endpoint should decode the `text` query using a specific character encoding, pass it with `--sb-encoding utf-8`. If omitted, Hermit does not send the `encoding` parameter.
+
+The Style-Bert-VITS2 Editor API is reachable through `backend-api request --backend sb`. The editor defaults to port 8000, so pass `--llm-port 8000`, then select routes such as `/api/version`, `/api/synthesis`, and `/api/user_dict`. For JSON bodies, provide `--llm-api-options <json>` and `--llm-api-content-type application/json`.
+Use `models editor-list --backend sb` to retrieve the Editor model list. It defaults to port 8000 and validates the documented `TTSModelInfo` response schema. Set `--llm-host` and `--llm-port` to change the connection target.
+Use `editor version --backend sb` to retrieve the Editor version. It fixes the request to GET `/api/version` and validates the JSON string response through the shared API pipeline. The default port is 8000.
+Run Editor G2P with `editor g2p --backend sb --llm-prompt <text>`, or normalize text with `editor normalize --backend sb --llm-prompt <text>`. When `--llm-prompt` is empty, `--llm-prompt-file` supplies the input. The shared request pipeline sends JSON and validates the known response schema; the default port is 8000.
+Use `editor synthesis --backend sb --llm-api-options <json> --sb-output-file <file>` for Editor speech synthesis. Provide an Editor `SynthesisRequest` JSON body; for multiple lines, use `editor multi-synthesis` with `{"lines":[...]}`. Both routes validate the request schema and WAV response before saving the audio file. The default port is 8000.
+Manage the Editor user dictionary with `editor dictionary-list`, `editor dictionary-add`, `editor dictionary-update`, and `editor dictionary-delete` (each requires `--backend sb`). Add and update require JSON in `--llm-api-options` with `surface`, `pronunciation`, `accent_type`, and optional `priority`. Update and delete also require `--sb-editor-word-id <uuid>`. Responses validate UUIDs, status codes, and dictionary schemas. The default port is 8000.
+
+Known response schemas are checked for `/api/version`, `/api/g2p`, `/api/normalize`, `/api/models_info`, and `/api/user_dict`. The dictionary is an object keyed by UUID with word records as values. Synthesis routes validate the WAV media type and RIFF/WAVE signature; user dictionary create/update/delete routes validate their status code and UUID response.
+Known required fields and types are checked before sending JSON bodies to G2P/normalize, synthesis/multi-synthesis, and dictionary write routes.
+Synthesis language accepts `JP`, `EN`, or `ZH`; dictionary priority is limited to `0` through `10`.
+Dictionary UUID paths and mutation responses use canonical lowercase UUIDs.
+
+Responses from the editor's `/api/version`, `/api/g2p`, `/api/normalize`, and `/api/models_info` routes are checked against their known schemas before output.
 
 ### ComfyUI (`cu`)
 
@@ -349,9 +502,13 @@ Hermit.exe comfy models
 Hermit.exe comfy models-folder --cu-model-folder checkpoints
 Hermit.exe comfy system-stats
 Hermit.exe comfy upload-image --cu-upload-file images/input.png --cu-api-options '{"type":"input","subfolder":"references"}'
+Hermit.exe comfy asset-upload --cu-upload-file renders/image.png --cu-api-options '{"name":"image","tags":["output"],"user_metadata":{"workflow":"demo"}}'
+Hermit.exe comfy asset-upload --cu-api-options '{"hash":"blake3:<existing-64-hex-hash>","tags":["output"]}'
 Hermit.exe comfy view --cu-api-options '{"filename":"image.png","type":"output","subfolder":""}' > image.png
 Hermit.exe comfy view-metadata --cu-metadata-folder checkpoints --cu-api-options '{"filename":"model.safetensors"}'
 ```
+
+`asset-upload` uses the optional Asset API, which requires ComfyUI to start with `--enable-assets`. Replace the hash placeholder with a known content hash to create an asset reference without a local file. Include exactly one destination tag (`input`, `models`, or `output`); `models` also requires `model_type:<folder>`. Each call creates an asset reference, so inspect the response before retrying.
 
 #### Users and userdata
 

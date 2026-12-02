@@ -6,6 +6,14 @@
 #include "generation.hpp"
 #include "tcp.hpp"
 
+namespace
+{
+    std::string MakeWavResponseBody()
+    {
+        return std::string{ "RIFF\0\0\0\0WAVE", 12 };
+    }
+}
+
 TEST(sb, request_url)
 {
     hermit::SbParameters parameters;
@@ -23,11 +31,13 @@ TEST(sb, request_url_includes_optional_parameters)
     parameters.port = "5001";
     parameters.model_name = "model";
     parameters.speaker_name = "speaker";
+    parameters.encoding = "utf-8";
     parameters.assist_text = "assist";
     parameters.style = "calm";
     const std::string url{ hermit::sb::MakeRequestUrl("/voice", parameters, "hello world") };
     EXPECT_THAT(url, testing::HasSubstr("model_name=model"));
     EXPECT_THAT(url, testing::HasSubstr("speaker_name=speaker"));
+    EXPECT_THAT(url, testing::HasSubstr("encoding=utf-8"));
     EXPECT_THAT(url, testing::HasSubstr("assist_text=assist"));
     EXPECT_THAT(url, testing::HasSubstr("style=calm"));
 }
@@ -56,11 +66,12 @@ TEST(sb, injects_request_executor)
         EXPECT_EQ(port, "5000");
         EXPECT_THAT(std::string{ request.target() }, testing::HasSubstr("text=hello"));
         hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
-        response.body() = "audio-data";
+        response.body() = MakeWavResponseBody();
+        response.set(boost::beast::http::field::content_type, "audio/wav");
         response.prepare_payload();
         return response;
     };
-    EXPECT_EQ(hermit::sb::SendRequest(cfg, "hello", executor), "audio-data");
+    EXPECT_EQ(hermit::sb::SendRequest(cfg, "hello", executor), MakeWavResponseBody());
 }
 
 TEST(sb, rejects_non_success_status_from_injected_executors)
@@ -84,16 +95,23 @@ TEST(sb, injects_read_only_model_status_and_phoneme_requests)
     hermit::Config cfg;
     cfg.sb.host = "sb.example";
     cfg.sb.port = "5001";
+    const std::string model_info{ R"({"0":{"config_path":"models/model/config.json","model_path":"models/model/G_1000.pth","device":"cuda:0","spk2id":{"speaker":0},"id2spk":{"0":"speaker"},"style2id":{"Neutral":0},"loader":"future"}})" };
+    const std::string status{ R"({"devices":["cpu","cuda:0"],"cpu_percent":15.2,"memory_total":16000,"memory_available":8000,"memory_used":8000,"memory_percent":50.0,"gpu":[{"gpu_id":0,"gpu_load":0.5,"gpu_memory":{"total":8192,"used":1024,"free":7168}}],"vendor_extension":{"active":true}})" };
+    const std::string phonemes{ R"([["コ",0],["ン",1],["ニ",1],["チ",1],["ハ",0]])" };
     std::vector<hermit::public_api::HttpRequestData> requests;
-    const hermit::public_api::HttpExecutor executor{ [&requests](const hermit::public_api::HttpRequestData& request)
+    const hermit::public_api::HttpExecutor executor{ [&requests, &model_info, &status, &phonemes](const hermit::public_api::HttpRequestData& request)
     {
         requests.push_back(request);
-        return hermit::public_api::HttpResponseData{ 200, R"({"ok":true})" };
+        const std::string& body{ request.target == "/models/info" ? model_info
+            : request.target == "/status" ? status : phonemes };
+        return hermit::public_api::HttpResponseData{ 200, body };
     } };
 
-    EXPECT_EQ(hermit::sb::GetModelsInfo(cfg, executor).at("ok"), true);
-    EXPECT_EQ(hermit::sb::GetStatus(cfg, executor).at("ok"), true);
-    EXPECT_EQ(hermit::sb::GetPhonemes(cfg, "こんにちは 世界", executor).at("ok"), true);
+    EXPECT_EQ(hermit::sb::GetModelsInfo(cfg, executor).at("0").at("spk2id").at("speaker"), 0);
+    const nlohmann::json status_result{ hermit::sb::GetStatus(cfg, executor) };
+    EXPECT_EQ(status_result.at("gpu").at(0).at("gpu_memory").at("free"), 7168);
+    EXPECT_EQ(status_result.at("vendor_extension").at("active"), true);
+    EXPECT_EQ(hermit::sb::GetPhonemes(cfg, "こんにちは 世界", executor), nlohmann::json::parse(phonemes));
 
     ASSERT_EQ(requests.size(), 3);
     EXPECT_EQ(requests[0].method, hermit::public_api::HttpMethod::kGet);
@@ -106,6 +124,26 @@ TEST(sb, injects_read_only_model_status_and_phoneme_requests)
     EXPECT_EQ(requests[2].body, "");
 }
 
+TEST(sb, rejects_malformed_g2p_response_entries)
+{
+    hermit::Config cfg{};
+    for (const std::string& body : {
+        "{}",
+        "[\"コ\"]",
+        "[[\"コ\"]]",
+        "[[\"コ\",\"1\"]]",
+        "[[\"\",1]]",
+        "[[\"コ\",1,2]]"
+    })
+    {
+        const hermit::public_api::HttpExecutor executor{ [&body](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, body };
+        } };
+        EXPECT_THROW(hermit::sb::GetPhonemes(cfg, "text", executor), std::invalid_argument) << body;
+    }
+}
+
 TEST(sb, refreshes_models_with_post_json_and_returns_model_listing)
 {
     hermit::Config cfg;
@@ -115,7 +153,8 @@ TEST(sb, refreshes_models_with_post_json_and_returns_model_listing)
         EXPECT_EQ(request.target, "/models/refresh");
         EXPECT_EQ(request.body, "{}");
         EXPECT_EQ(request.content_type, "application/json");
-        return hermit::public_api::HttpResponseData{ 200, R"({"0":{"model_path":"model.pth"}})" };
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"0":{"config_path":"models/model/config.json","model_path":"models/model/G_1000.pth","device":"cpu","spk2id":{},"id2spk":{},"style2id":{}}})" };
     } };
 
     EXPECT_EQ(hermit::sb::RefreshModels(cfg, executor).at("0").at("model_path"), "model.pth");
@@ -129,18 +168,79 @@ TEST(sb, exposes_post_voice_and_binary_audio_download)
     const hermit::public_api::HttpExecutor executor{ [&requests](const hermit::public_api::HttpRequestData& request)
     {
         requests.push_back(request);
-        return hermit::public_api::HttpResponseData{ 200, std::string{ "\0\1\2", 3 }, "audio/wav", true };
+        return hermit::public_api::HttpResponseData{ 200, MakeWavResponseBody(), "audio/wav", true };
     } };
 
-    EXPECT_EQ(hermit::sb::SendPostRequest(cfg, "hello", executor), std::string("\0\1\2", 3));
-    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), std::string("\0\1\2", 3));
+    EXPECT_EQ(hermit::sb::SendPostRequest(cfg, "hello", executor), MakeWavResponseBody());
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), MakeWavResponseBody());
 
     ASSERT_EQ(requests.size(), 2);
     EXPECT_EQ(requests[0].method, hermit::public_api::HttpMethod::kPost);
     EXPECT_THAT(requests[0].target, testing::HasSubstr("/voice?text=hello"));
     EXPECT_EQ(requests[1].method, hermit::public_api::HttpMethod::kGet);
-    EXPECT_THAT(requests[1].target, testing::HasSubstr("/tools/GetAudio?path="));
+    EXPECT_THAT(requests[1].target, testing::HasSubstr("/tools/get_audio?path="));
     EXPECT_THAT(requests[1].target, testing::Not(testing::HasSubstr("C:\\models\\speech.wav")));
+}
+
+TEST(sb, requests_audio_with_configured_route_and_encoded_path)
+{
+    hermit::Config cfg{};
+    cfg.sb.audio_target = "/tools/GetAudio";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_THAT(request.target, testing::StartsWith("/tools/GetAudio?path="));
+        EXPECT_THAT(request.target, testing::Not(testing::HasSubstr("C:\\models\\speech.wav")));
+        return hermit::public_api::HttpResponseData{ 200, MakeWavResponseBody(), "audio/wav", true };
+    } };
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), MakeWavResponseBody());
+}
+
+TEST(sb, retrieves_audio_through_injected_tcp_executor)
+{
+    hermit::Config cfg{};
+    cfg.sb.host = "sb.example";
+    cfg.sb.port = "5001";
+    const hermit::Tcp::RequestExecutor executor{ [](std::string_view host, std::string_view port, const hermit::Tcp::Request& request)
+    {
+        EXPECT_EQ(host, "sb.example");
+        EXPECT_EQ(port, "5001");
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_THAT(std::string{ request.target() }, testing::StartsWith("/tools/get_audio?path="));
+        hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
+        response.body() = MakeWavResponseBody();
+        response.set(boost::beast::http::field::content_type, "audio/wav");
+        response.prepare_payload();
+        return response;
+    } };
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), MakeWavResponseBody());
+}
+
+TEST(sb, rejects_audio_responses_with_invalid_content_type_or_wav_signature)
+{
+    hermit::Config cfg{};
+    const hermit::public_api::HttpExecutor invalid_content_type_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, MakeWavResponseBody(), "application/octet-stream", true };
+    } };
+    const hermit::public_api::HttpExecutor invalid_wav_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "not a wav file", "audio/wav", true };
+    } };
+    const hermit::Tcp::RequestExecutor invalid_tcp_wav_executor{ [](std::string_view, std::string_view,
+        const hermit::Tcp::Request&)
+    {
+        hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
+        response.body() = "not a wav file";
+        response.set(boost::beast::http::field::content_type, "audio/wav");
+        response.prepare_payload();
+        return response;
+    } };
+
+    EXPECT_THROW(hermit::sb::SendRequest(cfg, "text", invalid_content_type_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sb::SendPostRequest(cfg, "text", invalid_wav_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", invalid_content_type_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", invalid_tcp_wav_executor), std::invalid_argument);
 }
 
 TEST(sb, metadata_and_status_operations_propagate_http_and_json_errors)
@@ -154,6 +254,10 @@ TEST(sb, metadata_and_status_operations_propagate_http_and_json_errors)
     {
         return hermit::public_api::HttpResponseData{ 200, "not-json" };
     } };
+    const hermit::public_api::HttpExecutor invalid_schema_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"ok":true})" };
+    } };
 
     EXPECT_THROW(hermit::sb::GetModelsInfo(cfg, failed_executor), hermit::HttpStatusException);
     EXPECT_THROW(hermit::sb::RefreshModels(cfg, failed_executor), hermit::HttpStatusException);
@@ -162,4 +266,7 @@ TEST(sb, metadata_and_status_operations_propagate_http_and_json_errors)
     EXPECT_THROW(hermit::sb::SendPostRequest(cfg, "text", failed_executor), hermit::HttpStatusException);
     EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", failed_executor), hermit::HttpStatusException);
     EXPECT_THROW(hermit::sb::GetStatus(cfg, invalid_json_executor), nlohmann::json::exception);
+    EXPECT_THROW(hermit::sb::GetModelsInfo(cfg, invalid_schema_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sb::RefreshModels(cfg, invalid_schema_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sb::GetStatus(cfg, invalid_schema_executor), std::invalid_argument);
 }

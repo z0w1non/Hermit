@@ -21,7 +21,7 @@ namespace hermit::builtin
     Value GetEnv(MacroArgument args, const EnvironmentGetter& getter)
     {
         builtin::ValidateArgumentsSize(args.arguments, 1, 1);
-        const std::string& key{ get_or_throw<std::string>(args.arguments[0]) };
+        const std::string& key{ GetOrThrow<std::string>(args.arguments[0]) };
         const std::optional<std::string> value{ getter(key) };
         return value.value_or(std::string{});
     }
@@ -38,8 +38,8 @@ namespace hermit::builtin
     Value SetEnv(MacroArgument args, const EnvironmentSetter& setter)
     {
         builtin::ValidateArgumentsSize(args.arguments, 2);
-        const std::string& key{ get_or_throw<std::string>(args.arguments[0]) };
-        const std::string& value{ get_or_throw<std::string>(args.arguments[1]) };
+        const std::string& key{ GetOrThrow<std::string>(args.arguments[0]) };
+        const std::string& value{ GetOrThrow<std::string>(args.arguments[1]) };
         setter(key, value);
         return std::string{};
     }

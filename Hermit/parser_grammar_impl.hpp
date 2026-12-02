@@ -5,6 +5,7 @@
 
 #include "parser_internal.hpp"
 
+// Boost.Spirit requires the nested alias name `type` for transform_attribute customizations.
 namespace boost::spirit::traits
 {
     template<>
@@ -48,7 +49,7 @@ namespace hermit
 {
     namespace parser
     {
-        
+
         template<typename Iterator>
         DocumentGrammar<Iterator>::DocumentGrammar()
             : DocumentGrammar::base_type(assignment_document_.abstract_syntax_tree)

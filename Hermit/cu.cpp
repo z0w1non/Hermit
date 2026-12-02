@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
+#include <ios>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -60,6 +61,65 @@ namespace hermit
                         || (character >= '0' && character <= '9') || character == '-' || character == '_';
                 });
             }
+
+            bool IsSafeApiPath(std::string_view target)
+            {
+                if (target.empty() || target.front() != '/' || target.starts_with("//") || target.find('#') != std::string_view::npos
+                    || target.find('\\') != std::string_view::npos
+                    || std::any_of(target.begin(), target.end(), [](unsigned char character)
+                        { return character <= 0x20 || character == 0x7f; }))
+                {
+                    return false;
+                }
+                const std::string_view path{ target.substr(0, target.find('?')) };
+                const std::string decoded_path{ boost::urls::pct_string_view{ path }.decode() };
+                std::size_t segment_start{};
+                while (segment_start <= decoded_path.size())
+                {
+                    const std::size_t segment_end{ decoded_path.find('/', segment_start) };
+                    const std::string_view segment{ decoded_path.data() + segment_start,
+                        (segment_end == std::string::npos ? decoded_path.size() : segment_end) - segment_start };
+                    if (segment == "." || segment == "..") return false;
+                    if (segment_end == std::string::npos) break;
+                    segment_start = segment_end + 1;
+                }
+                return true;
+            }
+
+            void AddComfyApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
+            {
+                if (cfg.cu.api_headers.empty()) return;
+                const nlohmann::json headers{ nlohmann::json::parse(cfg.cu.api_headers) };
+                if (!headers.is_object()) throw std::invalid_argument{ "comfy request headers must be a JSON object" };
+                const std::string token_characters{ "!#$%&'*+-.^_`|~" };
+                for (const auto& [name, value] : headers.items())
+                {
+                    const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&](unsigned char character)
+                    {
+                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                            || (character >= '0' && character <= '9')
+                            || token_characters.find(static_cast<char>(character)) != std::string::npos;
+                    }) };
+                    std::string normalized_name{ name };
+                    std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
+                    {
+                        return static_cast<char>(std::tolower(character));
+                    });
+                    if (!valid_name || !value.is_string() || normalized_name == "host" || normalized_name == "content-length"
+                        || normalized_name == "transfer-encoding" || normalized_name == "connection"
+                        || normalized_name == "content-type" || normalized_name == "comfy-user")
+                    {
+                        throw std::invalid_argument{ "comfy request contains a reserved or non-string header" };
+                    }
+                    const std::string header_value{ value.get<std::string>() };
+                    if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
+                        { return (character < 0x20 && character != '\t') || character == 0x7f; }))
+                    {
+                        throw std::invalid_argument{ "comfy request header contains an invalid control character" };
+                    }
+                    request.headers.emplace(name, header_value);
+                }
+            }
         }
 
         std::string GenerateBoundary()
@@ -79,6 +139,133 @@ namespace hermit
             nlohmann::json fields{ nlohmann::json::object() };
             if (overwrite) fields["overwrite"] = "true";
             return MakeImageBody(image_data, filename, boundary, fields);
+        }
+
+        namespace
+        {
+            std::string MakeAssetBody(std::string_view file_data, std::string_view filename, std::string_view boundary,
+                const nlohmann::json& fields)
+            {
+                if (!fields.is_object()) throw std::invalid_argument{ "ComfyUI asset options must be a JSON object" };
+                std::string escaped_filename;
+                for (const char character : filename)
+                {
+                    if (character == '\r' || character == '\n' || character == '\0'
+                        || static_cast<unsigned char>(character) < 0x20 || static_cast<unsigned char>(character) == 0x7F)
+                        throw std::invalid_argument{ "ComfyUI asset filename contains a control character" };
+                    if (character == '\\' || character == '"') escaped_filename += '\\';
+                    escaped_filename += character;
+                }
+                static const std::vector<std::string> allowed_fields{ "name", "tags", "user_metadata", "hash", "mime_type", "preview_id" };
+                std::vector<std::string> normalized_tags;
+                const auto contains_control = [](std::string_view value)
+                {
+                    return std::any_of(value.begin(), value.end(), [](unsigned char character)
+                        { return character < 0x20 || character == 0x7F; });
+                };
+                for (const auto& [key, value] : fields.items())
+                {
+                    if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                        throw std::invalid_argument{ "Unsupported ComfyUI asset field: " + key };
+                    if (key == "tags")
+                    {
+                        if (!value.is_array() || std::any_of(value.begin(), value.end(), [](const auto& tag) { return !tag.is_string(); }))
+                            throw std::invalid_argument{ "ComfyUI asset tags must be an array of strings" };
+                        for (const auto& tag : value)
+                        {
+                            std::string normalized_tag{ tag.get<std::string>() };
+                            const auto first_non_space{ std::find_if_not(normalized_tag.begin(), normalized_tag.end(), [](unsigned char character)
+                            {
+                                return std::isspace(character) != 0;
+                            }) };
+                            const auto last_non_space{ std::find_if_not(normalized_tag.rbegin(), normalized_tag.rend(), [](unsigned char character)
+                            {
+                                return std::isspace(character) != 0;
+                            }).base() };
+                            normalized_tag = first_non_space < last_non_space
+                                ? std::string{ first_non_space, last_non_space } : std::string{};
+                            if (contains_control(normalized_tag))
+                                throw std::invalid_argument{ "ComfyUI asset tags must be non-empty and contain no control characters" };
+                            if (!normalized_tag.empty() && std::find(normalized_tags.begin(), normalized_tags.end(), normalized_tag) == normalized_tags.end())
+                                normalized_tags.push_back(std::move(normalized_tag));
+                        }
+                    }
+                    else if (key == "user_metadata")
+                    {
+                        if (!value.is_object()) throw std::invalid_argument{ "ComfyUI asset user_metadata must be a JSON object" };
+                    }
+                    else if (!value.is_string() || value.get<std::string>().empty())
+                        throw std::invalid_argument{ "ComfyUI asset name, hash, mime_type, and preview_id must be non-empty strings" };
+                    else if (contains_control(value.get<std::string>()))
+                        throw std::invalid_argument{ "ComfyUI asset fields must not contain control characters" };
+                }
+                if (fields.contains("tags"))
+                {
+                    std::vector<std::string> destinations;
+                    std::size_t model_type_count{};
+                    for (const std::string& tag : normalized_tags)
+                    {
+                        if (tag == "preview") throw std::invalid_argument{ "ComfyUI asset preview tag is reserved" };
+                        if ((tag == "input" || tag == "models" || tag == "output")
+                            && std::find(destinations.begin(), destinations.end(), tag) == destinations.end()) destinations.push_back(tag);
+                        if (tag.starts_with("model_type:") && tag.size() > 11) ++model_type_count;
+                    }
+                    const bool models_destination{ std::find(destinations.begin(), destinations.end(), "models") != destinations.end() };
+                    if (destinations.size() != 1 || (models_destination && model_type_count != 1)
+                        || (!models_destination && model_type_count != 0))
+                    {
+                        throw std::invalid_argument{ "ComfyUI asset tags require exactly one destination; models also require one model_type:<folder> tag" };
+                    }
+                }
+                else throw std::invalid_argument{ "ComfyUI asset tags must include exactly one of input, models, or output" };
+                if (filename.empty() && (!fields.contains("hash") || !fields.at("hash").is_string()))
+                    throw std::invalid_argument{ "ComfyUI asset upload requires a file or --cu-api-options hash" };
+                std::string body;
+                const auto add_part = [&body, boundary](std::string_view name, std::string_view value)
+                {
+                    body += "--"; body += boundary; body += "\r\nContent-Disposition: form-data; name=\"";
+                    body += name; body += "\"\r\n\r\n"; body += value; body += "\r\n";
+                };
+                if (!filename.empty())
+                {
+                    if (file_data.empty()) throw std::invalid_argument{ "ComfyUI asset upload file must not be empty" };
+                    body += "--"; body += boundary; body += "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"";
+                    body += escaped_filename; body += "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+                    body += file_data; body += "\r\n";
+                }
+                for (const std::string key : { "name", "tags", "user_metadata", "hash", "mime_type", "preview_id" })
+                {
+                    if (!fields.contains(key)) continue;
+                    const auto& value{ fields.at(key) };
+                    if (key == "tags") for (const std::string& tag : normalized_tags) add_part(key, tag);
+                    else add_part(key, value.is_string() ? value.get<std::string>() : value.dump());
+                }
+                body += "--"; body += boundary; body += "--\r\n";
+                return body;
+            }
+
+            void ValidateAssetCreatedResponse(const public_api::HttpResponseData& response)
+            {
+                const nlohmann::json result{ nlohmann::json::parse(response.body) };
+                if (!result.is_object() || !result.contains("id") || !result.at("id").is_string()
+                    || result.at("id").get<std::string>().empty() || !result.contains("name")
+                    || !result.at("name").is_string() || result.at("name").get<std::string>().empty()
+                    || !result.contains("created_new") || !result.at("created_new").is_boolean()
+                    || !result.contains("created_at") || !result.at("created_at").is_string()
+                    || result.at("created_at").get<std::string>().empty() || !result.contains("updated_at")
+                    || !result.at("updated_at").is_string() || result.at("updated_at").get<std::string>().empty()
+                    || !result.contains("tags") || !result.at("tags").is_array()
+                    || std::any_of(result.at("tags").begin(), result.at("tags").end(), [](const auto& tag) { return !tag.is_string(); })
+                    || !result.contains("user_metadata") || !result.at("user_metadata").is_object())
+                {
+                    throw std::runtime_error{ "ComfyUI asset upload returned an invalid AssetCreated response" };
+                }
+                if ((response.status_code == 201 && !result.at("created_new").get<bool>())
+                    || (response.status_code == 200 && result.at("created_new").get<bool>()))
+                {
+                    throw std::runtime_error{ "ComfyUI asset upload returned an inconsistent created_new status" };
+                }
+            }
         }
 
         std::string MakeImageBody(std::string_view image_data, std::string_view filename, std::string_view boundary,
@@ -237,7 +424,7 @@ namespace hermit
 
         void UploadImages(const Config& cfg, Context& ctx)
         {
-            for (const std::string& key_value_pair : cfg.cu.UploadImages)
+            for (const std::string& key_value_pair : cfg.cu.upload_images)
             {
                 const std::size_t separator_position{ key_value_pair.find('=') };
                 if (separator_position != std::string::npos)
@@ -272,8 +459,10 @@ namespace hermit
             public_api::HttpMethod method{ public_api::HttpMethod::kPost };
             std::string target;
             std::string raw_body;
+            std::string multipart_content_type;
             nlohmann::json body{ nlohmann::json::object() };
-            if (!cfg.cu.api_options.empty())
+            const bool generic_request{ cfg.cu.api_action == "request" };
+            if (!generic_request && !cfg.cu.api_options.empty())
             {
                 body = nlohmann::json::parse(cfg.cu.api_options);
                 if (!body.is_object())
@@ -283,7 +472,39 @@ namespace hermit
                 }
             }
 
-            if (cfg.cu.api_action == "system-stats" || cfg.cu.api_action == "default-workflow"
+            if (generic_request)
+            {
+                if (cfg.cu.api_method == "GET") method = public_api::HttpMethod::kGet;
+                else if (cfg.cu.api_method == "POST") method = public_api::HttpMethod::kPost;
+                else if (cfg.cu.api_method == "PUT") method = public_api::HttpMethod::kPut;
+                else if (cfg.cu.api_method == "PATCH") method = public_api::HttpMethod::kPatch;
+                else if (cfg.cu.api_method == "DELETE") method = public_api::HttpMethod::kDelete;
+                else if (cfg.cu.api_method == "HEAD") method = public_api::HttpMethod::kHead;
+                else if (cfg.cu.api_method == "OPTIONS") method = public_api::HttpMethod::kOptions;
+                else throw std::invalid_argument{ "comfy request method must be GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS" };
+                target = cfg.cu.api_path;
+                if (!IsSafeApiPath(target))
+                {
+                    throw std::invalid_argument{ "comfy request path must be an absolute local path without traversal, fragment, or whitespace" };
+                }
+                if (!cfg.cu.api_body_file.empty() && !cfg.cu.api_options.empty())
+                {
+                    throw std::invalid_argument{ "comfy request accepts either --cu-api-options or --cu-api-body-file, not both" };
+                }
+                if (!cfg.cu.api_body_file.empty())
+                {
+                    if (!reader) throw std::invalid_argument{ "comfy request body file reader is required" };
+                    const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.cu.api_body_file, cfg) };
+                    raw_body = filesystem::ReadFileToString(body_path, std::ios::binary, reader);
+                }
+                else raw_body = cfg.cu.api_options;
+                if (std::any_of(cfg.cu.api_content_type.begin(), cfg.cu.api_content_type.end(), [](unsigned char character)
+                    { return character < 0x20 || character == 0x7f; }))
+                {
+                    throw std::invalid_argument{ "comfy request Content-Type contains a control character" };
+                }
+            }
+            else if (cfg.cu.api_action == "system-stats" || cfg.cu.api_action == "default-workflow"
                 || cfg.cu.api_action == "prompt-status" || cfg.cu.api_action == "workflow-templates"
                 || cfg.cu.api_action == "i18n" || cfg.cu.api_action == "web-ui")
             {
@@ -427,12 +648,12 @@ namespace hermit
                     method = public_api::HttpMethod::kPost;
                     if (cfg.cu.api_action == "userdata-put")
                     {
-                        if (cfg.cu.UploadFile.empty() || !reader)
+                        if (cfg.cu.upload_file.empty() || !reader)
                         {
                             hermit::ThrowException(CommandLineException{} << error_info::Description{
                                 "comfy userdata-put requires --cu-upload-file" });
                         }
-                        raw_body = filesystem::ReadBinaryFileToString(cfg.cu.UploadFile, cfg, reader);
+                        raw_body = filesystem::ReadBinaryFileToString(cfg.cu.upload_file, cfg, reader);
                     }
                 }
             }
@@ -539,9 +760,19 @@ namespace hermit
                 method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
+            else if (cfg.cu.api_action == "asset-upload")
+            {
+                const std::filesystem::path file_path{ cfg.cu.upload_file };
+                const std::string file_data{ cfg.cu.upload_file.empty() ? "" : reader(file_path, std::ios::binary) };
+                const std::string boundary{ GenerateBoundary() };
+                raw_body = MakeAssetBody(file_data, cfg.cu.upload_file.empty() ? "" : file_path.filename().string(), boundary, body);
+                multipart_content_type = MakeImageContentType(boundary);
+                target = "/api/assets";
+                method = public_api::HttpMethod::kPost;
+            }
             else if (cfg.cu.api_action == "upload-image" || cfg.cu.api_action == "upload-mask")
             {
-                if (cfg.cu.UploadFile.empty())
+                if (cfg.cu.upload_file.empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "ComfyUI upload requires --cu-upload-file" });
@@ -583,7 +814,7 @@ namespace hermit
                 }
                 if (!mask && !body.contains("overwrite")) body["overwrite"] = true;
                 target = mask ? "/upload/mask" : cfg.cu.upload_image_target;
-                return UploadFile(cfg, cfg.cu.UploadFile, target, body, executor, reader);
+                return UploadFile(cfg, cfg.cu.upload_file, target, body, executor, reader);
             }
             else if (cfg.cu.api_action == "queue")
             {
@@ -727,15 +958,29 @@ namespace hermit
                     "unsupported ComfyUI API action: " + cfg.cu.api_action });
             }
 
+            const bool is_internal_route{ generic_request && (target == "/internal" || target.starts_with("/internal/")) };
+            if (cfg.cu.api_prefix == "api" && !is_internal_route && target != "/api" && !target.starts_with("/api/"))
+            {
+                target.insert(0, "/api");
+            }
+            else if (!cfg.cu.api_prefix.empty() && cfg.cu.api_prefix != "legacy" && cfg.cu.api_prefix != "api")
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "cu-api-prefix must be legacy or api" });
+            }
+
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.cu.host, cfg.cu.port, target,
-                method == public_api::HttpMethod::kGet || method == public_api::HttpMethod::kDelete
+                generic_request ? std::move(raw_body)
+                    : method == public_api::HttpMethod::kGet || method == public_api::HttpMethod::kDelete
                     || cfg.cu.api_action == "userdata-move" ? ""
-                    : cfg.cu.api_action == "userdata-put" ? std::move(raw_body) : body.dump(), std::move(options)) };
+                    : cfg.cu.api_action == "userdata-put" || cfg.cu.api_action == "asset-upload" ? std::move(raw_body) : body.dump(), std::move(options)) };
             request.method = method;
+            if (generic_request) request.content_type = cfg.cu.api_content_type;
+            if (generic_request) AddComfyApiHeaders(cfg, request);
             if (!cfg.cu.api_user_id.empty())
             {
                 if (!IsSafeComfyUserId(cfg.cu.api_user_id))
@@ -746,14 +991,17 @@ namespace hermit
                 request.headers.emplace("comfy-user", cfg.cu.api_user_id);
             }
             if (cfg.cu.api_action == "userdata-put") request.content_type = "application/octet-stream";
+            if (cfg.cu.api_action == "asset-upload") request.content_type = multipart_content_type;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
+            if (cfg.cu.api_action == "asset-upload") ValidateAssetCreatedResponse(response);
             return response.body;
         }
 
         bool ApiReturnsBinary(const CuParameters& parameters)
         {
-            return parameters.api_action == "view" || parameters.api_action == "userdata-get";
+            return parameters.api_action == "view" || parameters.api_action == "userdata-get"
+                || (parameters.api_action == "request" && parameters.api_raw_response);
         }
     } // namespace cu
 } // namespace hermit

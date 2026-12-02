@@ -8,11 +8,11 @@
 
 namespace hermit
 {
-    namespace tEXt
+    namespace png_text
     {
         using CrcTable = std::array<uint32_t, 256>;
 
-        constexpr CrcTable generate_crc_table()
+        constexpr CrcTable GenerateCrcTable()
         {
             CrcTable result{};
             for (std::uint32_t i{}; i <= 0xFF; ++i)
@@ -27,15 +27,15 @@ namespace hermit
             return result;
         }
 
-        constexpr const CrcTable crc_table{ generate_crc_table() };
-        constexpr std::array<unsigned char, 8> png_signature{ 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+        constexpr const CrcTable kCrcTable{ GenerateCrcTable() };
+        constexpr std::array<unsigned char, 8> kPngSignature{ 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
 
-        std::uint32_t calculate_crc32(const std::uint8_t* data, size_t length)
+        std::uint32_t CalculateCrc32(const std::uint8_t* data, size_t length)
         {
             std::uint32_t c{ UINT32_C(0xFFFFFFFF) };
             for (std::size_t i{}; i < length; ++i)
             {
-                c = crc_table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
+                c = kCrcTable[(c ^ data[i]) & 0xFF] ^ (c >> 8);
             }
             return c ^ UINT32_C(0xFFFFFFFF);
         }
@@ -65,7 +65,7 @@ namespace hermit
             chunk.push_back('t'); chunk.push_back('E'); chunk.push_back('X'); chunk.push_back('t');
             chunk.insert(chunk.end(), data.begin(), data.end());
 
-            const std::uint32_t crc{ calculate_crc32(&chunk[crc_start], chunk.size() - crc_start) };
+            const std::uint32_t crc{ CalculateCrc32(&chunk[crc_start], chunk.size() - crc_start) };
             AppendUint32Be(crc, chunk);
 
             return chunk;
@@ -80,9 +80,9 @@ namespace hermit
 
         std::string InsertMetadata(std::string_view image, std::string_view key, std::string_view metadata)
         {
-            constexpr std::size_t ihdr_end_offset{ 8 + 25 };
-            if (image.size() < ihdr_end_offset
-                || !std::equal(png_signature.begin(), png_signature.end(), reinterpret_cast<const unsigned char*>(image.data()))
+            constexpr std::size_t kIhdrEndOffset{ 8 + 25 };
+            if (image.size() < kIhdrEndOffset
+                || !std::equal(kPngSignature.begin(), kPngSignature.end(), reinterpret_cast<const unsigned char*>(image.data()))
                 || image[8] != 0 || image[9] != 0 || image[10] != 0 || image[11] != 13
                 || image.substr(12, 4) != "IHDR")
             {
@@ -93,13 +93,13 @@ namespace hermit
 
             std::string result;
             result.reserve(image.size() + text_chunk.size());
-            result.append(image.substr(0, ihdr_end_offset));
+            result.append(image.substr(0, kIhdrEndOffset));
             result.append(reinterpret_cast<const char*>(text_chunk.data()), text_chunk.size());
-            result.append(image.substr(ihdr_end_offset));
+            result.append(image.substr(kIhdrEndOffset));
             return result;
         }
 
-        std::uint32_t read_uint32_be(const unsigned char* p)
+        std::uint32_t ReadUint32Be(const unsigned char* p)
         {
             return (static_cast<std::uint32_t>(p[0]) << 24)
                 | (static_cast<std::uint32_t>(p[1]) << 16)
@@ -112,17 +112,17 @@ namespace hermit
             const unsigned char* data{ reinterpret_cast<const unsigned char*>(image.data()) };
             const std::size_t size{ image.size() };
 
-            constexpr std::size_t png_header_size{ 8 };
-            if (size < png_header_size || !std::equal(png_signature.begin(), png_signature.end(), data))
+            constexpr std::size_t kPngHeaderSize{ 8 };
+            if (size < kPngHeaderSize || !std::equal(kPngSignature.begin(), kPngSignature.end(), data))
             {
                 hermit::ThrowException(PngException{});
             }
 
-            std::size_t offset{ png_header_size };
+            std::size_t offset{ kPngHeaderSize };
 
             while (offset <= size && size - offset >= 12)
             {
-                const std::uint32_t length{ read_uint32_be(data + offset) };
+                const std::uint32_t length{ ReadUint32Be(data + offset) };
                 const std::string_view type{ reinterpret_cast<const char*>(data + offset + 4), 4 };
 
                 const std::size_t data_offset{ offset + 8 };

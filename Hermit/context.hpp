@@ -23,7 +23,7 @@ namespace hermit
     std::string ValueToString(const Value& value);
     std::string ValueReferenceToString(const ValueReference& value_reference);
     template<typename Result, typename Exception = MacroException>
-    const Result& get_or_throw(const Value& value);
+    const Result& GetOrThrow(const Value& value);
     template<typename Result> std::optional<Result> GetOptional(const Value& value);
     struct Context
     {

@@ -28,7 +28,7 @@ namespace hermit
                 });
         }
 
-        static void send_request_impl(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
+        static void SendRequestImpl(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
             const public_api::BinaryStorage* storage)
         {
             const std::string_view host{ cfg.cu.host };
@@ -68,13 +68,13 @@ namespace hermit
 
         void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor)
         {
-            send_request_impl(cfg, prompt, executor, nullptr);
+            SendRequestImpl(cfg, prompt, executor, nullptr);
         }
 
         void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
             const public_api::BinaryStorage& storage)
         {
-            send_request_impl(cfg, prompt, executor, &storage);
+            SendRequestImpl(cfg, prompt, executor, &storage);
         }
 
         void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor)

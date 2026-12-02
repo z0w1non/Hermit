@@ -14,18 +14,18 @@
 #include "llm.hpp"
 #include "tcp.hpp"
 
-struct commandline_args
+struct CommandLineArgs
 {
-    explicit commandline_args(const std::vector<std::string>& args) : args_{ args } { build_argv(); }
-    commandline_args(std::initializer_list<std::string> args) : args_{ args.begin(), args.end() } { build_argv(); }
-    commandline_args(const commandline_args&) = delete;
-    commandline_args(commandline_args&&) = delete;
-    commandline_args& operator=(const commandline_args&) = delete;
-    commandline_args& operator=(commandline_args&&) = delete;
+    explicit CommandLineArgs(const std::vector<std::string>& args) : args_{ args } { BuildArgv(); }
+    CommandLineArgs(std::initializer_list<std::string> args) : args_{ args.begin(), args.end() } { BuildArgv(); }
+    CommandLineArgs(const CommandLineArgs&) = delete;
+    CommandLineArgs(CommandLineArgs&&) = delete;
+    CommandLineArgs& operator=(const CommandLineArgs&) = delete;
+    CommandLineArgs& operator=(CommandLineArgs&&) = delete;
     int argc() const { return static_cast<int>(args_.size()); }
     char** argv() { return argv_.data(); }
 private:
-    void build_argv()
+    void BuildArgv()
     {
         argv_.clear();
         argv_.reserve(args_.size() + 1);
@@ -36,14 +36,14 @@ private:
     std::vector<char*> argv_;
 };
 
-struct scoped_ostream_redirect
+struct ScopedOstreamRedirect
 {
-    explicit scoped_ostream_redirect(std::ostream& ostream) : ostream_{ ostream }, old_buf_{ ostream_.rdbuf(buffer_.rdbuf()) } {}
-    ~scoped_ostream_redirect() { ostream_.rdbuf(old_buf_); }
-    scoped_ostream_redirect(const scoped_ostream_redirect&) = delete;
-    scoped_ostream_redirect(scoped_ostream_redirect&&) = delete;
-    scoped_ostream_redirect& operator=(const scoped_ostream_redirect&) = delete;
-    scoped_ostream_redirect& operator=(scoped_ostream_redirect&&) = delete;
+    explicit ScopedOstreamRedirect(std::ostream& ostream) : ostream_{ ostream }, old_buf_{ ostream_.rdbuf(buffer_.rdbuf()) } {}
+    ~ScopedOstreamRedirect() { ostream_.rdbuf(old_buf_); }
+    ScopedOstreamRedirect(const ScopedOstreamRedirect&) = delete;
+    ScopedOstreamRedirect(ScopedOstreamRedirect&&) = delete;
+    ScopedOstreamRedirect& operator=(const ScopedOstreamRedirect&) = delete;
+    ScopedOstreamRedirect& operator=(ScopedOstreamRedirect&&) = delete;
     std::string str() const { return buffer_.str(); }
 private:
     std::ostream& ostream_;

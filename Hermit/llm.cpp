@@ -8,6 +8,7 @@
 #include <iterator>
 #include <regex>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 #include <boost/algorithm/string.hpp>
@@ -33,6 +34,73 @@ namespace hermit
 {
     namespace llm
     {
+        static nlohmann::json AddOllamaOpenAiOptions(const Config& cfg, nlohmann::json request, bool is_chat_completion)
+        {
+            if (cfg.llm.backend_name != "ollama" || !cfg.tg.openai_compatible || cfg.llm.api_options.empty()) return request;
+
+            const std::string_view target{ is_chat_completion ? cfg.llm.chat_completions_target : cfg.llm.completions_target };
+            const std::string_view expected_target{ is_chat_completion ? "/v1/chat/completions" : "/v1/completions" };
+            if (target != expected_target)
+                throw std::invalid_argument{ "--llm-api-options generation fields require the matching Ollama OpenAI-compatible target" };
+
+            const nlohmann::json options{ nlohmann::json::parse(cfg.llm.api_options) };
+            if (!options.is_object())
+                throw std::invalid_argument{ "--llm-api-options must be a JSON object of additional Ollama OpenAI-compatible generation fields" };
+
+            for (const auto& [name, value] : options.items())
+            {
+                if (is_chat_completion)
+                {
+                    if (name == "response_format")
+                    {
+                        if (!value.is_object()) throw std::invalid_argument{ "Ollama response_format must be a JSON object" };
+                    }
+                    else if (name == "reasoning_effort")
+                    {
+                        if (!value.is_string()) throw std::invalid_argument{ "Ollama reasoning_effort must be a string" };
+                    }
+                    else if (name == "reasoning")
+                    {
+                        if (!value.is_object() || (value.contains("effort") && !value.at("effort").is_string()))
+                            throw std::invalid_argument{ "Ollama reasoning must be an object with an optional string effort" };
+                    }
+                    else
+                    {
+                        throw std::invalid_argument{ "--llm-api-options contains an unsupported Ollama chat-completion field: " + name };
+                    }
+                }
+                else if (name == "suffix")
+                {
+                    if (!value.is_string()) throw std::invalid_argument{ "Ollama completion suffix must be a string" };
+                }
+                else if (name == "best_of" || name == "n")
+                {
+                    if (!value.is_number_integer() || value < 1 || (name == "n" && value != 1))
+                        throw std::invalid_argument{ "Ollama best_of must be positive and typed generation supports only n:1" };
+                }
+                else if (name == "echo")
+                {
+                    if (!value.is_boolean()) throw std::invalid_argument{ "Ollama completion echo must be a boolean" };
+                }
+                else if (name == "logit_bias")
+                {
+                    if (!value.is_object() || !std::all_of(value.begin(), value.end(), [](const nlohmann::json& item)
+                        { return item.is_number(); }))
+                        throw std::invalid_argument{ "Ollama completion logit_bias must be an object of numeric values" };
+                }
+                else if (name == "user")
+                {
+                    if (!value.is_string()) throw std::invalid_argument{ "Ollama completion user must be a string" };
+                }
+                else
+                {
+                    throw std::invalid_argument{ "--llm-api-options contains an unsupported Ollama completion field: " + name };
+                }
+                request[name] = value;
+            }
+            return request;
+        }
+
         void ReadParagraphsFile(Config& cfg)
         {
             if (!cfg.llm.paragraphs_file.empty())
@@ -130,7 +198,8 @@ namespace hermit
             const std::string_view port{ cfg.llm.port };
             const std::string_view target{ cfg.llm.completions_target };
 
-            const std::string request_body{ params.GetRequestForCompletions(prompt, max_tokens).dump() };
+            const std::string request_body{ AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
             HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
 
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
@@ -153,7 +222,8 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-            const std::string body{ params.GetRequestForCompletions(prompt, max_tokens).dump() };
+            const std::string body{ AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.llm.host, cfg.llm.port, cfg.llm.completions_target, body, std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
@@ -178,11 +248,12 @@ namespace hermit
             const std::string_view port{ cfg.llm.port };
             const std::string_view target{ cfg.llm.chat_completions_target };
 
-            const nlohmann::json request_body_json{ params.GetRequestForChatCompletions(messages) };
+            const nlohmann::json request_body_json{ AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForChatCompletions(messages), true) };
             const std::string request_body{ request_body_json.dump() };
 
-            constexpr std::size_t threshold{ 64 };
-            if (string_utils::HasBase64(request_body_json, threshold))
+            constexpr std::size_t kBase64LogThreshold{ 64 };
+            if (string_utils::HasBase64(request_body_json, kBase64LogThreshold))
             {
                 HERMIT_LOG(info) << "Send JSON";
             }
@@ -211,7 +282,8 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-            const std::string body{ params.GetRequestForChatCompletions(messages).dump() };
+            const std::string body{ AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForChatCompletions(messages), true).dump() };
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.llm.host, cfg.llm.port, cfg.llm.chat_completions_target, body, std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
@@ -219,17 +291,17 @@ namespace hermit
             return params.ParseResponseForChatCompletions(response.body);
         }
 
-        static std::string completions_impl(const Config& cfg, std::string_view prompt, const Context& ctx,
-            const Tcp::RequestExecutor* tcp_executor, const public_api::HttpExecutor* HttpExecutor)
+        static std::string CompletionsImpl(const Config& cfg, std::string_view prompt, const Context& ctx,
+            const Tcp::RequestExecutor* tcp_executor, const public_api::HttpExecutor* http_executor)
         {
             std::string expanded_prompt{ ExpandMacro(prompt, cfg, ctx) };
             const std::string expanded_prefix{ ExpandMacro(cfg.llm.generation_prefix, cfg, ctx) };
             const std::size_t initial_prompt_size{ expanded_prompt.size() };
             expanded_prompt += expanded_prefix;
 
-            const auto count_tokens = [&cfg, tcp_executor, HttpExecutor](std::string_view value)
+            const auto count_tokens = [&cfg, tcp_executor, http_executor](std::string_view value)
             {
-                return HttpExecutor ? SendTokenCountRequest(cfg, value, *HttpExecutor)
+                return http_executor ? SendTokenCountRequest(cfg, value, *http_executor)
                     : tcp_executor ? SendTokenCountRequest(cfg, value, *tcp_executor)
                     : hermit::SendTokenCountRequest(cfg, value);
             };
@@ -263,8 +335,8 @@ namespace hermit
                 }
 
                 const int max_tokens{ tokens_to_generate };
-                const std::string response{ HttpExecutor
-                    ? SendCompletionsRequest(cfg, current_prompt, *cfg.llm.backend, max_tokens, *HttpExecutor)
+                const std::string response{ http_executor
+                    ? SendCompletionsRequest(cfg, current_prompt, *cfg.llm.backend, max_tokens, *http_executor)
                     : tcp_executor ? SendCompletionsRequest(cfg, current_prompt, *cfg.llm.backend, max_tokens, *tcp_executor)
                     : SendCompletionsRequest(cfg, current_prompt, *cfg.llm.backend, max_tokens) };
 
@@ -287,19 +359,19 @@ namespace hermit
 
         std::string Completions(const Config& cfg, std::string_view prompt, const Context& ctx)
         {
-            return completions_impl(cfg, prompt, ctx, nullptr, nullptr);
+            return CompletionsImpl(cfg, prompt, ctx, nullptr, nullptr);
         }
 
         std::string Completions(const Config& cfg, std::string_view prompt, const Context& ctx,
             const Tcp::RequestExecutor& executor)
         {
-            return completions_impl(cfg, prompt, ctx, &executor, nullptr);
+            return CompletionsImpl(cfg, prompt, ctx, &executor, nullptr);
         }
 
         std::string Completions(const Config& cfg, std::string_view prompt, const Context& ctx,
             const public_api::HttpExecutor& executor)
         {
-            return completions_impl(cfg, prompt, ctx, nullptr, &executor);
+            return CompletionsImpl(cfg, prompt, ctx, nullptr, &executor);
         }
 
         std::string ChatCompletions(const Config& cfg, const Context& ctx, const nlohmann::json& messages)
@@ -307,21 +379,21 @@ namespace hermit
             return SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages);
         }
 
-        static void completions_and_write_file_impl(const Config& cfg, std::string_view prompt, const Context& ctx,
+        static void CompletionsAndWriteFileImpl(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter* writer, const Tcp::RequestExecutor* tcp_executor,
-            const public_api::HttpExecutor* HttpExecutor)
+            const public_api::HttpExecutor* http_executor)
         {
-            const auto count_tokens = [&cfg, tcp_executor, HttpExecutor](std::string_view value)
+            const auto count_tokens = [&cfg, tcp_executor, http_executor](std::string_view value)
             {
-                return HttpExecutor ? SendTokenCountRequest(cfg, value, *HttpExecutor)
+                return http_executor ? SendTokenCountRequest(cfg, value, *http_executor)
                     : tcp_executor ? SendTokenCountRequest(cfg, value, *tcp_executor)
                     : hermit::SendTokenCountRequest(cfg, value);
             };
-            const std::string truncated_prompt{ HttpExecutor || tcp_executor
+            const std::string truncated_prompt{ http_executor || tcp_executor
                 ? string_utils::TruncatePromptByConfig(prompt, cfg, count_tokens)
                 : string_utils::TruncatePromptByConfig(prompt, cfg) };
 
-            std::string response{ HttpExecutor ? Completions(cfg, truncated_prompt, ctx, *HttpExecutor)
+            std::string response{ http_executor ? Completions(cfg, truncated_prompt, ctx, *http_executor)
                 : tcp_executor ? Completions(cfg, truncated_prompt, ctx, *tcp_executor)
                 : Completions(cfg, truncated_prompt, ctx) };
             response = RemoveReasoning(response, cfg.llm.reasoning_prefix, cfg.llm.reasoning_suffix);
@@ -352,25 +424,25 @@ namespace hermit
 
         void CompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx)
         {
-            completions_and_write_file_impl(cfg, prompt, ctx, nullptr, nullptr, nullptr);
+            CompletionsAndWriteFileImpl(cfg, prompt, ctx, nullptr, nullptr, nullptr);
         }
 
         void CompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer)
         {
-            completions_and_write_file_impl(cfg, prompt, ctx, &writer, nullptr, nullptr);
+            CompletionsAndWriteFileImpl(cfg, prompt, ctx, &writer, nullptr, nullptr);
         }
 
         void CompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer, const Tcp::RequestExecutor& executor)
         {
-            completions_and_write_file_impl(cfg, prompt, ctx, &writer, &executor, nullptr);
+            CompletionsAndWriteFileImpl(cfg, prompt, ctx, &writer, &executor, nullptr);
         }
 
         void CompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer, const public_api::HttpExecutor& executor)
         {
-            completions_and_write_file_impl(cfg, prompt, ctx, &writer, nullptr, &executor);
+            CompletionsAndWriteFileImpl(cfg, prompt, ctx, &writer, nullptr, &executor);
         }
 
         std::string GenerateUuidV4()
@@ -396,8 +468,8 @@ namespace hermit
             return oss.str();
         }
 
-        static void chat_completions_and_write_file_impl(const Config& cfg, std::string_view prompt, const Context& ctx,
-            const filesystem::FileWriter* writer, const public_api::HttpExecutor* HttpExecutor,
+        static void ChatCompletionsAndWriteFileImpl(const Config& cfg, std::string_view prompt, const Context& ctx,
+            const filesystem::FileWriter* writer, const public_api::HttpExecutor* http_executor,
             const Tcp::RequestExecutor* tcp_executor, const filesystem::FileReader* reader)
         {
             std::string chat_file_content;
@@ -423,6 +495,12 @@ namespace hermit
             const std::string expanded_prompt{ ExpandMacro(prompt, cfg, ctx) };
             HERMIT_LOG(info) << "Prompt created.\n```\n" << expanded_prompt << "\n```";
 
+            const filesystem::FileReader file_reader{ reader ? *reader : filesystem::FileReader{
+                [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                {
+                    return filesystem::ReadFileToString(path, mode);
+                } } };
+
             nlohmann::json content{ nlohmann::json::array() };
             content.push_back
             (
@@ -434,9 +512,7 @@ namespace hermit
 
             if (!cfg.llm.image_file.empty())
             {
-                const ImageInfo image_info{ reader
-                    ? ImageInfo::FromFile(cfg.llm.image_file, cfg, *reader)
-                    : ImageInfo::FromFile(cfg.llm.image_file, cfg) };
+                const ImageInfo image_info{ ImageInfo::FromFile(cfg.llm.image_file, cfg, file_reader) };
                 const std::string image_url{ filesystem::Base64ImageToUrl(image_info.base64_image, image_info.mime_type) };
                 content.push_back
                 (
@@ -445,6 +521,20 @@ namespace hermit
                         { "image_url", { { "url", image_url } } }
                     }
                 );
+            }
+
+            if (!cfg.llm.audio_file.empty())
+            {
+                const std::string audio_data{ string_utils::Base64Encode(
+                    filesystem::ReadBinaryFileToString(cfg.llm.audio_file, cfg, file_reader)) };
+                content.push_back({ { "type", "input_audio" }, { "input_audio", { { "data", audio_data } } } });
+            }
+
+            if (!cfg.llm.video_file.empty())
+            {
+                const std::string video_data{ string_utils::Base64Encode(
+                    filesystem::ReadBinaryFileToString(cfg.llm.video_file, cfg, file_reader)) };
+                content.push_back({ { "type", "input_video" }, { "input_video", { { "data", video_data } } } });
             }
 
             messages.push_back
@@ -457,8 +547,8 @@ namespace hermit
 
             const std::string chat_filename{ cfg.llm.chat_file.empty() ? GenerateChatFilename() : cfg.llm.chat_file };
 
-            const std::string response{ HttpExecutor
-                ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *HttpExecutor)
+            const std::string response{ http_executor
+                ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *http_executor)
                 : tcp_executor ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *tcp_executor)
                 : ChatCompletions(cfg, ctx, messages) };
             messages.push_back
@@ -497,28 +587,28 @@ namespace hermit
 
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx)
         {
-            chat_completions_and_write_file_impl(cfg, prompt, ctx, nullptr, nullptr, nullptr, nullptr);
+            ChatCompletionsAndWriteFileImpl(cfg, prompt, ctx, nullptr, nullptr, nullptr, nullptr);
         }
 
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer)
         {
-            chat_completions_and_write_file_impl(cfg, prompt, ctx, &writer, nullptr, nullptr, nullptr);
+            ChatCompletionsAndWriteFileImpl(cfg, prompt, ctx, &writer, nullptr, nullptr, nullptr);
         }
 
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
         {
-            chat_completions_and_write_file_impl(cfg, prompt, ctx, &writer, &executor, nullptr, &reader);
+            ChatCompletionsAndWriteFileImpl(cfg, prompt, ctx, &writer, &executor, nullptr, &reader);
         }
 
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer, const Tcp::RequestExecutor& executor, const filesystem::FileReader& reader)
         {
-            chat_completions_and_write_file_impl(cfg, prompt, ctx, &writer, nullptr, &executor, &reader);
+            ChatCompletionsAndWriteFileImpl(cfg, prompt, ctx, &writer, nullptr, &executor, &reader);
         }
 
-        static void write_code_block_impl(const Config& cfg, std::string_view markdown,
+        static void WriteCodeBlockImpl(const Config& cfg, std::string_view markdown,
             const filesystem::FileWriter* writer)
         {
             if (cfg.llm.code_block_extract)
@@ -547,12 +637,12 @@ namespace hermit
 
         void WriteCodeBlock(const Config& cfg, std::string_view markdown)
         {
-            write_code_block_impl(cfg, markdown, nullptr);
+            WriteCodeBlockImpl(cfg, markdown, nullptr);
         }
 
         void WriteCodeBlock(const Config& cfg, std::string_view markdown, const filesystem::FileWriter& writer)
         {
-            write_code_block_impl(cfg, markdown, &writer);
+            WriteCodeBlockImpl(cfg, markdown, &writer);
         }
 
         CodeBlocks ExtractCodeBlockFromMarkdown(std::string_view markdown_content)

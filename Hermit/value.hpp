@@ -16,6 +16,7 @@ namespace hermit
     using TransparentUnorderedMap = std::unordered_map<Key, T, std::hash<Key>, std::equal_to<>, Allocator>;
     struct StringHash
     {
+        // Required by the standard library for heterogeneous unordered lookup.
         using is_transparent = void;
         std::size_t operator()(std::string_view sv) const noexcept;
         std::size_t operator()(const std::string& s) const noexcept;

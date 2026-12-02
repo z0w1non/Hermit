@@ -47,6 +47,17 @@ namespace hermit::public_api
         std::string_view target, std::string body, HttpTransportOptions options)
     {
         HttpRequestData request{ std::string{ host }, std::string{ port }, std::string{ target }, std::move(body) };
+        if (request.host.starts_with("https://"))
+        {
+            request.host.erase(0, 8);
+            request.secure_transport = true;
+            if (request.port.empty()) request.port = "443";
+        }
+        else if (request.host.starts_with("http://"))
+        {
+            request.host.erase(0, 7);
+            if (request.port.empty()) request.port = "80";
+        }
         request.options = std::move(options);
         return request;
     }
@@ -62,10 +73,12 @@ namespace hermit::public_api
         };
     }
 
-    HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor)
+    HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor, HttpExecutor secure_executor)
     {
-        return [executor = std::move(executor)](const HttpRequestData& data)
+        if (!secure_executor) secure_executor = MakeWinHttpExecutor();
+        return [executor = std::move(executor), secure_executor = std::move(secure_executor)](const HttpRequestData& data)
         {
+            if (data.secure_transport) return secure_executor(data);
             Tcp::Request request{ boost::beast::http::verb::get, data.target, 11 };
             request.set(boost::beast::http::field::host, data.host);
             request.set(boost::beast::http::field::user_agent, BOOST_BEAST_VERSION_STRING);
@@ -102,6 +115,8 @@ namespace hermit::public_api
             HttpResponseData result;
             result.status_code = response.result_int();
             result.body = response.body();
+            for (const auto& field : response)
+                result.headers.emplace_back(std::string{ field.name_string() }, std::string{ field.value() });
             if (const auto content_type{ response[boost::beast::http::field::content_type] }; !content_type.empty())
             {
                 result.content_type = std::string{ content_type };
@@ -111,10 +126,13 @@ namespace hermit::public_api
         };
     }
 
-    HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor)
+    HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor,
+        HttpStreamExecutor secure_executor)
     {
-        return [executor = std::move(executor)](const HttpRequestData& data, const HttpStreamHandler& handler)
+        if (!secure_executor) secure_executor = MakeWinHttpStreamExecutor();
+        return [executor = std::move(executor), secure_executor = std::move(secure_executor)](const HttpRequestData& data, const HttpStreamHandler& handler)
         {
+            if (data.secure_transport) return secure_executor(data, handler);
             const auto method{ data.method == HttpMethod::kGet ? boost::beast::http::verb::get
                 : data.method == HttpMethod::kPut ? boost::beast::http::verb::put
                 : data.method == HttpMethod::kPatch ? boost::beast::http::verb::patch

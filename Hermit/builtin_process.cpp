@@ -54,13 +54,13 @@ namespace hermit::builtin
                 "Process execution from the exec macro is disabled; enable --security-allow-process-exec to allow it"
             });
         }
-        const std::string_view exe_name{ get_or_throw<std::string>(args.arguments[0]) };
+        const std::string_view exe_name{ GetOrThrow<std::string>(args.arguments[0]) };
         std::vector<std::string> args_;
         args_.reserve(args.arguments.size());
 
         for (std::size_t i{ 1 }; i < args.arguments.size(); ++i)
         {
-            args_.push_back(get_or_throw<std::string>(args.arguments[i]));
+            args_.push_back(GetOrThrow<std::string>(args.arguments[i]));
         }
 
         const std::pair<int, std::string> result{ runner(exe_name, args_) };

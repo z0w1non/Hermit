@@ -12,30 +12,31 @@
 
 namespace parser_attribute_test
 {
-    struct wrapped_integer
+    struct WrappedInteger
     {
         int value{};
     };
 }
 
+// Boost.Spirit requires the nested alias name `type` for transform_attribute test customizations.
 namespace boost::spirit::traits
 {
     template<>
-    struct transform_attribute<parser_attribute_test::wrapped_integer, int, boost::spirit::qi::domain>
+    struct transform_attribute<parser_attribute_test::WrappedInteger, int, boost::spirit::qi::domain>
     {
         using type = int;
 
-        static int pre(parser_attribute_test::wrapped_integer& value)
+        static int pre(parser_attribute_test::WrappedInteger& value)
         {
             return value.value;
         }
 
-        static void post(parser_attribute_test::wrapped_integer& value, int attribute)
+        static void post(parser_attribute_test::WrappedInteger& value, int attribute)
         {
             value.value = attribute;
         }
 
-        static void fail(parser_attribute_test::wrapped_integer&)
+        static void fail(parser_attribute_test::WrappedInteger&)
         {
         }
     };
@@ -46,8 +47,8 @@ TEST(parser_grammar, qi_attribute_transform_adapts_rule_output_to_ast_wrapper)
     namespace qi = boost::spirit::qi;
     const std::string input{ "42" };
     auto first{ input.begin() };
-    parser_attribute_test::wrapped_integer result;
-    const bool parsed{ qi::parse(first, input.end(), qi::attr_cast<parser_attribute_test::wrapped_integer>(qi::int_), result) };
+    parser_attribute_test::WrappedInteger result;
+    const bool parsed{ qi::parse(first, input.end(), qi::attr_cast<parser_attribute_test::WrappedInteger>(qi::int_), result) };
     EXPECT_TRUE(parsed);
     EXPECT_EQ(first, input.end());
     EXPECT_EQ(result.value, 42);
@@ -55,103 +56,105 @@ TEST(parser_grammar, qi_attribute_transform_adapts_rule_output_to_ast_wrapper)
 
 namespace parser_attribute_test
 {
-    struct expression
+    struct Expression
     {
         int value{};
     };
 
-    struct placeholder
+    struct Placeholder
     {
-        expression value;
+        Expression value;
     };
 
-    struct statement
+    struct Statement
     {
         int value{};
     };
 
-    using expression_or_statement = boost::variant<expression, statement>;
+    using ExpressionOrStatement = boost::variant<Expression, Statement>;
 
-    struct content_placeholder
+    struct ContentPlaceholder
     {
-        expression_or_statement content;
+        ExpressionOrStatement content;
     };
 
-    using actual_statement = std::vector<hermit::parser::Expression>;
+    using ActualStatement = std::vector<hermit::parser::Expression>;
 
-    using actual_expression_or_statement = boost::variant<hermit::parser::Expression, actual_statement>;
+    using ActualExpressionOrStatement = boost::variant<hermit::parser::Expression, ActualStatement>;
 
-    struct actual_content_placeholder
+    struct ActualContentPlaceholder
     {
-        actual_expression_or_statement content;
+        ActualExpressionOrStatement content;
     };
 
 }
 
-BOOST_FUSION_ADAPT_STRUCT(parser_attribute_test::content_placeholder, content)
-BOOST_FUSION_ADAPT_STRUCT(parser_attribute_test::actual_content_placeholder, content)
+BOOST_FUSION_ADAPT_STRUCT(parser_attribute_test::ContentPlaceholder, content)
+BOOST_FUSION_ADAPT_STRUCT(parser_attribute_test::ActualContentPlaceholder, content)
 
+// Boost.Spirit requires the nested alias name `type` for transform_attribute test customizations.
 namespace boost::spirit::traits
 {
     template<>
-    struct transform_attribute<parser_attribute_test::content_placeholder, parser_attribute_test::expression_or_statement, boost::spirit::qi::domain>
+    struct transform_attribute<parser_attribute_test::ContentPlaceholder, parser_attribute_test::ExpressionOrStatement, boost::spirit::qi::domain>
     {
-        using type = parser_attribute_test::expression_or_statement;
+        using type = parser_attribute_test::ExpressionOrStatement;
 
-        static type pre(parser_attribute_test::content_placeholder& value)
+        static type pre(parser_attribute_test::ContentPlaceholder& value)
         {
             return value.content;
         }
 
-        static void post(parser_attribute_test::content_placeholder& value, type attribute)
+        static void post(parser_attribute_test::ContentPlaceholder& value, type attribute)
         {
             value.content = std::move(attribute);
         }
 
-        static void fail(parser_attribute_test::content_placeholder&)
+        static void fail(parser_attribute_test::ContentPlaceholder&)
         {
         }
     };
 
     template<>
-    struct transform_attribute<parser_attribute_test::actual_content_placeholder, parser_attribute_test::actual_expression_or_statement, boost::spirit::qi::domain>
+    struct transform_attribute<parser_attribute_test::ActualContentPlaceholder, parser_attribute_test::ActualExpressionOrStatement, boost::spirit::qi::domain>
     {
-        using type = parser_attribute_test::actual_expression_or_statement;
+        using type = parser_attribute_test::ActualExpressionOrStatement;
 
-        static type pre(parser_attribute_test::actual_content_placeholder& value)
+        static type pre(parser_attribute_test::ActualContentPlaceholder& value)
         {
             return value.content;
         }
 
-        static void post(parser_attribute_test::actual_content_placeholder& value, type attribute)
+        static void post(parser_attribute_test::ActualContentPlaceholder& value, type attribute)
         {
             value.content = std::move(attribute);
         }
 
-        static void fail(parser_attribute_test::actual_content_placeholder&)
+        static void fail(parser_attribute_test::ActualContentPlaceholder&)
         {
         }
     };
 }
 
+// Boost.Spirit requires the nested alias name `type` for transform_attribute test customizations.
 namespace boost::spirit::traits
 {
     template<>
-    struct transform_attribute<parser_attribute_test::placeholder, int, boost::spirit::qi::domain>
+    struct transform_attribute<parser_attribute_test::Placeholder, int, boost::spirit::qi::domain>
     {
         using type = int;
 
-        static int pre(parser_attribute_test::placeholder&)
+        static int pre(parser_attribute_test::Placeholder&)
         {
             return {};
         }
 
-        static void post(parser_attribute_test::placeholder& value, int attribute)
+        static void post(parser_attribute_test::Placeholder& value, int attribute)
         {
             value.value.value = attribute;
         }
 
-        static void fail(parser_attribute_test::placeholder&)
+        static void fail(parser_attribute_test::Placeholder&)
         {
         }
     };
@@ -160,26 +163,26 @@ namespace boost::spirit::traits
 TEST(parser_grammar, placeholder_attribute_cast_supports_document_alternative_backtracking)
 {
     namespace qi = boost::spirit::qi;
-    using iterator_type = std::string::const_iterator;
-    qi::rule<iterator_type, parser_attribute_test::placeholder()> placeholder;
-    qi::rule<iterator_type, std::string()> plain_text;
-    qi::rule<iterator_type, boost::variant<parser_attribute_test::placeholder, std::string>()> node;
-    placeholder = qi::lit("{{") >> qi::attr_cast<parser_attribute_test::placeholder>(qi::int_) >> qi::lit("}}");
+    using Iterator = std::string::const_iterator;
+    qi::rule<Iterator, parser_attribute_test::Placeholder()> placeholder;
+    qi::rule<Iterator, std::string()> plain_text;
+    qi::rule<Iterator, boost::variant<parser_attribute_test::Placeholder, std::string>()> node;
+    placeholder = qi::lit("{{") >> qi::attr_cast<parser_attribute_test::Placeholder>(qi::int_) >> qi::lit("}}");
     plain_text = +qi::char_;
     node = placeholder | plain_text;
 
     const std::string valid{ "{{42}}" };
     auto valid_first{ valid.begin() };
-    boost::variant<parser_attribute_test::placeholder, std::string> valid_result;
+    boost::variant<parser_attribute_test::Placeholder, std::string> valid_result;
     ASSERT_TRUE(qi::parse(valid_first, valid.end(), node, valid_result));
     EXPECT_EQ(valid_first, valid.end());
-    const auto* parsed_placeholder{ boost::get<parser_attribute_test::placeholder>(&valid_result) };
+    const auto* parsed_placeholder{ boost::get<parser_attribute_test::Placeholder>(&valid_result) };
     ASSERT_NE(parsed_placeholder, nullptr);
     EXPECT_EQ(parsed_placeholder->value.value, 42);
 
     const std::string invalid{ "{{x}}" };
     auto invalid_first{ invalid.begin() };
-    boost::variant<parser_attribute_test::placeholder, std::string> invalid_result;
+    boost::variant<parser_attribute_test::Placeholder, std::string> invalid_result;
     ASSERT_TRUE(qi::parse(invalid_first, invalid.end(), node, invalid_result));
     EXPECT_EQ(invalid_first, invalid.end());
     const auto* parsed_text{ boost::get<std::string>(&invalid_result) };
@@ -190,11 +193,11 @@ TEST(parser_grammar, placeholder_attribute_cast_supports_document_alternative_ba
 TEST(parser_grammar, expression_statement_variant_propagates_through_placeholder_sequence)
 {
     namespace qi = boost::spirit::qi;
-    using iterator_type = std::string::const_iterator;
-    qi::rule<iterator_type, parser_attribute_test::expression()> expression;
-    qi::rule<iterator_type, parser_attribute_test::statement()> statement;
-    qi::rule<iterator_type, parser_attribute_test::expression_or_statement()> content;
-    qi::rule<iterator_type, parser_attribute_test::content_placeholder()> placeholder;
+    using Iterator = std::string::const_iterator;
+    qi::rule<Iterator, parser_attribute_test::Expression()> expression;
+    qi::rule<Iterator, parser_attribute_test::Statement()> statement;
+    qi::rule<Iterator, parser_attribute_test::ExpressionOrStatement()> content;
+    qi::rule<Iterator, parser_attribute_test::ContentPlaceholder()> placeholder;
     expression = qi::int_;
     statement = qi::int_;
     content = expression | statement;
@@ -202,10 +205,10 @@ TEST(parser_grammar, expression_statement_variant_propagates_through_placeholder
 
     const std::string input{ "{{42}}" };
     auto first{ input.begin() };
-    parser_attribute_test::content_placeholder result;
+    parser_attribute_test::ContentPlaceholder result;
     ASSERT_TRUE(qi::parse(first, input.end(), placeholder, result));
     EXPECT_EQ(first, input.end());
-    const auto* parsed_expression{ boost::get<parser_attribute_test::expression>(&result.content) };
+    const auto* parsed_expression{ boost::get<parser_attribute_test::Expression>(&result.content) };
     ASSERT_NE(parsed_expression, nullptr);
     EXPECT_EQ(parsed_expression->value, 42);
 }
@@ -213,21 +216,21 @@ TEST(parser_grammar, expression_statement_variant_propagates_through_placeholder
 TEST(parser_grammar, expression_statement_variant_cast_wraps_complete_placeholder)
 {
     namespace qi = boost::spirit::qi;
-    using iterator_type = std::string::const_iterator;
-    qi::rule<iterator_type, parser_attribute_test::expression()> expression;
-    qi::rule<iterator_type, parser_attribute_test::statement()> statement;
-    qi::rule<iterator_type, parser_attribute_test::expression_or_statement()> content;
+    using Iterator = std::string::const_iterator;
+    qi::rule<Iterator, parser_attribute_test::Expression()> expression;
+    qi::rule<Iterator, parser_attribute_test::Statement()> statement;
+    qi::rule<Iterator, parser_attribute_test::ExpressionOrStatement()> content;
     expression = qi::int_;
     statement = qi::int_;
     content = expression | statement;
 
     const std::string input{ "{{42}}" };
     auto first{ input.begin() };
-    parser_attribute_test::content_placeholder result;
-    const bool parsed{ qi::parse(first, input.end(), qi::attr_cast<parser_attribute_test::content_placeholder>(qi::lit("{{") >> content >> qi::lit("}}")), result) };
+    parser_attribute_test::ContentPlaceholder result;
+    const bool parsed{ qi::parse(first, input.end(), qi::attr_cast<parser_attribute_test::ContentPlaceholder>(qi::lit("{{") >> content >> qi::lit("}}")), result) };
     ASSERT_TRUE(parsed);
     EXPECT_EQ(first, input.end());
-    const auto* parsed_expression{ boost::get<parser_attribute_test::expression>(&result.content) };
+    const auto* parsed_expression{ boost::get<parser_attribute_test::Expression>(&result.content) };
     ASSERT_NE(parsed_expression, nullptr);
     EXPECT_EQ(parsed_expression->value, 42);
 }
@@ -235,13 +238,13 @@ TEST(parser_grammar, expression_statement_variant_cast_wraps_complete_placeholde
 TEST(parser_grammar, production_expression_ast_variant_propagates_into_placeholder)
 {
     namespace qi = boost::spirit::qi;
-    using iterator_type = std::string::const_iterator;
-    qi::rule<iterator_type, hermit::parser::Expression()> expression;
-    qi::rule<iterator_type, parser_attribute_test::actual_statement()> statement;
-    qi::rule<iterator_type, parser_attribute_test::actual_expression_or_statement()> content;
-    qi::rule<iterator_type, parser_attribute_test::actual_content_placeholder()> placeholder;
+    using Iterator = std::string::const_iterator;
+    qi::rule<Iterator, hermit::parser::Expression()> expression;
+    qi::rule<Iterator, parser_attribute_test::ActualStatement()> statement;
+    qi::rule<Iterator, parser_attribute_test::ActualExpressionOrStatement()> content;
+    qi::rule<Iterator, parser_attribute_test::ActualContentPlaceholder()> placeholder;
     const hermit::parser::Expression expression_ast{};
-    const parser_attribute_test::actual_statement statement_ast{ expression_ast };
+    const parser_attribute_test::ActualStatement statement_ast{ expression_ast };
     expression = qi::lit('e') >> qi::attr(expression_ast);
     statement = qi::lit('s') >> qi::attr(statement_ast);
     content = expression | statement;
@@ -249,7 +252,7 @@ TEST(parser_grammar, production_expression_ast_variant_propagates_into_placehold
 
     const std::string input{ "{{e}}" };
     auto first{ input.begin() };
-    parser_attribute_test::actual_content_placeholder result;
+    parser_attribute_test::ActualContentPlaceholder result;
     ASSERT_TRUE(qi::parse(first, input.end(), placeholder, result));
     EXPECT_EQ(first, input.end());
     const auto* parsed_expression{ boost::get<hermit::parser::Expression>(&result.content) };
@@ -258,10 +261,10 @@ TEST(parser_grammar, production_expression_ast_variant_propagates_into_placehold
 
     const std::string statement_input{ "{{s}}" };
     auto statement_first{ statement_input.begin() };
-    parser_attribute_test::actual_content_placeholder statement_result;
+    parser_attribute_test::ActualContentPlaceholder statement_result;
     ASSERT_TRUE(qi::parse(statement_first, statement_input.end(), placeholder, statement_result));
     EXPECT_EQ(statement_first, statement_input.end());
-    const auto* parsed_statement{ boost::get<parser_attribute_test::actual_statement>(&statement_result.content) };
+    const auto* parsed_statement{ boost::get<parser_attribute_test::ActualStatement>(&statement_result.content) };
     ASSERT_NE(parsed_statement, nullptr);
     ASSERT_EQ(parsed_statement->size(), 1U);
 }
@@ -270,9 +273,9 @@ TEST(parser_grammar, production_expression_ast_variant_propagates_into_placehold
 TEST(parser_grammar, expression_statement_fusion_attribute_propagates_expression_and_semicolon)
 {
     namespace qi = boost::spirit::qi;
-    using iterator_type = std::string::const_iterator;
-    qi::rule<iterator_type, Hermit::parser::Expression()> expression;
-    qi::rule<iterator_type, Hermit::parser::ExpressionStatement()> expression_statement;
+    using Iterator = std::string::const_iterator;
+    qi::rule<Iterator, Hermit::parser::Expression()> expression;
+    qi::rule<Iterator, Hermit::parser::ExpressionStatement()> expression_statement;
     expression = qi::lit('e') >> qi::attr(Hermit::parser::Expression{});
     expression_statement = expression >> qi::lit(';');
 
@@ -283,7 +286,7 @@ TEST(parser_grammar, expression_statement_fusion_attribute_propagates_expression
     EXPECT_EQ(first, input.end());
     EXPECT_TRUE(result.expression.empty());
 
-    qi::rule<iterator_type, Hermit::parser::Statement()> statement;
+    qi::rule<Iterator, Hermit::parser::Statement()> statement;
     statement = expression_statement;
     const std::string statement_input{ "e;" };
     auto statement_first{ statement_input.begin() };
@@ -661,6 +664,7 @@ TEST(parser_grammar, experimental_increment_and_decrement_require_complete_expre
 }
 #endif
 
+// Boost.Spirit requires the nested alias name `type` for transform_attribute test customizations.
 namespace boost::spirit::traits
 {
     template<>

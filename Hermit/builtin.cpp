@@ -62,7 +62,7 @@ namespace hermit
         Value File(MacroArgument args, const TextFileReader& reader)
         {
             ValidateArgumentsSize(args.arguments, 1, 1);
-            const std::string_view filename{ get_or_throw<std::string>(args.arguments[0]) };
+            const std::string_view filename{ GetOrThrow<std::string>(args.arguments[0]) };
             return reader(filename, args.cfg);
         }
 
@@ -79,9 +79,9 @@ namespace hermit
         Value HeadTail(MacroArgument args)
         {
             ValidateArgumentsSize(args.arguments, 3, 3);
-            const std::string_view str{ get_or_throw<std::string>(args.arguments[0]) };
-            const int head_max_tokens{ get_or_throw<int>(args.arguments[1]) };
-            const int tail_max_tokens{ get_or_throw<int>(args.arguments[2]) };
+            const std::string_view str{ GetOrThrow<std::string>(args.arguments[0]) };
+            const int head_max_tokens{ GetOrThrow<int>(args.arguments[1]) };
+            const int tail_max_tokens{ GetOrThrow<int>(args.arguments[2]) };
 
             const std::string_view ellipsis{ "..." };
             const int ellipsis_tokens{ args.cfg.lru_cache.GetTokens(ellipsis) };
@@ -105,7 +105,7 @@ namespace hermit
         Value JsonLiteral(MacroArgument args)
         {
             ValidateArgumentsSize(args.arguments, 1, 1);
-            return string_utils::JsonEscapeString(get_or_throw<std::string>(args.arguments[0]));
+            return string_utils::JsonEscapeString(GetOrThrow<std::string>(args.arguments[0]));
         }
 
         Value Random(MacroArgument args)
@@ -184,8 +184,8 @@ namespace hermit
             Value HeadTailImpl(MacroArgument args, bool reverse)
             {
                 ValidateArgumentsSize(args.arguments, 2, 2);
-                const std::string_view str{ get_or_throw<std::string>(args.arguments[0]) };
-                const int max_tokens{ get_or_throw<int>(args.arguments[1]) };
+                const std::string_view str{ GetOrThrow<std::string>(args.arguments[0]) };
+                const int max_tokens{ GetOrThrow<int>(args.arguments[1]) };
 
                 const TokenCountString truncated{ string_utils::TruncateByTokens(str, max_tokens, args.cfg, reverse) };
                 return truncated.str;

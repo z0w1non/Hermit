@@ -19,7 +19,8 @@ namespace hermit
     };
     struct SbParameters
     {
-        std::string host, port, target, text_file, output_file, text, model_name;
+        std::string host, port, target, audio_target{ "/tools/get_audio" }, audio_path, text_file, output_file, text, model_name, encoding,
+            editor_word_id;
         int model_id{};
         std::string speaker_name;
         int speaker_id{};
@@ -36,11 +37,13 @@ namespace hermit
     struct CuParameters
     {
         std::string host, port, prompt_target, upload_image_target;
-        std::string api_action, api_options, api_prompt_id, api_node_class, api_model_folder, api_metadata_folder, api_user_id, userdata_path, userdata_destination, api_template_path, client_id;
+        std::string api_action, api_options, api_prefix, api_method, api_path, api_body_file, api_content_type, api_headers, api_prompt_id, api_node_class, api_model_folder, api_metadata_folder, api_user_id, api_websocket_token, userdata_path, userdata_destination, api_template_path, client_id;
         int event_count{};
-        std::string prompt, prompt_file, output_directory, UploadFile;
-        std::vector<std::string> UploadImages;
-        bool preserve_subdirectories{};
+        int api_websocket_receive_count{};
+        std::vector<std::string> api_websocket_messages;
+        std::string prompt, prompt_file, output_directory, upload_file;
+        std::vector<std::string> upload_images;
+        bool preserve_subdirectories{}, api_raw_response{};
     };
 }
 

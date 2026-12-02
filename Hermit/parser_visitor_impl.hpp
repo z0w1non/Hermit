@@ -75,7 +75,7 @@ namespace hermit { namespace parser {
         struct Lazy##IS_TRAIT_NAME                                        \
         {                                                                  \
             template<typename ... Args>                                    \
-            static constexpr bool value{ IS_TRAIT_NAME<Args ...>::value }; \
+            static constexpr bool kValue{ IS_TRAIT_NAME<Args ...>::value }; \
         };
 
 #define HERMIT_DEFINE_FROM_CONCEPT(CONCEPT_NAME)                     \
@@ -278,7 +278,7 @@ namespace hermit { namespace parser {
                             return Operator{}(Unwrap(lhs), Unwrap(rhs));
                         }
                     }
-                    else if constexpr (Trait::template value<RhsType, LhsType>)
+                    else if constexpr (Trait::template kValue<RhsType, LhsType>)
                     {
                         if constexpr (requires { Operator{}(Unwrap(lhs), static_cast<LhsType>(Unwrap(rhs))); })
                         {
@@ -404,7 +404,7 @@ namespace hermit { namespace parser {
             struct BasicArithmeticOperator
             {
                 template<typename LHS, typename RHS>
-                static constexpr bool operable_v
+                static constexpr bool kOperable
                 {
                     requires(const LHS & lhs, const RHS & rhs) { Operator{}(Unwrap(lhs), Unwrap(rhs)); }
                         && !std::same_as<hermit::DecayT<LHS>, bool>
@@ -412,7 +412,7 @@ namespace hermit { namespace parser {
                 };
 
                 template<typename LHS, typename RHS>
-                    requires (operable_v<LHS, RHS>)
+                    requires (kOperable<LHS, RHS>)
                 ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
                     if constexpr (ZeroCheck)
@@ -430,7 +430,7 @@ namespace hermit { namespace parser {
                 }
 
                 template<typename LHS, typename RHS>
-                    requires (!operable_v<LHS, RHS>)
+                    requires (!kOperable<LHS, RHS>)
                 [[noreturn]] ValueReference operator ()(const LHS& lhs, const RHS& rhs) const
                 {
                     hermit::ThrowException(MacroException{});
@@ -484,14 +484,14 @@ namespace hermit { namespace parser {
             struct BasicPrefixOperatorWithTrait
             {
                 template<typename Operand>
-                    requires (Trait::template value<hermit::DecayT<Operand>>)
+                    requires (Trait::template kValue<hermit::DecayT<Operand>>)
                 ValueReference operator ()(const Operand& operand) const
                 {
                     return Operator{}(Unwrap(operand));
                 }
 
                 template<typename Operand>
-                    requires (!(Trait::template value<hermit::DecayT<Operand>>))
+                    requires (!(Trait::template kValue<hermit::DecayT<Operand>>))
                 [[noreturn]] ValueReference operator ()(const Operand& operand) const
                 {
                     hermit::ThrowException(MacroException{});

@@ -10,9 +10,9 @@ namespace hermit::builtin
         Value SummaryImpl(MacroArgument args, const public_api::HttpExecutor* executor)
         {
             builtin::ValidateArgumentsSize(args.arguments, 3, 3);
-            const std::string_view prompt{ get_or_throw<std::string>(args.arguments[0]) };
-            const std::string& target{ get_or_throw<std::string>(args.arguments[1]) };
-            const int max_tokens{ get_or_throw<int>(args.arguments[2]) };
+            const std::string_view prompt{ GetOrThrow<std::string>(args.arguments[0]) };
+            const std::string& target{ GetOrThrow<std::string>(args.arguments[1]) };
+            const int max_tokens{ GetOrThrow<int>(args.arguments[2]) };
 
             Context pushed{ args.ctx.MakePushed() };
             pushed.set("target", target);
@@ -29,8 +29,8 @@ namespace hermit::builtin
     Value CodeBlock(MacroArgument args)
     {
         builtin::ValidateArgumentsSize(args.arguments, 2, 2);
-        const std::string_view markdown{ get_or_throw<std::string>(args.arguments[0]) };
-        const std::string_view block_name{ get_or_throw<std::string>(args.arguments[1]) };
+        const std::string_view markdown{ GetOrThrow<std::string>(args.arguments[0]) };
+        const std::string_view block_name{ GetOrThrow<std::string>(args.arguments[1]) };
         const llm::CodeBlocks map{ llm::ExtractCodeBlockFromMarkdown(markdown) };
         if (const llm::CodeBlocks::const_iterator iter{ map.find(block_name) }; iter != map.end())
         {
@@ -42,7 +42,7 @@ namespace hermit::builtin
     Value Generated(MacroArgument args)
     {
         builtin::ValidateArgumentsSize(args.arguments, 1);
-        const std::string_view prompt{ get_or_throw<std::string>(args.arguments[0]) };
+        const std::string_view prompt{ GetOrThrow<std::string>(args.arguments[0]) };
 
         Context pushed{ args.ctx.MakePushed() };
         return llm::Completions(args.cfg, prompt, pushed);
@@ -51,7 +51,7 @@ namespace hermit::builtin
     Value Generated(MacroArgument args, const public_api::HttpExecutor& executor)
     {
         builtin::ValidateArgumentsSize(args.arguments, 1);
-        const std::string_view prompt{ get_or_throw<std::string>(args.arguments[0]) };
+        const std::string_view prompt{ GetOrThrow<std::string>(args.arguments[0]) };
 
         Context pushed{ args.ctx.MakePushed() };
         return llm::Completions(args.cfg, prompt, pushed, executor);

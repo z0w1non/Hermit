@@ -18,7 +18,7 @@ namespace hermit::builtin
         std::string ApplyPathOperation(MacroArgument args, Function function)
         {
             builtin::ValidateArgumentsSize(args.arguments, 1, 1);
-            return std::invoke(function, std::filesystem::path{ get_or_throw<std::string>(args.arguments[0]) }).string();
+            return std::invoke(function, std::filesystem::path{ GetOrThrow<std::string>(args.arguments[0]) }).string();
         }
     }
 

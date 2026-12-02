@@ -10,8 +10,11 @@ namespace hermit::public_api
     HttpRequestData MakeHttpRequestData(std::string_view host, std::string_view port,
         std::string_view target, std::string body, HttpTransportOptions options = {});
     HttpRequest MakeHttpRequest(Tcp::RequestExecutor executor);
-    HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor);
-    HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor);
+    HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor, HttpExecutor secure_executor = {});
+    HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor,
+        HttpStreamExecutor secure_executor = {});
+    HttpExecutor MakeWinHttpExecutor();
+    HttpStreamExecutor MakeWinHttpStreamExecutor();
     Tcp::RequestExecutor MakeTcpExecutor(HttpExecutor executor);
 }
 

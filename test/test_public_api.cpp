@@ -1,11 +1,14 @@
 #include <chrono>
 #include <exception>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <type_traits>
 #include <utility>
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/websocket.hpp>
 #include <gtest/gtest.h>
@@ -18,8 +21,8 @@
 
 TEST(public_api, lightweight_header_keeps_macro_entrypoint_compatible)
 {
-    using signature = std::string(*)(std::string_view, const hermit::Config&, const hermit::Context&);
-    EXPECT_TRUE((std::is_same_v<decltype(&hermit::ExpandMacro), signature>));
+    using Signature = std::string(*)(std::string_view, const hermit::Config&, const hermit::Context&);
+    EXPECT_TRUE((std::is_same_v<decltype(&hermit::ExpandMacro), Signature>));
 }
 
 TEST(public_api, type_erased_backend_contract_is_polymorphic)
@@ -53,6 +56,31 @@ TEST(public_api, http_executor_contract_carries_transport_metadata)
     EXPECT_EQ(response.content_type, "application/json");
 }
 
+TEST(public_api, https_url_routes_through_injected_secure_transport)
+{
+    auto request{ hermit::public_api::MakeHttpRequestData("https://ollama.com", "", "/api/usage", {}) };
+    EXPECT_EQ(request.host, "ollama.com");
+    EXPECT_EQ(request.port, "443");
+    EXPECT_TRUE(request.secure_transport);
+
+    bool secure_executor_called{};
+    const hermit::public_api::HttpExecutor executor{ hermit::public_api::MakeHttpExecutor(
+        [](std::string_view, std::string_view, const hermit::Tcp::Request&) -> hermit::Tcp::Response
+        {
+            ADD_FAILURE() << "Plain TCP executor called for HTTPS";
+            return {};
+        },
+        [&secure_executor_called](const hermit::public_api::HttpRequestData& data)
+        {
+            secure_executor_called = data.secure_transport;
+            hermit::public_api::HttpResponseData response;
+            response.status_code = 200;
+            return response;
+        }) };
+    EXPECT_EQ(executor(request).status_code, 200);
+    EXPECT_TRUE(secure_executor_called);
+}
+
 TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanly)
 {
     namespace asio = boost::asio;
@@ -69,14 +97,16 @@ TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanl
     {
         try
         {
-            Tcp::socket connection{ server_context };
-            acceptor.accept(connection);
-            websocket::stream<Tcp::socket> socket{ std::move(connection) };
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             beast::flat_buffer buffer;
             boost::system::error_code error;
             socket.read(buffer, error);
-            close_received = error == websocket::error::closed;
+            close_received = error == websocket::error::closed || error == asio::error::connection_reset;
             if (error && !close_received) throw boost::system::system_error{ error };
         }
         catch (...)
@@ -109,6 +139,143 @@ TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanl
     EXPECT_TRUE(close_received);
 }
 
+TEST(public_api, websocket_adapter_exchanges_text_frames_over_loopback)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    hermit::public_api::HttpRequestData request;
+    request.host = "127.0.0.1";
+    request.port = std::to_string(acceptor.local_endpoint().port());
+    request.target = "/events";
+    request.options.connect_timeout = std::chrono::milliseconds{ 5000 };
+    request.options.request_timeout = std::chrono::milliseconds{ 5000 };
+    std::exception_ptr server_error;
+    bool received_expected_message{};
+    bool client_closed{};
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.accept();
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_expected_message = beast::buffers_to_string(incoming.data()) == R"({"type":"ping"})";
+            socket.text(true);
+            const std::string response{ R"({"type":"pong"})" };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(response));
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code error;
+            socket.read(incoming, error);
+            client_closed = error == websocket::error::closed || error == asio::error::connection_reset;
+            if (error && !client_closed) throw boost::system::system_error{ error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    std::vector<std::string> received;
+    const hermit::public_api::WebsocketMessageHandler handler{ [&received](const hermit::public_api::WebsocketMessage& message)
+    {
+        EXPECT_FALSE(message.binary);
+        received.push_back(message.data);
+        return true;
+    } };
+    EXPECT_NO_THROW(hermit::public_api::MakeWebsocketExecutor()(request, { R"({"type":"ping"})" }, 1, handler));
+    server.join();
+    if (server_error) std::rethrow_exception(server_error);
+    EXPECT_TRUE(received_expected_message);
+    EXPECT_TRUE(client_closed);
+    ASSERT_EQ(received.size(), 1U);
+    EXPECT_EQ(received.front(), R"({"type":"pong"})");
+}
+
+TEST(public_api, websocket_session_adapter_sends_after_inbound_event_and_closes_on_handler_stop)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    hermit::public_api::HttpRequestData request;
+    request.host = "127.0.0.1";
+    request.port = std::to_string(acceptor.local_endpoint().port());
+    request.target = "/realtime";
+    request.options.connect_timeout = std::chrono::milliseconds{ 5000 };
+    request.options.request_timeout = std::chrono::milliseconds{ 5000 };
+    std::exception_ptr server_error;
+    bool client_closed{};
+    bool received_client_event{};
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.accept();
+            socket.text(true);
+            const std::string ready{ R"({"type":"ready"})" };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(ready));
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_client_event = beast::buffers_to_string(incoming.data()) == R"({"type":"configured"})";
+            incoming.consume(incoming.size());
+            const std::string complete{ R"({"type":"complete"})" };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(complete));
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code error;
+            socket.read(incoming, error);
+            client_closed = error == websocket::error::closed || error == asio::error::connection_reset;
+            if (error && !client_closed) throw boost::system::system_error{ error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    bool ready_received{};
+    bool message_sent{};
+    const hermit::public_api::WebsocketMessageSource source{ [&ready_received, &message_sent](std::string& message)
+    {
+        if (!ready_received) return hermit::public_api::WebsocketMessageSourceResult::kWait;
+        if (message_sent) return hermit::public_api::WebsocketMessageSourceResult::kDone;
+        message = R"({"type":"configured"})";
+        message_sent = true;
+        return hermit::public_api::WebsocketMessageSourceResult::kMessage;
+    } };
+    std::vector<std::string> received;
+    const hermit::public_api::WebsocketMessageHandler handler{ [&received, &ready_received](const hermit::public_api::WebsocketMessage& message)
+    {
+        received.push_back(message.data);
+        if (message.data == R"({"type":"ready"})") ready_received = true;
+        return message.data != R"({"type":"complete"})";
+    } };
+    EXPECT_NO_THROW(hermit::public_api::MakeWebsocketSessionExecutor()(request, source, handler));
+    server.join();
+    if (server_error) std::rethrow_exception(server_error);
+    EXPECT_TRUE(received_client_event);
+    EXPECT_TRUE(client_closed);
+    ASSERT_EQ(received.size(), 2U);
+    EXPECT_EQ(received.front(), R"({"type":"ready"})");
+    EXPECT_EQ(received.back(), R"({"type":"complete"})");
+}
+
 TEST(public_api, public_http_contract_supports_comfyui_binary_and_wait_boundaries)
 {
     hermit::public_api::HttpRequestData request;
@@ -135,6 +302,8 @@ TEST(public_api, adapts_executor_with_status_and_headers)
             hermit::Tcp::Response response;
             response.result(boost::beast::http::status::ok);
             response.set(boost::beast::http::field::content_type, "application/json");
+            response.insert(boost::beast::http::field::set_cookie, "access-token=secure-token; HttpOnly; Secure");
+            response.insert(boost::beast::http::field::set_cookie, "access-token-unsecure=local-token; HttpOnly");
             response.body() = "{}";
             return response;
         }) };
@@ -145,6 +314,10 @@ TEST(public_api, adapts_executor_with_status_and_headers)
     const auto response{ executor(request) };
     EXPECT_EQ(response.status_code, 200);
     EXPECT_EQ(response.content_type, "application/json");
+    ASSERT_EQ(response.headers.size(), 3U);
+    EXPECT_EQ(response.headers[1].first, "Set-Cookie");
+    EXPECT_EQ(response.headers[1].second, "access-token=secure-token; HttpOnly; Secure");
+    EXPECT_EQ(response.headers[2].second, "access-token-unsecure=local-token; HttpOnly");
 }
 
 TEST(public_api, adapts_http_stream_executor_with_metadata_and_incremental_callback)

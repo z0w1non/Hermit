@@ -46,7 +46,7 @@ namespace hermit
     };
 
     template<typename Result, typename Exception>
-    const Result& get_or_throw(const Value& value)
+    const Result& GetOrThrow(const Value& value)
     {
         if (const Result* ptr{ boost::get<Result>(&value) }; ptr)
         {

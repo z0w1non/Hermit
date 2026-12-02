@@ -2,5 +2,11 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="llm_task_api.cpp" />
+    <ClCompile Include="llm_render_api.cpp" />
+    <ClCompile Include="llm_generation_api.cpp" />
+    <ClCompile Include="llm_image_api.cpp" />
+    <ClCompile Include="llm_token_api.cpp" />
+    <ClCompile Include="llm_server_api.cpp" />
   </ItemGroup>
 </Project>

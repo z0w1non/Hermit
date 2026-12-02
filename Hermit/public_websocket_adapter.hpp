@@ -6,6 +6,8 @@
 namespace hermit::public_api
 {
     WebsocketHandshakeExecutor MakeWebsocketHandshakeExecutor();
+    WebsocketExecutor MakeWebsocketExecutor();
+    WebsocketSessionExecutor MakeWebsocketSessionExecutor();
 }
 
 #endif
