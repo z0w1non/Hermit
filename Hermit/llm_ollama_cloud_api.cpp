@@ -82,10 +82,10 @@ namespace hermit::llm
 
         bool ValidateOllamaUsageResponse(const nlohmann::json& response, const Config& cfg)
         {
-            const std::string expected_granularity{ cfg.llm.ollama_usage_range == "24h" ? "hour" : "day" };
-            const bool grouped{ cfg.llm.ollama_usage_group_by == "model" };
-            if (!response.is_object() || !response.contains("range") || response.at("range") != cfg.llm.ollama_usage_range
-                || !response.contains("scope") || response.at("scope") != cfg.llm.ollama_usage_scope
+            const std::string expected_granularity{ cfg.ollama.usage_range == "24h" ? "hour" : "day" };
+            const bool grouped{ cfg.ollama.usage_group_by == "model" };
+            if (!response.is_object() || !response.contains("range") || response.at("range") != cfg.ollama.usage_range
+                || !response.contains("scope") || response.at("scope") != cfg.ollama.usage_scope
                 || !response.contains("granularity") || response.at("granularity") != expected_granularity
                 || !IsUtcTimestamp(response, "from") || !IsUtcTimestamp(response, "until")
                 || !response.contains("totals") || !ValidateUsageMetrics(response.at("totals"))
@@ -195,7 +195,7 @@ namespace hermit::llm
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             return request;
         }
@@ -207,7 +207,7 @@ namespace hermit::llm
             const public_api::HttpResponseData response{ executor(request) };
             if (validate_user && response.status_code == 401)
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("error")
                     || response_json.at("error") != "unauthorized" || !HasNonEmptyString(response_json, "signin_url")
                     || !response_json.at("signin_url").get_ref<const std::string&>().starts_with("https://ollama.com/connect?"))
@@ -217,7 +217,7 @@ namespace hermit::llm
             public_api::EnsureSuccess(response);
             if (validate_user)
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!ValidateOllamaAccountResponse(response_json))
                     ThrowInvalidOllamaAccountResponse("profile response does not match the documented schema");
             }
@@ -230,19 +230,19 @@ namespace hermit::llm
 
         public_api::HttpRequestData MakeOllamaCloudGetRequest(const Config& cfg, std::string_view target)
         {
-            if (cfg.llm.api_key.empty())
+            if (cfg.backend_connection.api_key.empty())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama cloud usage and balance require --llm-api-key" });
-            if (!cfg.llm.host.starts_with("https://"))
+                    "Ollama cloud usage and balance require --api-key" });
+            if (!cfg.backend_connection.host.starts_with("https://"))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama cloud usage and balance require an https:// host" });
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            options.authorization = "Bearer " + cfg.llm.api_key;
+            options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             return request;
         }
@@ -252,7 +252,7 @@ namespace hermit::llm
         {
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const bool valid{ operation == "usage" ? ValidateOllamaUsageResponse(response_json, cfg)
                 : ValidateOllamaBalanceResponse(response_json) };
             if (!valid) ThrowInvalidOllamaCloudResponse(std::string{ operation } + " response does not match the documented schema");
@@ -263,25 +263,25 @@ namespace hermit::llm
             std::string_view path, const nlohmann::json& body, bool (*validate)(const nlohmann::json&),
             std::string_view operation)
         {
-            const bool use_local_server{ cfg.llm.ollama_web_target == "local" };
+            const bool use_local_server{ cfg.ollama.web_target == "local" };
             if (use_local_server && cfg.llm.backend_name != "ollama")
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama local web APIs require the ollama backend" });
-            if (!use_local_server && (cfg.llm.api_key.empty() || !cfg.llm.host.starts_with("https://")))
+            if (!use_local_server && (cfg.backend_connection.api_key.empty() || !cfg.backend_connection.host.starts_with("https://")))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama hosted web APIs require --llm-api-key and an https:// host" });
+                    "Ollama hosted web APIs require --api-key and an https:// host" });
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!use_local_server) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!use_local_server) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             const std::string_view request_path{ use_local_server
                 ? operation == "web search" ? "/api/experimental/web_search" : "/api/experimental/web_fetch"
                 : path };
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, request_path, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, request_path, body.dump(), std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!validate(response_json)) ThrowInvalidOllamaCloudResponse(
                 std::string{ operation } + " response does not match the documented schema");
             return response.body;
@@ -290,21 +290,21 @@ namespace hermit::llm
 
     std::string GetOllamaUsage(const Config& cfg, const public_api::HttpExecutor& executor)
     {
-        if (cfg.llm.ollama_usage_range != "24h" && cfg.llm.ollama_usage_range != "7d"
-            && cfg.llm.ollama_usage_range != "30d")
+        if (cfg.ollama.usage_range != "24h" && cfg.ollama.usage_range != "7d"
+            && cfg.ollama.usage_range != "30d")
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "--ollama-usage-range must be 24h, 7d, or 30d" });
-        if (cfg.llm.ollama_usage_scope != "self" && cfg.llm.ollama_usage_scope != "team")
+        if (cfg.ollama.usage_scope != "self" && cfg.ollama.usage_scope != "team")
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "--ollama-usage-scope must be self or team" });
-        if (!cfg.llm.ollama_usage_group_by.empty() && cfg.llm.ollama_usage_group_by != "model")
+        if (!cfg.ollama.usage_group_by.empty() && cfg.ollama.usage_group_by != "model")
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "--ollama-usage-group-by only supports model" });
 
         boost::urls::url target{ "/api/usage" };
-        target.params().set("range", cfg.llm.ollama_usage_range);
-        target.params().set("scope", cfg.llm.ollama_usage_scope);
-        if (!cfg.llm.ollama_usage_group_by.empty()) target.params().set("group_by", cfg.llm.ollama_usage_group_by);
+        target.params().set("range", cfg.ollama.usage_range);
+        target.params().set("scope", cfg.ollama.usage_scope);
+        if (!cfg.ollama.usage_group_by.empty()) target.params().set("group_by", cfg.ollama.usage_group_by);
         const public_api::HttpRequestData request{ MakeOllamaCloudGetRequest(cfg, target.encoded_target()) };
         return ExecuteOllamaCloudGet(cfg, executor, request, "usage");
     }
@@ -325,21 +325,36 @@ namespace hermit::llm
         return ExecuteOllamaAccountRequest(cfg, executor, "/api/signout", false);
     }
 
+    std::string DisconnectOllamaAccount(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (cfg.ollama.account_encoded_key.empty())
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "Ollama account disconnect requires --ollama-account-encoded-key" });
+
+        boost::urls::url target{ "/api/user/keys" };
+        target.segments().push_back(cfg.ollama.account_encoded_key);
+        public_api::HttpRequestData request{ MakeOllamaLocalAccountRequest(cfg, target.encoded_path()) };
+        request.method = public_api::HttpMethod::kDelete;
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        return response.body;
+    }
+
     std::string SearchOllamaWeb(const Config& cfg, const public_api::HttpExecutor& executor)
     {
-        if (cfg.llm.ollama_web_query.empty() || cfg.llm.ollama_web_max_results < 1 || cfg.llm.ollama_web_max_results > 10)
+        if (cfg.llm.web_query.empty() || cfg.ollama.web_max_results < 1 || cfg.ollama.web_max_results > 10)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "Ollama web search requires a query and --ollama-web-max-results from 1 to 10" });
-        nlohmann::json body{ { "query", cfg.llm.ollama_web_query }, { "max_results", cfg.llm.ollama_web_max_results } };
+        nlohmann::json body{ { "query", cfg.llm.web_query }, { "max_results", cfg.ollama.web_max_results } };
         return ExecuteOllamaWebPost(cfg, executor, "/api/web_search", body, ValidateOllamaWebSearchResponse, "web search");
     }
 
     std::string FetchOllamaWeb(const Config& cfg, const public_api::HttpExecutor& executor)
     {
-        if (cfg.llm.ollama_web_url.empty())
+        if (cfg.ollama.web_url.empty())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "Ollama web fetch requires --ollama-web-url" });
-        nlohmann::json body{ { "url", cfg.llm.ollama_web_url } };
+        nlohmann::json body{ { "url", cfg.ollama.web_url } };
         return ExecuteOllamaWebPost(cfg, executor, "/api/web_fetch", body, ValidateOllamaWebFetchResponse, "web fetch");
     }
 }

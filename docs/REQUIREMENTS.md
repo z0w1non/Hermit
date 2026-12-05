@@ -45,7 +45,7 @@
 - 目的: 外部環境に依存する経路を含め、単体テストで確認できる振る舞いを広く決定的に検証する。
 - 要求: 依存性の注入を基本とし、外部サービス、OS、ネットワーク、プロセス、ファイルシステムなどを差し替え可能にして、単体テストで検証可能な範囲を最大限網羅する。
 - 受け入れ条件: 新規・変更した再利用可能な処理と注入可能な境界について、該当する正常系、境界値、失敗系を単体テストで検証する。実環境を要する確認は単体テストと区別して記録する。
-- 範囲・制約: テストのためだけに過剰な抽象化を導入せず、既定の製品動作と公開 API 互換性を維持する。
+- 範囲・制約: テストのためだけに過剰な抽象化を導入しない。既存の C++ 公開 API は通常維持するが、ユーザーが明示した CLI/INI 仕様変更では旧仕様との互換性を要求しない。
 
 ### REQ-004: 資源観点を含む開発ボトルネックの継続分析
 
@@ -59,8 +59,14 @@
 - 目的: Hermit から対象バックエンドが提供する Web API の全機能を利用できるようにする。
 - 要求: 対象とするバックエンドが提供する全てのWeb APIをサポートする。
 - 受け入れ条件: 対象バックエンドごとに公式資料で公開 API の操作、method、path、入力、出力を棚卸しし、Hermit の実装と回帰テストを各操作へ対応付ける。未対応操作が残る間は完了と判定しない。
-- 範囲・制約: 対象は `tg`（Text Generation Web UI）、`kc`（KoboldCpp）、`sd`（Stable Diffusion WebUI）、`sb`（Style-Bert-VITS2）、`cu`（ComfyUI）、`lmstudio`（LM Studio）、`llama-cpp`（llama.cpp server）、`vllm`（vLLM）、`ollama`（Ollama）の各 Web API とする。対象ソフトウェアの API バージョン・拡張機能による差異は公式資料の根拠とともに記録する。
+- 範囲・制約: 対象は `text-generation-webui`（Text Generation Web UI）、`koboldcpp`（KoboldCpp）、`stable-diffusion-webui`（Stable Diffusion WebUI）、`style-bert-vits2`（Style-Bert-VITS2）、`comfyui`（ComfyUI）、`lm-studio`（LM Studio）、`llama-cpp`（llama.cpp server）、`vllm`（vLLM）、`ollama`（Ollama）の各 Web API とする。対象ソフトウェアの API バージョン・拡張機能による差異は公式資料の根拠とともに記録する。
 
+### REQ-006: バックエンド統合 CLI の一貫したオプション体系
+
+- 目的: 複数の生成 AI バックエンドを、意味と操作が予測できる一つの CLI から利用できるようにする。
+- 要求: コマンドラインオプションは都度設計を見直し、共通オプションはバックエンド間で利用者向けの意味が同一の場合に限る。バックエンド固有機能は所有元と用途が分かる形で公開し、コマンドに適用されないオプションは受理しない。既存機能・API 操作を維持し、オプション体系の整理を理由に製品能力を縮小しない。
+- 受け入れ条件: 全公開オプションについて意味・所有範囲・有効コマンド・適用バックエンド・設定ファイル名を棚卸しする。同じ意味は全対応 backend で共通の名前・値意味・検証規則を持ち、異なる意味は曖昧に共有しない。公開名は小文字 kebab-case とし、共通 task/API 操作から全9 backend の対応機能へ一貫した形式で到達できる。README、help、設定例、仕様書と回帰テストを同期する。共通化は実際の adapter mapping があり、backend 間で値の意味・既定値・検証規則を統一できる option に限る。
+- 範囲・制約: 現行 CLI/INI option 名および構文との後方互換性は目的としない。旧名の互換 alias は設けない。ただし現在提供している task、API 操作、backend 固有機能は削除しない。
 ## 進捗情報の参照
 
 要求本文は規範的要件のみを保持します。要求本文から分離した状態と実行順は [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、課題ごとの状況は [ISSUES.md](ISSUES.md)、REQ-005 の API operation 状況は [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) を参照してください。

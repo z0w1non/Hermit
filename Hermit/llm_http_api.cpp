@@ -1,4 +1,5 @@
 #include <array>
+
 #include <filesystem>
 #include <ios>
 #include <stdexcept>
@@ -220,7 +221,7 @@ namespace hermit
 
             void ValidateStyleBertVits2EditorRequest(const Config& cfg, const public_api::HttpRequestData& request)
             {
-                if (cfg.llm.backend_name != "sb") return;
+                if (cfg.llm.backend_name != "style-bert-vits2") return;
                 const std::string_view path{ GetApiPath(request.target) };
                 if (path == "/api/version" || path == "/api/models_info" || path == "/api/user_dict")
                 {
@@ -253,7 +254,7 @@ namespace hermit
                     return;
                 }
 
-                const Json body{ Json::parse(request.body) };
+                const Json body = Json::parse(request.body);
                 if (path == "/api/g2p" || path == "/api/normalize") ValidateEditorTextRequest(body);
                 else if (path == "/api/synthesis") ValidateEditorSynthesisRequest(body);
                 else if (path == "/api/multi_synthesis")
@@ -298,14 +299,14 @@ namespace hermit
             {
                 const std::string_view path{ GetApiPath(cfg.llm.api_path) };
                 constexpr std::string_view word_path{ "/api/user_dict_word" };
-                if (cfg.llm.backend_name != "sb" || !path.starts_with(word_path)) return;
+                if (cfg.llm.backend_name != "style-bert-vits2" || !path.starts_with(word_path)) return;
 
                 const bool create{ path == word_path && cfg.llm.api_method == "POST" };
                 const bool update_or_delete{ path.size() > word_path.size()
                     && path[word_path.size()] == '/' && (cfg.llm.api_method == "PUT" || cfg.llm.api_method == "DELETE") };
                 if (!create && !update_or_delete) return;
 
-                const Json body{ Json::parse(response.body) };
+                const Json body = Json::parse(response.body);
                 const int expected_status{ create ? 201 : 200 };
                 if (response.status_code != expected_status || !body.is_object() || !body.contains("uuid")
                     || !body.at("uuid").is_string() || !IsCanonicalUuid(body.at("uuid").get<std::string>()))
@@ -321,7 +322,7 @@ namespace hermit
 
             void ValidateStyleBertVits2EditorResponse(const Config& cfg, const public_api::HttpResponseData& response)
             {
-                if (cfg.llm.backend_name != "sb") return;
+                if (cfg.llm.backend_name != "style-bert-vits2") return;
                 const std::string_view path{ GetApiPath(cfg.llm.api_path) };
                 if (path == "/api/synthesis" || path == "/api/multi_synthesis")
                 {
@@ -329,7 +330,7 @@ namespace hermit
                     return;
                 }
                 ValidateEditorUserDictionaryResponse(cfg, response);
-                if (cfg.llm.backend_name == "sb" && path == "/api/user_dict")
+                if (cfg.llm.backend_name == "style-bert-vits2" && path == "/api/user_dict")
                 {
                     ValidateEditorUserDictionaryResponse(Json::parse(response.body));
                     return;
@@ -337,7 +338,7 @@ namespace hermit
                 if (path != "/api/version" && path != "/api/g2p" && path != "/api/normalize"
                     && path != "/api/models_info") return;
 
-                const Json response_body{ Json::parse(response.body) };
+                const Json response_body = Json::parse(response.body);
                 if (path == "/api/version" || path == "/api/normalize")
                 {
                     RequireJsonString(response_body, path);
@@ -380,7 +381,7 @@ namespace hermit
                 ValidateAudioJsonResponse(response.body);
             if (IsTgAudioTranscriptionTarget(cfg))
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -389,7 +390,7 @@ namespace hermit
             }
             if (IsTgBillingUsageTarget(cfg))
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("total_usage")
                     || !response_json.at("total_usage").is_number())
                 {

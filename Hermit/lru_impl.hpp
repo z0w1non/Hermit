@@ -43,7 +43,7 @@ namespace hermit
     template<std::size_t Capacity>
     void LruCache<Capacity>::ToFile(const Config& cfg) const
     {
-        nlohmann::json cache{ nlohmann::json::array() };
+        nlohmann::json cache = nlohmann::json::array();
         for (const TokenCountString& element : get<ByLru>())
         {
             cache.push_back({ { "string", element.str }, { "tokens", element.tokens } });
@@ -56,7 +56,7 @@ namespace hermit
     template<std::size_t Capacity>
     void LruCache<Capacity>::ToFile(const Config& cfg, const filesystem::FileWriter& writer) const
     {
-        nlohmann::json cache{ nlohmann::json::array() };
+        nlohmann::json cache = nlohmann::json::array();
         for (const TokenCountString& element : get<ByLru>())
         {
             cache.push_back({ { "string", element.str }, { "tokens", element.tokens } });
@@ -83,7 +83,7 @@ namespace hermit
         {
             const std::string bytes{ reader(cache_path, std::ios::binary) };
             const std::vector<std::uint8_t> cbor{ bytes.begin(), bytes.end() };
-            const nlohmann::json json{ nlohmann::json::from_cbor(cbor) };
+            const nlohmann::json json = nlohmann::json::from_cbor(cbor) ;
             if (!json.is_object() || !json.contains("cache") || !json["cache"].is_array()) return;
             LruCache temp_lru_cache{ callback_ };
             for (const nlohmann::json& cache : json["cache"])

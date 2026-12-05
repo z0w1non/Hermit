@@ -1,6 +1,9 @@
 #include "string_utils.hpp"
 #include "config.hpp"
 #include "platform.hpp"
+#if BOOST_OS_WINDOWS
+#include "platform/windows/windows_api.hpp"
+#endif
 
 #include <boost/algorithm/string.hpp>
 

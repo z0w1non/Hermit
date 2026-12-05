@@ -92,8 +92,8 @@ TEST(builtin, generated_macro_injects_completion_requests)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.completions_target = "/completion";
     cfg.llm.token_count_target = "/token-count";
     cfg.llm.max_completion_iterations = 2;
@@ -126,8 +126,8 @@ TEST(builtin, generated_macro_propagates_injected_http_failure)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.token_count_target = "/token-count";
     hermit::Context ctx;
     const std::vector<hermit::Value> arguments{ std::string{ "generated prompt" } };
@@ -144,8 +144,8 @@ TEST(builtin, summary_macro_injects_completion_and_expands_temporary_variables)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.completions_target = "/completion";
     cfg.llm.token_count_target = "/token-count";
     cfg.llm.max_completion_iterations = 1;
@@ -185,8 +185,8 @@ TEST(builtin, summary_macro_propagates_injected_http_failure)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.token_count_target = "/token-count";
     hermit::Context ctx;
     const std::vector<hermit::Value> arguments{ std::string{ "{{target}}" }, std::string{ "source" }, 5 };

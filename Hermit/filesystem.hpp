@@ -30,9 +30,9 @@ namespace hermit
         std::filesystem::path StringToPathByConfig(std::string_view path, const Config& cfg);
         std::string Base64ImageToUrl(std::string_view base64_image, std::string_view mime_type);
         std::string_view ExtensionToMimeType(std::string_view extension);
-        void WriteFile(const Config& cfg, const char* data, std::size_t size, std::string_view filepath, std::ios_base::openmode mode = 0);
+        void WriteFile(const Config& cfg, const char* data, std::size_t size, std::string_view filepath, std::ios_base::openmode mode = {});
         void WriteFile(const Config& cfg, const char* data, std::size_t size, std::string_view filepath, std::ios_base::openmode mode, const FileWriter& writer);
-        void WriteFile(const Config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode = 0);
+        void WriteFile(const Config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode = {});
         void WriteFile(const Config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode, const FileWriter& writer);
         std::string PromptFromStringOrFilePath(std::string_view string, std::string_view file_path, const Config& cfg);
     }

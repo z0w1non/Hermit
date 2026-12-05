@@ -1,5 +1,6 @@
 #include <chrono>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -7,17 +8,49 @@
 #include <type_traits>
 #include <utility>
 
+#include <boost/asio/error.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
+#include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 
+#include "generation.hpp"
 #include "public.hpp"
 #include "public_http_adapter.hpp"
 #include "public_websocket_adapter.hpp"
 #include "public_types.hpp"
 #include "llm.hpp"
+#include "platform/platform_process_adapter.hpp"
+#if !defined(_WIN32)
+#include "platform/platform_http_adapter.hpp"
+#endif
+
+namespace
+{
+    void AcceptWithin(boost::asio::ip::tcp::acceptor& acceptor, boost::asio::ip::tcp::socket& socket)
+    {
+        acceptor.non_blocking(true);
+        const auto deadline{ std::chrono::steady_clock::now() + std::chrono::seconds{ 5 } };
+        for (;;)
+        {
+            boost::system::error_code error;
+            acceptor.accept(socket, error);
+            if (!error)
+            {
+                acceptor.non_blocking(false);
+                return;
+            }
+            if (error != boost::asio::error::would_block && error != boost::asio::error::try_again)
+                throw boost::system::system_error{ error };
+            if (std::chrono::steady_clock::now() >= deadline)
+                throw std::runtime_error{ "WebSocket test server timed out while accepting a client" };
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
+        }
+    }
+}
 
 TEST(public_api, lightweight_header_keeps_macro_entrypoint_compatible)
 {
@@ -81,6 +114,34 @@ TEST(public_api, https_url_routes_through_injected_secure_transport)
     EXPECT_TRUE(secure_executor_called);
 }
 
+TEST(platform_process, nonexistent_executable_path_matches_no_processes)
+{
+    const std::filesystem::path executable_file_path{ std::filesystem::temp_directory_path()
+        / "hermit-test-nonexistent-executable-7f48c19e" };
+    EXPECT_EQ(hermit::platform::TerminateProcessByPath(executable_file_path), 0U);
+}
+
+#if !defined(_WIN32)
+TEST(public_api, posix_https_rejects_invalid_authority_without_network_access)
+{
+    const hermit::public_api::HttpExecutor executor{ hermit::public_api::MakePlatformHttpsExecutor() };
+    hermit::public_api::HttpRequestData request;
+    request.port = "443";
+    request.target = "/";
+    request.secure_transport = true;
+
+    for (const std::string host : { "api.example.test/path", "user@api.example.test", "[2001:db8::1" })
+    {
+        request.host = host;
+        EXPECT_THROW(static_cast<void>(executor(request)), std::runtime_error) << host;
+    }
+
+    request.host = "api.example.test";
+    request.port = "443;@attacker.example";
+    EXPECT_THROW(static_cast<void>(executor(request)), std::runtime_error);
+}
+#endif
+
 TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanly)
 {
     namespace asio = boost::asio;
@@ -99,7 +160,7 @@ TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanl
         {
             websocket::stream<beast::tcp_stream> socket{ server_context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
@@ -134,12 +195,20 @@ TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanl
     }
     server.join();
 
-    if (server_error) std::rethrow_exception(server_error);
-    if (client_error) std::rethrow_exception(client_error);
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "WebSocket test server: " << error.what(); }
+    }
+    if (client_error)
+    {
+        try { std::rethrow_exception(client_error); }
+        catch (const std::exception& error) { FAIL() << "WebSocket test client: " << error.what(); }
+    }
     EXPECT_TRUE(close_received);
 }
 
-TEST(public_api, websocket_adapter_exchanges_text_frames_over_loopback)
+TEST(public_api, comfyui_websocket_operation_exchanges_frames_over_loopback)
 {
     namespace asio = boost::asio;
     namespace beast = boost::beast;
@@ -147,14 +216,22 @@ TEST(public_api, websocket_adapter_exchanges_text_frames_over_loopback)
     using Tcp = asio::ip::tcp;
     asio::io_context server_context;
     Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
-    hermit::public_api::HttpRequestData request;
-    request.host = "127.0.0.1";
-    request.port = std::to_string(acceptor.local_endpoint().port());
-    request.target = "/events";
-    request.options.connect_timeout = std::chrono::milliseconds{ 5000 };
-    request.options.request_timeout = std::chrono::milliseconds{ 5000 };
+    hermit::Config cfg;
+    cfg.cu.host = "127.0.0.1";
+    cfg.cu.port = std::to_string(acceptor.local_endpoint().port());
+    cfg.cu.api_path = "/events?cursor=latest";
+    cfg.cu.api_websocket_token = "secret";
+    cfg.cu.api_user_id = "client-1";
+    cfg.http_headers = R"({"Authorization":"Bearer test-key"})";
+    cfg.cu.api_websocket_messages = { R"({"type":"ping"})" };
+    cfg.cu.api_websocket_binary_files = { "preview.bin" };
+    cfg.cu.api_websocket_receive_count = 2;
+    cfg.timeout_connect = 5;
+    cfg.timeout_request = 5;
     std::exception_ptr server_error;
+    bool received_expected_upgrade{};
     bool received_expected_message{};
+    bool received_expected_binary{};
     bool client_closed{};
     std::thread server{ [&]
     {
@@ -162,17 +239,34 @@ TEST(public_api, websocket_adapter_exchanges_text_frames_over_loopback)
         {
             websocket::stream<beast::tcp_stream> socket{ server_context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            socket.accept();
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_upgrade = upgrade_request.target() == "/events?cursor=latest&token=secret"
+                && upgrade_request["comfy-user"] == "client-1"
+                && upgrade_request["Authorization"] == "Bearer test-key";
+            socket.accept(upgrade_request);
             beast::flat_buffer incoming;
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.read(incoming);
             received_expected_message = beast::buffers_to_string(incoming.data()) == R"({"type":"ping"})";
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_expected_binary = socket.got_binary()
+                && beast::buffers_to_string(incoming.data()) == std::string{ "\x00\x01\xFE\xFF", 4 };
             socket.text(true);
             const std::string response{ R"({"type":"pong"})" };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            socket.write(asio::buffer(response));
+            const std::size_t split_index{ response.size() / 2 };
+            socket.write_some(false, asio::buffer(response.data(), split_index));
+            socket.write_some(true, asio::buffer(response.data() + split_index, response.size() - split_index));
+            socket.binary(true);
+            const std::string binary_response{ "\x10\x20", 2 };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(binary_response));
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             boost::system::error_code error;
             socket.read(incoming, error);
@@ -187,17 +281,25 @@ TEST(public_api, websocket_adapter_exchanges_text_frames_over_loopback)
     std::vector<std::string> received;
     const hermit::public_api::WebsocketMessageHandler handler{ [&received](const hermit::public_api::WebsocketMessage& message)
     {
-        EXPECT_FALSE(message.binary);
-        received.push_back(message.data);
+        received.push_back(hermit::public_api::FormatWebsocketMessageForOutput(message));
         return true;
     } };
-    EXPECT_NO_THROW(hermit::public_api::MakeWebsocketExecutor()(request, { R"({"type":"ping"})" }, 1, handler));
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{ "\x00\x01\xFE\xFF", 4 };
+    } };
+    EXPECT_NO_THROW(hermit::cu::PerformApiWebsocket(cfg, hermit::public_api::MakeWebsocketExecutor(), reader, handler));
     server.join();
     if (server_error) std::rethrow_exception(server_error);
+    EXPECT_TRUE(received_expected_upgrade);
     EXPECT_TRUE(received_expected_message);
+    EXPECT_TRUE(received_expected_binary);
     EXPECT_TRUE(client_closed);
-    ASSERT_EQ(received.size(), 1U);
+    ASSERT_EQ(received.size(), 2U);
     EXPECT_EQ(received.front(), R"({"type":"pong"})");
+    const nlohmann::json binary_event = nlohmann::json::parse(received.back());
+    EXPECT_EQ(binary_event.at("type"), "binary");
+    EXPECT_EQ(binary_event.at("data"), "ECA=");
 }
 
 TEST(public_api, websocket_session_adapter_sends_after_inbound_event_and_closes_on_handler_stop)
@@ -223,7 +325,7 @@ TEST(public_api, websocket_session_adapter_sends_after_inbound_event_and_closes_
         {
             websocket::stream<beast::tcp_stream> socket{ server_context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
             socket.text(true);

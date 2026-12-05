@@ -18,7 +18,7 @@ namespace hermit
     {
         std::string CreateTgModerations(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("input"))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -39,13 +39,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/moderations", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/moderations", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const bool has_results_array{ response_json.is_object() && response_json.contains("results")
                 && response_json.at("results").is_array() };
             const nlohmann::json* results{ has_results_array ? &response_json.at("results") : nullptr };
@@ -75,7 +75,7 @@ namespace hermit
 
         std::string CreateTgImageGeneration(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string()
                 || body.at("prompt").get_ref<const std::string&>().empty())
             {
@@ -85,13 +85,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/images/generations", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/images/generations", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("created") || !response_json.at("created").is_number_integer()
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& image)
@@ -112,13 +112,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/health", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/health", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("status") || !response_json.at("status").is_string()
                 || response_json.at("status") != "ok")
             {
@@ -133,13 +133,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/model/info", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/model/info", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("model_name") || !response_json.at("model_name").is_string()
                 || !response_json.contains("lora_names") || !response_json.at("lora_names").is_array()
                 || !std::all_of(response_json.at("lora_names").begin(), response_json.at("lora_names").end(), [](const nlohmann::json& name)
@@ -155,7 +155,7 @@ namespace hermit
 
         std::string ManageTgModel(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body{ nlohmann::json::object() };
+            nlohmann::json body = nlohmann::json::object();
             std::string_view target;
             if (cfg.llm.model_action == "load")
             {
@@ -186,15 +186,15 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const std::string& auth_key{ cfg.llm.admin_api_key.empty() ? cfg.llm.api_key : cfg.llm.admin_api_key };
+            const std::string& auth_key{ cfg.tg.admin_api_key.empty() ? cfg.backend_connection.api_key : cfg.tg.admin_api_key };
             if (!auth_key.empty()) options.authorization = "Bearer " + auth_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, cfg.llm.model_action == "load" ? body.dump() : std::string{}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, cfg.llm.model_action == "load" ? body.dump() : std::string{}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             if (cfg.llm.model_action == "load") request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -208,13 +208,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/stop-generation", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/stop-generation", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -225,7 +225,7 @@ namespace hermit
 
         std::string GetTgLogits(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -234,13 +234,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/logits", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/logits", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("logits") || !response_json.at("logits").is_object()
                 || std::any_of(response_json.at("logits").begin(), response_json.at("logits").end(), [](const auto& entry)
                 {
@@ -255,7 +255,7 @@ namespace hermit
 
         std::string CreateTgChatPrompt(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("messages") || !body.at("messages").is_array()
                 || body.at("messages").empty()
                 || std::any_of(body.at("messages").begin(), body.at("messages").end(), [](const auto& message)
@@ -269,13 +269,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/chat-prompt", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/chat-prompt", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -289,14 +289,14 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const std::string& auth_key{ cfg.llm.admin_api_key.empty() ? cfg.llm.api_key : cfg.llm.admin_api_key };
+            const std::string& auth_key{ cfg.tg.admin_api_key.empty() ? cfg.backend_connection.api_key : cfg.tg.admin_api_key };
             if (!auth_key.empty()) options.authorization = "Bearer " + auth_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/lora/list", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/lora/list", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("lora_names") || !response_json.at("lora_names").is_array()
                 || !std::all_of(response_json.at("lora_names").begin(), response_json.at("lora_names").end(), [](const auto& name)
                 {
@@ -311,7 +311,7 @@ namespace hermit
 
         std::string ManageTgLoras(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body{ nlohmann::json::object() };
+            nlohmann::json body = nlohmann::json::object();
             std::string_view target;
             if (cfg.llm.model_action == "load")
             {
@@ -340,15 +340,15 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const std::string& auth_key{ cfg.llm.admin_api_key.empty() ? cfg.llm.api_key : cfg.llm.admin_api_key };
+            const std::string& auth_key{ cfg.tg.admin_api_key.empty() ? cfg.backend_connection.api_key : cfg.tg.admin_api_key };
             if (!auth_key.empty()) options.authorization = "Bearer " + auth_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, cfg.llm.model_action == "load" ? body.dump() : std::string{}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, cfg.llm.model_action == "load" ? body.dump() : std::string{}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             if (cfg.llm.model_action == "load") request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -363,13 +363,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/encode", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/encode", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("tokens") || !response_json.at("tokens").is_array()
                 || !std::all_of(response_json.at("tokens").begin(), response_json.at("tokens").end(), [](const nlohmann::json& token)
                 {
@@ -389,13 +389,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/internal/decode", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/decode", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

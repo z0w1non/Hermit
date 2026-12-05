@@ -26,7 +26,11 @@ namespace hermit
             kHelp,
             kProgramOptionsError
         };
-        boost::program_options::options_description MakeOptionsDescription(Config& cfg);
+        boost::program_options::options_description MakeOptionsDescription(
+            Config& cfg,
+            std::string_view command = {},
+            std::string_view action = {},
+            std::string_view backend = {});
         void ParseCommandLine(const boost::program_options::options_description&, int, char**, boost::program_options::variables_map&);
         void ParseConfigStream(const boost::program_options::options_description&, std::istream&, boost::program_options::variables_map&);
         ParseResult Parse(int argc, char** argv, Config& cfg);

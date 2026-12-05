@@ -9,14 +9,14 @@ metadata:
 
 ## 目的
 
-プロジェクト全体を対象に、課題を根拠付きで洗い出し、改善案を選択して実装し、Release x64 のビルドと単体テストで検証し、コードと資料の整合を確認する。単一ファイルの変更で終了せず、完了条件を満たすまで反復する。
+プロジェクト全体を対象に、課題を根拠付きで洗い出し、改善案を選択して実装し、Makefile/CMake build と影響範囲に応じた単体テストで検証し、コードと資料の整合を確認する。単一ファイルの変更で終了せず、完了条件を満たすまで反復する。
 
 ## 適用範囲と前提
 
-- `AGENTS.md`、`docs/REQUIREMENTS.md`、`docs/ISSUES.md`、`docs/SPECIFICATION.md`、`readme.md`、`.vcxproj`、`Hermit/`、`test/`、`.agents/skills/` を調査対象とする。
+- `AGENTS.md`、`docs/REQUIREMENTS.md`、`docs/ISSUES.md`、`docs/SPECIFICATION.md`、`README.md`、`CMakeLists.txt`、`Makefile`、`Hermit/`、`test/`、`.agents/skills/` を調査対象とする。旧 `.vcxproj` はsupported build configurationではない。
 - `third_party/` と `vcpkg_installed/` は作業対象・検索対象・検証対象から除外する。
 - 生成物やローカル環境設定を理由なく変更・コミットしない。
-- Windows、MSVC、C++20、vcpkg manifest、Google Test を前提とし、AGENTS.md の Google C++ Style Guide 命名規則、CLI/INI の kebab-case、書式、Windows ヘッダー汚染防止方針に従う。
+- Windows / Linux / macOS adapter と GCC/Clang、C++20、CMake/Makefile、Google Test を前提とする。vcpkg は任意とし、AGENTS.md の命名、CLI/INI、書式、Windows header 方針に従う。Linux/macOS の compiler/build/runtime validation 状態は確認前に完了扱いしない。
 
 ## 一連の流れ
 
@@ -24,7 +24,7 @@ metadata:
 
 1. `AGENTS.md` と関連スキルを読み、現在の方針・除外範囲・検証条件を確認する。
 2. `docs/REQUIREMENTS.md` の宣言的要求と `docs/ISSUES.md` の既知課題を読み、要求から作業計画を組み立てる。ユーザーの明示的指示なしに要求本文を作成・変更しない。
-3. `docs/SPECIFICATION.md`、`readme.md`、ソース、プロジェクト設定、テストを照合する。
+3. `docs/SPECIFICATION.md`、`README.md`、ソース、CMake/Makefile 設定、テストを照合する。
 4. ビルドログ、テスト結果、公開 API、CLI オプション、ヘッダー依存、TODO、未検証の外部境界を根拠として課題候補を列挙する。
 5. 各候補を次のいずれかに分類する。
    - **課題**: 現在の不具合、欠落、再現可能な不整合、または品質上の明確な不足。
@@ -38,13 +38,13 @@ metadata:
 - 影響度、再現性、ビルド・テストへの影響、変更範囲、依存関係を比較して着手順を決める。注入不能な外部境界を先に解消し、その後に境界を利用する単体テスト不足を解消する。
 - 対象となる `.cpp`、最小の公開ヘッダー、テスト、プロジェクト設定、資料を対応付ける。
 - 外部サービスや OS・ネットワーク・ファイルシステム境界は、可能ならテンプレートパラメータ等で依存性注入し、Google Test Mock で決定的に検証できる設計を優先する。
-- 完了条件を「実装済み」だけにせず、再現テスト、Release x64 ビルド、単体テスト、資料同期まで定義する。
+- 完了条件を「実装済み」だけにせず、再現テスト、Makefile/CMake build、影響範囲に応じた単体テスト、資料同期まで定義する。
 
 ### 3. 実装する
 
 - 責務を持つ最小のファイルを変更し、各 `.cpp` は対応する最小ヘッダーだけを参照する。巨大な集約ヘッダーへの依存を新たに増やさない。
 - 公開境界、AST・文法・評価、設定型、バックエンド、テンプレート実体を必要な単位に分離する。
-- 追加・変更したソースは `.vcxproj` とソリューション構成へ反映する。
+- 新規 `.cpp` が CMake の `hermit_core` source discovery に含まれることを確認し、legacy amalgamation source が重複 compile されないようにする。
 - Windows API を使わないソースに `Windows.h` を追加しない。使う場合だけ `WIN32_LEAN_AND_MEAN`、`STRICT`、`NOMINMAX` を必要に応じて定義し、汎用マクロを undef する。
 - `third_party/`、`vcpkg_installed/` の内容には触れず、依存関係の修正は manifest、プロジェクト設定、利用側コードで行う。
 
@@ -57,13 +57,13 @@ metadata:
 
 ### 5. ビルド・実行で検証する
 
-- Release x64 の差分ビルドと全テストを実行する。PTY、セッション保持、PDB・loopback 制約、診断と終了コードの確認は `hermit-build-test` を正本として使う。
+- `hermit-build-test` の Makefile 手順で差分 build を行い、影響範囲を絞れるときは該当 `hermit_test_<module>` suite/case だけを実行する。共有型、広範な設定、transport、target discovery の変更など影響範囲を限定できない場合は全 test target を実行する。並列度は論理 CPU 数−1上限を持つ Makefile に任せ、session を保持して診断と終了コードを確認する。
 - 実行できない場合は理由と確認した事実を記録し、成功と推測しない。
 
 ### 6. 資料を同期する
 
 - ファイル構成、公開 API、責務、ヘッダー依存、ビルド構成、テスト構成を変更したら、同じ変更単位で `docs/SPECIFICATION.md` を更新する。
-- 公開 CLI オプション、設定、実行方法、入出力を変更したら `readme.md` も更新する。実装の詳細なマクロ仕様や内部依存の説明は仕様書に置き、README と重複させない。
+- 公開 CLI オプション、設定、実行方法、入出力を変更したら `README.md` も更新する。実装の詳細なマクロ仕様や内部依存の説明は仕様書に置き、README と重複させない。
 - vcpkg の依存関係や復元方法を変更したら、`vcpkg.json`、`vcpkg-configuration.json`、README、仕様書を照合する。
 - 開発方針や検証手順を変更したら `AGENTS.md` と関連スキルを同じ変更単位で更新する。
 - ユーザー承認済み要求の正本は `docs/REQUIREMENTS.md` とする。要求そのものはユーザーが直接記載するか、更新を明示的に指示した場合のみ変更し、実装発見や改善提案は `docs/ISSUES.md` 等へ記録する。
@@ -75,8 +75,8 @@ metadata:
 
 1. 根本原因に対応する実装が完了している。
 2. 失敗を再現するテスト、または不足を補う回帰テストがある。
-3. Release x64 の差分ビルドが成功している。
-4. `test.exe` が成功し、結果を確認できる。
+3. Makefile/CMake の対象構成で差分 build が成功している。
+4. 変更範囲に対応する Google Test suite/case が成功し、その実行結果を確認できる。
 5. コード、プロジェクト設定、README、仕様書、AGENTS.md、関連スキルの記述が一致している。
 6. `docs/ISSUES.md` で状態を「解決済み」にし、解決内容・検証結果を残している。`docs/SPECIFICATION.md` の課題表も同期し、解決済み課題は削除しない。
 

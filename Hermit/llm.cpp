@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <map>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
@@ -41,11 +42,11 @@ namespace hermit
             const std::string_view target{ is_chat_completion ? cfg.llm.chat_completions_target : cfg.llm.completions_target };
             const std::string_view expected_target{ is_chat_completion ? "/v1/chat/completions" : "/v1/completions" };
             if (target != expected_target)
-                throw std::invalid_argument{ "--llm-api-options generation fields require the matching Ollama OpenAI-compatible target" };
+                throw std::invalid_argument{ "--request-json generation fields require the matching Ollama OpenAI-compatible target" };
 
-            const nlohmann::json options{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
             if (!options.is_object())
-                throw std::invalid_argument{ "--llm-api-options must be a JSON object of additional Ollama OpenAI-compatible generation fields" };
+                throw std::invalid_argument{ "--request-json must be a JSON object of additional Ollama OpenAI-compatible generation fields" };
 
             for (const auto& [name, value] : options.items())
             {
@@ -66,7 +67,7 @@ namespace hermit
                     }
                     else
                     {
-                        throw std::invalid_argument{ "--llm-api-options contains an unsupported Ollama chat-completion field: " + name };
+                        throw std::invalid_argument{ "--request-json contains an unsupported Ollama chat-completion field: " + name };
                     }
                 }
                 else if (name == "suffix")
@@ -94,7 +95,7 @@ namespace hermit
                 }
                 else
                 {
-                    throw std::invalid_argument{ "--llm-api-options contains an unsupported Ollama completion field: " + name };
+                    throw std::invalid_argument{ "--request-json contains an unsupported Ollama completion field: " + name };
                 }
                 request[name] = value;
             }
@@ -194,8 +195,8 @@ namespace hermit
 
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const Tcp::RequestExecutor& executor)
         {
-            const std::string_view host{ cfg.llm.host };
-            const std::string_view port{ cfg.llm.port };
+            const std::string_view host{ cfg.backend_connection.host };
+            const std::string_view port{ cfg.backend_connection.port };
             const std::string_view target{ cfg.llm.completions_target };
 
             const std::string request_body{ AddOllamaOpenAiOptions(cfg,
@@ -203,9 +204,9 @@ namespace hermit
             HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
 
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
-            if (!cfg.llm.api_key.empty())
+            if (!cfg.backend_connection.api_key.empty())
             {
-                request.set(boost::beast::http::field::authorization, ("Bearer ") + cfg.llm.api_key);
+                request.set(boost::beast::http::field::authorization, ("Bearer ") + cfg.backend_connection.api_key);
             }
             request.prepare_payload();
 
@@ -221,11 +222,11 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             const std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, cfg.llm.completions_target, body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, body, std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return params.ParseResponseForCompletions(response.body);
@@ -244,12 +245,12 @@ namespace hermit
 
         std::string SendChatCompletionsRequest(const Config& cfg, const LlmBackendParameters& params, const nlohmann::json& messages, const Tcp::RequestExecutor& executor)
         {
-            const std::string_view host{ cfg.llm.host };
-            const std::string_view port{ cfg.llm.port };
+            const std::string_view host{ cfg.backend_connection.host };
+            const std::string_view port{ cfg.backend_connection.port };
             const std::string_view target{ cfg.llm.chat_completions_target };
 
-            const nlohmann::json request_body_json{ AddOllamaOpenAiOptions(cfg,
-                params.GetRequestForChatCompletions(messages), true) };
+            const nlohmann::json request_body_json = AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForChatCompletions(messages), true) ;
             const std::string request_body{ request_body_json.dump() };
 
             constexpr std::size_t kBase64LogThreshold{ 64 };
@@ -263,9 +264,9 @@ namespace hermit
             }
 
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
-            if (!cfg.llm.api_key.empty())
+            if (!cfg.backend_connection.api_key.empty())
             {
-                request.set(boost::beast::http::field::authorization, ("Bearer ") + cfg.llm.api_key);
+                request.set(boost::beast::http::field::authorization, ("Bearer ") + cfg.backend_connection.api_key);
             }
             request.prepare_payload();
 
@@ -281,11 +282,11 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             const std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForChatCompletions(messages), true).dump() };
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, cfg.llm.chat_completions_target, body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.chat_completions_target, body, std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return params.ParseResponseForChatCompletions(response.body);
@@ -501,7 +502,7 @@ namespace hermit
                     return filesystem::ReadFileToString(path, mode);
                 } } };
 
-            nlohmann::json content{ nlohmann::json::array() };
+            nlohmann::json content = nlohmann::json::array();
             content.push_back
             (
                 {
@@ -527,14 +528,54 @@ namespace hermit
             {
                 const std::string audio_data{ string_utils::Base64Encode(
                     filesystem::ReadBinaryFileToString(cfg.llm.audio_file, cfg, file_reader)) };
-                content.push_back({ { "type", "input_audio" }, { "input_audio", { { "data", audio_data } } } });
+                if (cfg.llm.backend_name == "vllm")
+                {
+                    std::string audio_format{ std::filesystem::path{ cfg.llm.audio_file }.extension().string() };
+                    if (audio_format.starts_with('.')) audio_format.erase(0, 1);
+                    std::transform(audio_format.begin(), audio_format.end(), audio_format.begin(), [](unsigned char character)
+                    {
+                        return static_cast<char>(std::tolower(character));
+                    });
+                    if (audio_format.empty())
+                    {
+                        throw std::invalid_argument{ "vLLM multimodal audio input requires a filename extension so its format can be sent" };
+                    }
+                    content.push_back({ { "type", "input_audio" },
+                        { "input_audio", { { "data", audio_data }, { "format", audio_format } } } });
+                }
+                else
+                {
+                    content.push_back({ { "type", "input_audio" }, { "input_audio", { { "data", audio_data } } } });
+                }
             }
 
             if (!cfg.llm.video_file.empty())
             {
                 const std::string video_data{ string_utils::Base64Encode(
                     filesystem::ReadBinaryFileToString(cfg.llm.video_file, cfg, file_reader)) };
-                content.push_back({ { "type", "input_video" }, { "input_video", { { "data", video_data } } } });
+                if (cfg.llm.backend_name == "vllm")
+                {
+                    std::string extension{ std::filesystem::path{ cfg.llm.video_file }.extension().string() };
+                    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character)
+                    {
+                        return static_cast<char>(std::tolower(character));
+                    });
+                    static const std::map<std::string, std::string> video_mime_types{
+                        { ".avi", "video/x-msvideo" }, { ".m4v", "video/x-m4v" }, { ".mkv", "video/x-matroska" },
+                        { ".mov", "video/quicktime" }, { ".mp4", "video/mp4" }, { ".webm", "video/webm" }
+                    };
+                    const auto mime_type{ video_mime_types.find(extension) };
+                    if (mime_type == video_mime_types.end())
+                    {
+                        throw std::invalid_argument{ "vLLM multimodal video input requires a supported video filename extension" };
+                    }
+                    const std::string video_url{ "data:" + mime_type->second + ";base64," + video_data };
+                    content.push_back({ { "type", "video_url" }, { "video_url", { { "url", video_url } } } });
+                }
+                else
+                {
+                    content.push_back({ { "type", "input_video" }, { "input_video", { { "data", video_data } } } });
+                }
             }
 
             messages.push_back
@@ -561,7 +602,7 @@ namespace hermit
 
             if (writer)
             {
-                filesystem::WriteFile(cfg, messages.dump(), chat_filename, 0, *writer);
+                filesystem::WriteFile(cfg, messages.dump(), chat_filename, {}, *writer);
                 filesystem::WriteFile(cfg, response, cfg.llm.output_file, std::ios_base::app, *writer);
             }
             else
@@ -624,11 +665,11 @@ namespace hermit
                     {
                         if (writer)
                         {
-                            filesystem::WriteFile(cfg, code, filesystem::ComplementCodeblockExtension(name), 0, *writer);
+                            filesystem::WriteFile(cfg, code, filesystem::ComplementCodeblockExtension(name), {}, *writer);
                         }
                         else
                         {
-                            filesystem::WriteFile(cfg, code, filesystem::ComplementCodeblockExtension(name), 0);
+                            filesystem::WriteFile(cfg, code, filesystem::ComplementCodeblockExtension(name), {});
                         }
                     }
                 }

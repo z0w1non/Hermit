@@ -19,6 +19,15 @@ vcpkg_installed/
 # Mono auto generated files
 mono_crash.*
 
+
+# CMake output
+/build/
+/build-oss/
+/build-tests/
+/build-network-tests/
+/build-posix/
+/build-posix-tests/
+
 # Build results
 [Dd]ebug/
 [Dd]ebugPublic/
@@ -39,6 +48,7 @@ bld/
 # Developer-local MSBuild diagnostics (may contain absolute paths and usernames)
 hermit-expanded.xml
 build-profile-msbuild.log
+
 
 # Build results on 'Bin' directories
 **/[Bb]in/*
@@ -422,3 +432,10 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Network-bootstrapped build-only toolchain and package version record
+/.tools/msys64/
+/.tools/downloads/
+/build-toolchain/
+/build-network/
+/build-profile-output/

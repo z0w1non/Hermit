@@ -20,7 +20,7 @@ namespace hermit::command_line::internal
             return false;
         }
 
-        cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
         cfg.llm.api_method = "GET";
         cfg.llm.api_path = "/api/version";
         cfg.command_mode = CommandMode::kRequestLlmApi;
@@ -51,11 +51,11 @@ namespace hermit::command_line::internal
             cfg.llm.prompt, cfg.llm.prompt_file, cfg) };
         if (text.empty())
         {
-            boost::nowide::cerr << "editor " << action << " には空でない --llm-prompt または --llm-prompt-file が必要です。\n";
+            boost::nowide::cerr << "editor " << action << " には空でない --prompt または --prompt-file が必要です。\n";
             return false;
         }
 
-        cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
         cfg.llm.api_method = "POST";
         cfg.llm.api_path = path;
         cfg.llm.api_options = nlohmann::json{ { "text", text } }.dump();
@@ -79,12 +79,12 @@ namespace hermit::command_line::internal
             || (cfg.llm.api_method != "GET" && cfg.llm.api_method != "POST")
             || cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty())
         {
-            boost::nowide::cerr << "editor " << action << " には JSON request を表す --llm-api-options が必要です。"
+            boost::nowide::cerr << "editor " << action << " には JSON request を表す --request-json が必要です。"
                 << " route/method は固定で、raw request body file は指定できません。\n";
             return false;
         }
 
-        cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
         cfg.llm.api_method = "POST";
         cfg.llm.api_path = path;
         cfg.llm.api_content_type = "application/json";
@@ -112,8 +112,8 @@ namespace hermit::command_line::internal
             || (cfg.llm.api_method != "GET" && cfg.llm.api_method != "POST"
                 && cfg.llm.api_method != "PUT" && cfg.llm.api_method != "DELETE"))
         {
-            boost::nowide::cerr << "editor " << action << " は操作に応じて --sb-editor-word-id と"
-                << " --llm-api-options を指定します。raw request body file は使用できません。\n";
+            boost::nowide::cerr << "editor " << action << " は操作に応じて --style-bert-vits2-editor-word-id と"
+                << " --request-json を指定します。raw request body file は使用できません。\n";
             return false;
         }
 
@@ -125,7 +125,7 @@ namespace hermit::command_line::internal
             return false;
         }
 
-        cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
         cfg.llm.api_method = is_list ? "GET" : is_add ? "POST" : is_update ? "PUT" : "DELETE";
         cfg.llm.api_path = path;
         if (requires_body) cfg.llm.api_content_type = "application/json";

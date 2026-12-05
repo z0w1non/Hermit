@@ -13,8 +13,6 @@
 #include <boost/predef.h>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
-#include <boost/scope/scope_exit.hpp>
-#include <boost/scope/defer.hpp>
 #include <boost/process/v2/execute.hpp>
 #include <boost/process/v2/process.hpp>
 #include <boost/process/v2/stdio.hpp>
@@ -229,7 +227,11 @@ namespace hermit
             {
                 namespace process = boost::process::v2;
                 boost::asio::io_context ctx;
+#if BOOST_OS_WINDOWS
                 process::process proc{ ctx, executable_file, process_arguments, process::windows::create_new_console };
+#else
+                process::process proc{ ctx, executable_file, process_arguments };
+#endif
                 proc.detach();
             });
     }
@@ -239,64 +241,5 @@ namespace hermit
         launcher(executable_file, arguments);
     }
 
-    std::size_t TerminateProcessByPath(const std::filesystem::path& executable_file_path)
-    {
-        std::size_t terminated_count{};
-
-#if BOOST_OS_WINDOWS
-        const HANDLE snapshot{ CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-        if (snapshot == INVALID_HANDLE_VALUE)
-        {
-            return 0;
-        }
-        BOOST_SCOPE_DEFER[snapshot]{ CloseHandle(snapshot); };
-
-        const DWORD current_pid{ GetCurrentProcessId() };
-
-        PROCESSENTRY32W entry;
-        entry.dwSize = sizeof(PROCESSENTRY32W);
-
-        if (Process32FirstW(snapshot, &entry))
-        {
-            do
-            {
-                if (entry.th32ProcessID == current_pid)
-                {
-                    continue;
-                }
-
-                const HANDLE process{ OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, entry.th32ProcessID) };
-                if (process != nullptr)
-                {
-                    BOOST_SCOPE_DEFER[process]{ CloseHandle(process); };
-                    wchar_t current_path_buffer[MAX_PATH]{};
-                    DWORD size{ MAX_PATH };
-
-                    if (QueryFullProcessImageNameW(process, 0, current_path_buffer, &size))
-                    {
-                        const std::filesystem::path current_path{ current_path_buffer };
-                        const std::wstring current_target
-                        {
-                            executable_file_path.has_parent_path()
-                            ? current_path.wstring()
-                            : current_path.filename().wstring()
-                        };
-
-                        if (boost::algorithm::iequals(current_target, executable_file_path.wstring()))
-                        {
-                            if (::TerminateProcess(process, 1))
-                            {
-                                terminated_count += 1;
-                            }
-                        }
-                    }
-                }
-
-            } while (Process32NextW(snapshot, &entry));
-        }
-#endif
-
-        return terminated_count;
-    }
 
 } // namespace Hermit

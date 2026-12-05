@@ -1,5 +1,7 @@
 # Release x64 リビルド計測（2026-11-23）
 
+> 移行前 toolchain の記録です。以下の Visual Studio/MSVC 測定値は歴史的基準であり、現在の supported build workflow ではありません。新しい CMake/GCC/Clang 計測は別の条件・ログとして記録してください。
+
 Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した。`VsDevCmd.bat -arch=x64 -host_arch=x64` で初期化した同一 PTY から、次の条件で計測した。
 
 - 構成: `Release|x64`
@@ -50,7 +52,9 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
    - Release の `/GL` + `/LTCG` により、Hermit の初回リンクで 53,529 関数が全再コンパイルされた。アプリとテストのプロジェクト所要時間はそれぞれ 24.57 秒、40.48 秒である。
    - `vcpkg` の全静的ライブラリをワイルドカードでリンク候補に含めた状態で LTCG を実施している。機能・性能要件を保ったまま、実際に必要なライブラリだけを列挙できるかを調査する価値がある。
 
-## 推奨順序
+## 旧toolchain計測時点の候補（現行TODOではない）
+
+以下は2026-11のVisual Studio移行前計測から得た候補一覧です。parser境界とtest sourceの分割は実施済みで、MSBuild固有の `/GL`・`/LTCG` 調査は現行GCC/Clang buildへ適用しません。今後の作業順は `docs/ISSUES.md` を参照してください。
 
 1. parser のテンプレート境界を整理し、明示的実体化または非テンプレート境界で Spirit を隠す。
 2. `Hermit_builtin.cpp` を責務別に分割し、parser/LLM/Boost.Process への直接依存を必要な実装だけに限定する。
@@ -59,9 +63,22 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 計測値の完全な一覧は `release-x64-rebuild-2026-11-23.csv`、グラフは `release-x64-rebuild-2026-11-23.svg` を参照する。
 
-## 計測方法の標準
+## 現行 toolchain での計測
 
-ボトルネック調査は、Visual Studio 18 の同一 Developer Command Prompt／PTY、Release x64、`/t:Rebuild`、`/m:1`、`_CL_=/Bt+` で再現する。`c1xx.dll` をフロントエンド、`c2.dll` をバックエンドとして翻訳単位別に集計し、LTCG リンクと IPDB/IOBJ 再利用はコンパイル時間と分離する。比較時はツールセット、構成、並列度、依存復元状態を揃え、ログ・CSV・SVG・終了コードを同じ計測単位へ保存する。
+計測も必ず project launcher から開始します。launcher が選択したツールの path/version は `toolchain-info` で確認できます。専用 build directory を指定し、通常 build tree と分けて計測してください。Windows GCC の例:
+
+```powershell
+$env:CMAKE_RELEASE_FLAGS = '-O1 -DNDEBUG -pipe -ftime-report'
+./build.ps1 build -BuildDirectory build-profile-output/gcc-ftime-report
+```
+
+Clang の `-ftime-trace` は同じ要領で release flags に追加します。POSIX では `CMAKE_RELEASE_FLAGS` と `BUILD_DIR` を環境変数で指定して `bash ./bootstrap-posix-toolchain.sh build` を実行してください。比較時は compiler version、generator、build type、並列度、依存復元状態、ホスト負荷を記録し、profile artifact は `.gitignore` 対象の `build-profile-output/` に出します。計測結果の要約・比較表だけを `build-profile/` に保存します。
+
+## 旧Visual Studio計測の再現方法（現行標準ではない）
+
+以下はこのdirectoryに保存した旧MSVC測定を再現するためだけの条件で、現在のsupported compiler/build pathではありません。現行build性能の調査は `AGENTS.md` の GCC `-ftime-report` / Clang `-ftime-trace` を使い、Makefile job/cache条件とtranslation unit別の結果を記録します。
+
+旧計測は Visual Studio 18 の同一 Developer Command Prompt／PTY、Release x64、`/t:Rebuild`、`/m:1`、`_CL_=/Bt+` で実施しました。`c1xx.dll` をfrontend、`c2.dll` をbackendとして翻訳単位別に集計し、LTCG link と IPDB/IOBJ 再利用はcompiler時間と分離しました。
 
 ## 再計測（2026-11-23、分割後）
 

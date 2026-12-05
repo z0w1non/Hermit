@@ -13,7 +13,7 @@
 
 TEST(sd, png_parameter_serialization)
 {
-    hermit::SdParameters parameters;
+    hermit::StableDiffusionParameters parameters;
     parameters.common.steps = 20;
     parameters.common.cfg_scale = 7.5;
     const std::string result{ hermit::sd::MakePngParameters(parameters, "prompt", "negative") };
@@ -25,12 +25,12 @@ TEST(sd, png_parameter_serialization)
 TEST(sd, builds_txt2img_request_with_optional_scripts)
 {
     hermit::Config cfg;
-    cfg.sd.mode = hermit::SdMode::kTxt2img;
-    cfg.sd.common.sampler_name = "Euler a";
-    cfg.sd.common.alwayson_scripts.adetailer_parameters.ad_enable = true;
-    cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_model = "face_yolov8n.pt";
-    cfg.sd.abg_remover_enable = true;
-    const nlohmann::json request{ hermit::sd::MakeRequest(cfg, "prompt", "negative") };
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.common.sampler_name = "Euler a";
+    cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.ad_enable = true;
+    cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.args1.ad_model = "face_yolov8n.pt";
+    cfg.stable_diffusion.abg_remover_enable = true;
+    const nlohmann::json request = hermit::sd::MakeRequest(cfg, "prompt", "negative") ;
     EXPECT_EQ(request.at("prompt"), "prompt");
     EXPECT_EQ(request.at("negative_prompt"), "negative");
     EXPECT_EQ(request.at("sampler_name"), "Euler a");
@@ -38,15 +38,53 @@ TEST(sd, builds_txt2img_request_with_optional_scripts)
     EXPECT_EQ(request.at("script_name"), "abg remover");
 }
 
+TEST(sd, serializes_shared_generation_seed_for_txt2img_and_img2img)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.common.seed = 731;
+    const nlohmann::json txt2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative");
+    EXPECT_EQ(txt2img_request.at("seed"), 731);
+
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{ "image" };
+    } };
+    const nlohmann::json img2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader);
+    EXPECT_EQ(img2img_request.at("seed"), 731);
+}
+
+TEST(sd, serializes_classifier_free_guidance_scales)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.common.cfg_scale = 8.5;
+    const nlohmann::json txt2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative");
+    EXPECT_DOUBLE_EQ(txt2img_request.at("cfg_scale").get<double>(), 8.5);
+
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
+    cfg.stable_diffusion.img2img.image_cfg_scale = 0.75;
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{ "image" };
+    } };
+    const nlohmann::json img2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader);
+    EXPECT_DOUBLE_EQ(img2img_request.at("cfg_scale").get<double>(), 8.5);
+    EXPECT_DOUBLE_EQ(img2img_request.at("image_cfg_scale").get<double>(), 0.75);
+}
+
 TEST(sd, calls_queued_gradio_function_over_websocket)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_gradio_fn_index = 1;
-    cfg.sd.api_options = R"(["hello",7])";
-    cfg.sd.api_gradio_session_hash = "shared-session";
-    cfg.sd.api_gradio_path_prefix = "/webui/";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_gradio_fn_index = 1;
+    cfg.stable_diffusion.api_options = R"(["hello",7])";
+    cfg.stable_diffusion.api_gradio_session_hash = "shared-session";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/webui/";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -71,7 +109,7 @@ TEST(sd, calls_queued_gradio_function_over_websocket)
         EXPECT_EQ(nlohmann::json::parse(outgoing), nlohmann::json({ {"fn_index",1}, {"session_hash","shared-session"} }));
         EXPECT_TRUE(handler({ R"({"msg":"send_data"})", false }));
         EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
-        const nlohmann::json sent{ nlohmann::json::parse(outgoing) };
+        const nlohmann::json sent = nlohmann::json::parse(outgoing);
         EXPECT_EQ(sent.at("data"), nlohmann::json::array({ "hello", 7 }));
         EXPECT_EQ(sent.at("fn_index"), 1);
         EXPECT_FALSE(handler({ R"({"msg":"process_completed","success":true,"output":{"data":["result"]}})", false }));
@@ -87,14 +125,119 @@ TEST(sd, calls_queued_gradio_function_over_websocket)
     EXPECT_EQ(received.size(), 3U);
 }
 
+TEST(sd, calls_modern_gradio_api_and_consumes_sse_result)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_action = "gradio-call";
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_session_hash = "shared-session";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/mounted";
+    cfg.stable_diffusion.api_options = R"(["hello",7])";
+    int http_calls{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        ++http_calls;
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/mounted/call/predict");
+        EXPECT_EQ(request.content_type, "application/json");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("data"), nlohmann::json::array({ "hello", 7 }));
+        EXPECT_EQ(body.at("session_hash"), "shared-session");
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        response.body = R"({"event_id":"event-123"})";
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
+    {
+        ADD_FAILURE() << "Modern Gradio call must use HTTP and SSE";
+    } };
+    std::vector<std::string> output;
+    const hermit::public_api::WebsocketMessageHandler handler{ [&](const hermit::public_api::WebsocketMessage& message)
+    {
+        EXPECT_FALSE(message.binary);
+        output.push_back(message.data);
+        return true;
+    } };
+    const hermit::public_api::HttpStreamExecutor stream_executor{ [&](const hermit::public_api::HttpRequestData& request,
+        const hermit::public_api::HttpStreamHandler& stream_handler)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/mounted/call/predict/event-123");
+        EXPECT_TRUE(stream_handler("event: gener"));
+        EXPECT_TRUE(stream_handler("ating\r\ndata: [\"partial\"]\r"));
+        EXPECT_TRUE(stream_handler("\n\r\n"));
+        EXPECT_TRUE(stream_handler("event: complete\ndata: [\"done\",42]\n\n"));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream; charset=utf-8" };
+    } };
+    EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, stream_executor, handler, {}, {}));
+    EXPECT_EQ(http_calls, 1);
+    EXPECT_EQ(output, (std::vector<std::string>{ R"(["done",42])" }));
+}
+
+TEST(sd, rejects_modern_gradio_sse_without_complete_event)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.api_action = "gradio-call";
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_options = "[]";
+    const hermit::public_api::HttpExecutor http_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        response.body = R"({"event_id":"event-123"})";
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&) {} };
+    const hermit::public_api::HttpStreamExecutor stream_executor{ [](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler& stream_handler)
+    {
+        stream_handler("event: generating\ndata: [\"partial\"]\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const auto&) { ADD_FAILURE() << "Incomplete SSE must not emit a result"; return true; } };
+    EXPECT_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, stream_executor, handler, {}, {}), std::runtime_error);
+}
+
+TEST(sd, rejects_modern_gradio_error_and_unknown_sse_events)
+{
+    const auto invoke{ [](std::string_view event)
+    {
+        hermit::Config cfg{};
+        cfg.stable_diffusion.api_action = "gradio-call";
+        cfg.stable_diffusion.api_gradio_api_name = "predict";
+        cfg.stable_diffusion.api_options = "[]";
+        const hermit::public_api::HttpExecutor http_executor{ [](const hermit::public_api::HttpRequestData&)
+        {
+            hermit::public_api::HttpResponseData response;
+            response.status_code = 200;
+            response.body = R"({"event_id":"event-123"})";
+            return response;
+        } };
+        const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&) {} };
+        const hermit::public_api::HttpStreamExecutor stream_executor{ [event](const hermit::public_api::HttpRequestData&,
+            const hermit::public_api::HttpStreamHandler& stream_handler)
+        {
+            EXPECT_TRUE(stream_handler(event));
+            return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+        } };
+        const hermit::public_api::WebsocketMessageHandler handler{ [](const auto&) { ADD_FAILURE() << "Invalid SSE must not emit output"; return true; } };
+        EXPECT_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, stream_executor, handler, {}, {}), std::exception);
+    } };
+    invoke("event: error\ndata: generation failed\n\n");
+    invoke("event: custom\ndata: []\n\n");
+}
+
 TEST(sd, calls_unqueued_gradio_function_over_http)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = R"(["hello"])";
-    cfg.sd.api_gradio_path_prefix = "/";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = R"(["hello"])";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -110,7 +253,7 @@ TEST(sd, calls_unqueued_gradio_function_over_http)
         {
             EXPECT_EQ(request.target, "/api/predict/");
             EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-            const nlohmann::json payload{ nlohmann::json::parse(request.body) };
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
             EXPECT_EQ(payload.at("data"), nlohmann::json::array({ "hello" }));
             EXPECT_EQ(payload.at("fn_index"), 0);
             response.body = R"({"data":["result"]})";
@@ -135,10 +278,10 @@ TEST(sd, calls_unqueued_gradio_function_over_http)
 TEST(sd, resolves_gradio_function_by_api_name)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_gradio_api_name = "/predict";
-    cfg.sd.api_options = R"(["hello"])";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_gradio_api_name = "/predict";
+    cfg.stable_diffusion.api_options = R"(["hello"])";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -149,7 +292,7 @@ TEST(sd, resolves_gradio_function_by_api_name)
             response.body = R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"api_name":"/other","backend_fn":true,"inputs":[],"queue":false},{"api_name":"/predict","backend_fn":true,"inputs":[],"queue":false}]})";
         else
         {
-            const nlohmann::json payload{ nlohmann::json::parse(request.body) };
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
             EXPECT_EQ(request.target, "/api/predict/");
             EXPECT_EQ(payload.at("fn_index"), 1);
             response.body = R"({"data":["result"]})";
@@ -170,11 +313,11 @@ TEST(sd, resolves_gradio_function_by_api_name)
 TEST(sd, uploads_gradio_file_input_before_calling_http_function)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = R"([null])";
-    cfg.sd.api_gradio_files = R"({"0":"input.png"})";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = R"([null])";
+    cfg.stable_diffusion.api_gradio_files = R"({"0":"input.png"})";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -197,7 +340,7 @@ TEST(sd, uploads_gradio_file_input_before_calling_http_function)
         else
         {
             EXPECT_EQ(request.target, "/api/predict/");
-            const nlohmann::json payload{ nlohmann::json::parse(request.body) };
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
             EXPECT_EQ(payload.at("data").at(0), nlohmann::json({ {"is_file",true}, {"name","/tmp/gradio/uploaded.png"},
                 {"orig_name","input.png"}, {"data",nullptr} }));
             response.body = R"({"data":["done"]})";
@@ -225,11 +368,11 @@ TEST(sd, uploads_gradio_file_input_before_calling_http_function)
 TEST(sd, serializes_gradio_image_and_json_file_inputs)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = R"([null,null])";
-    cfg.sd.api_gradio_files = R"({"0":"input.png","1":"data.json"})";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = R"([null,null])";
+    cfg.stable_diffusion.api_gradio_files = R"({"0":"input.png","1":"data.json"})";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -241,7 +384,7 @@ TEST(sd, serializes_gradio_image_and_json_file_inputs)
         else
         {
             EXPECT_EQ(request.target, "/api/predict/");
-            const nlohmann::json payload{ nlohmann::json::parse(request.body) };
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
             EXPECT_EQ(payload.at("data").at(0), "data:image/png;base64,aW1hZ2U=");
             EXPECT_EQ(payload.at("data").at(1), nlohmann::json({ {"question","value"} }));
             response.body = R"({"data":["done"]})";
@@ -267,12 +410,99 @@ TEST(sd, serializes_gradio_image_and_json_file_inputs)
     EXPECT_EQ(http_calls, 2);
 }
 
+TEST(sd, serializes_gradio_audio_file_input_as_file_data)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = R"([null])";
+    cfg.stable_diffusion.api_gradio_files = R"({"0":"input.wav"})";
+    int http_calls{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        ++http_calls;
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        if (http_calls == 1)
+        {
+            response.body = R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[7],"queue":false}],"components":[{"id":7,"type":"audio","serializer":"FileSerializable"}]})";
+        }
+        else
+        {
+            EXPECT_EQ(request.target, "/api/predict/");
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
+            EXPECT_EQ(payload.at("data").at(0), nlohmann::json({ {"name","input.wav"}, {"data","data:audio/wav;base64,YXVkaW8="},
+                {"orig_name","input.wav"}, {"is_file",false}, {"size",5} }));
+            response.body = R"({"data":["done"]})";
+        }
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
+    {
+        FAIL() << "Unqueued Gradio function should use HTTP";
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage&)
+    {
+        return true;
+    } };
+    const hermit::filesystem::FileReader file_reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+    {
+        EXPECT_EQ(path.filename().string(), "input.wav");
+        EXPECT_EQ(mode, std::ios::binary);
+        return std::string{ "audio" };
+    } };
+    EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, {}, handler, file_reader, {}));
+    EXPECT_EQ(http_calls, 2);
+}
+TEST(sd, serializes_gradio_video_file_input_as_file_data_tuple)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = R"([null])";
+    cfg.stable_diffusion.api_gradio_files = R"({"0":"clip.mp4"})";
+    int http_calls{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        ++http_calls;
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        if (http_calls == 1)
+        {
+            response.body = R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[7],"queue":false}],"components":[{"id":7,"type":"video","serializer":"VideoSerializable"}]})";
+        }
+        else
+        {
+            EXPECT_EQ(request.target, "/api/predict/");
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
+            EXPECT_EQ(payload.at("data").at(0), nlohmann::json::array({
+                nlohmann::json({ {"name","clip.mp4"}, {"data","data:video/mp4;base64,dmlkZW8="},
+                    {"orig_name","clip.mp4"}, {"is_file",false}, {"size",5} }), nullptr }));
+            response.body = R"({"data":["done"]})";
+        }
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
+    {
+        FAIL() << "Unqueued Gradio function should use HTTP";
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage&)
+    {
+        return true;
+    } };
+    const hermit::filesystem::FileReader file_reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+    {
+        EXPECT_EQ(path.filename().string(), "clip.mp4");
+        EXPECT_EQ(mode, std::ios::binary);
+        return std::string{ "video" };
+    } };
+    EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, {}, handler, file_reader, {}));
+    EXPECT_EQ(http_calls, 2);
+}
 TEST(sd, forwards_caller_serialized_values_for_custom_gradio_serializers)
 {
     hermit::Config cfg{};
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = R"([{"vendor_payload":{"items":[1,2,3]}}])";
-    cfg.sd.api_gradio_output_dir = "saved";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = R"([{"vendor_payload":{"items":[1,2,3]}}])";
+    cfg.stable_diffusion.api_gradio_output_dir = "saved";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -284,7 +514,7 @@ TEST(sd, forwards_caller_serialized_values_for_custom_gradio_serializers)
         else
         {
             EXPECT_EQ(request.target, "/api/predict/");
-            const nlohmann::json payload{ nlohmann::json::parse(request.body) };
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
             EXPECT_EQ(payload.at("data").at(0), nlohmann::json({ {"vendor_payload", {{"items", {1, 2, 3}}}} }));
             response.body = R"({"data":[{"vendor_result":{"value":"ready"}}]})";
         }
@@ -314,9 +544,9 @@ TEST(sd, forwards_caller_serialized_values_for_custom_gradio_serializers)
 TEST(sd, saves_gradio_image_output_and_rewrites_response_path)
 {
     hermit::Config cfg{};
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = "[]";
-    cfg.sd.api_gradio_output_dir = "saved";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = "[]";
+    cfg.stable_diffusion.api_gradio_output_dir = "saved";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData&)
     {
@@ -351,12 +581,52 @@ TEST(sd, saves_gradio_image_output_and_rewrites_response_path)
     EXPECT_EQ(nlohmann::json::parse(output).at("data").at(0), saved_path);
 }
 
+TEST(sd, saves_gradio_video_output_and_ignores_subtitle_file)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = "[]";
+    cfg.stable_diffusion.api_gradio_output_dir = "saved";
+    int http_calls{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData&)
+    {
+        ++http_calls;
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        response.body = http_calls == 1
+            ? R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[],"outputs":[7],"queue":false}],"components":[{"id":7,"type":"video","serializer":"VideoSerializable"}]})"
+            : R"({"data":[[{"is_file":false,"data":"data:video/mp4;base64,dmlkZW8=","orig_name":"clip.mp4"},{"is_file":false,"data":"data:text/plain;base64,Y2FwdGlvbg==","orig_name":"clip.srt"}]]})";
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
+    {
+        FAIL() << "Unqueued Gradio function should use HTTP";
+    } };
+    std::string output{};
+    const hermit::public_api::WebsocketMessageHandler handler{ [&](const hermit::public_api::WebsocketMessage& message)
+    {
+        output = message.data;
+        return true;
+    } };
+    std::string saved_path{};
+    std::string saved_data{};
+    const hermit::public_api::BinaryStorage storage{ [&](std::string_view path, std::string_view data)
+    {
+        saved_path = path;
+        saved_data = data;
+    } };
+    EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, {}, handler, {}, storage));
+    EXPECT_EQ(saved_path, "saved/gradio-output-0.mp4");
+    EXPECT_EQ(saved_data, "video");
+    EXPECT_EQ(nlohmann::json::parse(output).at("data").at(0), saved_path);
+    EXPECT_EQ(http_calls, 2);
+}
 TEST(sd, serializes_gradio_gallery_directory_input)
 {
     hermit::Config cfg{};
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = "[null]";
-    cfg.sd.api_gradio_files = R"({"0":"gallery"})";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = "[null]";
+    cfg.stable_diffusion.api_gradio_files = R"({"0":"gallery"})";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
     {
@@ -368,7 +638,7 @@ TEST(sd, serializes_gradio_gallery_directory_input)
             : R"({"data":[]})";
         if (http_calls == 2)
         {
-            const nlohmann::json payload{ nlohmann::json::parse(request.body) };
+            const nlohmann::json payload = nlohmann::json::parse(request.body);
             const nlohmann::json& items{ payload.at("data").at(0) };
             EXPECT_EQ(items.size(), 1);
             EXPECT_EQ(items.at(0).at(0).at("name"), "gallery/image.png");
@@ -393,9 +663,9 @@ TEST(sd, serializes_gradio_gallery_directory_input)
 TEST(sd, saves_gradio_gallery_output_directory_and_captions)
 {
     hermit::Config cfg{};
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = "[]";
-    cfg.sd.api_gradio_output_dir = "saved";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = "[]";
+    cfg.stable_diffusion.api_gradio_output_dir = "saved";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData&)
     {
@@ -404,7 +674,7 @@ TEST(sd, saves_gradio_gallery_output_directory_and_captions)
         response.status_code = 200;
         response.body = http_calls == 1
             ? R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[],"outputs":[7],"queue":false}],"components":[{"id":7,"type":"gallery","serializer":"GallerySerializable"}]})"
-            : R"({"data":[[[{"is_file":false,"data":"data:image/png;base64,aW1hZ2U=","orig_name":"image.png"},"caption"]]})";
+            : R"({"data":[[[{"is_file":false,"data":"data:image/png;base64,aW1hZ2U=","orig_name":"image.png"},"caption"]]]})";
         return response;
     } };
     const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
@@ -425,7 +695,7 @@ TEST(sd, saves_gradio_gallery_output_directory_and_captions)
     EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, {}, handler, {}, storage));
     ASSERT_EQ(saved_files.size(), 2);
     EXPECT_EQ(saved_files.at(0), (std::pair<std::string, std::string>{ "saved/gradio-output-0/image-0.png", "image" }));
-    const nlohmann::json captions{ nlohmann::json::parse(saved_files.at(1).second) };
+    const nlohmann::json captions = nlohmann::json::parse(saved_files.at(1).second);
     EXPECT_EQ(saved_files.at(1).first, "saved/gradio-output-0/captions.json");
     EXPECT_EQ(captions.at("saved/gradio-output-0/image-0.png"), "caption");
     EXPECT_EQ(nlohmann::json::parse(output).at("data").at(0), "saved/gradio-output-0");
@@ -434,10 +704,10 @@ TEST(sd, saves_gradio_gallery_output_directory_and_captions)
 TEST(sd, saves_gradio_streamed_file_data_output)
 {
     hermit::Config cfg{};
-    cfg.sd.api_gradio_fn_index = 0;
-    cfg.sd.api_options = "[]";
-    cfg.sd.api_gradio_session_hash = "shared-session";
-    cfg.sd.api_gradio_output_dir = "saved";
+    cfg.stable_diffusion.api_gradio_fn_index = 0;
+    cfg.stable_diffusion.api_options = "[]";
+    cfg.stable_diffusion.api_gradio_session_hash = "shared-session";
+    cfg.stable_diffusion.api_gradio_output_dir = "saved";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData&)
     {
@@ -483,9 +753,9 @@ TEST(sd, saves_gradio_streamed_file_data_output)
 TEST(sd, forwards_additional_dynamic_generation_fields)
 {
     hermit::Config cfg;
-    cfg.sd.mode = hermit::SdMode::kTxt2img;
-    cfg.sd.common.steps = 30;
-    cfg.sd.generation_options = R"({"steps":47,"hr_prompt":"hires prompt","custom_extension_field":{"enabled":true}})";
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.common.steps = 30;
+    cfg.stable_diffusion.generation_options = R"({"steps":47,"hr_prompt":"hires prompt","custom_extension_field":{"enabled":true}})";
     nlohmann::json txt2img_request;
     try { txt2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative"); }
     catch (const std::exception& error) { FAIL() << error.what(); }
@@ -493,14 +763,14 @@ TEST(sd, forwards_additional_dynamic_generation_fields)
     EXPECT_EQ(txt2img_request.at("hr_prompt"), "hires prompt");
     EXPECT_EQ(txt2img_request.at("custom_extension_field").at("enabled"), true);
 
-    cfg.sd.mode = hermit::SdMode::kImg2img;
-    cfg.sd.img2img.init_images = { "init.png" };
-    cfg.sd.generation_options = R"({"image_cfg_scale":1.75,"custom_img2img_field":"value"})";
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
+    cfg.stable_diffusion.generation_options = R"({"image_cfg_scale":1.75,"custom_img2img_field":"value"})";
     const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
     {
         return std::string{ "image" };
     } };
-    const nlohmann::json img2img_request{ hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) };
+    const nlohmann::json img2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) ;
     EXPECT_EQ(img2img_request.at("image_cfg_scale"), 1.75);
     EXPECT_EQ(img2img_request.at("custom_img2img_field"), "value");
 }
@@ -508,17 +778,18 @@ TEST(sd, forwards_additional_dynamic_generation_fields)
 TEST(sd, rejects_non_object_generation_options)
 {
     hermit::Config cfg;
-    cfg.sd.generation_options = "[]";
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.generation_options = "[]";
     EXPECT_THROW(hermit::sd::MakeRequest(cfg, "prompt", "negative"), std::invalid_argument);
 }
 
 TEST(sd, injects_request_executor)
 {
     hermit::Config cfg;
-    cfg.sd.mode = hermit::SdMode::kTxt2img;
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.txt2img.target = "/sdapi/v1/txt2img";
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.txt2img.target = "/sdapi/v1/txt2img";
     const hermit::Tcp::RequestExecutor executor = [](std::string_view host, std::string_view port, const hermit::Tcp::Request& request)
     {
         EXPECT_EQ(host, "localhost");
@@ -536,10 +807,10 @@ TEST(sd, injects_request_executor)
 TEST(sd, injects_image_reader_into_request_executor)
 {
     hermit::Config cfg;
-    cfg.sd.mode = hermit::SdMode::kImg2img;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
     cfg.base_path = "images-root";
-    cfg.sd.img2img.init_images = { "init.png" };
-    cfg.sd.img2img.mask = "mask.png";
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
+    cfg.stable_diffusion.img2img.mask = "mask.png";
     const hermit::filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
     {
         EXPECT_EQ(mode, std::ios::binary);
@@ -548,7 +819,7 @@ TEST(sd, injects_image_reader_into_request_executor)
     } };
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
-        const nlohmann::json body{ nlohmann::json::parse(request.body) };
+        const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("init_images").at(0), "aW1hZ2UtZGF0YQ==");
         EXPECT_EQ(body.at("mask"), "aW1hZ2UtZGF0YQ==");
         return hermit::public_api::HttpResponseData{ 200, R"({"images":["bW9ja19pbWFnZQ=="]})" };
@@ -560,7 +831,7 @@ TEST(sd, injects_image_reader_into_request_executor)
 TEST(sd, rejects_non_success_status_from_injected_executors)
 {
     hermit::Config cfg;
-    cfg.sd.mode = hermit::SdMode::kTxt2img;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
     const hermit::Tcp::RequestExecutor tcp_executor{ [](std::string_view, std::string_view, const hermit::Tcp::Request&)
     {
         return hermit::Tcp::Response{ boost::beast::http::status::internal_server_error, 0 };
@@ -577,8 +848,8 @@ TEST(sd, rejects_non_success_status_from_injected_executors)
 TEST(sd, manages_progress_interrogate_and_control_api_contracts)
 {
     hermit::Config cfg;
-    cfg.sd.host = "sd-host";
-    cfg.sd.port = "7860";
+    cfg.stable_diffusion.host = "stable-diffusion-webui-host";
+    cfg.stable_diffusion.port = "7860";
     const std::vector<std::tuple<std::string, std::string, hermit::public_api::HttpMethod, std::string, std::string>> cases
     {
         { "options", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/options", "" },
@@ -606,8 +877,8 @@ TEST(sd, manages_progress_interrogate_and_control_api_contracts)
         { "schedulers", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/schedulers", "" },
         { "upscalers", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/upscalers", "" },
         { "latent-upscale-modes", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/latent-upscale-modes", "" },
-        { "sd-models", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/sd-models", "" },
-        { "sd-vae", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/sd-vae", "" },
+        { "stable-diffusion-webui-models", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/stable-diffusion-webui-models", "" },
+        { "stable-diffusion-webui-vae", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/stable-diffusion-webui-vae", "" },
         { "hypernetworks", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/hypernetworks", "" },
         { "face-restorers", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/face-restorers", "" },
         { "realesrgan-models", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/realesrgan-models", "" },
@@ -631,11 +902,11 @@ TEST(sd, manages_progress_interrogate_and_control_api_contracts)
     };
     for (const auto& [action, options, method, target, body] : cases)
     {
-        cfg.sd.api_action = action;
-        cfg.sd.api_options = options;
+        cfg.stable_diffusion.api_action = action;
+        cfg.stable_diffusion.api_options = options;
         const hermit::public_api::HttpExecutor executor{ [&](const hermit::public_api::HttpRequestData& request)
         {
-            EXPECT_EQ(request.host, "sd-host");
+            EXPECT_EQ(request.host, "stable-diffusion-webui-host");
             EXPECT_EQ(request.port, "7860");
             EXPECT_EQ(request.method, method);
             EXPECT_EQ(request.target, target);
@@ -649,12 +920,12 @@ TEST(sd, manages_progress_interrogate_and_control_api_contracts)
 TEST(sd, retrieves_and_validates_gradio_api_info)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_action = "gradio-info";
-    cfg.sd.api_options = R"({"serialize":false})";
-    cfg.sd.api_gradio_path_prefix = "/webui/";
-    cfg.sd.api_headers = R"({"Cookie":"access-token-unsecure=test-cookie"})";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_action = "gradio-info";
+    cfg.stable_diffusion.api_options = R"({"serialize":false})";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/webui/";
+    cfg.http_headers = R"({"Cookie":"access-token-unsecure=test-cookie"})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
@@ -663,7 +934,7 @@ TEST(sd, retrieves_and_validates_gradio_api_info)
         return hermit::public_api::HttpResponseData{ 200,
             R"({"named_endpoints":{"/predict":{"parameters":[],"returns":[]}},"unnamed_endpoints":{"1":{"parameters":[],"returns":[]}}})" };
     } };
-    const nlohmann::json info{ nlohmann::json::parse(hermit::sd::ManageApi(cfg, executor)) };
+    const nlohmann::json info = nlohmann::json::parse(hermit::sd::ManageApi(cfg, executor));
     EXPECT_TRUE(info.at("named_endpoints").contains("/predict"));
     EXPECT_TRUE(info.at("unnamed_endpoints").contains("1"));
 
@@ -677,10 +948,10 @@ TEST(sd, retrieves_and_validates_gradio_api_info)
 TEST(sd, retrieves_and_validates_gradio_queue_status)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_action = "gradio-queue-status";
-    cfg.sd.api_gradio_path_prefix = "/webui";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_action = "gradio-queue-status";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/webui";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
@@ -688,7 +959,7 @@ TEST(sd, retrieves_and_validates_gradio_queue_status)
         return hermit::public_api::HttpResponseData{ 200,
             R"({"msg":"estimation","queue_size":2,"avg_event_process_time":1.5,"avg_event_concurrent_process_time":0.75,"rank_eta":2.25,"queue_eta":1.5})" };
     } };
-    const nlohmann::json status{ nlohmann::json::parse(hermit::sd::ManageApi(cfg, executor)) };
+    const nlohmann::json status = nlohmann::json::parse(hermit::sd::ManageApi(cfg, executor));
     EXPECT_EQ(status.at("queue_size"), 2);
     EXPECT_DOUBLE_EQ(status.at("queue_eta").get<double>(), 1.5);
 
@@ -702,10 +973,10 @@ TEST(sd, retrieves_and_validates_gradio_queue_status)
 TEST(sd, triggers_and_validates_gradio_startup_events)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_action = "gradio-startup-events";
-    cfg.sd.api_gradio_path_prefix = "/webui/";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_action = "gradio-startup-events";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/webui/";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
@@ -725,11 +996,11 @@ TEST(sd, triggers_and_validates_gradio_startup_events)
 TEST(sd, resets_and_validates_gradio_iterator)
 {
     hermit::Config cfg{};
-    cfg.sd.host = "localhost";
-    cfg.sd.port = "7860";
-    cfg.sd.api_action = "gradio-reset";
-    cfg.sd.api_options = R"({"session_hash":"shared-session","fn_index":3})";
-    cfg.sd.api_gradio_path_prefix = "/webui/";
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_action = "gradio-reset";
+    cfg.stable_diffusion.api_options = R"({"session_hash":"shared-session","fn_index":3})";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/webui/";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
@@ -737,7 +1008,7 @@ TEST(sd, resets_and_validates_gradio_iterator)
         EXPECT_EQ(request.body, R"({"fn_index":3,"session_hash":"shared-session"})");
         return hermit::public_api::HttpResponseData{ 200, R"({"success":true})" };
     } };
-    const nlohmann::json result{ nlohmann::json::parse(hermit::sd::ManageApi(cfg, executor)) };
+    const nlohmann::json result = nlohmann::json::parse(hermit::sd::ManageApi(cfg, executor));
     EXPECT_TRUE(result.at("success").get<bool>());
 
     const hermit::public_api::HttpExecutor invalid_executor{ [](const hermit::public_api::HttpRequestData&)
@@ -745,55 +1016,55 @@ TEST(sd, resets_and_validates_gradio_iterator)
         return hermit::public_api::HttpResponseData{ 200, R"({"success":"yes"})" };
     } };
     EXPECT_THROW(hermit::sd::ManageApi(cfg, invalid_executor), std::invalid_argument);
-    cfg.sd.api_options = R"({"session_hash":"shared-session","fn_index":-1})";
+    cfg.stable_diffusion.api_options = R"({"session_hash":"shared-session","fn_index":-1})";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, executor), std::invalid_argument);
 }
 
 TEST(sd, rejects_invalid_api_action_options_and_http_status)
 {
     hermit::Config cfg;
-    cfg.sd.api_action = "interrogate";
-    cfg.sd.api_options = R"({"image":"abc","model":"unknown"})";
+    cfg.stable_diffusion.api_action = "interrogate";
+    cfg.stable_diffusion.api_options = R"({"image":"abc","model":"unknown"})";
     const hermit::public_api::HttpExecutor success_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 200, "{}" };
     } };
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "progress";
-    cfg.sd.api_options = R"({"skip_current_image":"yes"})";
+    cfg.stable_diffusion.api_action = "progress";
+    cfg.stable_diffusion.api_options = R"({"skip_current_image":"yes"})";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "interrupt";
-    cfg.sd.api_options.clear();
+    cfg.stable_diffusion.api_action = "interrupt";
+    cfg.stable_diffusion.api_options.clear();
     const hermit::public_api::HttpExecutor failing_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 500, "error" };
     } };
     EXPECT_THROW(hermit::sd::ManageApi(cfg, failing_executor), hermit::HttpStatusException);
-    cfg.sd.api_action = "extra-batch-images";
-    cfg.sd.api_options = R"({"image":"not-an-array"})";
+    cfg.stable_diffusion.api_action = "extra-batch-images";
+    cfg.stable_diffusion.api_options = R"({"image":"not-an-array"})";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "options-set";
-    cfg.sd.api_options = "[]";
+    cfg.stable_diffusion.api_action = "options-set";
+    cfg.stable_diffusion.api_options = "[]";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "refresh-checkpoints";
-    cfg.sd.api_options = R"({"force":true})";
+    cfg.stable_diffusion.api_action = "refresh-checkpoints";
+    cfg.stable_diffusion.api_options = R"({"force":true})";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "unload-checkpoint";
+    cfg.stable_diffusion.api_action = "unload-checkpoint";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "server-stop";
+    cfg.stable_diffusion.api_action = "server-stop";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_action = "train-embedding";
-    cfg.sd.api_options = "{}";
+    cfg.stable_diffusion.api_action = "train-embedding";
+    cfg.stable_diffusion.api_options = "{}";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
-    cfg.sd.api_options = "[]";
+    cfg.stable_diffusion.api_options = "[]";
     EXPECT_THROW(hermit::sd::ManageApi(cfg, success_executor), std::invalid_argument);
 }
 
 TEST(sd, invokes_runtime_discovered_routes_and_generic_methods)
 {
     hermit::Config cfg;
-    cfg.sd.host = "sd-host";
-    cfg.sd.port = "7860";
+    cfg.stable_diffusion.host = "stable-diffusion-webui-host";
+    cfg.stable_diffusion.port = "7860";
     const std::vector<std::tuple<std::string, hermit::public_api::HttpMethod, std::string, std::string>> routes
     {
         { "routes", hermit::public_api::HttpMethod::kGet, "/openapi.json", "" },
@@ -807,8 +1078,8 @@ TEST(sd, invokes_runtime_discovered_routes_and_generic_methods)
     };
     for (const auto& [action, method, target, body] : routes)
     {
-        cfg.sd.api_action = action;
-        cfg.sd.api_options = action == "internal-progress" ? R"({"id_task":"task-1"})" : "";
+        cfg.stable_diffusion.api_action = action;
+        cfg.stable_diffusion.api_options = action == "internal-progress" ? R"({"id_task":"task-1"})" : "";
         const hermit::public_api::HttpExecutor executor{ [&](const hermit::public_api::HttpRequestData& request)
         {
             EXPECT_EQ(request.method, method);
@@ -825,9 +1096,9 @@ TEST(sd, invokes_runtime_discovered_routes_and_generic_methods)
         {"DELETE", hermit::public_api::HttpMethod::kDelete}, {"HEAD", hermit::public_api::HttpMethod::kHead},
         {"OPTIONS", hermit::public_api::HttpMethod::kOptions}})
     {
-        cfg.sd.api_method = method_name;
-        cfg.sd.api_path = "/extension/custom";
-        cfg.sd.api_options = R"({"value":1})";
+        cfg.stable_diffusion.api_method = method_name;
+        cfg.stable_diffusion.api_path = "/extension/custom";
+        cfg.stable_diffusion.api_options = R"({"value":1})";
         const hermit::public_api::HttpExecutor executor{ [&](const hermit::public_api::HttpRequestData& request)
         {
             EXPECT_EQ(request.method, method);
@@ -841,7 +1112,7 @@ TEST(sd, invokes_runtime_discovered_routes_and_generic_methods)
     for (const std::string bad_path : {"", "relative", "/../private", "/api/./private", "/api\\evil",
         "/api#fragment", "/api\nheader", "/%2e%2e/private", "/api/%2E%2E/private", "/%2f%2fevil"})
     {
-        cfg.sd.api_path = bad_path;
+        cfg.stable_diffusion.api_path = bad_path;
         EXPECT_THROW(hermit::sd::MakeApiRequest(cfg, [](const hermit::public_api::HttpRequestData&)
         {
             return hermit::public_api::HttpResponseData{ 200, "" };
@@ -852,13 +1123,13 @@ TEST(sd, invokes_runtime_discovered_routes_and_generic_methods)
 TEST(sd, supports_binary_api_request_body_headers_and_response)
 {
     hermit::Config cfg;
-    cfg.sd.host = "sd-host";
-    cfg.sd.port = "7860";
-    cfg.sd.api_method = "POST";
-    cfg.sd.api_path = "/upload/image";
-    cfg.sd.api_body_file = "request.bin";
-    cfg.sd.api_content_type = "multipart/form-data; boundary=hermit-test";
-    cfg.sd.api_headers = R"({"Authorization":"Bearer test-token","X-Trace":"trace-1"})";
+    cfg.stable_diffusion.host = "stable-diffusion-webui-host";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_method = "POST";
+    cfg.stable_diffusion.api_path = "/upload/image";
+    cfg.stable_diffusion.api_body_file = "request.bin";
+    cfg.stable_diffusion.api_content_type = "multipart/form-data; boundary=hermit-test";
+    cfg.http_headers = R"({"Authorization":"Bearer test-token","X-Trace":"trace-1"})";
     const std::string binary_body{ "\0\x01payload\0", 10 };
     std::filesystem::path read_path;
     const hermit::filesystem::FileReader reader{ [&](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -922,9 +1193,9 @@ TEST(sd, forwards_gradio_builtin_http_route_families_generically)
     for (const RouteCase& route : routes)
     {
         hermit::Config cfg;
-        cfg.sd.api_method = route.method_name;
-        cfg.sd.api_path = route.path;
-        cfg.sd.api_options = route.method == hermit::public_api::HttpMethod::kPost ? "{}" : "";
+        cfg.stable_diffusion.api_method = route.method_name;
+        cfg.stable_diffusion.api_path = route.path;
+        cfg.stable_diffusion.api_options = route.method == hermit::public_api::HttpMethod::kPost ? "{}" : "";
         bool request_was_forwarded{};
         const hermit::public_api::HttpExecutor executor{ [&](const hermit::public_api::HttpRequestData& request)
         {
@@ -942,13 +1213,13 @@ TEST(sd, forwards_gradio_builtin_http_route_families_generically)
 TEST(sd, streams_generic_api_response_chunks_and_preserves_request_contract)
 {
     hermit::Config cfg;
-    cfg.sd.host = "sd-host";
-    cfg.sd.port = "7860";
-    cfg.sd.api_method = "POST";
-    cfg.sd.api_path = "/extension/events";
-    cfg.sd.api_options = R"({"stream":true})";
-    cfg.sd.api_content_type = "application/json";
-    cfg.sd.api_headers = R"({"X-Trace":"trace-1"})";
+    cfg.stable_diffusion.host = "stable-diffusion-webui-host";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_method = "POST";
+    cfg.stable_diffusion.api_path = "/extension/events";
+    cfg.stable_diffusion.api_options = R"({"stream":true})";
+    cfg.stable_diffusion.api_content_type = "application/json";
+    cfg.http_headers = R"({"X-Trace":"trace-1"})";
     std::string streamed;
     const hermit::public_api::HttpStreamHandler handler{ [&](std::string_view chunk)
     {
@@ -958,7 +1229,7 @@ TEST(sd, streams_generic_api_response_chunks_and_preserves_request_contract)
     const hermit::public_api::HttpStreamExecutor executor{ [&](const hermit::public_api::HttpRequestData& request,
         const hermit::public_api::HttpStreamHandler& response_handler)
     {
-        EXPECT_EQ(request.host, "sd-host");
+        EXPECT_EQ(request.host, "stable-diffusion-webui-host");
         EXPECT_EQ(request.port, "7860");
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/extension/events");
@@ -979,13 +1250,14 @@ TEST(sd, streams_generic_api_response_chunks_and_preserves_request_contract)
 TEST(sd, sends_and_receives_generic_websocket_messages)
 {
     hermit::Config cfg;
-    cfg.sd.host = "sd-host";
-    cfg.sd.port = "7860";
-    cfg.sd.api_method = "GET";
-    cfg.sd.api_path = "/queue/join?session_hash=abc";
-    cfg.sd.api_headers = R"({"X-Trace":"trace-1"})";
-    cfg.sd.api_websocket_messages = { R"({"fn_index":0,"session_hash":"abc"})" };
-    cfg.sd.api_websocket_receive_count = 2;
+    cfg.stable_diffusion.host = "stable-diffusion-webui-host";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_method = "GET";
+    cfg.stable_diffusion.api_path = "/queue/join?session_hash=abc";
+    cfg.http_headers = R"({"X-Trace":"trace-1"})";
+    cfg.stable_diffusion.api_websocket_messages = { R"({"fn_index":0,"session_hash":"abc"})" };
+    cfg.stable_diffusion.api_websocket_binary_files = { "payload.bin" };
+    cfg.stable_diffusion.api_websocket_receive_count = 2;
     std::vector<hermit::public_api::WebsocketMessage> received;
     const hermit::public_api::WebsocketMessageHandler handler{ [&](const hermit::public_api::WebsocketMessage& message)
     {
@@ -993,20 +1265,28 @@ TEST(sd, sends_and_receives_generic_websocket_messages)
         return true;
     } };
     const hermit::public_api::WebsocketExecutor executor{ [&](const hermit::public_api::HttpRequestData& request,
-        const std::vector<std::string>& messages, std::size_t receive_count,
+        const std::vector<hermit::public_api::WebsocketMessage>& messages, std::size_t receive_count,
         const hermit::public_api::WebsocketMessageHandler& message_handler)
     {
-        EXPECT_EQ(request.host, "sd-host");
+        EXPECT_EQ(request.host, "stable-diffusion-webui-host");
         EXPECT_EQ(request.port, "7860");
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.target, "/queue/join?session_hash=abc");
         EXPECT_EQ(request.headers.at("X-Trace"), "trace-1");
-        EXPECT_EQ(messages, cfg.sd.api_websocket_messages);
+        ASSERT_EQ(messages.size(), cfg.stable_diffusion.api_websocket_messages.size() + 1);
+        EXPECT_EQ(messages.front().data, cfg.stable_diffusion.api_websocket_messages.front());
+        EXPECT_FALSE(messages.front().binary);
+        EXPECT_EQ(messages.back().data, (std::string{ "\xFE\x00", 2 }));
+        EXPECT_TRUE(messages.back().binary);
         EXPECT_EQ(receive_count, 2);
         EXPECT_TRUE(message_handler({ "{\"msg\":\"process_completed\"}", false }));
         EXPECT_TRUE(message_handler({ std::string{ "\x01\x02", 2 }, true }));
     } };
-    hermit::sd::PerformApiWebsocket(cfg, executor, handler);
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{ "\xFE\x00", 2 };
+    } };
+    hermit::sd::PerformApiWebsocket(cfg, executor, reader, handler);
     ASSERT_EQ(received.size(), 2);
     EXPECT_FALSE(received[0].binary);
     EXPECT_TRUE(received[1].binary);
@@ -1015,28 +1295,29 @@ TEST(sd, sends_and_receives_generic_websocket_messages)
 TEST(sd, rejects_invalid_generic_websocket_configuration)
 {
     hermit::Config cfg;
-    cfg.sd.api_method = "GET";
-    cfg.sd.api_path = "/queue/join";
-    cfg.sd.api_websocket_receive_count = 1;
+    cfg.stable_diffusion.api_method = "GET";
+    cfg.stable_diffusion.api_path = "/queue/join";
+    cfg.stable_diffusion.api_websocket_receive_count = 1;
     const hermit::public_api::WebsocketExecutor executor{ [](const hermit::public_api::HttpRequestData&,
-        const std::vector<std::string>&, std::size_t, const hermit::public_api::WebsocketMessageHandler&) {} };
+        const std::vector<hermit::public_api::WebsocketMessage>&, std::size_t, const hermit::public_api::WebsocketMessageHandler&) {} };
     const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage&) { return true; } };
-    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, {}, handler), std::invalid_argument);
-    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, {}), std::invalid_argument);
-    cfg.sd.api_websocket_receive_count = 0;
-    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, handler), std::invalid_argument);
-    cfg.sd.api_websocket_receive_count = 1;
-    cfg.sd.api_websocket_messages = { "[]" };
-    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, handler), std::invalid_argument);
-    cfg.sd.api_websocket_messages.clear();
-    cfg.sd.api_headers = R"({"Sec-WebSocket-Key":"custom"})";
-    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, handler), std::invalid_argument);
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode) { return std::string{}; } };
+    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, {}, reader, handler), std::invalid_argument);
+    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, reader, {}), std::invalid_argument);
+    cfg.stable_diffusion.api_websocket_receive_count = 0;
+    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    cfg.stable_diffusion.api_websocket_receive_count = 1;
+    cfg.stable_diffusion.api_websocket_messages = { "[]" };
+    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    cfg.stable_diffusion.api_websocket_messages.clear();
+    cfg.http_headers = R"({"Sec-WebSocket-Key":"custom"})";
+    EXPECT_THROW(hermit::sd::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
 }
 
 TEST(sd, rejects_stream_api_without_executor_or_handler)
 {
     hermit::Config cfg;
-    cfg.sd.api_path = "/extension/events";
+    cfg.stable_diffusion.api_path = "/extension/events";
     EXPECT_THROW(hermit::sd::StreamApiRequest(cfg, {}, [](std::string_view) { return true; }), std::invalid_argument);
     EXPECT_THROW(hermit::sd::StreamApiRequest(cfg, [](const hermit::public_api::HttpRequestData&, const hermit::public_api::HttpStreamHandler&)
     {
@@ -1047,25 +1328,25 @@ TEST(sd, rejects_stream_api_without_executor_or_handler)
 TEST(sd, rejects_invalid_generic_api_request_metadata_without_sending)
 {
     hermit::Config cfg;
-    cfg.sd.api_method = "POST";
-    cfg.sd.api_path = "/extension/custom";
+    cfg.stable_diffusion.api_method = "POST";
+    cfg.stable_diffusion.api_path = "/extension/custom";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData&)
     {
         ADD_FAILURE() << "invalid request must be rejected before transport";
         return hermit::public_api::HttpResponseData{ 200, "" };
     } };
-    cfg.sd.api_body_file = "body.bin";
-    cfg.sd.api_options = "{}";
+    cfg.stable_diffusion.api_body_file = "body.bin";
+    cfg.stable_diffusion.api_options = "{}";
     EXPECT_THROW(hermit::sd::MakeApiRequest(cfg, executor, {}), std::invalid_argument);
-    cfg.sd.api_body_file.clear();
-    cfg.sd.api_headers = R"({"Content-Length":"100"})";
+    cfg.stable_diffusion.api_body_file.clear();
+    cfg.http_headers = R"({"Content-Length":"100"})";
     EXPECT_THROW(hermit::sd::MakeApiRequest(cfg, executor), std::invalid_argument);
-    cfg.sd.api_headers = R"({"X-Test":"bad\r\nvalue"})";
+    cfg.http_headers = R"({"X-Test":"bad\r\nvalue"})";
     EXPECT_THROW(hermit::sd::MakeApiRequest(cfg, executor), std::invalid_argument);
-    cfg.sd.api_headers.clear();
-    cfg.sd.api_content_type = "multipart/form-data\r\nX-Evil: true";
+    cfg.http_headers.clear();
+    cfg.stable_diffusion.api_content_type = "multipart/form-data\r\nX-Evil: true";
     EXPECT_THROW(hermit::sd::MakeApiRequest(cfg, executor), std::invalid_argument);
-    cfg.sd.api_content_type = std::string{ "application/json\0X", 18 };
+    cfg.stable_diffusion.api_content_type = std::string{ "application/json\0X", 18 };
     EXPECT_THROW(hermit::sd::MakeApiRequest(cfg, executor), std::invalid_argument);
 }
 
@@ -1084,11 +1365,11 @@ TEST(sd, builds_img2img_request_with_init_images_and_masks)
     hermit::filesystem::WriteFile(cfg, second_image, "second.png", std::ios::binary);
     hermit::filesystem::WriteFile(cfg, mask, "mask.png", std::ios::binary);
     hermit::filesystem::WriteFile(cfg, latent_mask, "latent.png", std::ios::binary);
-    cfg.sd.img2img.init_images = { "init.png", "second.png" };
-    cfg.sd.img2img.mask = "mask.png";
-    cfg.sd.img2img.latent_mask = "latent.png";
+    cfg.stable_diffusion.img2img.init_images = { "init.png", "second.png" };
+    cfg.stable_diffusion.img2img.mask = "mask.png";
+    cfg.stable_diffusion.img2img.latent_mask = "latent.png";
 
-    const nlohmann::json request{ hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative") };
+    const nlohmann::json request = hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative") ;
     EXPECT_EQ(request.at("init_images"), nlohmann::json::array({ "aW1hZ2U=", "c2Vjb25k" }));
     EXPECT_EQ(request.at("mask"), "bWFzaw==");
     EXPECT_EQ(request.at("latent_mask"), "bGF0ZW50");
@@ -1098,22 +1379,22 @@ TEST(sd, builds_img2img_request_with_init_images_and_masks)
 TEST(sd, img2img_seed_resize_uses_common_values_unless_overridden)
 {
     hermit::Config cfg;
-    cfg.sd.mode = hermit::SdMode::kImg2img;
-    cfg.sd.common.seed_resize_from_h = 512;
-    cfg.sd.common.seed_resize_from_w = 768;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    cfg.stable_diffusion.common.seed_resize_from_h = 512;
+    cfg.stable_diffusion.common.seed_resize_from_w = 768;
     const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
     {
         ADD_FAILURE() << "No image file should be read";
         return std::string{};
     } };
 
-    const nlohmann::json common_values{ hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) };
+    const nlohmann::json common_values = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) ;
     EXPECT_EQ(common_values.at("seed_resize_from_h"), 512);
     EXPECT_EQ(common_values.at("seed_resize_from_w"), 768);
 
-    cfg.sd.img2img.seed_resize_from_h = 640;
-    cfg.sd.img2img.seed_resize_from_w = 896;
-    const nlohmann::json img2img_values{ hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) };
+    cfg.stable_diffusion.img2img.seed_resize_from_h = 640;
+    cfg.stable_diffusion.img2img.seed_resize_from_w = 896;
+    const nlohmann::json img2img_values = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) ;
     EXPECT_EQ(img2img_values.at("seed_resize_from_h"), 640);
     EXPECT_EQ(img2img_values.at("seed_resize_from_w"), 896);
 }
@@ -1125,18 +1406,18 @@ TEST(sd, rejects_missing_img2img_input_files)
     std::filesystem::remove_all(base_path);
     std::filesystem::create_directories(base_path);
     cfg.base_path = base_path.string();
-    cfg.sd.img2img.init_images = { "missing.png" };
-    cfg.sd.img2img.mask = "missing-mask.png";
-    cfg.sd.img2img.latent_mask = "missing-latent.png";
+    cfg.stable_diffusion.img2img.init_images = { "missing.png" };
+    cfg.stable_diffusion.img2img.mask = "missing-mask.png";
+    cfg.stable_diffusion.img2img.latent_mask = "missing-latent.png";
 
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
     hermit::filesystem::WriteFile(cfg, "mask", "mask.png", std::ios::binary);
-    cfg.sd.img2img.init_images.clear();
-    cfg.sd.img2img.mask = "mask.png";
+    cfg.stable_diffusion.img2img.init_images.clear();
+    cfg.stable_diffusion.img2img.mask = "mask.png";
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
     hermit::filesystem::WriteFile(cfg, "latent", "latent.png", std::ios::binary);
-    cfg.sd.img2img.latent_mask = "latent.png";
-    cfg.sd.img2img.mask = "missing-mask.png";
+    cfg.stable_diffusion.img2img.latent_mask = "latent.png";
+    cfg.stable_diffusion.img2img.mask = "missing-mask.png";
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
     std::filesystem::remove_all(base_path);
 }

@@ -12,6 +12,12 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文のみ。状態は開発計画で管理します。 |
 | [ISSUES.md](ISSUES.md) | 課題ごとの優先度、状態、根拠、直近の一手、課題単位の検証結果。API 操作の詳細一覧は持ちません。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | 現行実装の技術事実、ファイル構成、依存関係、CLI・設定仕様。計画・課題・最新検証件数は管理しません。 |
+| [CLI_DESIGN.md](CLI_DESIGN.md) | 全 backend の command/option を統合する規範、共有範囲、命名、移行方針。実装済み仕様は SPECIFICATION を参照します。 |
+| [DEPENDENCIES.md](DEPENDENCIES.md) | build dependency and license inventory |
+| [TESTING.md](TESTING.md) | Makefile/CTest test targets and change-impact selection guide. |
+| [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久的に許可するコマンド prefix、その目的と実行範囲。単発許可・阻害履歴は記録しません。 |
+| [DOCUMENTATION_CONVENTIONS.md](DOCUMENTATION_CONVENTIONS.md) | 資料の日付・単位・状態・検証結果をそろえる共通規約。 |
+| [CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) | 現行 option 登録宣言の一覧、source group、config binding、初期 owner 分類。設計判断は CLI_DESIGN を参照します。 |
 | [../README.md](../README.md) | 利用者向けの導入、基本的な使い方、実行例。詳細な仕様は技術仕様書を参照します。 |
 | [README/en/README.md](README/en/README.md) | 英語版の利用者向け導入と基本的な使い方。日本語版と公開 CLI の説明を同期します。 |
 | [../AGENTS.md](../AGENTS.md) | エージェント向けの変更制約、資料の正本関係、ビルド・テスト手順。要求本文は管理しません。 |
@@ -27,7 +33,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [DEVELOPMENT_KNOWLEDGE.md](DEVELOPMENT_KNOWLEDGE.md) | 再利用可能な技術上の観測・根拠・採否。課題の状態や次作業は管理しません。 |
 | [IDENTIFIERS.md](IDENTIFIERS.md) | 資料間で参照する固定 ID の規則と台帳。 |
 | [../build-profile/README.md](../build-profile/README.md) | ビルド計測の手順、比較結果、関連ログの案内。 |
-| [../.agents/skills/hermit-build-test/SKILL.md](../.agents/skills/hermit-build-test/SKILL.md) | Visual Studio の構成確認、ビルド・テスト実行、診断と timeout 処理の手順。 |
+| [../.agents/skills/hermit-build-test/SKILL.md](../.agents/skills/hermit-build-test/SKILL.md) | CMake/Makefile のビルドと、依頼された場合の Google Test 実行手順。 |
 
 ## 更新の流れ
 

@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <ios>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -18,6 +20,7 @@
 #include "llm.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_adapter.hpp"
+#include "string_utils.hpp"
 
 namespace hermit::llm
 {
@@ -30,7 +33,7 @@ namespace hermit::llm
 
     void internal::ValidateAudioJsonResponse(std::string_view body)
     {
-        const nlohmann::json response{ nlohmann::json::parse(body) };
+        const nlohmann::json response = nlohmann::json::parse(body);
         if (!response.is_object() || !response.contains("text") || !response.at("text").is_string())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "audio JSON response must contain string text" });
@@ -175,7 +178,7 @@ namespace hermit::llm
         if (data.empty()) return VllmTranscriptionEventResult::kIgnored;
         if (data == "[DONE]") return VllmTranscriptionEventResult::kTerminated;
 
-        const nlohmann::json chunk{ nlohmann::json::parse(data) };
+        const nlohmann::json chunk = nlohmann::json::parse(data);
         if (chunk.contains("error")) return VllmTranscriptionEventResult::kError;
         if (!chunk.is_object() || !chunk.contains("id") || !chunk.at("id").is_string()
             || chunk.at("id").get<std::string>().empty() || !chunk.contains("object")
@@ -277,8 +280,8 @@ namespace hermit::llm
         const std::string_view model{ cfg.llm.model.empty() ? default_model : std::string_view{ cfg.llm.model } };
         if (cfg.llm.audio_file.empty() || (include_model && model.empty()))
             throw std::invalid_argument{ include_model
-                ? "speech operation requires --llm-audio-file and --llm-model"
-                : "speech operation requires --llm-audio-file" };
+                ? "speech operation requires --input-audio and --model"
+                : "speech operation requires --input-audio" };
 
         const std::filesystem::path audio_path{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg) };
         const std::string audio_data{ filesystem::ReadFileToString(audio_path, std::ios::binary, reader) };
@@ -292,9 +295,9 @@ namespace hermit::llm
 
         if (!cfg.llm.api_options.empty())
         {
-            const nlohmann::json options{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
             if (!options.is_object() || options.contains("file") || options.contains("model"))
-                throw std::invalid_argument{ "speech --llm-api-options must be an object without file or model" };
+                throw std::invalid_argument{ "speech --request-json must be an object without file or model" };
 
             for (const auto& [field_name, value] : options.items())
             {
@@ -370,8 +373,8 @@ namespace hermit::llm
         const filesystem::FileReader& reader)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp transcription HTTP executor is required" };
-        const nlohmann::json options{ nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options }) };
+        const nlohmann::json options = nlohmann::json::parse(
+            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
         bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file") };
         if (options.is_object())
         {
@@ -396,8 +399,11 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp transcription supports WAV, MP3, or FLAC audio files" });
         }
-        const public_api::HttpRequestData request{ BuildAudioRequestData(
-            cfg, reader, "/api/extra/transcribe", {}, false) };
+        const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/transcriptions"
+            || cfg.llm.api_path == "/audio/transcriptions" };
+        const std::string_view target{ openai_compatible ? std::string_view{ cfg.llm.api_path }
+            : "/api/extra/transcribe" };
+        const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, target, {}, false) };
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -413,8 +419,8 @@ namespace hermit::llm
         const filesystem::FileReader& reader)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp music transcription HTTP executor is required" };
-        const nlohmann::json options{ nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options }) };
+        const nlohmann::json options = nlohmann::json::parse(
+            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
         bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file") };
         if (options.is_object())
         {
@@ -441,7 +447,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp music transcription response must use a JSON content type" });
-        const nlohmann::json result{ nlohmann::json::parse(response.body) };
+        const nlohmann::json result = nlohmann::json::parse(response.body);
         if (!result.is_object() || !result.contains("text") || !result.at("text").is_string()
             || !result.contains("abc") || !result.at("abc").is_string())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -455,10 +461,10 @@ namespace hermit::llm
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "vLLM transcription HTTP executors and stream handler are required" };
-        const nlohmann::json options{ nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options }) };
+        const nlohmann::json options = nlohmann::json::parse(
+            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
         if (!options.is_object())
-            throw std::invalid_argument{ "vLLM transcription --llm-api-options must be a JSON object" };
+            throw std::invalid_argument{ "vLLM transcription --request-json must be a JSON object" };
         if (options.contains("stream") && !options.at("stream").is_boolean())
             throw std::invalid_argument{ "vLLM transcription stream option must be a boolean" };
         if (!options.contains("stream") || !options.at("stream").get<bool>())
@@ -546,10 +552,10 @@ namespace hermit::llm
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "vLLM translation HTTP executors and stream handler are required" };
-        const nlohmann::json options{ nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options }) };
+        const nlohmann::json options = nlohmann::json::parse(
+            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
         if (!options.is_object())
-            throw std::invalid_argument{ "vLLM translation --llm-api-options must be a JSON object" };
+            throw std::invalid_argument{ "vLLM translation --request-json must be a JSON object" };
         if (options.contains("stream") && !options.at("stream").is_boolean())
             throw std::invalid_argument{ "vLLM translation stream option must be a boolean" };
         if (!options.value("stream", false))
@@ -574,17 +580,18 @@ namespace hermit::llm
         const filesystem::FileReader& reader, std::string_view target)
     {
         if (!executor) throw std::invalid_argument{ "Ollama speech HTTP executor is required" };
-        const nlohmann::json options{ nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options }) };
+        const nlohmann::json options = nlohmann::json::parse(
+            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
         if (!options.is_object() || options.contains("file") || options.contains("model"))
-            throw std::invalid_argument{ "Ollama speech --llm-api-options must be an object without file or model" };
+            throw std::invalid_argument{ "Ollama speech --request-json must be an object without file or model" };
+        if (options.contains("timestamp_granularities"))
+            throw std::invalid_argument{ "Ollama speech does not support timestamp_granularities" };
         if (options.contains("stream") && (!options.at("stream").is_boolean() || options.at("stream").get<bool>()))
             throw std::invalid_argument{ "Ollama typed speech operations require stream:false; use backend-api stream for SSE" };
         if (options.contains("response_format") && (!options.at("response_format").is_string()
             || (options.at("response_format") != "json" && options.at("response_format") != "text"
-                && options.at("response_format") != "verbose_json" && options.at("response_format") != "srt"
-                && options.at("response_format") != "vtt")))
-            throw std::invalid_argument{ "Ollama speech response_format must be json, text, verbose_json, srt, or vtt" };
+                && options.at("response_format") != "verbose_json")))
+            throw std::invalid_argument{ "Ollama speech response_format must be json, text, or verbose_json" };
 
         const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, target) };
         const public_api::HttpResponseData response{ executor(request) };
@@ -619,7 +626,7 @@ namespace hermit::llm
             line_start = line_end + 1;
         }
         if (data.empty() || data == "[DONE]") return false;
-        const nlohmann::json event{ nlohmann::json::parse(data) };
+        const nlohmann::json event = nlohmann::json::parse(data);
         if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "Ollama transcription stream event requires a string type" });
@@ -648,10 +655,10 @@ namespace hermit::llm
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "Ollama audio HTTP executors and stream handler are required" };
-        const nlohmann::json options{ nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options }) };
+        const nlohmann::json options = nlohmann::json::parse(
+            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
         if (!options.is_object())
-            throw std::invalid_argument{ "Ollama audio --llm-api-options must be a JSON object" };
+            throw std::invalid_argument{ "Ollama audio --request-json must be a JSON object" };
         if (options.contains("stream") && !options.at("stream").is_boolean())
             throw std::invalid_argument{ "Ollama audio stream option must be a boolean" };
         if (!options.contains("stream") || !options.at("stream").get<bool>())
@@ -723,7 +730,7 @@ namespace hermit::llm
     static public_api::HttpResponseData CreateOpenAiSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
         const public_api::HttpStreamExecutor& stream_executor, const bool ollama_backend)
     {
-        nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
         const bool valid_input_length{ !ollama_backend || !body.is_object() || !body.contains("input")
             || !body.at("input").is_string()
             || std::count_if(body.at("input").get_ref<const std::string&>().begin(),
@@ -766,11 +773,11 @@ namespace hermit::llm
         public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
         const std::string target{ !ollama_backend && cfg.llm.api_path == "/audio/speech"
             ? "/audio/speech" : "/v1/audio/speech" };
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-            cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+            cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
         public_api::HttpResponseData response;
@@ -823,11 +830,538 @@ namespace hermit::llm
         return CreateOpenAiSpeech(cfg, executor, stream_executor, true);
     }
 
+    namespace
+    {
+        bool IsVllmOmniAudioBase64(const std::string_view input)
+        {
+            if (input.empty() || input.size() % 4U != 0U) return false;
+            std::size_t padding{};
+            while (padding < input.size() && input[input.size() - padding - 1U] == '=') ++padding;
+            if (padding > 2U) return false;
+            for (std::size_t index{}; index < input.size() - padding; ++index)
+            {
+                const unsigned char character{ static_cast<unsigned char>(input[index]) };
+                if (!std::isalnum(character) && character != '+' && character != '/') return false;
+            }
+            for (std::size_t index{ input.size() - padding }; index < input.size(); ++index)
+            {
+                if (input[index] != '=') return false;
+            }
+            return true;
+        }
+
+        struct VllmOmniSpeechSseState
+        {
+            bool saw_done{};
+        };
+
+        std::string ValidateVllmOmniSpeechSseEvent(const std::string_view event, VllmOmniSpeechSseState& state,
+            const std::string_view response_format)
+        {
+            std::string event_name;
+            std::string data;
+            std::size_t line_start{};
+            while (line_start <= event.size())
+            {
+                const std::size_t line_end{ event.find('\n', line_start) };
+                const std::size_t line_size{ (line_end == std::string_view::npos ? event.size() : line_end) - line_start };
+                std::string_view line{ event.substr(line_start, line_size) };
+                if (line.ends_with('\r')) line.remove_suffix(1);
+                if (!line.empty() && !line.starts_with(':'))
+                {
+                    const std::size_t separator{ line.find(':') };
+                    const std::string_view field{ line.substr(0, separator) };
+                    std::string_view value{ separator == std::string_view::npos ? std::string_view{} : line.substr(separator + 1) };
+                    if (value.starts_with(' ')) value.remove_prefix(1);
+                    if (field == "event") event_name.assign(value);
+                    else if (field == "data")
+                    {
+                        if (!data.empty()) data.push_back('\n');
+                        data.append(value);
+                    }
+                }
+                if (line_end == std::string_view::npos) break;
+                line_start = line_end + 1;
+            }
+            if (event_name.empty() && data.empty()) return {};
+            if (event_name.empty() || data.empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni speech SSE events require event and data fields" });
+
+            const nlohmann::json payload = nlohmann::json::parse(data);
+            if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
+                || payload.at("type") != event_name)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni speech SSE event name must match the JSON type" });
+
+            if (event_name == "speech.audio.delta")
+            {
+                if (state.saw_done || !payload.contains("audio") || !payload.at("audio").is_string()
+                    || payload.at("audio").get_ref<const std::string&>().empty()
+                    || !payload.contains("response_format") || !payload.at("response_format").is_string()
+                    || payload.at("response_format") != response_format
+                    || !payload.contains("sample_rate") || !payload.at("sample_rate").is_number_integer()
+                    || payload.at("sample_rate") <= 0 || !payload.contains("channels")
+                    || !payload.at("channels").is_number_integer() || payload.at("channels") <= 0)
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech.audio.delta requires matching response_format, base64 audio, positive sample_rate and channels" });
+                const std::string& encoded{ payload.at("audio").get_ref<const std::string&>() };
+                if (!IsVllmOmniAudioBase64(encoded))
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech.audio.delta audio must be valid base64" });
+                try
+                {
+                    const std::string decoded{ string_utils::Base64Decode(encoded) };
+                    if (decoded.empty())
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni speech.audio.delta audio must decode to non-empty bytes" });
+                    return decoded;
+                }
+                catch (const CommandLineException&)
+                {
+                    throw;
+                }
+                catch (...)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech.audio.delta audio must be valid base64" });
+                }
+            }
+            if (event_name == "speech.audio.done")
+            {
+                if (state.saw_done || !payload.contains("usage") || !payload.at("usage").is_object())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech.audio.done requires a single usage object" });
+                const nlohmann::json& usage{ payload.at("usage") };
+                if (!usage.contains("input_tokens") || !usage.at("input_tokens").is_number_integer()
+                    || usage.at("input_tokens") < 0 || !usage.contains("output_tokens")
+                    || !usage.at("output_tokens").is_number_integer() || usage.at("output_tokens") < 0
+                    || !usage.contains("total_tokens") || !usage.at("total_tokens").is_number_integer()
+                    || usage.at("total_tokens") < 0
+                    || (payload.contains("duration") && (!payload.at("duration").is_number()
+                        || payload.at("duration").get<double>() < 0.0))
+                    || (payload.contains("truncated") && !payload.at("truncated").is_boolean()))
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech.audio.done usage or optional duration/truncated fields are invalid" });
+                const std::uint64_t input_tokens{ usage.at("input_tokens").get<std::uint64_t>() };
+                const std::uint64_t output_tokens{ usage.at("output_tokens").get<std::uint64_t>() };
+                if (input_tokens > std::numeric_limits<std::uint64_t>::max() - output_tokens
+                    || input_tokens + output_tokens != usage.at("total_tokens").get<std::uint64_t>())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech.audio.done usage token counts must add up to total_tokens" });
+                state.saw_done = true;
+                return {};
+            }
+            if (event_name == "speech.audio.error")
+            {
+                const std::string message{ payload.contains("error") && payload.at("error").is_object()
+                    && payload.at("error").contains("message") && payload.at("error").at("message").is_string()
+                    ? payload.at("error").at("message").get<std::string>() : "vLLM-Omni speech generation failed" };
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ message });
+            }
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech stream contains an unsupported event" });
+        }
+
+        void ConsumeVllmOmniSpeechSseEvents(std::string& event_buffer, VllmOmniSpeechSseState& state,
+            std::string& audio, const std::string_view response_format, const bool flush)
+        {
+            for (;;)
+            {
+                const std::size_t lf_end{ event_buffer.find("\n\n") };
+                const std::size_t crlf_end{ event_buffer.find("\r\n\r\n") };
+                if (lf_end == std::string::npos && crlf_end == std::string::npos) break;
+                const bool crlf{ crlf_end != std::string::npos && (lf_end == std::string::npos || crlf_end <= lf_end) };
+                const std::size_t event_end{ crlf ? crlf_end : lf_end };
+                const std::size_t delimiter_size{ crlf ? 4U : 2U };
+                audio += ValidateVllmOmniSpeechSseEvent(std::string_view{ event_buffer }.substr(0, event_end), state,
+                    response_format);
+                event_buffer.erase(0, event_end + delimiter_size);
+            }
+            if (flush && !event_buffer.empty())
+            {
+                audio += ValidateVllmOmniSpeechSseEvent(event_buffer, state, response_format);
+                event_buffer.clear();
+            }
+        }
+    }
+
+    public_api::HttpResponseData CreateVllmOmniSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
+        const public_api::HttpStreamExecutor& stream_executor)
+    {
+        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        if (!body.is_object() || !body.contains("input") || !body.at("input").is_string()
+            || body.at("input").get_ref<const std::string&>().empty()
+            || (body.contains("model") && (!body.at("model").is_string()
+                || body.at("model").get_ref<const std::string&>().empty()))
+            || (body.contains("voice") && (!body.at("voice").is_string()
+                || body.at("voice").get_ref<const std::string&>().empty()))
+            || (body.contains("response_format") && !body.at("response_format").is_string())
+            || (body.contains("speed") && !body.at("speed").is_number())
+            || (body.contains("stream") && !body.at("stream").is_boolean())
+            || (body.contains("stream_format") && !body.at("stream_format").is_null()
+                && !body.at("stream_format").is_string()))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech options require non-empty string input; model/voice must be non-empty strings when present" });
+        }
+        if (!cfg.llm.model.empty()) body["model"] = cfg.llm.model;
+        const std::string response_format{ body.value("response_format", std::string{"wav"}) };
+        const std::string stream_format{ body.contains("stream_format") && !body.at("stream_format").is_null()
+            ? body.at("stream_format").get<std::string>() : std::string{} };
+        const bool stream{ body.value("stream", false) };
+        if (response_format != "wav" && response_format != "mp3" && response_format != "flac"
+            && response_format != "pcm" && response_format != "opus")
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni response_format must be wav, mp3, flac, pcm, or opus" });
+        }
+        if (body.contains("speed") && (body.at("speed").get<double>() < 0.25
+            || body.at("speed").get<double>() > 4.0))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speed must be between 0.25 and 4.0" });
+        }
+        const bool sse_stream{ stream_format == "sse" || (stream && stream_format.empty()) };
+        if (!stream_format.empty() && stream_format != "audio" && stream_format != "sse")
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni stream_format must be audio or sse" });
+        }
+        if ((stream_format == "audio" || sse_stream) && (response_format != "wav" && response_format != "pcm"))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni streaming requires response_format wav or pcm" });
+        }
+        if ((stream_format == "audio" || sse_stream) && body.contains("speed") && body.at("speed").get<double>() != 1.0)
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni streaming requires speed 1.0" });
+        }
+
+        public_api::HttpTransportOptions options;
+        options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            cfg.backend_connection.host, cfg.backend_connection.port, "/v1/audio/speech", body.dump(), std::move(options)) };
+        request.method = public_api::HttpMethod::kPost;
+        request.content_type = "application/json";
+
+        public_api::HttpResponseData response;
+        if (stream_format == "audio" || sse_stream)
+        {
+            if (!stream_executor)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni audio streaming requires a stream executor" });
+            std::string audio;
+            std::string event_buffer;
+            VllmOmniSpeechSseState sse_state;
+            const public_api::HttpStreamHandler handler{ [&audio, &event_buffer, &sse_state, sse_stream, &response_format](const std::string_view chunk)
+            {
+                if (sse_stream)
+                {
+                    event_buffer.append(chunk);
+                    ConsumeVllmOmniSpeechSseEvents(event_buffer, sse_state, audio, response_format, false);
+                }
+                else audio.append(chunk);
+                return true;
+            } };
+            const auto streamed{ stream_executor(request, handler) };
+            if (sse_stream)
+            {
+                response = { streamed.status_code, {}, streamed.content_type, false };
+                public_api::EnsureSuccess(response);
+                std::string stream_content_type{ streamed.content_type };
+                std::transform(stream_content_type.begin(), stream_content_type.end(), stream_content_type.begin(),
+                    [](const unsigned char character) { return static_cast<char>(std::tolower(character)); });
+                if (const auto semicolon{ stream_content_type.find(';') }; semicolon != std::string::npos)
+                    stream_content_type.resize(semicolon);
+                if (stream_content_type != "text/event-stream")
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech SSE response must use text/event-stream content type" });
+                ConsumeVllmOmniSpeechSseEvents(event_buffer, sse_state, audio, response_format, true);
+                if (!sse_state.saw_done || audio.empty())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech SSE response requires audio delta bytes and a terminal done event" });
+                const std::string audio_content_type{ response_format == "pcm" ? "audio/pcm" : "audio/wav" };
+                response = { streamed.status_code, std::move(audio), audio_content_type, true };
+            }
+            else response = { streamed.status_code, std::move(audio), streamed.content_type, true };
+        }
+        else
+        {
+            if (!executor) throw std::invalid_argument{ "vLLM-Omni speech HTTP executor is required" };
+            response = executor(request);
+        }
+        public_api::EnsureSuccess(response);
+        std::string content_type{ response.content_type };
+        std::transform(content_type.begin(), content_type.end(), content_type.begin(),
+            [](const unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        if (const auto semicolon{ content_type.find(';') }; semicolon != std::string::npos) content_type.resize(semicolon);
+        const bool content_type_matches{ response_format == "wav" ? content_type == "audio/wav"
+            : response_format == "mp3" ? content_type == "audio/mpeg"
+            : response_format == "flac" ? content_type == "audio/flac" || content_type == "audio/x-flac"
+            : response_format == "pcm" ? content_type == "audio/pcm"
+            : content_type == "audio/ogg" || content_type == "audio/opus" };
+        if (!content_type_matches || response.body.empty() || (!response.is_binary && stream_format != "audio"))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech response must contain non-empty binary audio matching response_format" });
+        }
+        return response;
+    }
+
+    public_api::HttpResponseData GenerateVllmOmniAudio(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (!executor) throw std::invalid_argument{ "vLLM-Omni audio generation HTTP executor is required" };
+        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        if (!body.is_object() || !body.contains("input") || !body.at("input").is_string()
+            || body.at("input").get_ref<const std::string&>().empty()
+            || (body.contains("model") && (!body.at("model").is_string()
+                || body.at("model").get_ref<const std::string&>().empty()))
+            || (body.contains("response_format") && !body.at("response_format").is_string())
+            || (body.contains("speed") && !body.at("speed").is_number())
+            || (body.contains("audio_length") && !body.at("audio_length").is_number())
+            || (body.contains("audio_start") && !body.at("audio_start").is_number())
+            || (body.contains("negative_prompt") && !body.at("negative_prompt").is_string())
+            || (body.contains("guidance_scale") && !body.at("guidance_scale").is_number())
+            || (body.contains("num_inference_steps") && !body.at("num_inference_steps").is_number_unsigned()
+                && !body.at("num_inference_steps").is_number_integer())
+            || (body.contains("seed") && !body.at("seed").is_number_integer()))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni audio generation requires non-empty string input and documented fields with valid JSON types" });
+        }
+        if (!cfg.llm.model.empty()) body["model"] = cfg.llm.model;
+        const std::string response_format{ body.value("response_format", std::string{"wav"}) };
+        if (response_format != "wav" && response_format != "mp3" && response_format != "flac"
+            && response_format != "pcm" && response_format != "opus")
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni audio response_format must be wav, mp3, flac, pcm, or opus" });
+        }
+        if (body.contains("speed") && (!std::isfinite(body.at("speed").get<double>())
+            || body.at("speed").get<double>() < 0.25 || body.at("speed").get<double>() > 4.0))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni audio speed must be finite and between 0.25 and 4.0" });
+        }
+        for (const std::string_view field : { "audio_length", "audio_start", "guidance_scale" })
+        {
+            if (body.contains(field) && !std::isfinite(body.at(field).get<double>()))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni audio numeric parameters must be finite" });
+            }
+        }
+
+        public_api::HttpTransportOptions options;
+        options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            cfg.backend_connection.host, cfg.backend_connection.port, "/v1/audio/generate", body.dump(), std::move(options)) };
+        request.method = public_api::HttpMethod::kPost;
+        request.content_type = "application/json";
+
+        public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        std::string content_type{ response.content_type };
+        std::transform(content_type.begin(), content_type.end(), content_type.begin(),
+            [](const unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        if (const std::size_t separator{ content_type.find(';') }; separator != std::string::npos)
+            content_type.resize(separator);
+        const bool content_type_matches{ response_format == "wav" ? content_type == "audio/wav"
+            : response_format == "mp3" ? content_type == "audio/mpeg"
+            : response_format == "flac" ? content_type == "audio/flac" || content_type == "audio/x-flac"
+            : response_format == "pcm" ? content_type == "audio/pcm"
+            : content_type == "audio/ogg" || content_type == "audio/opus" };
+        if (!content_type_matches || response.body.empty() || !response.is_binary)
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni audio response must contain non-empty binary audio matching response_format" });
+        }
+        return response;
+    }
+
+    std::string CreateVllmOmniSpeechBatch(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (!executor) throw std::invalid_argument{ "vLLM-Omni batch speech HTTP executor is required" };
+        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        if (!body.is_object() || !body.contains("items") || !body.at("items").is_array()
+            || body.at("items").empty() || body.at("items").size() > 32U)
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech batch requires between 1 and 32 items" });
+        }
+        const auto validate_item{ [](const nlohmann::json& item)
+        {
+            if (!item.is_object() || !item.contains("input") || !item.at("input").is_string()
+                || (item.contains("voice") && !item.at("voice").is_string())
+                || (item.contains("response_format") && (!item.at("response_format").is_string()
+                    || (item.at("response_format") != "wav" && item.at("response_format") != "mp3"
+                        && item.at("response_format") != "flac" && item.at("response_format") != "pcm"
+                        && item.at("response_format") != "opus")))
+                || (item.contains("speed") && (!item.at("speed").is_number()
+                    || item.at("speed").get<double>() < 0.25 || item.at("speed").get<double>() > 4.0))
+                || (item.contains("task_type") && !item.at("task_type").is_string())
+                || (item.contains("language") && !item.at("language").is_string())
+                || (item.contains("instructions") && !item.at("instructions").is_string())
+                || (item.contains("ref_audio") && !item.at("ref_audio").is_string())
+                || (item.contains("ref_text") && !item.at("ref_text").is_string())
+                || (item.contains("max_new_tokens") && !item.at("max_new_tokens").is_number_integer())
+                || (item.contains("non_streaming_mode") && !item.at("non_streaming_mode").is_boolean()))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni speech batch items require non-empty input and valid optional speech fields" });
+            }
+        } };
+        for (const nlohmann::json& item : body.at("items")) validate_item(item);
+        const auto validate_defaults{ [&validate_item](const nlohmann::json& options)
+        {
+            nlohmann::json item = nlohmann::json::object();
+            item["input"] = "batch-default-validation";
+            for (const std::string_view field : { "voice", "response_format", "speed", "task_type", "language",
+                "instructions", "ref_audio", "ref_text", "max_new_tokens", "non_streaming_mode" })
+            {
+                if (options.contains(field)) item[std::string{ field }] = options.at(field);
+            }
+            validate_item(item);
+            if (options.contains("model") && (!options.at("model").is_string()
+                || options.at("model").get_ref<const std::string&>().empty()))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni speech batch model must be a non-empty string" });
+            }
+        } };
+        validate_defaults(body);
+        for (const nlohmann::json& item : body.at("items")) validate_defaults(item);
+        if (!cfg.llm.model.empty()) body["model"] = cfg.llm.model;
+
+        public_api::HttpTransportOptions options;
+        options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            cfg.backend_connection.host, cfg.backend_connection.port, "/v1/audio/speech/batch", body.dump(), std::move(options)) };
+        request.method = public_api::HttpMethod::kPost;
+        request.content_type = "application/json";
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        if (!IsJsonResponseContentType(response.content_type))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech batch response must use a JSON content type" });
+        }
+        nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const std::size_t expected_count{ body.at("items").size() };
+        if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
+            || response_json.at("id").get_ref<const std::string&>().empty()
+            || !response_json.contains("results") || !response_json.at("results").is_array()
+            || response_json.at("results").size() != expected_count
+            || !response_json.contains("total") || !response_json.at("total").is_number_unsigned()
+            || response_json.at("total").get<std::size_t>() != expected_count
+            || !response_json.contains("succeeded") || !response_json.at("succeeded").is_number_unsigned()
+            || !response_json.contains("failed") || !response_json.at("failed").is_number_unsigned())
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech batch response requires id, ordered results, and matching total/succeeded/failed counts" });
+        }
+        std::size_t succeeded{};
+        std::size_t failed{};
+        for (std::size_t index{}; index < expected_count; ++index)
+        {
+            const nlohmann::json& result{ response_json.at("results").at(index) };
+            if (!result.is_object() || !result.contains("index") || !result.at("index").is_number_unsigned()
+                || result.at("index").get<std::size_t>() != index || !result.contains("status")
+                || !result.at("status").is_string())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni speech batch result indices must be ordered and each result requires a status" });
+            }
+            if (result.at("status") == "success")
+            {
+                if (!result.contains("audio_data") || !result.at("audio_data").is_string()
+                    || !result.contains("media_type") || !result.at("media_type").is_string()
+                    || !result.contains("usage") || !result.at("usage").is_object())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "successful vLLM-Omni speech batch results require audio_data, media_type, and usage" });
+                }
+                const std::string media_type{ result.at("media_type").get<std::string>() };
+                if (media_type != "audio/wav" && media_type != "audio/mpeg" && media_type != "audio/flac"
+                    && media_type != "audio/x-flac" && media_type != "audio/pcm" && media_type != "audio/opus"
+                    && media_type != "audio/ogg")
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech batch returned an unsupported media_type" });
+                }
+                std::string audio;
+                try
+                {
+                    audio = string_utils::Base64Decode(result.at("audio_data").get<std::string>());
+                }
+                catch (const std::exception&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "successful vLLM-Omni speech batch results must contain valid base64 audio" });
+                }
+                if (audio.empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "successful vLLM-Omni speech batch results must contain non-empty audio" });
+                }
+                const nlohmann::json& usage{ result.at("usage") };
+                const nlohmann::json& details{ usage.contains("input_token_details") ? usage.at("input_token_details")
+                    : nlohmann::json{} };
+                if (!usage.contains("input_tokens") || !usage.at("input_tokens").is_number_unsigned()
+                    || !usage.contains("output_tokens") || !usage.at("output_tokens").is_number_unsigned()
+                    || !usage.contains("total_tokens") || !usage.at("total_tokens").is_number_unsigned()
+                    || !details.is_object() || !details.contains("text_tokens") || !details.at("text_tokens").is_number_unsigned()
+                    || !details.contains("audio_tokens") || !details.at("audio_tokens").is_number_unsigned()
+                    || usage.at("input_tokens").get<std::size_t>() != details.at("text_tokens").get<std::size_t>()
+                        + details.at("audio_tokens").get<std::size_t>()
+                    || usage.at("total_tokens").get<std::size_t>() != usage.at("input_tokens").get<std::size_t>()
+                        + usage.at("output_tokens").get<std::size_t>())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech batch usage token counts are invalid" });
+                }
+                ++succeeded;
+            }
+            else if (result.at("status") == "error")
+            {
+                if (!result.contains("error") || !result.at("error").is_string()
+                    || result.at("error").get_ref<const std::string&>().empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "failed vLLM-Omni speech batch results require a non-empty error" });
+                }
+                ++failed;
+            }
+            else
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM-Omni speech batch result status must be success or error" });
+            }
+        }
+        if (response_json.at("succeeded").get<std::size_t>() != succeeded
+            || response_json.at("failed").get<std::size_t>() != failed || succeeded + failed != expected_count)
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni speech batch result counts do not match the results" });
+        }
+        return response_json.dump();
+    }
+
     public_api::HttpResponseData CreateKcTts(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp TTS HTTP executor is required" };
-        nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
         const bool xtts_compatible{ cfg.llm.api_path == "/tts_to_audio" };
+        const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/speech"
+            || cfg.llm.api_path == "/audio/speech" };
         const std::string_view text_field{ xtts_compatible ? "text" : "input" };
         const bool valid_input{ body.is_object() && body.contains(text_field) && body.at(text_field).is_string()
             && !body.at(text_field).get_ref<const std::string&>().empty()
@@ -857,9 +1391,11 @@ namespace hermit::llm
         public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!xtts_compatible && !cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+        if (!xtts_compatible && !cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        const std::string_view target{ xtts_compatible ? "/tts_to_audio"
+            : openai_compatible ? std::string_view{ cfg.llm.api_path } : "/api/extra/tts" };
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-            cfg.llm.host, cfg.llm.port, xtts_compatible ? "/tts_to_audio" : "/api/extra/tts",
+            cfg.backend_connection.host, cfg.backend_connection.port, target,
             body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
@@ -887,11 +1423,11 @@ namespace hermit::llm
         const bool xtts_compatible{ api_path == "/speakers_list" };
         const bool xtts_details{ api_path == "/speakers" };
         const std::string_view request_path{ openai_compatible || xtts_compatible || xtts_details
-            ? api_path : "/api/extra/speakers_list" };
+            ? std::string_view{ api_path } : std::string_view{ "/api/extra/speakers_list" } };
         public_api::HttpTransportOptions transport_options;
         transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port,
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
             request_path, {}, std::move(transport_options)) };
         request.method = public_api::HttpMethod::kGet;
         const public_api::HttpResponseData response{ executor(request) };
@@ -899,7 +1435,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp speaker list response must use a JSON content type" });
-        const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+        const nlohmann::json response_json = nlohmann::json::parse(response.body);
         if (xtts_details && (!response_json.is_array() || !std::all_of(response_json.begin(), response_json.end(),
             [](const nlohmann::json& speaker) { return speaker.is_object(); })))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -910,25 +1446,181 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp OpenAI-compatible voice list response requires status 'ok' and a voices array" });
         const nlohmann::json& speakers{ openai_compatible ? response_json.at("voices") : response_json };
-        if (!speakers.is_array() || !std::all_of(speakers.begin(), speakers.end(),
+        if (!speakers.is_array() || (!xtts_details && !std::all_of(speakers.begin(), speakers.end(),
             [](const nlohmann::json& speaker) { return speaker.is_string(); }))
+            )
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp speaker list response must contain an array of strings" });
+        return response.body;
+    }
+
+    std::string ListVllmOmniVoices(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (!executor) throw std::invalid_argument{ "vLLM-Omni voice list HTTP executor is required" };
+        public_api::HttpTransportOptions transport_options;
+        transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        if (!cfg.backend_connection.api_key.empty())
+            transport_options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
+            cfg.backend_connection.port, "/v1/audio/voices", {}, std::move(transport_options)) };
+        request.method = public_api::HttpMethod::kGet;
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        if (!IsJsonResponseContentType(response.content_type))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni voice list response must use a JSON content type" });
+        const nlohmann::json body = nlohmann::json::parse(response.body);
+        const auto string_array = [](const nlohmann::json& value)
+        {
+            return value.is_array() && std::all_of(value.begin(), value.end(),
+                [](const nlohmann::json& item) { return item.is_string(); });
+        };
+        if (!body.is_object() || !body.contains("voices") || !string_array(body.at("voices"))
+            || !body.contains("uploaded_voices") || !body.at("uploaded_voices").is_array()
+            || !std::all_of(body.at("uploaded_voices").begin(), body.at("uploaded_voices").end(),
+                [](const nlohmann::json& voice)
+                {
+                    return voice.is_object() && voice.contains("name") && voice.at("name").is_string()
+                        && voice.contains("consent") && voice.at("consent").is_string()
+                        && voice.contains("created_at") && voice.at("created_at").is_number()
+                        && voice.contains("file_size") && voice.at("file_size").is_number()
+                        && voice.contains("mime_type") && voice.at("mime_type").is_string();
+                }))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni voice list response must contain voices and uploaded_voices arrays" });
+        return response.body;
+    }
+
+    namespace
+    {
+        static bool IsVllmVoiceName(std::string_view name)
+        {
+            if (name == "." || name == "..") return false;
+            return !name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char character)
+            {
+                return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                    || (character >= '0' && character <= '9') || character == '_' || character == '-' || character == '.';
+            });
+        }
+
+        static bool IsUploadedVllmVoice(const nlohmann::json& registry, std::string_view name)
+        {
+            return std::any_of(registry.at("uploaded_voices").begin(), registry.at("uploaded_voices").end(),
+                [name](const nlohmann::json& voice)
+                { return voice.at("name").get_ref<const std::string&>() == name; });
+        }
+
+        static public_api::HttpTransportOptions VllmVoiceTransportOptions(const Config& cfg)
+        {
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty())
+                options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            return options;
+        }
+    }
+
+    std::string UploadVllmOmniVoice(const Config& cfg, const public_api::HttpExecutor& executor,
+        const filesystem::FileReader& reader)
+    {
+        if (!executor) throw std::invalid_argument{ "vLLM-Omni voice upload HTTP executor is required" };
+        if (!reader) throw std::invalid_argument{ "vLLM-Omni voice upload file reader is required" };
+        if (!IsVllmVoiceName(cfg.vllm_omni_voice.name) || cfg.vllm_omni_voice.consent_record_id.empty() || cfg.llm.audio_file.empty())
+            throw std::invalid_argument{ "voice upload requires --voice-name, --consent-record-id, and --input-audio; voice names may contain only ASCII letters, digits, dot, underscore, and hyphen" };
+
+        const nlohmann::json registry = nlohmann::json::parse(ListVllmOmniVoices(cfg, executor));
+        const bool already_uploaded{ IsUploadedVllmVoice(registry, cfg.vllm_omni_voice.name) };
+        const bool collides_with_builtin{ std::any_of(registry.at("voices").begin(), registry.at("voices").end(),
+            [&cfg](const nlohmann::json& voice) { return voice.get_ref<const std::string&>() == cfg.vllm_omni_voice.name; }) };
+        if (already_uploaded && !cfg.vllm_omni_voice.replace_existing)
+            throw std::invalid_argument{ "voice already exists; pass --replace-voice to overwrite it" };
+        if (!already_uploaded && cfg.vllm_omni_voice.replace_existing)
+            throw std::invalid_argument{ "--replace-voice requires an existing uploaded voice with the same name" };
+        if (collides_with_builtin && !already_uploaded)
+            throw std::invalid_argument{ "voice name conflicts with a built-in voice" };
+
+        const std::filesystem::path audio_path{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg) };
+        std::string extension{ audio_path.extension().string() };
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character)
+        { return static_cast<char>(std::tolower(character)); });
+        if (extension != ".wav" && extension != ".mp3" && extension != ".flac" && extension != ".ogg"
+            && extension != ".aac" && extension != ".webm" && extension != ".mp4" && extension != ".m4a")
+            throw std::invalid_argument{ "voice audio must use a .wav, .mp3, .flac, .ogg, .aac, .webm, .mp4, or .m4a file" };
+        const std::string audio{ filesystem::ReadFileToString(audio_path, std::ios::binary, reader) };
+        constexpr std::size_t max_voice_audio_size{ 10U * 1024U * 1024U };
+        if (audio.empty() || audio.size() > max_voice_audio_size)
+            throw std::invalid_argument{ "voice audio must be non-empty and no larger than 10 MiB" };
+
+        const std::string boundary{ "HermitBoundary" + GenerateUuidV4() };
+        std::string body;
+        std::string mime_type{ AudioMimeType(audio_path) };
+        if (extension == ".aac") mime_type = "audio/aac";
+        body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"audio_sample\"; filename=\"")
+            .append(AudioFilename(audio_path)).append("\"\r\nContent-Type: ").append(mime_type)
+            .append("\r\n\r\n").append(audio).append("\r\n");
+        AppendAudioField(body, boundary, "name", cfg.vllm_omni_voice.name);
+        AppendAudioField(body, boundary, "consent", cfg.vllm_omni_voice.consent_record_id);
+        if (!cfg.vllm_omni_voice.reference_text.empty()) AppendAudioField(body, boundary, "ref_text", cfg.vllm_omni_voice.reference_text);
+        if (!cfg.vllm_omni_voice.description.empty()) AppendAudioField(body, boundary, "speaker_description", cfg.vllm_omni_voice.description);
+        body.append("--").append(boundary).append("--\r\n");
+
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
+            cfg.backend_connection.port, "/v1/audio/voices", {}, VllmVoiceTransportOptions(cfg)) };
+        request.method = public_api::HttpMethod::kPost;
+        request.content_type = "multipart/form-data; boundary=" + boundary;
+        request.body = std::move(body);
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        if (!IsJsonResponseContentType(response.content_type))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni voice upload response must use a JSON content type" });
+        const nlohmann::json result = nlohmann::json::parse(response.body);
+        if (!result.is_object() || !result.contains("success") || result.at("success") != true
+            || !result.contains("voice") || !result.at("voice").is_object()
+            || !result.at("voice").contains("name") || result.at("voice").at("name") != cfg.vllm_omni_voice.name)
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni voice upload response must confirm success and return the requested voice name" });
+        return response.body;
+    }
+
+    std::string DeleteVllmOmniVoice(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (!executor) throw std::invalid_argument{ "vLLM-Omni voice deletion HTTP executor is required" };
+        if (!IsVllmVoiceName(cfg.vllm_omni_voice.name))
+            throw std::invalid_argument{ "voice deletion requires a --voice-name containing only ASCII letters, digits, dot, underscore, and hyphen" };
+        const nlohmann::json registry = nlohmann::json::parse(ListVllmOmniVoices(cfg, executor));
+        if (!IsUploadedVllmVoice(registry, cfg.vllm_omni_voice.name))
+            throw std::invalid_argument{ "only an existing uploaded voice can be deleted" };
+
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
+            cfg.backend_connection.port, "/v1/audio/voices/" + cfg.vllm_omni_voice.name, {}, VllmVoiceTransportOptions(cfg)) };
+        request.method = public_api::HttpMethod::kDelete;
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        if (!IsJsonResponseContentType(response.content_type))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni voice deletion response must use a JSON content type" });
+        const nlohmann::json result = nlohmann::json::parse(response.body);
+        if (!result.is_object() || !result.contains("success") || result.at("success") != true)
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni voice deletion response must confirm success" });
         return response.body;
     }
 
     std::string PrepareKcMusic(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp music prepare HTTP executor is required" };
-        const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+        const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
         if (!body.is_object() || body.empty())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp music prepare options must be a non-empty JSON object" });
         public_api::HttpTransportOptions transport_options;
         transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.llm.api_key.empty()) transport_options.authorization = "Bearer " + cfg.llm.api_key;
-        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port,
+        if (!cfg.backend_connection.api_key.empty()) transport_options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
             "/api/extra/music/prepare", body.dump(), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
@@ -951,7 +1643,7 @@ namespace hermit::llm
             const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.llm.api_body_file, cfg) };
             serialized_body = filesystem::ReadFileToString(body_path, std::ios::binary, reader);
         }
-        const nlohmann::json body{ nlohmann::json::parse(serialized_body) };
+        const nlohmann::json body = nlohmann::json::parse(serialized_body);
         if (!body.is_object() || body.empty())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp music generate options must be a non-empty JSON plan object" });
@@ -967,8 +1659,8 @@ namespace hermit::llm
         public_api::HttpTransportOptions transport_options;
         transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.llm.api_key.empty()) transport_options.authorization = "Bearer " + cfg.llm.api_key;
-        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port,
+        if (!cfg.backend_connection.api_key.empty()) transport_options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
             "/api/extra/music/generate", body.dump(), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
@@ -999,7 +1691,7 @@ namespace hermit::llm
                 || !cfg.llm.api_content_type.starts_with("multipart/form-data;") || !reader)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp native TTS multipart requests require --llm-api-body-file and a multipart/form-data content type with boundary" });
+                    "llama.cpp native TTS multipart requests require --request-body-file and a multipart/form-data content type with boundary" });
             }
             const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.llm.api_body_file, cfg) };
             body = filesystem::ReadFileToString(body_path, std::ios::binary, reader);
@@ -1012,7 +1704,7 @@ namespace hermit::llm
         }
         else
         {
-            nlohmann::json options{ nlohmann::json::parse(cfg.llm.api_options) };
+            nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
             const bool has_input{ options.is_object() && options.contains("input") && options.at("input").is_string()
                 && !options.at("input").get_ref<const std::string&>().empty() };
             const bool has_prompt{ options.is_object() && options.contains("prompt") && options.at("prompt").is_string()
@@ -1067,9 +1759,9 @@ namespace hermit::llm
         public_api::HttpTransportOptions transport_options;
         transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.llm.api_key.empty()) transport_options.authorization = "Bearer " + cfg.llm.api_key;
+        if (!cfg.backend_connection.api_key.empty()) transport_options.authorization = "Bearer " + cfg.backend_connection.api_key;
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-            cfg.llm.host, cfg.llm.port, "/tts", std::move(body), std::move(transport_options)) };
+            cfg.backend_connection.host, cfg.backend_connection.port, "/tts", std::move(body), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = content_type;
 
@@ -1126,7 +1818,7 @@ namespace hermit::llm
         if (cfg.llm.api_body_file.empty() || !normalized_content_type.starts_with("multipart/form-data;") || !has_boundary)
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "llama.cpp speech transcription requires --llm-api-body-file with a complete multipart/form-data body and boundary" });
+                "llama.cpp speech transcription requires --request-body-file with a complete multipart/form-data body and boundary" });
         }
 
         const std::string_view target{ cfg.llm.api_path == "/audio/transcriptions"
@@ -1140,7 +1832,7 @@ namespace hermit::llm
             [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
         if (normalized_response_type.starts_with("application/json"))
         {
-            const nlohmann::json body{ nlohmann::json::parse(response.body) };
+            const nlohmann::json body = nlohmann::json::parse(response.body);
             if (!body.is_object() || !body.contains("text") || !body.at("text").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

@@ -109,7 +109,7 @@
       <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>..\third_party;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);..\third_party;</AdditionalIncludeDirectories>
       <AdditionalOptions>-D_WIN32_WINNT=0x0A01 -utf-8 -bigobj %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
@@ -130,7 +130,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>..\third_party;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);..\third_party;</AdditionalIncludeDirectories>
       <AdditionalOptions>-D_WIN32_WINNT=0x0A01 -utf-8 -bigobj %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -149,7 +149,7 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>..\third_party;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);..\third_party;</AdditionalIncludeDirectories>
       <AdditionalOptions>-D_WIN32_WINNT=0x0A01 -utf-8 -bigobj %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
@@ -172,7 +172,7 @@
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>..\third_party;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);..\third_party;</AdditionalIncludeDirectories>
       <AdditionalOptions>-D_WIN32_WINNT=0x0A01 -utf-8 -bigobj %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -190,11 +190,11 @@
     <ClInclude Include="aux_config.hpp" />
     <ClInclude Include="builtin.hpp" />
     <ClInclude Include="command_line.hpp" />
-    <ClInclude Include="command_line_models_internal.hpp" />
-    <ClInclude Include="command_line_ollama_service_internal.hpp" />
-    <ClInclude Include="command_line_sb_editor_internal.hpp" />
-    <ClInclude Include="command_line_server_internal.hpp" />
-    <ClInclude Include="command_line_sd_api_internal.hpp" />
+    <ClInclude Include="cli\command_line_models_internal.hpp" />
+    <ClInclude Include="cli\command_line_ollama_service_internal.hpp" />
+    <ClInclude Include="cli\command_line_sb_editor_internal.hpp" />
+    <ClInclude Include="cli\command_line_server_internal.hpp" />
+    <ClInclude Include="cli\command_line_stable_diffusion_api_internal.hpp" />
     <ClInclude Include="config.hpp" />
     <ClInclude Include="context.hpp" />
     <ClInclude Include="core.hpp" />
@@ -225,13 +225,15 @@
     <ClInclude Include="parser_unary_postfix_rules.hpp" />
     <ClInclude Include="parser_visitor_impl.hpp" />
     <ClInclude Include="platform.hpp" />
+    <ClInclude Include="platform\platform_http_adapter.hpp" />
+    <ClInclude Include="platform\windows\windows_api.hpp" />
     <ClInclude Include="png.hpp" />
     <ClInclude Include="public.hpp" />
     <ClInclude Include="public_http_adapter.hpp" />
     <ClInclude Include="public_types.hpp" />
     <ClInclude Include="public_websocket_adapter.hpp" />
     <ClInclude Include="runtime.hpp" />
-    <ClInclude Include="sd_config.hpp" />
+    <ClInclude Include="stable_diffusion_config.hpp" />
     <ClInclude Include="string_utils.hpp" />
     <ClInclude Include="tcp.hpp" />
     <ClInclude Include="templates.hpp" />
@@ -249,13 +251,13 @@
     <ClCompile Include="builtin_path.cpp" />
     <ClCompile Include="builtin_process.cpp" />
     <ClCompile Include="builtin_registry.cpp" />
-    <ClCompile Include="command_line.cpp" />
-    <ClCompile Include="command_line_models.cpp" />
-    <ClCompile Include="command_line_ollama_service.cpp" />
-    <ClCompile Include="command_line_sb_editor.cpp" />
-    <ClCompile Include="command_line_server.cpp" />
-    <ClCompile Include="command_line_sd_api.cpp" />
-    <ClCompile Include="command_line_options.cpp" />
+    <ClCompile Include="cli\command_line.cpp" />
+    <ClCompile Include="cli\command_line_models.cpp" />
+    <ClCompile Include="cli\command_line_ollama_service.cpp" />
+    <ClCompile Include="cli\command_line_sb_editor.cpp" />
+    <ClCompile Include="cli\command_line_server.cpp" />
+    <ClCompile Include="cli\command_line_stable_diffusion_api.cpp" />
+    <ClCompile Include="cli\command_line_options.cpp" />
     <ClCompile Include="core.cpp" />
     <ClCompile Include="cu.cpp" />
     <ClCompile Include="cu_generation.cpp" />
@@ -287,10 +289,11 @@
     <ClCompile Include="png.cpp" />
     <ClCompile Include="process.cpp" />
     <ClCompile Include="public_http_adapter.cpp" />
-    <ClCompile Include="public_winhttp_adapter.cpp" />
+    <ClCompile Include="platform\windows\public_winhttp_adapter.cpp" />
+    <ClCompile Include="platform\windows\process_control.cpp" />
     <ClCompile Include="public_websocket_adapter.cpp" />
     <ClCompile Include="sb.cpp" />
-    <ClCompile Include="sd.cpp" />
+    <ClCompile Include="stable_diffusion_webui.cpp" />
     <ClCompile Include="string_extra.cpp" />
     <ClCompile Include="string_utils.cpp" />
     <ClCompile Include="tcp.cpp" />

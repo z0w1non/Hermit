@@ -108,7 +108,7 @@ TEST(sb, injects_read_only_model_status_and_phoneme_requests)
     } };
 
     EXPECT_EQ(hermit::sb::GetModelsInfo(cfg, executor).at("0").at("spk2id").at("speaker"), 0);
-    const nlohmann::json status_result{ hermit::sb::GetStatus(cfg, executor) };
+    const nlohmann::json status_result = hermit::sb::GetStatus(cfg, executor) ;
     EXPECT_EQ(status_result.at("gpu").at(0).at("gpu_memory").at("free"), 7168);
     EXPECT_EQ(status_result.at("vendor_extension").at("active"), true);
     EXPECT_EQ(hermit::sb::GetPhonemes(cfg, "こんにちは 世界", executor), nlohmann::json::parse(phonemes));
@@ -157,7 +157,7 @@ TEST(sb, refreshes_models_with_post_json_and_returns_model_listing)
             R"({"0":{"config_path":"models/model/config.json","model_path":"models/model/G_1000.pth","device":"cpu","spk2id":{},"id2spk":{},"style2id":{}}})" };
     } };
 
-    EXPECT_EQ(hermit::sb::RefreshModels(cfg, executor).at("0").at("model_path"), "model.pth");
+    EXPECT_EQ(hermit::sb::RefreshModels(cfg, executor).at("0").at("model_path"), "models/model/G_1000.pth");
 }
 
 TEST(sb, exposes_post_voice_and_binary_audio_download)

@@ -165,14 +165,15 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="test.cpp" />
+    <ClCompile Include="test_main.cpp" />
+    <ClCompile Include="test_core.cpp" />
     <ClCompile Include="test_builtin.cpp" />
     <ClCompile Include="test_parser.cpp" />
     <ClCompile Include="test_filesystem.cpp" />
     <ClCompile Include="test_llm.cpp" />
     <ClCompile Include="test_cu.cpp" />
     <ClCompile Include="test_sb.cpp" />
-    <ClCompile Include="test_sd.cpp" />
+    <ClCompile Include="test_stable_diffusion_webui.cpp" />
     <ClCompile Include="test_tcp.cpp" />
     <ClCompile Include="test_llm_backend.cpp" />
     <ClCompile Include="test_public_api.cpp" />

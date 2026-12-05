@@ -14,83 +14,89 @@ namespace hermit::command_line::internal
     {
         bool ValidateVllmServerActionOptions(std::string_view action, const Config& cfg)
         {
-            if (action == "pause" && cfg.llm.server_pause_mode != "abort"
-                && cfg.llm.server_pause_mode != "wait" && cfg.llm.server_pause_mode != "keep")
+            if (action == "pause" && cfg.vllm.pause_mode != "abort"
+                && cfg.vllm.pause_mode != "wait" && cfg.vllm.pause_mode != "keep")
             {
-                boost::nowide::cerr << "--llm-server-pause-mode は abort、wait、keep のいずれかです。\n";
+                boost::nowide::cerr << "--vllm-server-pause-mode は abort、wait、keep のいずれかです。\n";
                 return false;
             }
             if (action == "checkpoint-prepare"
-                && cfg.llm.server_checkpoint_mode != "abort" && cfg.llm.server_checkpoint_mode != "wait"
-                && cfg.llm.server_checkpoint_mode != "keep")
+                && cfg.vllm.checkpoint_mode != "abort" && cfg.vllm.checkpoint_mode != "wait"
+                && cfg.vllm.checkpoint_mode != "keep")
             {
-                boost::nowide::cerr << "--llm-server-checkpoint-mode は abort、wait、keep のいずれかです。\n";
+                boost::nowide::cerr << "--vllm-server-checkpoint-mode は abort、wait、keep のいずれかです。\n";
                 return false;
             }
             if (action == "ping" && !cfg.llm.api_method.empty()
                 && cfg.llm.api_method != "GET" && cfg.llm.api_method != "POST")
             {
-                boost::nowide::cerr << "vLLM server ping の --llm-api-method は GET または POST です。\n";
+                boost::nowide::cerr << "vLLM server ping の --http-method は GET または POST です。\n";
                 return false;
             }
             if (action == "invocations" && cfg.llm.api_options.empty())
             {
-                boost::nowide::cerr << "vLLM server invocations には JSON body を表す --llm-api-options が必要です。\n";
+                boost::nowide::cerr << "vLLM server invocations には JSON body を表す --request-json が必要です。\n";
                 return false;
             }
             if (action == "fault-tolerance-apply" && cfg.llm.api_options.empty())
             {
-                boost::nowide::cerr << "vLLM server fault-tolerance-apply には --llm-api-options が必要です。\n";
+                boost::nowide::cerr << "vLLM server fault-tolerance-apply には --request-json が必要です。\n";
                 return false;
             }
             if (action == "fault-tolerance-status" && !cfg.llm.api_options.empty())
             {
-                boost::nowide::cerr << "--llm-api-options は vLLM server fault-tolerance-apply でのみ指定できます。\n";
+                boost::nowide::cerr << "--request-json は vLLM server fault-tolerance-apply でのみ指定できます。\n";
                 return false;
             }
-            if (action == "scale-elastic-ep" && cfg.llm.server_elastic_ep_options.empty())
+            if (action == "scale-elastic-ep" && cfg.vllm.elastic_ep_options.empty())
             {
-                boost::nowide::cerr << "vLLM server scale-elastic-ep には --llm-server-elastic-ep-options が必要です。\n";
+                boost::nowide::cerr << "vLLM server scale-elastic-ep には --vllm-server-elastic-ep-options が必要です。\n";
                 return false;
             }
-            if (action != "scale-elastic-ep" && !cfg.llm.server_elastic_ep_options.empty())
+            if (action != "scale-elastic-ep" && !cfg.vllm.elastic_ep_options.empty())
             {
-                boost::nowide::cerr << "--llm-server-elastic-ep-options は vLLM server scale-elastic-ep でのみ指定できます。\n";
+                boost::nowide::cerr << "--vllm-server-elastic-ep-options は vLLM server scale-elastic-ep でのみ指定できます。\n";
                 return false;
             }
-            if (action == "weight-checker" && cfg.llm.server_weight_checker_options.empty())
+            if (action == "weight-checker" && cfg.vllm.weight_checker_options.empty())
             {
-                boost::nowide::cerr << "vLLM server weight-checker には --llm-server-weight-checker-options が必要です。reset は model weight をゼロにします。\n";
+                boost::nowide::cerr << "vLLM server weight-checker には --vllm-server-weight-checker-options が必要です。reset は model weight をゼロにします。\n";
                 return false;
             }
-            if (action != "weight-checker" && !cfg.llm.server_weight_checker_options.empty())
+            if (action != "weight-checker" && !cfg.vllm.weight_checker_options.empty())
             {
-                boost::nowide::cerr << "--llm-server-weight-checker-options は vLLM server weight-checker でのみ指定できます。\n";
+                boost::nowide::cerr << "--vllm-server-weight-checker-options は vLLM server weight-checker でのみ指定できます。\n";
                 return false;
             }
-            if (action == "sleep" && (cfg.llm.server_sleep_level < 0 || cfg.llm.server_sleep_level > 2
-                || (cfg.llm.server_sleep_mode != "abort" && cfg.llm.server_sleep_mode != "wait" && cfg.llm.server_sleep_mode != "keep")))
+            if (action == "sleep" && (cfg.vllm.sleep_level < 0 || cfg.vllm.sleep_level > 2
+                || (cfg.vllm.sleep_mode != "abort" && cfg.vllm.sleep_mode != "wait" && cfg.vllm.sleep_mode != "keep")))
             {
-                boost::nowide::cerr << "--llm-server-sleep-level は 0〜2、--llm-server-sleep-mode は abort、wait、keep のいずれかです。\n";
+                boost::nowide::cerr << "--vllm-server-sleep-level は 0〜2、--vllm-server-sleep-mode は abort、wait、keep のいずれかです。\n";
                 return false;
             }
-            if (action == "wake-up" && std::any_of(cfg.llm.server_wake_up_tags.begin(), cfg.llm.server_wake_up_tags.end(),
+            if (action == "wake-up" && std::any_of(cfg.vllm.wake_up_tags.begin(), cfg.vllm.wake_up_tags.end(),
                 [](const std::string& tag) { return tag != "weights" && tag != "kv_cache" && tag != "scheduling"; }))
             {
-                boost::nowide::cerr << "--llm-server-wake-up-tags は weights、kv_cache、scheduling のみ指定できます。\n";
+                boost::nowide::cerr << "--vllm-server-wake-up-tags は weights、kv_cache、scheduling のみ指定できます。\n";
                 return false;
             }
-            if (action == "abort-token-requests" && (cfg.llm.server_abort_request_ids.empty()
-                || std::any_of(cfg.llm.server_abort_request_ids.begin(), cfg.llm.server_abort_request_ids.end(),
+            if (action == "abort-token-requests" && (cfg.vllm.abort_request_ids.empty()
+                || std::any_of(cfg.vllm.abort_request_ids.begin(), cfg.vllm.abort_request_ids.end(),
                     [](const std::string& request_id) { return request_id.empty(); })))
             {
-                boost::nowide::cerr << "vLLM server abort-token-requests には空でない request ID を --llm-server-abort-request-ids で指定します。\n";
+                boost::nowide::cerr << "vLLM server abort-token-requests には空でない request ID を --vllm-server-abort-request-ids で指定します。\n";
+                return false;
+            }
+            if (action == "abort-token-requests" && cfg.llm.api_path == "/abort_requests"
+                && !cfg.backend_connection.api_key.empty())
+            {
+                boost::nowide::cerr << "vLLM tokens-only /abort_requests alias does not accept --api-key.\n";
                 return false;
             }
             if (action == "abort-token-requests" && !cfg.llm.api_path.empty()
                 && cfg.llm.api_path != "/inference/v1/abort_requests" && cfg.llm.api_path != "/abort_requests")
             {
-                boost::nowide::cerr << "vLLM abort-token-requests の --llm-api-path は /inference/v1/abort_requests または tokens-only alias /abort_requests です。\n";
+                boost::nowide::cerr << "vLLM abort-token-requests の --http-path は /inference/v1/abort_requests または tokens-only alias /abort_requests です。\n";
                 return false;
             }
             return true;
@@ -102,32 +108,58 @@ namespace hermit::command_line::internal
     {
         if (action == "start")
         {
+            if (cfg.proc.server_executable_file.empty())
+            {
+                boost::nowide::cerr << "server start には --executable が必要です。\n";
+                return ParseResult::kProgramOptionsError;
+            }
             cfg.command_mode = CommandMode::kCreateProcess;
             return ParseResult::kSuccess;
         }
         if (action == "stop")
         {
+            if (cfg.proc.server_executable_file.empty())
+            {
+                boost::nowide::cerr << "server stop には --executable が必要です。\n";
+                return ParseResult::kProgramOptionsError;
+            }
             cfg.command_mode = CommandMode::kTerminateProcess;
+            return ParseResult::kSuccess;
+        }
+        if (action == "shutdown" && vm.contains("backend") && vm.at("backend").as<std::string>() == "koboldcpp")
+        {
+            if (!cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                || !cfg.http_headers.empty())
+            {
+                boost::nowide::cerr << "KoboldCpp server shutdown does not accept a request body, content type, or extra headers.\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            cfg.llm.backend_name = "koboldcpp";
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
+            cfg.llm.api_method = "POST";
+            cfg.llm.api_path = "/api/extra/shutdown";
+            cfg.llm.model_action = "server-shutdown";
+            cfg.command_mode = CommandMode::kManageKcServerFeature;
             return ParseResult::kSuccess;
         }
         if (action == "slots" && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
         {
             cfg.llm.backend_name = "llama-cpp";
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "9931" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetLlamaCppSlots;
             return ParseResult::kSuccess;
         }
         if (action == "metrics" && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
         {
             cfg.llm.backend_name = "llama-cpp";
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "9931" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetLlamaCppMetrics;
             return ParseResult::kSuccess;
         }
         if (action == "properties" && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
         {
             cfg.llm.backend_name = "llama-cpp";
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "9931" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetLlamaCppProperties;
             return ParseResult::kSuccess;
         }
@@ -146,10 +178,15 @@ namespace hermit::command_line::internal
             || action == "abort-requests" || action == "abort-token-requests" || action == "collective-rpc" };
         if (is_vllm_action && vm.contains("backend") && vm.at("backend").as<std::string>() == "vllm")
         {
+            if (action == "abort-token-requests")
+            {
+                const auto path_option{ vm.find("http-path") };
+                if (path_option != vm.end() && path_option->second.defaulted()) cfg.llm.api_path = "/inference/v1/abort_requests";
+            }
             if (!ValidateVllmServerActionOptions(action, cfg)) return ParseResult::kProgramOptionsError;
             cfg.llm.backend_name = "vllm";
             cfg.llm.model_action = action;
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "8000" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kExecuteVllmServerAction;
             return ParseResult::kSuccess;
         }

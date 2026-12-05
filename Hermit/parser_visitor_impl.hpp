@@ -78,14 +78,22 @@ namespace hermit { namespace parser {
             static constexpr bool kValue{ IS_TRAIT_NAME<Args ...>::value }; \
         };
 
-#define HERMIT_DEFINE_FROM_CONCEPT(CONCEPT_NAME)                     \
-        HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT(CONCEPT_NAME)            \
-        HERMIT_DEFINE_DECAYED_CONCEPT_FROM_CONCEPT(CONCEPT_NAME)     \
-        HERMIT_DEFINE_UNWRAPPED_CONCEPT_FROM_CONCEPT(CONCEPT_NAME)   \
-        HERMIT_DEFINE_LAZY_IS_TRAIT_FROM_IS_TRAIT(Is##CONCEPT_NAME)
+#define HERMIT_DEFINE_FROM_CONCEPT_1(CONCEPT_NAME) \
+        template<typename A> struct Is##CONCEPT_NAME : std::bool_constant<CONCEPT_NAME<A>> {}; \
+        HERMIT_DEFINE_TRAIT_V(Is##CONCEPT_NAME) \
+        template<typename A> concept Decayed##CONCEPT_NAME = CONCEPT_NAME<hermit::DecayT<A>>; \
+        template<typename A> concept Unwrapped##CONCEPT_NAME = CONCEPT_NAME<hermit::UnwrapReferenceT<A>>; \
+        struct LazyIs##CONCEPT_NAME { template<typename A> static constexpr bool kValue{ Is##CONCEPT_NAME<A>::value }; };
+
+#define HERMIT_DEFINE_FROM_CONCEPT_2(CONCEPT_NAME) \
+        template<typename A, typename B> struct Is##CONCEPT_NAME : std::bool_constant<CONCEPT_NAME<A, B>> {}; \
+        HERMIT_DEFINE_TRAIT_V(Is##CONCEPT_NAME) \
+        template<typename A, typename B> concept Decayed##CONCEPT_NAME = CONCEPT_NAME<hermit::DecayT<A>, hermit::DecayT<B>>; \
+        template<typename A, typename B> concept Unwrapped##CONCEPT_NAME = CONCEPT_NAME<hermit::UnwrapReferenceT<A>, hermit::UnwrapReferenceT<B>>; \
+        struct LazyIs##CONCEPT_NAME { template<typename A, typename B> static constexpr bool kValue{ Is##CONCEPT_NAME<A, B>::value }; };
         template<typename A, typename B>
         concept SameBoolness = !(std::same_as<A, bool> ^ std::same_as<B, bool>);
-        HERMIT_DEFINE_FROM_CONCEPT(SameBoolness);
+        HERMIT_DEFINE_FROM_CONCEPT_2(SameBoolness);
 
         template<typename A, typename B>
         concept SafeArithmeticAssignableTo =
@@ -94,7 +102,7 @@ namespace hermit { namespace parser {
             && std::convertible_to<A, B>
             && SameBoolness<A, B>
             && requires(A a) { B{ a }; };
-        HERMIT_DEFINE_FROM_CONCEPT(SafeArithmeticAssignableTo);
+        HERMIT_DEFINE_FROM_CONCEPT_2(SafeArithmeticAssignableTo);
 
         template<typename A, typename B>
         concept SafeNonBoolArithmeticAssignableTo =
@@ -104,7 +112,7 @@ namespace hermit { namespace parser {
             && !std::same_as<A, bool>
             && !std::same_as<B, bool>
             && requires(A a) { B{ a }; };
-        HERMIT_DEFINE_FROM_CONCEPT(SafeNonBoolArithmeticAssignableTo);
+        HERMIT_DEFINE_FROM_CONCEPT_2(SafeNonBoolArithmeticAssignableTo);
 
         template<typename A, typename B>
         concept SafeBitwiseAssignableTo =
@@ -113,7 +121,7 @@ namespace hermit { namespace parser {
             && std::convertible_to<A, B>
             && SameBoolness<A, B>
             && requires(A a) { B{ a }; };
-        HERMIT_DEFINE_FROM_CONCEPT(SafeBitwiseAssignableTo);
+        HERMIT_DEFINE_FROM_CONCEPT_2(SafeBitwiseAssignableTo);
 
         template<typename T>
         concept BitwiseOperable = !std::same_as<T, bool>&& requires(T a, T b, int shift)
@@ -125,24 +133,24 @@ namespace hermit { namespace parser {
             { a << shift } -> std::same_as<T>;
             { a >> shift } -> std::same_as<T>;
         };
-        HERMIT_DEFINE_FROM_CONCEPT(BitwiseOperable);
+        HERMIT_DEFINE_FROM_CONCEPT_1(BitwiseOperable);
 
         template<typename A, typename B>
         concept SafeEqualityComparableWith = requires(const A & a, const B & b)
         {
             { a == b } -> std::convertible_to<bool>;
         }&& SameBoolness<A, B>;
-        HERMIT_DEFINE_FROM_CONCEPT(SafeEqualityComparableWith);
+        HERMIT_DEFINE_FROM_CONCEPT_2(SafeEqualityComparableWith);
 
         template<typename T>
         concept SafeEqualityComparable = SafeEqualityComparableWith<T, T>;
-        HERMIT_DEFINE_FROM_CONCEPT(SafeEqualityComparable);
+        HERMIT_DEFINE_FROM_CONCEPT_1(SafeEqualityComparable);
 
         template<typename A, typename B>
         concept SafeTotallyOrderedWith
             = std::totally_ordered_with<A, B>
             && SameBoolness<A, B>;
-        HERMIT_DEFINE_FROM_CONCEPT(SafeTotallyOrderedWith);
+        HERMIT_DEFINE_FROM_CONCEPT_2(SafeTotallyOrderedWith);
 
         template<typename A>
         concept SafeUnaryArithmetic = requires(const A & a)
@@ -150,14 +158,14 @@ namespace hermit { namespace parser {
             { +a };
             { -a };
         } && !std::same_as<A, bool>;
-        HERMIT_DEFINE_FROM_CONCEPT(SafeUnaryArithmetic);
+        HERMIT_DEFINE_FROM_CONCEPT_1(SafeUnaryArithmetic);
 
         template<typename A>
         concept SafeLogicalNotOperable = requires(const A & a)
         {
             { !a };
         };
-        HERMIT_DEFINE_FROM_CONCEPT(SafeLogicalNotOperable);
+        HERMIT_DEFINE_FROM_CONCEPT_1(SafeLogicalNotOperable);
 
 
         template<typename A>
@@ -165,7 +173,7 @@ namespace hermit { namespace parser {
         {
             { ~a };
         } && !std::same_as<A, bool>;
-        HERMIT_DEFINE_FROM_CONCEPT(SafeBitwiseNotOperable);
+        HERMIT_DEFINE_FROM_CONCEPT_1(SafeBitwiseNotOperable);
 
         namespace visitor
         {
@@ -545,7 +553,8 @@ namespace hermit { namespace parser {
 #undef HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT_
 #undef HERMIT_DEFINE_IS_TRAIT_FROM_CONCEPT
 #undef HERMIT_DEFINE_LAZY_IS_TRAIT_FROM_IS_TRAIT
-#undef HERMIT_DEFINE_FROM_CONCEPT
+#undef HERMIT_DEFINE_FROM_CONCEPT_1
+#undef HERMIT_DEFINE_FROM_CONCEPT_2
 #undef HERMIT_SFINAE_FORWARD_RETURN
 #undef HERMIT_DEFINE_BINARY_OPERATOR_FUNCTOR
 #undef HERMIT_DEFINE_PREFIX_OPERATOR_FUNCTOR
@@ -735,4 +744,3 @@ namespace hermit { namespace parser {
 
 
 #endif // HERMIT_PARSER_VISITOR_IMPL_HPP
-

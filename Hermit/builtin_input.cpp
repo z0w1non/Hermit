@@ -53,7 +53,7 @@ namespace hermit::builtin
 #if BOOST_OS_WINDOWS
         return (_isatty(0) != 0);
 #else
-        return (isatty() != 0);
+        return (isatty(0) != 0);
 #endif
     }
 

@@ -33,10 +33,10 @@ namespace hermit
                 || cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty()
                 || !IsJsonResponseContentType(cfg.llm.api_content_type))
             {
-                reject_request("llama.cpp Vertex AI predict requires POST, --llm-api-options, and no body file");
+                reject_request("llama.cpp Vertex AI predict requires POST, --request-json, and no body file");
             }
 
-            const nlohmann::json request_json{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json request_json = nlohmann::json::parse(cfg.llm.api_options);
             if (!request_json.is_object())
                 reject_request("llama.cpp Vertex AI predict request must be a JSON object");
 
@@ -87,7 +87,7 @@ namespace hermit
             }
 
             const public_api::HttpResponseData response{ MakeApiRequest(cfg, executor) };
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (has_instances && (!response_json.is_object() || !response_json.contains("predictions")
                 || !response_json.at("predictions").is_array() || response_json.at("predictions").size() != instance_count))
             {
@@ -110,21 +110,21 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
-            if (!cfg.llm.llama_cpp_conversation_id.empty())
+            if (!cfg.llama_cpp.conversation_id.empty())
             {
                 if (!body.value("stream", false)
-                    || std::any_of(cfg.llm.llama_cpp_conversation_id.begin(), cfg.llm.llama_cpp_conversation_id.end(),
+                    || std::any_of(cfg.llama_cpp.conversation_id.begin(), cfg.llama_cpp.conversation_id.end(),
                         [](unsigned char character) { return character < 0x20 || character == 0x7f; }))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "llama.cpp resumable completion requires stream:true and a conversation ID without control characters" });
                 }
-                request.headers.emplace("X-Conversation-Id", cfg.llm.llama_cpp_conversation_id);
+                request.headers.emplace("X-Conversation-Id", cfg.llama_cpp.conversation_id);
             }
 
             if (body.value("stream", false))
@@ -149,7 +149,7 @@ namespace hermit
 
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const auto is_completion_record{ [](const nlohmann::json& completion)
             {
                 return completion.is_object() && (!completion.contains("content") || completion.at("content").is_string())
@@ -169,7 +169,7 @@ namespace hermit
         std::string CreateLlamaCppCompletion(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("prompt")
                 || (!body.at("prompt").is_string() && !body.at("prompt").is_array() && !body.at("prompt").is_object())
                 || (body.contains("stream") && !body.at("stream").is_boolean()))
@@ -184,7 +184,7 @@ namespace hermit
         std::string CreateLlamaCppInfill(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             const bool valid_context{ body.is_object() && body.contains("input_prefix") && body.at("input_prefix").is_string()
                 && body.contains("input_suffix") && body.at("input_suffix").is_string()
                 && (!body.contains("prompt") || body.at("prompt").is_string())
@@ -204,7 +204,7 @@ namespace hermit
 
         std::string ControlLlamaCppChatCompletion(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("id") || !body.at("id").is_string()
                 || body.at("id").get_ref<const std::string&>().empty()
                 || !body.contains("action") || !body.at("action").is_string() || body.at("action") != "reasoning_end"
@@ -218,14 +218,14 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/chat/completions/control", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/chat/completions/control", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_body{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_body = nlohmann::json::parse(response.body);
             if (!response_body.is_object() || !response_body.contains("success") || !response_body.at("success").is_boolean()
                 || (response_body.contains("message") && !response_body.at("message").is_string()))
             {
@@ -241,9 +241,9 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, std::move(body), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, std::move(body), std::move(options)) };
             request.method = method;
             if (method == public_api::HttpMethod::kPost) request.content_type = "application/json";
             return request;
@@ -252,14 +252,14 @@ namespace hermit
         public_api::HttpStreamResponseData ResumeLlamaCppStream(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
-            if (!executor || !handler || cfg.llm.llama_cpp_conversation_id.empty())
+            if (!executor || !handler || cfg.llama_cpp.conversation_id.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "llama.cpp stream resume requires a conversation ID, stream executor, and handler" });
             }
             boost::urls::url target{ "/v1/stream" };
-            target.params().set("conv_id", cfg.llm.llama_cpp_conversation_id);
-            target.params().set("from", std::to_string(cfg.llm.llama_cpp_stream_offset));
+            target.params().set("conv_id", cfg.llama_cpp.conversation_id);
+            target.params().set("from", std::to_string(cfg.llama_cpp.stream_offset));
             const public_api::HttpRequestData request{ MakeLlamaCppStreamRequest(cfg, target.encoded_target(),
                 public_api::HttpMethod::kGet) };
             const public_api::HttpStreamResponseData response{ executor(request, handler) };
@@ -277,7 +277,7 @@ namespace hermit
 
         std::string LookupLlamaCppStreams(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json options{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
             if (!options.is_object() || !options.contains("conversation_ids") || !options.at("conversation_ids").is_array()
                 || !std::all_of(options.at("conversation_ids").begin(), options.at("conversation_ids").end(),
                     [](const nlohmann::json& id) { return id.is_string() && !id.get_ref<const std::string&>().empty(); }))
@@ -289,7 +289,7 @@ namespace hermit
                 public_api::HttpMethod::kPost, options.dump()) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_body{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_body = nlohmann::json::parse(response.body);
             if (!response_body.is_array() || !std::all_of(response_body.begin(), response_body.end(), [](const nlohmann::json& session)
                 {
                     return session.is_object() && session.contains("conversation_id") && session.at("conversation_id").is_string()
@@ -307,13 +307,13 @@ namespace hermit
 
         void CancelLlamaCppStream(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            if (cfg.llm.llama_cpp_conversation_id.empty())
+            if (cfg.llama_cpp.conversation_id.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "llama.cpp stream cancellation requires a conversation ID" });
             }
             boost::urls::url target{ "/v1/stream" };
-            target.params().set("conv_id", cfg.llm.llama_cpp_conversation_id);
+            target.params().set("conv_id", cfg.llama_cpp.conversation_id);
             const public_api::HttpRequestData request{ MakeLlamaCppStreamRequest(cfg, target.encoded_target(),
                 public_api::HttpMethod::kDelete) };
             const public_api::HttpResponseData response{ executor(request) };
@@ -328,18 +328,18 @@ namespace hermit
         public_api::HttpStreamResponseData StreamKcGeneration(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "--llm-api-options must be a KoboldCpp generation object containing a string prompt" });
+                    "--request-json must be a KoboldCpp generation object containing a string prompt" });
             }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/extra/generate/stream", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/extra/generate/stream", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             if (!executor || !handler) throw std::invalid_argument{ "KoboldCpp stream executor and handler are required" };
             const public_api::HttpStreamResponseData response{ executor(request, handler) };
@@ -353,16 +353,16 @@ namespace hermit
 
         std::string ManageKcGeneration(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const std::string& action{ cfg.llm.kc_generation_action };
+            const std::string& action{ cfg.kc.generation_action };
             const bool has_body{ !cfg.llm.api_options.empty() };
-            nlohmann::json body{ nlohmann::json::object() };
+            nlohmann::json body = nlohmann::json::object();
             if (has_body)
             {
                 body = nlohmann::json::parse(cfg.llm.api_options);
                 if (!body.is_object() || (body.contains("genkey") && (!body.at("genkey").is_string() || body.at("genkey").get<std::string>().empty())))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "--llm-api-options must be an object with an optional non-empty string genkey" });
+                        "--request-json must be an object with an optional non-empty string genkey" });
                 }
             }
             if ((action == "check" || action == "logprobs") && has_body && !body.contains("genkey"))
@@ -377,8 +377,8 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port,
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
                 action == "check" ? "/api/extra/generate/check" : action == "abort" ? "/api/extra/abort" : "/api/extra/last_logprobs",
                 has_body ? body.dump() : std::string{}, std::move(options)) };
             request.method = (action == "check" || action == "logprobs") && !has_body
@@ -387,7 +387,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             if (action == "abort")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 const auto is_boolean_string = [](const nlohmann::json& value)
                 {
                     return value.is_string() && (value == "true" || value == "false");

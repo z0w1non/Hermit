@@ -29,7 +29,7 @@ namespace hermit
         {
             std::string OllamaBlobPath(const Config& cfg)
             {
-                const std::string& digest{ cfg.llm.ollama_blob_digest };
+                const std::string& digest{ cfg.ollama.blob_digest };
                 if (digest.size() != 71 || digest.substr(0, 7) != "sha256:")
                     throw std::invalid_argument{ "Ollama blob digest must use sha256:<64 hex>" };
                 if (!std::all_of(digest.begin() + 7, digest.end(), [](char character)
@@ -132,7 +132,7 @@ namespace hermit
                 std::vector<nlohmann::json> records;
                 try
                 {
-                    const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                    const nlohmann::json response_json = nlohmann::json::parse(response.body);
                     records.push_back(response_json);
                 }
                 catch (const nlohmann::json::exception&)
@@ -184,7 +184,7 @@ namespace hermit
             void EnsureLlamaCppModelActionSucceeded(const public_api::HttpResponseData& response, std::string_view action)
             {
                 public_api::EnsureSuccess(response);
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                     || !response_json.at("success").get<bool>())
                 {
@@ -199,18 +199,18 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const std::string& auth_key{ cfg.llm.backend_name == "tg" && !cfg.llm.admin_api_key.empty()
-                ? cfg.llm.admin_api_key : cfg.llm.api_key };
+            const std::string& auth_key{ cfg.llm.backend_name == "text-generation-webui" && !cfg.tg.admin_api_key.empty()
+                ? cfg.tg.admin_api_key : cfg.backend_connection.api_key };
             if (!auth_key.empty()) options.authorization = "Bearer " + auth_key;
 
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, cfg.llm.models_target, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.models_target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            if (cfg.llm.backend_name == "tg")
+            if (cfg.llm.backend_name == "text-generation-webui")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("model_names") || !response_json.at("model_names").is_array()
                     || !std::all_of(response_json.at("model_names").begin(), response_json.at("model_names").end(), [](const nlohmann::json& name)
                     {
@@ -223,16 +223,16 @@ namespace hermit
             }
             else if (cfg.llm.backend_name == "ollama" && cfg.llm.models_target == "/api/tags")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!IsOllamaModelList(response_json, false))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Ollama /api/tags response must contain model records with name, model, digest, size, and details" });
                 }
             }
-            else if (cfg.llm.backend_name == "kc" && cfg.llm.models_target == "/api/tags")
+            else if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.models_target == "/api/tags")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("models") || !response_json.at("models").is_array()
                     || !std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [](const nlohmann::json& model)
                         { return model.is_object(); }))
@@ -241,9 +241,9 @@ namespace hermit
                         "KoboldCpp Ollama /api/tags response must contain a models array of objects" });
                 }
             }
-            else if (cfg.llm.backend_name == "lmstudio" && cfg.llm.models_target == "/api/v0/models")
+            else if (cfg.llm.backend_name == "lm-studio" && cfg.llm.models_target == "/api/v0/models")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("object")
                     || response_json.at("object") != "list" || !response_json.contains("data")
                     || !response_json.at("data").is_array()
@@ -267,7 +267,7 @@ namespace hermit
                 && cfg.llm.models_target.starts_with("/models")
                 && (cfg.llm.models_target.size() == 7 || cfg.llm.models_target[7] == '?'))
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
                     || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
                     {
@@ -282,7 +282,7 @@ namespace hermit
                 && cfg.llm.models_target.starts_with("/v1/models")
                 && (cfg.llm.models_target.size() == 10 || cfg.llm.models_target[10] == '?'))
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                     || !response_json.contains("data") || !response_json.at("data").is_array()
                     || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
@@ -302,13 +302,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/models", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/models", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
@@ -322,7 +322,7 @@ namespace hermit
 
         std::string ManageVllmLora(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.model_action_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
             const bool is_sagemaker{ cfg.llm.model_action == "sagemaker-load" || cfg.llm.model_action == "sagemaker-unload" };
             const bool is_load{ cfg.llm.model_action == "load" || cfg.llm.model_action == "sagemaker-load" };
             const bool valid_action{ is_load || cfg.llm.model_action == "unload" || cfg.llm.model_action == "sagemaker-unload" };
@@ -369,16 +369,16 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, is_sagemaker && !is_load ? std::string{} : request_body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, is_sagemaker && !is_load ? std::string{} : request_body.dump(), std::move(options)) };
             request.method = is_load || !is_sagemaker ? public_api::HttpMethod::kPost : public_api::HttpMethod::kDelete;
             if (is_load) request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/ps")
+if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/api/ps")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!IsOllamaModelList(response_json, true))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -393,15 +393,15 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             boost::urls::url target{ "/lora-adapters" };
             if (!cfg.llm.model.empty()) target.params().set("model", cfg.llm.model);
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target.encoded_target(), {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json adapters{ nlohmann::json::parse(response.body) };
+            const nlohmann::json adapters = nlohmann::json::parse(response.body);
             if (!adapters.is_array() || !std::all_of(adapters.begin(), adapters.end(), [](const nlohmann::json& adapter)
                 {
                     return adapter.is_object() && adapter.contains("id")
@@ -423,7 +423,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string SetLlamaCppLoras(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json adapters{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json adapters = nlohmann::json::parse(cfg.llm.api_options);
             if (!adapters.is_array() || !std::all_of(adapters.begin(), adapters.end(), [](const nlohmann::json& adapter)
                 {
                     return adapter.is_object() && adapter.contains("id")
@@ -439,14 +439,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/lora-adapters", adapters.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/lora-adapters", adapters.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
@@ -461,14 +461,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/models", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/models", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
-            const bool requires_complete_model_records{ cfg.llm.backend_name == "tg" || cfg.llm.backend_name == "ollama" };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const bool requires_complete_model_records{ cfg.llm.backend_name == "text-generation-webui" || cfg.llm.backend_name == "ollama" };
             if (!response_json.is_object() || response_json.value("object", std::string{}) != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
@@ -498,7 +498,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             if (cfg.llm.model.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible model lookup requires --llm-model" });
+                    "OpenAI-compatible model lookup requires --model" });
             }
             boost::urls::url target{};
             target.set_path("/");
@@ -508,13 +508,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target.encoded_path(), {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_path(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json model{ nlohmann::json::parse(response.body) };
+            const nlohmann::json model = nlohmann::json::parse(response.body);
             if (!model.is_object() || model.value("id", std::string{}) != cfg.llm.model
                 || model.value("object", std::string{}) != "model" || !model.contains("created")
                 || !model.at("created").is_number_integer() || !model.contains("owned_by")
@@ -543,9 +543,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target->second, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target->second, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -554,15 +554,15 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string ReloadKcConfig(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            if (cfg.llm.model.empty())
+            if (cfg.kc.config_filename.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp config reload requires --llm-model" });
+                    "KoboldCpp config reload requires --koboldcpp-config-filename" });
             }
-            nlohmann::json body{ { "filename", cfg.llm.model } };
+            nlohmann::json body{ { "filename", cfg.kc.config_filename } };
             if (!cfg.llm.model_action_options.empty())
             {
-                const nlohmann::json model_options{ nlohmann::json::parse(cfg.llm.model_action_options) };
+                const nlohmann::json model_options = nlohmann::json::parse(cfg.llm.model_action_options);
                 if (!model_options.is_object() || model_options.size() != 1 || !model_options.contains("baseconfig")
                     || !model_options.at("baseconfig").is_string() || model_options.at("baseconfig").get<std::string>().empty())
                 {
@@ -574,13 +574,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/admin/reload_config", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/admin/reload_config", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
+            request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
@@ -592,21 +593,21 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string ListKcAdminOptions(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            if (cfg.llm.api_key.empty())
+            if (cfg.backend_connection.api_key.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Admin option listing requires --llm-api-key" });
+                    "KoboldCpp Admin option listing requires --api-key" });
             }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            options.authorization = "Bearer " + cfg.llm.api_key;
+            options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/admin/list_options", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/admin/list_options", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_array() || !std::all_of(response_json.begin(), response_json.end(), [](const nlohmann::json& option)
                 { return option.is_string() && !option.get_ref<const std::string&>().empty(); }))
             {
@@ -618,10 +619,10 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string ManageKcAdminState(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            if (cfg.llm.api_key.empty())
+            if (cfg.backend_connection.api_key.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Admin state operation requires --llm-api-key" });
+                    "KoboldCpp Admin state operation requires --api-key" });
             }
             std::string target;
             std::string request_body;
@@ -632,13 +633,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             else if (cfg.llm.model_action == "save" || cfg.llm.model_action == "load")
             {
                 target = cfg.llm.model_action == "save" ? "/api/admin/save_state" : "/api/admin/load_state";
-                const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+                const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
                 if (!body.is_object() || body.size() != 1 || !body.contains("slot") || !body.at("slot").is_number_integer()
                     || (body.at("slot").is_number_integer() && !body.at("slot").is_number_unsigned()
                         && body.at("slot").get<std::int64_t>() < 0))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp Admin state save/load requires --llm-api-options with one non-negative integer slot" });
+                        "KoboldCpp Admin state save/load requires --request-json with one non-negative integer slot" });
                 }
                 request_body = body.dump();
             }
@@ -659,13 +660,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            options.authorization = "Bearer " + cfg.llm.api_key;
+            options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, request_body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, request_body, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
+            request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
@@ -702,15 +704,15 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, cfg.llm.running_models_target, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.ollama.running_models_target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            if (cfg.llm.backend_name == "kc" && cfg.llm.running_models_target == "/api/ps")
+            if (cfg.llm.backend_name == "koboldcpp" && cfg.ollama.running_models_target == "/api/ps")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("models") || !response_json.at("models").is_array()
                     || !std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [](const nlohmann::json& model)
                         { return model.is_object(); }))
@@ -719,9 +721,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                         "KoboldCpp Ollama /api/ps response must contain a models array of objects" });
                 }
             }
-            if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/ps")
+            if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/api/ps")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!IsOllamaModelList(response_json, true))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -736,13 +738,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/version", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/version", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("version") || !response_json.at("version").is_string()
                 || response_json.at("version").get_ref<const std::string&>().empty())
             {
@@ -789,11 +791,11 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/status", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/status", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const bool valid_source{ response_json.is_object() && response_json.contains("cloud")
                 && response_json.at("cloud").is_object() && response_json.at("cloud").contains("disabled")
                 && response_json.at("cloud").at("disabled").is_boolean() && response_json.at("cloud").contains("source")
@@ -813,13 +815,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/experimental/model-recommendations", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/experimental/model-recommendations", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!IsOllamaModelRecommendations(response_json))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -834,12 +836,12 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "models show requires --llm.model" });
             }
-            if (cfg.llm.backend_name == "lmstudio")
+            if (cfg.llm.backend_name == "lm-studio")
             {
-                if (!cfg.llm.model_info_options.empty())
+                if (!cfg.ollama.model_info_options.empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio models show does not accept --llm-model-info-options" });
+                        "LM Studio models show does not accept --ollama-model-info-json" });
                 }
                 if (cfg.llm.model == "." || cfg.llm.model == "..")
                 {
@@ -855,13 +857,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                 public_api::HttpTransportOptions options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
                 options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-                if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+                if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                    cfg.llm.host, cfg.llm.port, url.encoded_path(), {}, std::move(options)) };
+                    cfg.backend_connection.host, cfg.backend_connection.port, url.encoded_path(), {}, std::move(options)) };
                 request.method = public_api::HttpMethod::kGet;
                 const public_api::HttpResponseData response{ executor(request) };
                 public_api::EnsureSuccess(response);
-                const nlohmann::json model{ nlohmann::json::parse(response.body) };
+                const nlohmann::json model = nlohmann::json::parse(response.body);
                 if (!model.is_object() || !model.contains("id") || !model.at("id").is_string()
                     || !model.contains("type") || !model.at("type").is_string()
                     || !model.contains("publisher") || !model.at("publisher").is_string()
@@ -877,9 +879,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                 return response.body;
             }
             nlohmann::json body{ { "model", cfg.llm.model } };
-            if (!cfg.llm.model_info_options.empty())
+            if (!cfg.ollama.model_info_options.empty())
             {
-                const nlohmann::json extra_options{ nlohmann::json::parse(cfg.llm.model_info_options) };
+                const nlohmann::json extra_options = nlohmann::json::parse(cfg.ollama.model_info_options);
                 if (!extra_options.is_object() || extra_options.contains("model"))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -890,14 +892,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, cfg.llm.model_info_target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.ollama.model_info_target, body.dump(), std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            if (cfg.llm.backend_name == "kc" && cfg.llm.model_info_target == "/api/show")
+            if (cfg.llm.backend_name == "koboldcpp" && cfg.ollama.model_info_target == "/api/show")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -906,7 +908,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             }
             else if (cfg.llm.backend_name == "ollama")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 const bool valid_optional_fields{ (!response_json.contains("parameters") || response_json.at("parameters").is_string())
                     && (!response_json.contains("license") || response_json.at("license").is_string())
                     && (!response_json.contains("modified_at") || response_json.at("modified_at").is_string())
@@ -929,7 +931,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string ManageOllamaModel(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.model_action_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
             if (!body.is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -949,27 +951,27 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             if (cfg.llm.model_action == "create")
             {
                 require_string("model");
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port, "/api/create", body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, "/api/create", body.dump());
             }
             else if (cfg.llm.model_action == "copy")
             {
                 require_string("source");
                 require_string("destination");
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port, "/api/copy", body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, "/api/copy", body.dump());
             }
             else if (cfg.llm.model_action == "delete")
             {
                 require_string("model");
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port, "/api/delete", body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, "/api/delete", body.dump());
                 request.method = public_api::HttpMethod::kDelete;
             }
             else if (cfg.llm.model_action == "pull" || cfg.llm.model_action == "push")
             {
                 require_string("model");
-                const std::string target{ cfg.llm.model_action_target.empty()
+                const std::string target{ cfg.ollama.model_action_target.empty()
                     ? cfg.llm.model_action == "pull" ? "/api/pull" : "/api/push"
-                    : cfg.llm.model_action_target };
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port, target, body.dump());
+                    : cfg.ollama.model_action_target };
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump());
             }
             else
             {
@@ -980,7 +982,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             request.options = std::move(options);
             const public_api::HttpResponseData response{ executor(request) };
             EnsureOllamaModelActionSucceeded(response, cfg.llm.model_action);
@@ -989,7 +991,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string ManageLmstudioModel(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body{ nlohmann::json::parse(cfg.llm.model_action_options) };
+            nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
             if (!body.is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -1004,7 +1006,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio model load/download options require a non-empty model field" });
                 }
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port,
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
                     cfg.llm.model_action == "load" ? "/api/v1/models/load" : "/api/v1/models/download", body.dump());
             }
             else if (cfg.llm.model_action == "unload")
@@ -1015,7 +1017,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio model unload options require a non-empty instance_id field" });
                 }
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port,
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
                     "/api/v1/models/unload", body.dump());
             }
             else if (cfg.llm.model_action == "download-status")
@@ -1040,7 +1042,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                 url.segments().push_back("download");
                 url.segments().push_back("status");
                 url.segments().push_back(job_id);
-                request = public_api::MakeHttpRequestData(cfg.llm.host, cfg.llm.port, url.encoded_path(), {});
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, url.encoded_path(), {});
                 request.method = public_api::HttpMethod::kGet;
             }
             else
@@ -1052,7 +1054,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             request.options = std::move(options);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -1064,16 +1066,16 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             if ((cfg.llm.model_action != "load" && cfg.llm.model_action != "unload") || cfg.llm.model.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp router model action must be load or unload and requires --llm-model" });
+                    "llama.cpp router model action must be load or unload and requires --model" });
             }
             const std::string target{ cfg.llm.model_action == "load" ? "/models/load" : "/models/unload" };
             const nlohmann::json body{ { "model", cfg.llm.model } };
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
@@ -1086,9 +1088,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             if (cfg.llm.model_action != "download" || !cfg.llm.model.empty() || cfg.llm.model_action_options.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp model download requires JSON model action options and does not accept --llm-model" });
+                    "llama.cpp model download requires JSON model action options and does not accept --model" });
             }
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.model_action_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
             const std::vector<std::string_view> sidecar_kinds{ "mmproj", "mtp", "dflash", "eagle3", "dspark" };
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty()
@@ -1105,9 +1107,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/models", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/models", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
@@ -1120,13 +1122,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             if (cfg.llm.model_action != "delete" || cfg.llm.model.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp model delete requires --llm-model" });
+                    "llama.cpp model delete requires --model" });
             }
             boost::urls::url target{ "/models" };
             target.params().set("model", cfg.llm.model);
             if (!cfg.llm.model_action_options.empty())
             {
-                const nlohmann::json options_json{ nlohmann::json::parse(cfg.llm.model_action_options) };
+                const nlohmann::json options_json = nlohmann::json::parse(cfg.llm.model_action_options);
                 if (!options_json.is_object() || options_json.size() != 1 || !options_json.contains("sidecar")
                     || !options_json.at("sidecar").is_string())
                 {
@@ -1145,9 +1147,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target.encoded_target(), {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kDelete;
             const public_api::HttpResponseData response{ executor(request) };
             EnsureLlamaCppModelActionSucceeded(response, cfg.llm.model_action);
@@ -1156,16 +1158,18 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string GetLlamaCppSlots(const Config& cfg, const public_api::HttpExecutor& executor)
         {
+            boost::urls::url target{ "/slots" };
+            if (cfg.llama_cpp.fail_on_no_slot) target.params().set("fail_on_no_slot", "1");
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/slots", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_array()
                 || std::any_of(response_json.begin(), response_json.end(), [](const nlohmann::json& slot)
                     {
@@ -1184,33 +1188,33 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             const bool is_save{ cfg.llm.model_action == "save" };
             const bool is_restore{ cfg.llm.model_action == "restore" };
             const bool is_erase{ cfg.llm.model_action == "erase" };
-            if (cfg.llm.llama_cpp_slot_id < 0 || (!is_save && !is_restore && !is_erase)
-                || ((is_save || is_restore) && cfg.llm.llama_cpp_slot_cache_file.empty()))
+            if (cfg.llama_cpp.slot_id < 0 || (!is_save && !is_restore && !is_erase)
+                || ((is_save || is_restore) && cfg.llama_cpp.slot_cache_file.empty()))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "llama.cpp slot-cache requires a non-negative slot ID, save/restore/erase action, and a filename for save or restore" });
             }
 
-            boost::urls::url target{ "/slots/" + std::to_string(cfg.llm.llama_cpp_slot_id) };
+            boost::urls::url target{ "/slots/" + std::to_string(cfg.llama_cpp.slot_id) };
             target.params().set("action", cfg.llm.model_action);
-            nlohmann::json body{ nlohmann::json::object() };
+            nlohmann::json body = nlohmann::json::object();
             if (!cfg.llm.model.empty()) body["model"] = cfg.llm.model;
-            if (is_save || is_restore) body["filename"] = cfg.llm.llama_cpp_slot_cache_file;
+            if (is_save || is_restore) body["filename"] = cfg.llama_cpp.slot_cache_file;
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target.encoded_target(), body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const bool has_slot_id{ response_json.is_object() && response_json.contains("id_slot")
                 && response_json.at("id_slot").is_number_integer()
-                && response_json.at("id_slot") == cfg.llm.llama_cpp_slot_id };
+                && response_json.at("id_slot") == cfg.llama_cpp.slot_id };
             const std::string count_field{ is_save ? "n_saved" : is_restore ? "n_restored" : "n_erased" };
             const bool has_count{ response_json.is_object() && response_json.contains(count_field)
                 && response_json.at(count_field).is_number_integer() && response_json.at(count_field).get<int64_t>() >= 0 };
@@ -1219,7 +1223,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
                 && response_json.at(is_save ? "n_written" : "n_read").get<int64_t>() >= 0 };
             const bool has_filename{ is_erase || (response_json.is_object() && response_json.contains("filename")
                 && response_json.at("filename").is_string()
-                && response_json.at("filename").get_ref<const std::string&>() == cfg.llm.llama_cpp_slot_cache_file) };
+                && response_json.at("filename").get_ref<const std::string&>() == cfg.llama_cpp.slot_cache_file) };
             if (!has_slot_id || !has_count || ((is_save || is_restore) && (!has_io_count || !has_filename)))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -1243,9 +1247,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, metrics_url.encoded_target(), {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, metrics_url.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -1266,13 +1270,13 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, properties_url.encoded_target(), {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, properties_url.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("default_generation_settings")
                 || !response_json.at("default_generation_settings").is_object()
                 || !response_json.contains("total_slots") || !response_json.at("total_slots").is_number_unsigned()
@@ -1287,7 +1291,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
 
         std::string CreateLlamaCppApplyTemplate(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json request_json{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json request_json = nlohmann::json::parse(cfg.llm.api_options);
             if (!request_json.is_object() || !request_json.contains("messages") || !request_json.at("messages").is_array())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -1297,14 +1301,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.llm.running_models_target == "/api/p
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/apply-template", cfg.llm.api_options, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/apply-template", cfg.llm.api_options, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

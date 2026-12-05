@@ -35,22 +35,23 @@ namespace hermit
 
         static bool IsOpenAiCompletionStreamTarget(const Config& cfg, bool& is_chat_completion)
         {
-            if (cfg.llm.backend_name != "tg" && cfg.llm.backend_name != "vllm"
-                && cfg.llm.backend_name != "ollama" && cfg.llm.backend_name != "lmstudio"
-                && cfg.llm.backend_name != "llama-cpp" && cfg.llm.backend_name != "kc") return false;
+            if (cfg.llm.backend_name != "text-generation-webui" && cfg.llm.backend_name != "vllm"
+                && cfg.llm.backend_name != "ollama" && cfg.llm.backend_name != "lm-studio"
+                && cfg.llm.backend_name != "llama-cpp" && cfg.llm.backend_name != "koboldcpp") return false;
             const std::string& path{ cfg.llm.api_path };
             const std::size_t query_position{ path.find('?') };
             const std::string_view path_only{ path.data(), query_position == std::string::npos ? path.size() : query_position };
             if (path_only == "/v1/completions"
                 || (cfg.llm.backend_name == "llama-cpp" && path_only == "/completions")
-                || (cfg.llm.backend_name == "lmstudio" && path_only == "/api/v0/completions"))
+                || (cfg.llm.backend_name == "lm-studio" && path_only == "/api/v0/completions"))
             {
                 is_chat_completion = false;
                 return true;
             }
             if (path_only == "/v1/chat/completions"
+                || (cfg.llm.backend_name == "koboldcpp" && path_only == "/chat/completions")
                 || (cfg.llm.backend_name == "llama-cpp" && path_only == "/chat/completions")
-                || (cfg.llm.backend_name == "lmstudio" && path_only == "/api/v0/chat/completions"))
+                || (cfg.llm.backend_name == "lm-studio" && path_only == "/api/v0/chat/completions"))
             {
                 is_chat_completion = true;
                 return true;
@@ -88,7 +89,7 @@ namespace hermit
                 line_start = line_end + 1;
             }
             if (data.empty()) return;
-            const nlohmann::json payload{ nlohmann::json::parse(data) };
+            const nlohmann::json payload = nlohmann::json::parse(data);
             if (!payload.is_object() || !payload.contains("model") || !payload.at("model").is_string()
                 || !payload.contains("event") || !payload.at("event").is_string()
                 || (payload.contains("data") && !payload.at("data").is_object()
@@ -118,7 +119,7 @@ namespace hermit
             if (request.method != public_api::HttpMethod::kPost || request.content_type.find("application/json") == std::string::npos)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI-compatible completion streaming requires a JSON POST request" });
-            const nlohmann::json body{ nlohmann::json::parse(request.body) };
+            const nlohmann::json body = nlohmann::json::parse(request.body);
             if (!body.is_object() || !body.contains("stream") || !body.at("stream").is_boolean()
                 || !body.at("stream").get<bool>()
                 || (body.contains("stream_options") && !body.at("stream_options").is_object()))
@@ -154,8 +155,16 @@ namespace hermit
                     "OpenAI-compatible streaming usage must contain consistent non-negative prompt, completion, and total token counts" });
         }
 
-        static void ValidateOpenAiToolCallDelta(const nlohmann::json& delta)
+        static void ValidateOpenAiChatDelta(const nlohmann::json& delta)
         {
+            if ((delta.contains("content") && !delta.at("content").is_string() && !delta.at("content").is_null())
+                || (delta.contains("refusal") && !delta.at("refusal").is_string())
+                || (delta.contains("role") && (!delta.at("role").is_string()
+                    || delta.at("role").get_ref<const std::string&>().empty()))
+                || (delta.contains("name") && (!delta.at("name").is_string()
+                    || delta.at("name").get_ref<const std::string&>().empty())))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI-compatible chat stream delta content/refusal/role/name fields have invalid types" });
             if (delta.contains("tool_calls"))
             {
                 if (!delta.at("tool_calls").is_array())
@@ -225,7 +234,7 @@ namespace hermit
                 saw_done = true;
                 return;
             }
-            const nlohmann::json chunk{ nlohmann::json::parse(data) };
+            const nlohmann::json chunk = nlohmann::json::parse(data);
             if (recognize_kc_error && chunk.is_object() && chunk.contains("error"))
             {
                 if (!chunk.at("error").is_object())
@@ -262,7 +271,7 @@ namespace hermit
                         is_chat_completion
                             ? "OpenAI-compatible chat completion stream choice requires a non-negative index, delta object, and optional string finish_reason"
                             : "OpenAI-compatible completion stream choice requires a non-negative index, text string, and optional string finish_reason" });
-                if (is_chat_completion) ValidateOpenAiToolCallDelta(choice.at("delta"));
+                if (is_chat_completion) ValidateOpenAiChatDelta(choice.at("delta"));
                 if (recognize_kc_error && choice.contains("finish_reason")
                     && choice.at("finish_reason") == "error") saw_kc_error = true;
             }
@@ -369,7 +378,7 @@ namespace hermit
             const public_api::HttpStreamHandler forwarding_handler{ is_openai_completion
                 ? public_api::HttpStreamHandler{ [&handler, &event_buffer, is_chat_completion, &include_usage,
                     &continuous_usage_stats, &saw_usage, &saw_done, &saw_kc_error,
-                    recognize_kc_error = cfg.llm.backend_name == "kc"](std::string_view chunk)
+                    recognize_kc_error = cfg.llm.backend_name == "koboldcpp"](std::string_view chunk)
                 {
                     event_buffer.append(chunk);
                     while ((event_buffer.find("\r\n")) != std::string::npos)
@@ -416,12 +425,12 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "OpenAI-compatible completion streaming response must use text/event-stream" });
                 ConsumeOpenAiCompletionStreamEvents(event_buffer, is_chat_completion,
-                    include_usage, continuous_usage_stats, cfg.llm.backend_name == "kc",
+                    include_usage, continuous_usage_stats, cfg.llm.backend_name == "koboldcpp",
                     saw_usage, saw_done, saw_kc_error, true);
                 if (!saw_done && !saw_kc_error)
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "OpenAI-compatible completion stream ended without its [DONE] terminator" });
-                if (cfg.llm.backend_name == "kc" && saw_kc_error)
+                if (cfg.llm.backend_name == "koboldcpp" && saw_kc_error)
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "KoboldCpp reported a generation error in the OpenAI-compatible stream" });
             }

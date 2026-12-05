@@ -65,8 +65,8 @@ TEST(llm, writes_generation_suffix_once_for_tg_and_kc)
         const bool use_tg{ backend_index == 0 };
         hermit::Config cfg;
         cfg.llm.backend = use_tg ? static_cast<hermit::LlmBackendParameters*>(&cfg.tg) : &cfg.kc;
-        cfg.llm.host = "localhost";
-        cfg.llm.port = "8080";
+        cfg.backend_connection.host = "localhost";
+        cfg.backend_connection.port = "8080";
         cfg.llm.token_count_target = "/count";
         cfg.llm.completions_target = "/complete";
         cfg.llm.output_file = "answer.txt";
@@ -121,10 +121,10 @@ TEST(llm, writes_generation_suffix_once_for_tg_and_kc)
 TEST(llm, injects_request_executor_for_completions)
 {
     hermit::Config cfg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.completions_target = "/completion";
-    cfg.llm.api_key = "test-key";
+    cfg.backend_connection.api_key = "test-key";
     hermit::TgParameters parameters;
     const hermit::Tcp::RequestExecutor executor{ [](std::string_view host, std::string_view port, const hermit::Tcp::Request& request)
     {
@@ -143,10 +143,10 @@ TEST(llm, injects_request_executor_for_completions)
 TEST(llm, injects_type_erased_executor_for_completions)
 {
     hermit::Config cfg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.completions_target = "/completion";
-    cfg.llm.api_key = "test-key";
+    cfg.backend_connection.api_key = "test-key";
     hermit::TgParameters parameters;
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -163,10 +163,10 @@ TEST(llm, sends_openai_compatible_ollama_completion_request)
 {
     hermit::Config cfg;
     cfg.llm.backend_name = "ollama";
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "11434";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "11434";
     cfg.llm.completions_target = "/v1/completions";
-    cfg.llm.api_key = "test-key";
+    cfg.backend_connection.api_key = "test-key";
     cfg.llm.api_options = R"({"suffix":"!","best_of":2,"echo":true,"n":1,"logit_bias":{"42":-1.5},"user":"session-1"})";
     cfg.tg.openai_compatible = true;
     hermit::TgParameters parameters;
@@ -176,7 +176,7 @@ TEST(llm, sends_openai_compatible_ollama_completion_request)
     {
         EXPECT_EQ(request.target, "/v1/completions");
         EXPECT_EQ(request.options.authorization, "Bearer test-key");
-        const nlohmann::json body{ nlohmann::json::parse(request.body) };
+        const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("model"), "llama3.2");
         EXPECT_EQ(body.at("prompt"), "hello");
         EXPECT_FALSE(body.at("stream"));
@@ -210,16 +210,16 @@ TEST(llm, sends_additional_ollama_openai_chat_options)
 {
     hermit::Config cfg;
     cfg.llm.backend_name = "ollama";
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "11434";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "11434";
     cfg.llm.chat_completions_target = "/v1/chat/completions";
     cfg.llm.api_options = R"({"response_format":{"type":"json_object"},"reasoning_effort":"high","reasoning":{"effort":"medium"}})";
     cfg.tg.openai_compatible = true;
     cfg.tg.common.model = "llama3.2";
-    const nlohmann::json messages{ nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} }) };
+    const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
-        const nlohmann::json body{ nlohmann::json::parse(request.body) };
+        const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("model"), "llama3.2");
         EXPECT_EQ(body.at("response_format").at("type"), "json_object");
         EXPECT_EQ(body.at("reasoning_effort"), "high");
@@ -232,11 +232,11 @@ TEST(llm, sends_additional_ollama_openai_chat_options)
 TEST(llm, injects_type_erased_executor_for_chat_completions)
 {
     hermit::Config cfg;
-    cfg.llm.host = "localhost";
-    cfg.llm.port = "8080";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "8080";
     cfg.llm.chat_completions_target = "/chat";
     hermit::TgParameters parameters;
-    const nlohmann::json messages{ nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} }) };
+    const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.target, "/chat");
@@ -248,6 +248,7 @@ TEST(llm, injects_type_erased_executor_for_chat_completions)
 TEST(llm, attaches_audio_and_video_files_to_multimodal_chat_messages)
 {
     hermit::Config cfg;
+    cfg.llm.backend_name = "llama-cpp";
     cfg.tg.openai_compatible = true;
     cfg.llm.backend = &cfg.tg;
     cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-chat-history.json").string();
@@ -269,8 +270,8 @@ TEST(llm, attaches_audio_and_video_files_to_multimodal_chat_messages)
     } };
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
-        const nlohmann::json body{ nlohmann::json::parse(request.body) };
-        const nlohmann::json content{ body.at("messages").at(0).at("content") };
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        const nlohmann::json content = body.at("messages").at(0).at("content") ;
         EXPECT_EQ(content.size(), 3U);
         EXPECT_EQ(content.at(0).at("type"), "text");
         EXPECT_EQ(content.at(1), nlohmann::json({ { "type", "input_audio" },
@@ -285,4 +286,114 @@ TEST(llm, attaches_audio_and_video_files_to_multimodal_chat_messages)
     EXPECT_EQ(written_files.at(cfg.llm.output_file), "description");
     EXPECT_NE(written_files.at(cfg.llm.chat_file).find("input_audio"), std::string::npos);
     EXPECT_NE(written_files.at(cfg.llm.chat_file).find("input_video"), std::string::npos);
+}
+
+TEST(llm, maps_multimodal_files_to_vllm_chat_content_contract)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.tg.openai_compatible = true;
+    cfg.llm.backend = &cfg.tg;
+    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-vllm-chat-history.json").string();
+    cfg.llm.output_file = "vllm-multimodal-chat-output.txt";
+    cfg.llm.image_file = "image.png";
+    cfg.llm.audio_file = "audio.wav";
+    cfg.llm.video_file = "clip.mp4";
+    const hermit::filesystem::FileWriter writer{ [](const std::filesystem::path&, const char*, std::size_t, std::ios_base::openmode) {} };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        if (path.filename() == "image.png") return std::string{ "image-bytes" };
+        if (path.filename() == "audio.wav") return std::string{ "audio-bytes" };
+        if (path.filename() == "clip.mp4") return std::string{ "video-bytes" };
+        if (path.filename() == "audio") return std::string{ "audio-bytes" };
+        if (path.filename() == "clip.mpeg") return std::string{ "video-bytes" };
+        ADD_FAILURE() << "unexpected file read: " << path.string();
+        return std::string{};
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        const nlohmann::json content = body.at("messages").at(0).at("content");
+        EXPECT_EQ(content.size(), 4U);
+        EXPECT_EQ(content.at(1).at("type"), "image_url");
+        EXPECT_EQ(content.at(1).at("image_url").at("url"), "data:image/png;base64,aW1hZ2UtYnl0ZXM=");
+        EXPECT_EQ(content.at(2), nlohmann::json({ { "type", "input_audio" },
+            { "input_audio", { { "data", "YXVkaW8tYnl0ZXM=" }, { "format", "wav" } } } }));
+        EXPECT_EQ(content.at(3), nlohmann::json({ { "type", "video_url" },
+            { "video_url", { { "url", "data:video/mp4;base64,dmlkZW8tYnl0ZXM=" } } } }));
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"choices":[{"message":{"content":"description"}}]})", "application/json" };
+    } };
+    hermit::Context ctx;
+    EXPECT_NO_THROW(hermit::llm::ChatCompletionsAndWriteFile(cfg, "Describe these files.", ctx, writer, executor, reader));
+
+    cfg.llm.audio_file = "audio";
+    EXPECT_THROW(hermit::llm::ChatCompletionsAndWriteFile(cfg, "Describe this audio.", ctx, writer, executor, reader),
+        std::invalid_argument);
+    cfg.llm.audio_file = "audio.wav";
+    cfg.llm.video_file = "clip.mpeg";
+    EXPECT_THROW(hermit::llm::ChatCompletionsAndWriteFile(cfg, "Describe this video.", ctx, writer, executor, reader),
+        std::invalid_argument);
+}
+
+TEST(llm, maps_audio_file_to_koboldcpp_openai_chat_content_contract)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "koboldcpp";
+    cfg.llm.backend = &cfg.kc;
+    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-koboldcpp-audio-chat-history.json").string();
+    cfg.llm.output_file = "koboldcpp-audio-chat-output.txt";
+    cfg.llm.audio_file = "audio.wav";
+    const hermit::filesystem::FileWriter writer{ [](const std::filesystem::path&, const char*, std::size_t, std::ios_base::openmode) {} };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        if (path.filename() == "audio.wav") return std::string{ "audio-bytes" };
+        ADD_FAILURE() << "unexpected file read: " << path.string();
+        return std::string{};
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        const nlohmann::json content = body.at("messages").at(0).at("content");
+        EXPECT_EQ(content.size(), 2U);
+        EXPECT_EQ(content.at(1), nlohmann::json({ { "type", "input_audio" },
+            { "input_audio", { { "data", "YXVkaW8tYnl0ZXM=" } } } }));
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"choices":[{"message":{"content":"description"}}]})", "application/json" };
+    } };
+    hermit::Context ctx;
+    EXPECT_NO_THROW(hermit::llm::ChatCompletionsAndWriteFile(cfg, "Describe this audio.", ctx, writer, executor, reader));
+}
+
+TEST(llm, maps_audio_file_to_ollama_openai_chat_content_contract)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "ollama";
+    cfg.tg.openai_compatible = true;
+    cfg.tg.common.model = "audio-model";
+    cfg.llm.backend = &cfg.tg;
+    cfg.llm.chat_completions_target = "/v1/chat/completions";
+    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-ollama-audio-chat-history.json").string();
+    cfg.llm.output_file = "ollama-audio-chat-output.txt";
+    cfg.llm.audio_file = "audio.wav";
+    const hermit::filesystem::FileWriter writer{ [](const std::filesystem::path&, const char*, std::size_t, std::ios_base::openmode) {} };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        if (path.filename() == "audio.wav") return std::string{ "audio-bytes" };
+        ADD_FAILURE() << "unexpected file read: " << path.string();
+        return std::string{};
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/v1/chat/completions");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        const nlohmann::json content = body.at("messages").at(0).at("content");
+        EXPECT_EQ(content.size(), 2U);
+        EXPECT_EQ(content.at(1), nlohmann::json({ { "type", "input_audio" },
+            { "input_audio", { { "data", "YXVkaW8tYnl0ZXM=" } } } }));
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"choices":[{"message":{"content":"description"}}]})", "application/json" };
+    } };
+    hermit::Context ctx;
+    EXPECT_NO_THROW(hermit::llm::ChatCompletionsAndWriteFile(cfg, "Describe this audio.", ctx, writer, executor, reader));
 }

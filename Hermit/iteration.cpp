@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iostream>
 #include <random>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -20,6 +21,7 @@
 #include "log.hpp"
 #include "lru.hpp"
 #include "png.hpp"
+#include "platform/platform_process_adapter.hpp"
 #include "public_http_adapter.hpp"
 #include "public_websocket_adapter.hpp"
 #include "runtime.hpp"
@@ -93,19 +95,19 @@ namespace hermit
         }
         else if (cfg.command_mode == CommandMode::kSd)
         {
-            const std::string prompt_string{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.sd.common.prompt, cfg.sd.prompt_file, cfg), cfg, cfg.ctx) };
-            const std::string negative_prompt_string{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.sd.common.negative_prompt, cfg.sd.negative_prompt_file, cfg), cfg, cfg.ctx) };
+            const std::string prompt_string{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.stable_diffusion.common.prompt, cfg.stable_diffusion.prompt_file, cfg), cfg, cfg.ctx) };
+            const std::string negative_prompt_string{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.stable_diffusion.common.negative_prompt, cfg.stable_diffusion.negative_prompt_file, cfg), cfg, cfg.ctx) };
             const std::string image{ http_executor
                 ? sd::SendRequest(cfg, prompt_string, negative_prompt_string, *http_executor, *reader)
                 : tcp_executor ? sd::SendRequest(cfg, prompt_string, negative_prompt_string, *tcp_executor, *reader)
                 : sd::SendRequest(cfg, prompt_string, negative_prompt_string) };
             if (writer)
             {
-                filesystem::WriteFile(cfg, image, cfg.sd.output_file, std::ios::binary, *writer);
+                filesystem::WriteFile(cfg, image, cfg.stable_diffusion.output_file, std::ios::binary, *writer);
             }
             else
             {
-                filesystem::WriteFile(cfg, image, cfg.sd.output_file, std::ios::binary);
+                filesystem::WriteFile(cfg, image, cfg.stable_diffusion.output_file, std::ios::binary);
             }
         }
         else if (cfg.command_mode == CommandMode::kSb)
@@ -181,19 +183,26 @@ namespace hermit
 
     void SetSeed(Config& cfg)
     {
+        if (cfg.text_generation.seed)
+        {
+            cfg.tg.common.seed = *cfg.text_generation.seed;
+            cfg.kc.common.sampler_seed = *cfg.text_generation.seed;
+            cfg.stable_diffusion.common.seed = *cfg.text_generation.seed;
+            return;
+        }
         if (cfg.seed == -1)
         {
             static thread_local std::mt19937 generator{ std::random_device{}() };
             cfg.tg.common.seed
                 = cfg.kc.common.sampler_seed
-                = cfg.sd.common.seed
-                = std::uniform_int_distribution<std::uint32_t>{}(generator);
+                = cfg.stable_diffusion.common.seed
+                = std::uniform_int_distribution<int>{ 1, 999999 }(generator);
         }
         else
         {
             cfg.tg.common.seed
                 = cfg.kc.common.sampler_seed
-                = cfg.sd.common.seed
+                = cfg.stable_diffusion.common.seed
                 = cfg.seed;
         }
     }
@@ -225,7 +234,7 @@ namespace hermit
         {
             if (TerminateProcess(cfg, [](const std::filesystem::path& executable_file_path)
                 {
-                    return TerminateProcessByPath(executable_file_path);
+                    return platform::TerminateProcessByPath(executable_file_path);
                 }) == 0)
             {
                 HERMIT_LOG(warning) << "Failed to terminate process by executable file path (" << cfg.proc.server_executable_file << ").";
@@ -287,8 +296,10 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kListRunningModels
                 || cfg.command_mode == CommandMode::kGetOllamaVersion || cfg.command_mode == CommandMode::kGetOllamaUsage
                 || cfg.command_mode == CommandMode::kGetOllamaBalance || cfg.command_mode == CommandMode::kSearchOllamaWeb
+                || cfg.command_mode == CommandMode::kSearchKcWeb
                 || cfg.command_mode == CommandMode::kGetOllamaCloudStatus
                 || cfg.command_mode == CommandMode::kGetOllamaAccount || cfg.command_mode == CommandMode::kSignoutOllamaAccount
+                || cfg.command_mode == CommandMode::kDisconnectOllamaAccount
                 || cfg.command_mode == CommandMode::kCheckOllamaBlob || cfg.command_mode == CommandMode::kCreateOllamaBlob
                 || cfg.command_mode == CommandMode::kListOllamaModelRecommendations
                 || cfg.command_mode == CommandMode::kFetchOllamaWeb || cfg.command_mode == CommandMode::kManageComfyuiApi
@@ -318,12 +329,29 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCreateLlamaCppInfill
                 || cfg.command_mode == CommandMode::kCreateLlamaCppSpeech
                 || cfg.command_mode == CommandMode::kCreateOllamaSpeech
+                || cfg.command_mode == CommandMode::kCreateVllmOmniSpeech
+                || cfg.command_mode == CommandMode::kGenerateVllmOmniAudio
+                || cfg.command_mode == CommandMode::kCreateVllmOmniSpeechBatch
+                || cfg.command_mode == CommandMode::kCreateVllmOmniSpeechStream
                 || cfg.command_mode == CommandMode::kCreateKcTts
                 || cfg.command_mode == CommandMode::kCreateKcImageGeneration
+                || cfg.command_mode == CommandMode::kCreateVllmOmniImageGeneration
+                || cfg.command_mode == CommandMode::kSegmentVllmOmniImage
+                || cfg.command_mode == CommandMode::kEditVllmOmniImage
+                || cfg.command_mode == CommandMode::kCreateVllmOmniVideo
+                || cfg.command_mode == CommandMode::kCreateSyncVllmOmniVideo
+                || cfg.command_mode == CommandMode::kListVllmOmniVideos
+                || cfg.command_mode == CommandMode::kGetVllmOmniVideo
+                || cfg.command_mode == CommandMode::kDownloadVllmOmniVideo
+                || cfg.command_mode == CommandMode::kDeleteVllmOmniVideo
                 || cfg.command_mode == CommandMode::kEditKcImage
                 || cfg.command_mode == CommandMode::kInterrogateKcImage
                 || cfg.command_mode == CommandMode::kGetKcImageProgress
+                || cfg.command_mode == CommandMode::kGetKcImageResult
+                || cfg.command_mode == CommandMode::kListKcImageModels
                 || cfg.command_mode == CommandMode::kListKcImageUpscalers
+                || cfg.command_mode == CommandMode::kListKcImageSamplers
+                || cfg.command_mode == CommandMode::kListKcImageSchedulers
                 || cfg.command_mode == CommandMode::kUpscaleKcImage
                 || cfg.command_mode == CommandMode::kPrepareKcMusic
                 || cfg.command_mode == CommandMode::kGenerateKcMusic
@@ -332,6 +360,9 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kTranscribeLlamaCppRealtime
                 || cfg.command_mode == CommandMode::kTranscribeVllmRealtime
                 || cfg.command_mode == CommandMode::kListKcSpeakers
+                || cfg.command_mode == CommandMode::kListVllmOmniVoices
+                || cfg.command_mode == CommandMode::kUploadVllmOmniVoice
+                || cfg.command_mode == CommandMode::kDeleteVllmOmniVoice
                 || cfg.command_mode == CommandMode::kResumeLlamaCppStream
                 || cfg.command_mode == CommandMode::kLookupLlamaCppStreams
                 || cfg.command_mode == CommandMode::kCancelLlamaCppStream
@@ -345,6 +376,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCreateVllmRender
                 || cfg.command_mode == CommandMode::kCreateVllmDerender
                 || cfg.command_mode == CommandMode::kCreateVllmTokenGeneration
+                || cfg.command_mode == CommandMode::kCreateVllmCohereChat
                 || cfg.command_mode == CommandMode::kCreateVllmCohereEmbed
                 || cfg.command_mode == CommandMode::kCreateTgModerations
                 || cfg.command_mode == CommandMode::kCheckTgHealth
@@ -357,6 +389,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kListKcAdminOptions
                 || cfg.command_mode == CommandMode::kReloadKcConfig
                 || cfg.command_mode == CommandMode::kManageKcAdminState
+                || cfg.command_mode == CommandMode::kManageKcServerFeature
                 || cfg.command_mode == CommandMode::kManageTgModel
                 || cfg.command_mode == CommandMode::kStopTgGeneration
                 || cfg.command_mode == CommandMode::kGetTgLogits
@@ -365,6 +398,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kManageTgLoras
                 || cfg.command_mode == CommandMode::kListVllmLoras || cfg.command_mode == CommandMode::kManageVllmLora
                 || cfg.command_mode == CommandMode::kListLlamaCppLoras || cfg.command_mode == CommandMode::kSetLlamaCppLoras
+                || cfg.command_mode == CommandMode::kListKcImageLoras
                 || cfg.command_mode == CommandMode::kGetLlamaCppSlots
                 || cfg.command_mode == CommandMode::kGetLlamaCppMetrics
                 || cfg.command_mode == CommandMode::kGetLlamaCppProperties
@@ -373,6 +407,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kRequestLlmApi || cfg.command_mode == CommandMode::kCallKcMcp
                 || cfg.command_mode == CommandMode::kCreateSbEditorSynthesis
                 || cfg.command_mode == CommandMode::kStreamLlmApi
+                || cfg.command_mode == CommandMode::kStreamVllmCohereChat
                 || cfg.command_mode == CommandMode::kLlmApiWebSocketHandshake || cfg.command_mode == CommandMode::kLlmApiWebSocket
                 || cfg.command_mode == CommandMode::kCreateEmbeddings
                 || cfg.command_mode == CommandMode::kTokenize || cfg.command_mode == CommandMode::kDetokenize
@@ -390,38 +425,32 @@ namespace hermit
                 {
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
-                        if (message.binary)
-                        {
-                            const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::Base64Encode(message.data) } };
-                            boost::nowide::cout << event.dump() << '\n' << std::flush;
-                        }
-                        else
-                        {
-                            boost::nowide::cout.write(message.data.data(), static_cast<std::streamsize>(message.data.size()));
-                            boost::nowide::cout << '\n' << std::flush;
-                        }
+                        const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
+                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
+                        boost::nowide::cout << '\n' << std::flush;
                         return true;
                     } };
-                    cu::PerformApiWebsocket(cfg, public_api::MakeWebsocketExecutor(), writer);
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    cu::PerformApiWebsocket(cfg, public_api::MakeWebsocketExecutor(), reader, writer);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kWebsocketSdApi)
                 {
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
-                        if (message.binary)
-                        {
-                            const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::Base64Encode(message.data) } };
-                            boost::nowide::cout << event.dump() << '\n' << std::flush;
-                        }
-                        else
-                        {
-                            boost::nowide::cout.write(message.data.data(), static_cast<std::streamsize>(message.data.size()));
-                            boost::nowide::cout << '\n' << std::flush;
-                        }
+                        const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
+                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
+                        boost::nowide::cout << '\n' << std::flush;
                         return true;
                     } };
-                    sd::PerformApiWebsocket(cfg, public_api::MakeWebsocketExecutor(), writer);
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    sd::PerformApiWebsocket(cfg, public_api::MakeWebsocketExecutor(), reader, writer);
                     return 0;
                 }
                 Tcp transport;
@@ -442,16 +471,9 @@ namespace hermit
                 {
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
-                        if (message.binary)
-                        {
-                            const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::Base64Encode(message.data) } };
-                            boost::nowide::cout << event.dump() << '\n' << std::flush;
-                        }
-                        else
-                        {
-                            boost::nowide::cout.write(message.data.data(), static_cast<std::streamsize>(message.data.size()));
-                            boost::nowide::cout << '\n' << std::flush;
-                        }
+                        const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
+                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
+                        boost::nowide::cout << '\n' << std::flush;
                         return true;
                     } };
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -477,6 +499,17 @@ namespace hermit
                     llm::StreamKcGeneration(cfg, stream_executor, writer);
                     return 0;
                 }
+                if (cfg.command_mode == CommandMode::kStreamVllmCohereChat)
+                {
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
+                    {
+                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                        boost::nowide::cout.flush();
+                        return true;
+                    } };
+                    llm::StreamVllmCohereChat(cfg, stream_executor, writer);
+                    return 0;
+                }
                 if (cfg.command_mode == CommandMode::kStreamLlmApi)
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
@@ -498,25 +531,22 @@ namespace hermit
                 {
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
-                        if (message.binary)
-                        {
-                            const nlohmann::json event{ { "type", "binary" }, { "data", string_utils::Base64Encode(message.data) } };
-                            boost::nowide::cout << event.dump() << '\n' << std::flush;
-                        }
-                        else
-                        {
-                            boost::nowide::cout.write(message.data.data(), static_cast<std::streamsize>(message.data.size()));
-                            boost::nowide::cout << '\n' << std::flush;
-                        }
+                        const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
+                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
+                        boost::nowide::cout << '\n' << std::flush;
                         return true;
                     } };
-                    llm::PerformApiWebsocket(cfg, public_api::MakeWebsocketExecutor(), writer);
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    llm::PerformApiWebsocket(cfg, public_api::MakeWebsocketExecutor(), reader, writer);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kRequestSdApi)
                 {
                     const public_api::HttpResponseData response{ sd::MakeApiRequest(cfg, executor) };
-                    if (cfg.sd.api_show_response_headers)
+                    if (cfg.stable_diffusion.api_show_response_headers)
                     {
                         for (const auto& [name, value] : response.headers)
                             boost::nowide::cerr << name << ": " << value << '\n';
@@ -642,6 +672,46 @@ namespace hermit
                         filesystem::ComplementExtension(cfg.llm.output_file, ".png"), std::ios::binary);
                     return 0;
                 }
+                if (cfg.command_mode == CommandMode::kCreateVllmOmniImageGeneration)
+                {
+                    const std::vector<public_api::HttpResponseData> images{ llm::CreateVllmOmniImageGeneration(cfg, executor) };
+                    std::filesystem::path output_base{ cfg.llm.output_file };
+                    if (images.size() > 1U) output_base.replace_extension();
+                    for (std::size_t index{}; index < images.size(); ++index)
+                    {
+                        std::string_view extension{ ".png" };
+                        if (images[index].content_type == "application/zip") extension = ".zip";
+                        else if (images[index].content_type == "image/jpeg") extension = ".jpg";
+                        else if (images[index].content_type == "image/webp") extension = ".webp";
+                        std::string output_path;
+                        if (images.size() > 1U)
+                        {
+                            output_path = output_base.string() + "-" + std::to_string(index + 1U) + std::string{ extension };
+                        }
+                        else if (images[index].content_type == "application/zip")
+                        {
+                            std::filesystem::path archive_path{ cfg.llm.output_file };
+                            archive_path.replace_extension(extension);
+                            output_path = archive_path.string();
+                        }
+                        else
+                        {
+                            output_path = filesystem::ComplementExtension(cfg.llm.output_file, extension);
+                        }
+                        filesystem::WriteFile(cfg, images[index].body, output_path, std::ios::binary);
+                    }
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kSegmentVllmOmniImage)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const std::string response{ llm::SegmentVllmOmniImage(cfg, executor, reader) };
+                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
                 if (cfg.command_mode == CommandMode::kEditKcImage)
                 {
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -651,6 +721,71 @@ namespace hermit
                     const public_api::HttpResponseData response{ llm::EditKcImage(cfg, executor, reader) };
                     filesystem::WriteFile(cfg, response.body,
                         filesystem::ComplementExtension(cfg.llm.output_file, ".png"), std::ios::binary);
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kEditVllmOmniImage)
+                {
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
+                    {
+                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                        boost::nowide::cout.flush();
+                        return true;
+                    } };
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const std::vector<public_api::HttpResponseData> images{
+                        llm::EditVllmOmniImage(cfg, executor, stream_executor, reader, writer) };
+                    std::filesystem::path output_base{ cfg.llm.output_file };
+                    if (images.size() > 1U) output_base.replace_extension();
+                    for (std::size_t index{}; index < images.size(); ++index)
+                    {
+                        const std::string_view extension{ images[index].content_type == "image/jpeg" ? ".jpg"
+                            : images[index].content_type == "image/webp" ? ".webp" : ".png" };
+                        const std::string output_path{ images.size() > 1U
+                            ? output_base.string() + "-" + std::to_string(index + 1U) + std::string{ extension }
+                            : filesystem::ComplementExtension(cfg.llm.output_file, extension) };
+                        filesystem::WriteFile(cfg, images[index].body, output_path, std::ios::binary);
+                    }
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kCreateVllmOmniVideo
+                    || cfg.command_mode == CommandMode::kCreateSyncVllmOmniVideo)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    if (cfg.command_mode == CommandMode::kCreateVllmOmniVideo)
+                    {
+                        const std::string response{ llm::CreateVllmOmniVideo(cfg, executor, reader) };
+                        if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    }
+                    else
+                    {
+                        const public_api::HttpResponseData response{ llm::CreateSyncVllmOmniVideo(cfg, executor, reader) };
+                        filesystem::WriteFile(cfg, response.body,
+                            filesystem::ComplementExtension(cfg.llm.output_file, ".mp4"), std::ios::binary);
+                    }
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kListVllmOmniVideos || cfg.command_mode == CommandMode::kGetVllmOmniVideo
+                    || cfg.command_mode == CommandMode::kDeleteVllmOmniVideo)
+                {
+                    const std::string response{ cfg.command_mode == CommandMode::kListVllmOmniVideos
+                        ? llm::ListVllmOmniVideos(cfg, executor)
+                        : cfg.command_mode == CommandMode::kGetVllmOmniVideo
+                            ? llm::GetVllmOmniVideo(cfg, executor) : llm::DeleteVllmOmniVideo(cfg, executor) };
+                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kDownloadVllmOmniVideo)
+                {
+                    const public_api::HttpResponseData response{ llm::DownloadVllmOmniVideo(cfg, executor) };
+                    const std::string_view extension{ cfg.vllm_omni_video.content_variant == "lidar" ? ".npz" : ".mp4" };
+                    filesystem::WriteFile(cfg, response.body,
+                        filesystem::ComplementExtension(cfg.llm.output_file, extension), std::ios::binary);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kUpscaleKcImage)
@@ -700,14 +835,40 @@ namespace hermit
                     boost::nowide::cout << response << '\n' << std::flush;
                     return 0;
                 }
+                if (cfg.command_mode == CommandMode::kGetKcImageResult)
+                {
+                    const std::string response{ llm::GetKcImageResult(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
                 if (cfg.command_mode == CommandMode::kListKcImageUpscalers)
                 {
                     const std::string response{ llm::ListKcImageUpscalers(cfg, executor) };
                     boost::nowide::cout << response << '\n' << std::flush;
                     return 0;
                 }
+                if (cfg.command_mode == CommandMode::kListKcImageModels)
+                {
+                    const std::string response{ llm::ListKcImageModels(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kListKcImageSamplers)
+                {
+                    const std::string response{ llm::ListKcImageSamplers(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kListKcImageSchedulers)
+                {
+                    const std::string response{ llm::ListKcImageSchedulers(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
                 if (cfg.command_mode == CommandMode::kCreateLlamaCppSpeech
                     || cfg.command_mode == CommandMode::kCreateOllamaSpeech
+                    || cfg.command_mode == CommandMode::kCreateVllmOmniSpeech
+                    || cfg.command_mode == CommandMode::kGenerateVllmOmniAudio
                     || cfg.command_mode == CommandMode::kCreateKcTts)
                 {
                     public_api::HttpResponseData response;
@@ -718,6 +879,14 @@ namespace hermit
                     else if (cfg.command_mode == CommandMode::kCreateOllamaSpeech)
                     {
                         response = llm::CreateOllamaSpeech(cfg, executor, stream_executor);
+                    }
+                    else if (cfg.command_mode == CommandMode::kCreateVllmOmniSpeech)
+                    {
+                        response = llm::CreateVllmOmniSpeech(cfg, executor, stream_executor);
+                    }
+                    else if (cfg.command_mode == CommandMode::kGenerateVllmOmniAudio)
+                    {
+                        response = llm::GenerateVllmOmniAudio(cfg, executor);
                     }
                     else if (cfg.llm.api_path == "/tts")
                     {
@@ -735,8 +904,66 @@ namespace hermit
                     std::transform(normalized_content_type.begin(), normalized_content_type.end(), normalized_content_type.begin(),
                         [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
                     const std::string_view extension{ normalized_content_type.starts_with("audio/pcm") ? ".pcm"
-                        : normalized_content_type.starts_with("audio/mpeg") ? ".mp3" : ".wav" };
+                        : normalized_content_type.starts_with("audio/mpeg") ? ".mp3"
+                        : normalized_content_type.starts_with("audio/flac") ? ".flac"
+                        : normalized_content_type.starts_with("audio/ogg") || normalized_content_type.starts_with("audio/opus") ? ".opus" : ".wav" };
                     filesystem::WriteFile(cfg, response.body, filesystem::ComplementExtension(cfg.llm.output_file, extension), std::ios::binary);
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kCreateVllmOmniSpeechBatch)
+                {
+                    nlohmann::json results = nlohmann::json::parse(llm::CreateVllmOmniSpeechBatch(cfg, executor));
+                    std::filesystem::path output_base{ cfg.llm.output_file };
+                    output_base.replace_extension();
+                    std::size_t failed{};
+                    for (std::size_t index{}; index < results.at("results").size(); ++index)
+                    {
+                        nlohmann::json& result{ results["results"][index] };
+                        if (result.at("status") == "error")
+                        {
+                            ++failed;
+                            continue;
+                        }
+                        const std::string media_type{ result.at("media_type").get<std::string>() };
+                        const std::string_view extension{ media_type == "audio/mpeg" ? ".mp3"
+                            : media_type == "audio/flac" || media_type == "audio/x-flac" ? ".flac"
+                            : media_type == "audio/pcm" ? ".pcm"
+                            : media_type == "audio/opus" || media_type == "audio/ogg" ? ".opus" : ".wav" };
+                        std::string suffix{ std::to_string(index + 1U) };
+                        suffix.insert(0, 4U - std::min<std::size_t>(4U, suffix.size()), '0');
+                        const std::string output_path{ output_base.string() + "-" + suffix + std::string{ extension } };
+                        const std::string audio{ string_utils::Base64Decode(result.at("audio_data").get<std::string>()) };
+                        filesystem::WriteFile(cfg, audio, output_path, std::ios::binary);
+                        result.erase("audio_data");
+                        result["output_file"] = output_path;
+                    }
+                    boost::nowide::cout << results.dump(2) << '\n' << std::flush;
+                    return failed == 0U ? 0 : 1;
+                }
+                if (cfg.command_mode == CommandMode::kCreateVllmOmniSpeechStream)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
+                    const std::vector<std::string> segments{ llm::CreateVllmOmniSpeechStream(cfg, websocket_executor, reader) };
+                    const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object()
+                        : nlohmann::json::parse(cfg.llm.api_options);
+                    const std::string extension{ options.value("response_format", std::string{ "wav" }) == "pcm" ? ".pcm" : ".wav" };
+                    const std::string output_path{ filesystem::ComplementExtension(cfg.llm.output_file, extension) };
+                    const std::size_t extension_position{ output_path.find_last_of('.') };
+                    for (std::size_t index{}; index < segments.size(); ++index)
+                    {
+                        std::string segment_path{ output_path };
+                        if (segments.size() > 1U)
+                        {
+                            std::string suffix{ std::to_string(index + 1U) };
+                            suffix.insert(0, 4U - std::min<std::size_t>(4U, suffix.size()), '0');
+                            segment_path.insert(extension_position, "." + suffix);
+                        }
+                        filesystem::WriteFile(cfg, segments[index], segment_path, std::ios::binary);
+                    }
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kPrepareKcMusic)
@@ -748,6 +975,28 @@ namespace hermit
                 if (cfg.command_mode == CommandMode::kListKcSpeakers)
                 {
                     const std::string response{ llm::ListKcSpeakers(cfg, executor) };
+                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kListVllmOmniVoices)
+                {
+                    const std::string response{ llm::ListVllmOmniVoices(cfg, executor) };
+                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kUploadVllmOmniVoice)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const std::string response{ llm::UploadVllmOmniVoice(cfg, executor, reader) };
+                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kDeleteVllmOmniVoice)
+                {
+                    const std::string response{ llm::DeleteVllmOmniVoice(cfg, executor) };
                     boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
                     return 0;
                 }
@@ -913,9 +1162,11 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kGetOllamaCloudStatus ? llm::GetOllamaCloudStatus(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetOllamaAccount ? llm::GetOllamaAccount(cfg, executor)
                     : cfg.command_mode == CommandMode::kSignoutOllamaAccount ? llm::SignoutOllamaAccount(cfg, executor)
+                    : cfg.command_mode == CommandMode::kDisconnectOllamaAccount ? llm::DisconnectOllamaAccount(cfg, executor)
                     : cfg.command_mode == CommandMode::kCheckOllamaBlob ? llm::CheckOllamaBlob(cfg, executor)
                     : cfg.command_mode == CommandMode::kListOllamaModelRecommendations ? llm::ListOllamaModelRecommendations(cfg, executor)
                     : cfg.command_mode == CommandMode::kSearchOllamaWeb ? llm::SearchOllamaWeb(cfg, executor)
+                    : cfg.command_mode == CommandMode::kSearchKcWeb ? llm::SearchKcWeb(cfg, executor)
                     : cfg.command_mode == CommandMode::kFetchOllamaWeb ? llm::FetchOllamaWeb(cfg, executor)
                     : cfg.command_mode == CommandMode::kShowModel ? llm::ShowModel(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageOllamaModel ? llm::ManageOllamaModel(cfg, executor)
@@ -953,6 +1204,7 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kCreateVllmRender ? llm::CreateVllmRender(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateVllmDerender ? llm::CreateVllmDerender(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateVllmTokenGeneration ? llm::CreateVllmTokenGeneration(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateVllmCohereChat ? llm::CreateVllmCohereChat(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateVllmCohereEmbed ? llm::CreateVllmCohereEmbed(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateTgModerations ? llm::CreateTgModerations(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateTgImageGeneration ? llm::CreateTgImageGeneration(cfg, executor)
@@ -966,6 +1218,7 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kListKcAdminOptions ? llm::ListKcAdminOptions(cfg, executor)
                     : cfg.command_mode == CommandMode::kReloadKcConfig ? llm::ReloadKcConfig(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageKcAdminState ? llm::ManageKcAdminState(cfg, executor)
+                    : cfg.command_mode == CommandMode::kManageKcServerFeature ? llm::ManageKcServerFeature(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageTgModel ? llm::ManageTgModel(cfg, executor)
                     : cfg.command_mode == CommandMode::kStopTgGeneration ? llm::StopTgGeneration(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetTgLogits ? llm::GetTgLogits(cfg, executor)
@@ -976,17 +1229,18 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kManageVllmLora ? llm::ManageVllmLora(cfg, executor)
                     : cfg.command_mode == CommandMode::kListLlamaCppLoras ? llm::ListLlamaCppLoras(cfg, executor)
                     : cfg.command_mode == CommandMode::kSetLlamaCppLoras ? llm::SetLlamaCppLoras(cfg, executor)
+                    : cfg.command_mode == CommandMode::kListKcImageLoras ? llm::ListKcImageLoras(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageComfyuiApi ? cu::ManageApi(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageSdApi ? sd::ManageApi(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateEmbeddings ? llm::CreateEmbeddings(cfg, executor)
-                    : cfg.command_mode == CommandMode::kTokenize ? (cfg.llm.backend_name == "tg"
+                    : cfg.command_mode == CommandMode::kTokenize ? (cfg.llm.backend_name == "text-generation-webui"
                         ? llm::EncodeTgTokens(cfg, executor) : llm::Tokenize(cfg, executor))
-                    : cfg.command_mode == CommandMode::kDetokenize ? (cfg.llm.backend_name == "tg"
+                    : cfg.command_mode == CommandMode::kDetokenize ? (cfg.llm.backend_name == "text-generation-webui"
                         ? llm::DecodeTgTokens(cfg, executor) : llm::Detokenize(cfg, executor))
                     : cfg.command_mode == CommandMode::kConvertKcJsonToGrammar ? llm::ConvertKcJsonToGrammar(cfg, executor)
                     : llm::ManageKcGeneration(cfg, executor) };
                 if ((cfg.command_mode == CommandMode::kManageComfyuiApi && cu::ApiReturnsBinary(cfg.cu))
-                    || (cfg.command_mode == CommandMode::kManageSdApi && cfg.sd.api_action == "sysinfo-download"))
+                    || (cfg.command_mode == CommandMode::kManageSdApi && cfg.stable_diffusion.api_action == "sysinfo-download"))
                 {
                     boost::nowide::cout.write(response.data(), static_cast<std::streamsize>(response.size()));
                     boost::nowide::cout.flush();

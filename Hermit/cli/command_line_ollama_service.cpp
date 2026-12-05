@@ -24,10 +24,10 @@ namespace hermit::command_line::internal
             }
             if (command == "usage")
             {
-                if ((cfg.llm.ollama_usage_range != "24h" && cfg.llm.ollama_usage_range != "7d"
-                    && cfg.llm.ollama_usage_range != "30d")
-                    || (cfg.llm.ollama_usage_scope != "self" && cfg.llm.ollama_usage_scope != "team")
-                    || (!cfg.llm.ollama_usage_group_by.empty() && cfg.llm.ollama_usage_group_by != "model"))
+                if ((cfg.ollama.usage_range != "24h" && cfg.ollama.usage_range != "7d"
+                    && cfg.ollama.usage_range != "30d")
+                    || (cfg.ollama.usage_scope != "self" && cfg.ollama.usage_scope != "team")
+                    || (!cfg.ollama.usage_group_by.empty() && cfg.ollama.usage_group_by != "model"))
                 {
                     boost::nowide::cerr << "Ollama usage の range/scope/group-by が無効です。\n";
                     return ParseResult::kProgramOptionsError;
@@ -36,8 +36,13 @@ namespace hermit::command_line::internal
             }
             else
             {
-                if (!vm.at("ollama-usage-range").defaulted() || !vm.at("ollama-usage-scope").defaulted()
-                    || !vm.at("ollama-usage-group-by").defaulted())
+                const auto option_was_set{ [&vm](const char* name)
+                {
+                    const auto option{ vm.find(name) };
+                    return option != vm.end() && !option->second.defaulted();
+                } };
+                if (option_was_set("ollama-usage-range") || option_was_set("ollama-usage-scope")
+                    || option_was_set("ollama-usage-group-by"))
                 {
                     boost::nowide::cerr << "Ollama usage 用 options は balance show では使用できません。\n";
                     return ParseResult::kProgramOptionsError;
@@ -45,18 +50,18 @@ namespace hermit::command_line::internal
                 cfg.command_mode = CommandMode::kGetOllamaBalance;
             }
             cfg.llm.backend_name = "ollama";
-            if (cfg.llm.api_key.empty())
+            if (cfg.backend_connection.api_key.empty())
             {
-                boost::nowide::cerr << command << " show には --llm-api-key が必要です。\n";
+                boost::nowide::cerr << command << " show には --api-key が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            if (vm.at("llm-host").defaulted()) cfg.llm.host = "https://ollama.com";
-            if (!cfg.llm.host.starts_with("https://"))
+            if (vm.at("backend-host").defaulted()) cfg.backend_connection.host = "https://ollama.com";
+            if (!cfg.backend_connection.host.starts_with("https://"))
             {
-                boost::nowide::cerr << command << " show には https:// を含む --llm-host が必要です。\n";
+                boost::nowide::cerr << command << " show には https:// を含む --backend-host が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "443" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "443" : cfg.backend_connection.port;
             return ParseResult::kSuccess;
         }
         if (command == "cloud")
@@ -69,28 +74,34 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "ollama";
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetOllamaCloudStatus;
             return ParseResult::kSuccess;
         }
         if (command == "account")
         {
             const auto backend_iterator{ vm.find("backend") };
-            if ((action != "show" && action != "signout") || backend_iterator == vm.end()
+            if ((action != "show" && action != "signout" && action != "disconnect") || backend_iterator == vm.end()
                 || backend_iterator->second.as<std::string>() != "ollama")
             {
-                boost::nowide::cerr << "account show|signout は --backend ollama が必要です。\n";
+                boost::nowide::cerr << "account show|signout|disconnect は --backend ollama が必要です。\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            if (action == "disconnect" && cfg.ollama.account_encoded_key.empty())
+            {
+                boost::nowide::cerr << "account disconnect には --ollama-account-encoded-key が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "ollama";
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
-            cfg.command_mode = action == "show" ? CommandMode::kGetOllamaAccount : CommandMode::kSignoutOllamaAccount;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
+            cfg.command_mode = action == "show" ? CommandMode::kGetOllamaAccount
+                : action == "signout" ? CommandMode::kSignoutOllamaAccount : CommandMode::kDisconnectOllamaAccount;
             return ParseResult::kSuccess;
         }
         if (command == "blobs")
         {
             const auto backend_iterator{ vm.find("backend") };
-            const std::string& digest{ cfg.llm.ollama_blob_digest };
+            const std::string& digest{ cfg.ollama.blob_digest };
             const bool valid_digest{ digest.size() == 71 && digest.substr(0, 7) == "sha256:"
                 && std::all_of(digest.begin() + 7, digest.end(), [](char character)
                 {
@@ -102,32 +113,45 @@ namespace hermit::command_line::internal
                 || (action == "exists" && !cfg.llm.api_body_file.empty())
                 || (action == "create" && cfg.llm.api_body_file.empty()))
             {
-                boost::nowide::cerr << "blobs exists|create は Ollama と digest を必要とし、create には --llm-api-body-file が必要です。\n";
+                boost::nowide::cerr << "blobs exists|create は Ollama と digest を必要とし、create には --request-body-file が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "ollama";
-            cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
             cfg.command_mode = action == "exists" ? CommandMode::kCheckOllamaBlob : CommandMode::kCreateOllamaBlob;
             return ParseResult::kSuccess;
         }
         if (command == "web")
         {
             const auto backend_iterator{ vm.find("backend") };
+            if (action == "search" && backend_iterator != vm.end()
+                && backend_iterator->second.as<std::string>() == "koboldcpp")
+            {
+                if (cfg.llm.web_query.empty())
+                {
+                    boost::nowide::cerr << "web search requires --query.\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                cfg.llm.backend_name = "koboldcpp";
+                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
+                cfg.command_mode = CommandMode::kSearchKcWeb;
+                return ParseResult::kSuccess;
+            }
             if ((action != "search" && action != "fetch") || backend_iterator == vm.end()
                 || backend_iterator->second.as<std::string>() != "ollama")
             {
                 boost::nowide::cerr << "web search|fetch requires --backend ollama.\n";
                 return ParseResult::kProgramOptionsError;
             }
-            if (cfg.llm.ollama_web_target != "hosted" && cfg.llm.ollama_web_target != "local")
+            if (cfg.ollama.web_target != "hosted" && cfg.ollama.web_target != "local")
             {
                 boost::nowide::cerr << "--ollama-web-target must be hosted or local.\n";
                 return ParseResult::kProgramOptionsError;
             }
             if (action == "search")
             {
-                if (cfg.llm.ollama_web_query.empty() || cfg.llm.ollama_web_max_results < 1
-                    || cfg.llm.ollama_web_max_results > 10 || !vm.at("ollama-web-url").defaulted())
+                if (cfg.llm.web_query.empty() || cfg.ollama.web_max_results < 1
+                    || cfg.ollama.web_max_results > 10)
                 {
                     boost::nowide::cerr << "web search requires a query, max-results from 1 to 10, and no URL.\n";
                     return ParseResult::kProgramOptionsError;
@@ -136,34 +160,38 @@ namespace hermit::command_line::internal
             }
             else
             {
-                if (cfg.llm.ollama_web_url.empty() || !vm.at("ollama-web-query").defaulted()
-                    || !vm.at("ollama-web-max-results").defaulted())
+                if (cfg.ollama.web_url.empty())
                 {
                     boost::nowide::cerr << "web fetch requires a URL and does not accept search options.\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.command_mode = CommandMode::kFetchOllamaWeb;
             }
-            if (cfg.llm.ollama_web_target == "hosted" && cfg.llm.api_key.empty())
+            if (cfg.ollama.web_target == "local" && !cfg.backend_connection.api_key.empty())
             {
-                boost::nowide::cerr << "Ollama hosted web APIs require --llm-api-key.\n";
+                boost::nowide::cerr << "Ollama local web APIs do not accept --api-key; use --ollama-web-target hosted for authenticated web APIs.\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            if (cfg.ollama.web_target == "hosted" && cfg.backend_connection.api_key.empty())
+            {
+                boost::nowide::cerr << "Ollama hosted web APIs require --api-key.\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "ollama";
-            if (cfg.llm.ollama_web_target == "hosted")
+            if (cfg.ollama.web_target == "hosted")
             {
-                if (vm.at("llm-host").defaulted()) cfg.llm.host = "https://ollama.com";
-                if (!cfg.llm.host.starts_with("https://"))
+                if (vm.at("backend-host").defaulted()) cfg.backend_connection.host = "https://ollama.com";
+                if (!cfg.backend_connection.host.starts_with("https://"))
                 {
-                    boost::nowide::cerr << "Ollama hosted web APIs require an https:// --llm-host.\n";
+                    boost::nowide::cerr << "Ollama hosted web APIs require an https:// --backend-host.\n";
                     return ParseResult::kProgramOptionsError;
                 }
-                cfg.llm.port = vm.at("llm-port").defaulted() ? "443" : cfg.llm.port;
+                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "443" : cfg.backend_connection.port;
             }
             else
             {
-                if (vm.at("llm-host").defaulted()) cfg.llm.host = "http://localhost";
-                cfg.llm.port = vm.at("llm-port").defaulted() ? "11434" : cfg.llm.port;
+                if (vm.at("backend-host").defaulted()) cfg.backend_connection.host = "http://localhost";
+                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
             }
             return ParseResult::kSuccess;
         }

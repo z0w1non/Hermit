@@ -17,12 +17,13 @@ namespace hermit
     {
         std::string CreateVllmRender(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             const std::string target{ cfg.llm.api_path };
             const bool completion{ target == "/v1/completions/render" };
             const bool chat{ target == "/v1/chat/completions/render" };
             const bool messages{ target == "/v1/messages/render" };
             const bool responses{ target == "/v1/responses/render" };
+            const bool cohere_chat{ target == "/cohere/v2/chat/render" };
             const auto valid_completion_prompt = [](const nlohmann::json& prompt)
             {
                 if (prompt.is_string()) return true;
@@ -34,14 +35,14 @@ namespace hermit
                             { return id.is_number_integer() && id >= 0; }));
                 });
             };
-            if (!completion && !chat && !messages && !responses)
+            if (!completion && !chat && !messages && !responses && !cohere_chat)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM render API path must select completions, chat completions, Anthropic Messages, or Responses render" });
+                    "vLLM render API path must select a supported completion or chat render endpoint" });
             }
             if (!body.is_object() || (body.contains("model") && !body.at("model").is_string())
                 || (completion && (!body.contains("prompt") || !valid_completion_prompt(body.at("prompt"))))
-                || ((chat || messages) && (!body.contains("messages") || !body.at("messages").is_array() || body.at("messages").empty()
+                || ((chat || messages || cohere_chat) && (!body.contains("messages") || !body.at("messages").is_array() || body.at("messages").empty()
                     || std::any_of(body.at("messages").begin(), body.at("messages").end(), [](const nlohmann::json& message)
                         { return !message.is_object() || !message.contains("role") || !message.at("role").is_string(); })))
                 || (responses && (!body.contains("input") || !(body.at("input").is_string() || body.at("input").is_array())
@@ -55,13 +56,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const auto has_token_ids = [](const nlohmann::json& value)
             {
                 return value.is_object() && value.contains("token_ids") && value.at("token_ids").is_array()
@@ -83,7 +84,7 @@ namespace hermit
 
         std::string CreateVllmDerender(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             const std::string target{ cfg.llm.api_path };
             const bool completion{ target == "/v1/completions/derender" };
             const bool chat{ target == "/v1/chat/completions/derender" };
@@ -140,13 +141,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const auto valid_choice = [completion](const nlohmann::json& choice)
             {
                 if (!choice.is_object() || !choice.contains("index") || !choice.at("index").is_number_integer()

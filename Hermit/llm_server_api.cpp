@@ -2,6 +2,7 @@
 #include <array>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "http.hpp"
 #include "llm.hpp"
 #include "public_http_adapter.hpp"
 
@@ -29,32 +31,32 @@ namespace hermit
                 }
                 if (action == "pause")
                 {
-                    return cfg.llm.server_pause_mode == "abort" ? "/pause?mode=abort"
-                        : cfg.llm.server_pause_mode == "wait" ? "/pause?mode=wait" : "/pause?mode=keep";
+                    return cfg.vllm.pause_mode == "abort" ? "/pause?mode=abort"
+                        : cfg.vllm.pause_mode == "wait" ? "/pause?mode=wait" : "/pause?mode=keep";
                 }
                 if (action == "world-size")
                 {
-                    return cfg.llm.server_world_size_include_dp ? "/get_world_size?include_dp=true" : "/get_world_size?include_dp=false";
+                    return cfg.vllm.world_size_include_dp ? "/get_world_size?include_dp=true" : "/get_world_size?include_dp=false";
                 }
                 if (action == "sleep")
                 {
-                    return "/sleep?level=" + std::to_string(cfg.llm.server_sleep_level) + "&mode=" + cfg.llm.server_sleep_mode
-                        + "&reset_connector=" + (cfg.llm.server_sleep_reset_connector ? "true" : "false");
+                    return "/sleep?level=" + std::to_string(cfg.vllm.sleep_level) + "&mode=" + cfg.vllm.sleep_mode
+                        + "&reset_connector=" + (cfg.vllm.sleep_reset_connector ? "true" : "false");
                 }
                 if (action == "release-kv-cache")
                 {
                     return std::string{ "/release_kv_cache_memory?reset_connector=" }
-                        + (cfg.llm.server_sleep_reset_connector ? "true" : "false");
+                        + (cfg.vllm.sleep_reset_connector ? "true" : "false");
                 }
                 if (action == "reset-prefix-cache")
                 {
                     return std::string{ "/reset_prefix_cache?reset_running_requests=" }
-                        + (cfg.llm.server_reset_running_requests ? "true" : "false") + "&reset_external="
-                        + (cfg.llm.server_reset_external_cache ? "true" : "false");
+                        + (cfg.vllm.reset_running_requests ? "true" : "false") + "&reset_external="
+                        + (cfg.vllm.reset_external_cache ? "true" : "false");
                 }
                 if (action == "checkpoint-prepare")
                 {
-                    return "/checkpoint/prepare?mode=" + cfg.llm.server_checkpoint_mode;
+                    return "/checkpoint/prepare?mode=" + cfg.vllm.checkpoint_mode;
                 }
 
                 constexpr std::array kStaticTargets{
@@ -102,8 +104,8 @@ namespace hermit
 
             void ApplyApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
             {
-                if (cfg.llm.api_headers.empty()) return;
-                const nlohmann::json headers{ nlohmann::json::parse(cfg.llm.api_headers) };
+                if (cfg.http_headers.empty()) return;
+                const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
                 if (!headers.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -143,20 +145,35 @@ namespace hermit
 
         std::string CheckVllmHealth(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const std::string_view target{ cfg.llm.model_action == "check" ? "/health"
+            const std::string_view default_target{ cfg.llm.model_action == "check" ? "/health"
                 : cfg.llm.model_action == "ready" ? "/health_generate" : std::string_view{} };
-            if (target.empty())
+            if (default_target.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM health action must be check or ready" });
+            }
+            if (cfg.vllm.health_timeout_s && cfg.llm.model_action != "ready")
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM health timeout can only be used with the readiness action" });
+            }
+            boost::urls::url target{ default_target };
+            if (cfg.vllm.health_timeout_s)
+            {
+                if (!std::isfinite(*cfg.vllm.health_timeout_s) || *cfg.vllm.health_timeout_s <= 0.0)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM health timeout must be a finite number greater than zero" });
+                }
+                UrlParamsSetter{ target }("timeout_s", *cfg.vllm.health_timeout_s);
             }
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -169,12 +186,12 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, cfg.llm.api_path == "/v1/health" ? "/v1/health" : "/health",
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.api_path == "/v1/health" ? "/v1/health" : "/health",
                 {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("status") || response_json.at("status") != "ok")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -189,7 +206,7 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/", {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -222,7 +239,7 @@ namespace hermit
 
             if (cfg.llm.model_action == "version")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("version")
                     || !response_json.at("version").is_string() || response_json.at("version").get_ref<const std::string&>().empty())
                 {
@@ -232,7 +249,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "load")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("server_load")
                     || (!response_json.at("server_load").is_number_unsigned()
                         && (!response_json.at("server_load").is_number_integer()
@@ -250,7 +267,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "tokenizer-info")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -259,7 +276,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "kv-event-sources")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object()
                     || !std::all_of(response_json.begin(), response_json.end(), [](const auto& source_entry)
                         { return source_entry.is_object(); }))
@@ -270,7 +287,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "info")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("vllm_config")
                     || !response_json.contains("vllm_env") || !response_json.at("vllm_env").is_object()
                     || !response_json.contains("system_env") || !response_json.at("system_env").is_object())
@@ -282,7 +299,7 @@ namespace hermit
             else if (cfg.llm.model_action == "pause" || cfg.llm.model_action == "resume")
             {
                 const std::string expected_status{ cfg.llm.model_action == "pause" ? "paused" : "resumed" };
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || response_json.value("status", std::string{}) != expected_status)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -291,7 +308,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "is-paused")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("is_paused")
                     || !response_json.at("is_paused").is_boolean())
                 {
@@ -301,7 +318,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "weight-info")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -310,7 +327,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "world-size")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("world_size"))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -328,7 +345,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "is-sleeping")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("is_sleeping")
                     || !response_json.at("is_sleeping").is_boolean())
                 {
@@ -338,10 +355,10 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "sleep")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || response_json.value("status", std::string{}) != "sleeping"
                     || !response_json.contains("level") || !response_json.at("level").is_number_integer()
-                    || response_json.at("level").get<int>() != cfg.llm.server_sleep_level)
+                    || response_json.at("level").get<int>() != cfg.vllm.sleep_level)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM sleep response must contain status sleeping and the requested level" });
@@ -349,7 +366,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "wake-up")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("status") || !response_json.at("status").is_string()
                     || (response_json.at("status") != "awake" && response_json.at("status") != "sleeping")
                     || !response_json.contains("tags") || (!response_json.at("tags").is_null() && !response_json.at("tags").is_array()))
@@ -367,7 +384,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "release-kv-cache")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || response_json.value("status", std::string{}) != "kv_cache_released")
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -376,7 +393,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "reset-prefix-cache")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("success")
                     || !response_json.at("success").is_boolean() || !response_json.at("success").get<bool>())
                 {
@@ -387,7 +404,7 @@ namespace hermit
             else if (cfg.llm.model_action == "checkpoint-prepare" || cfg.llm.model_action == "checkpoint-status"
                 || cfg.llm.model_action == "checkpoint-restore")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("state") || !response_json.at("state").is_string()
                     || (response_json.contains("error") && !response_json.at("error").is_string()))
                 {
@@ -413,7 +430,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "scale-elastic-ep")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("message") || !response_json.at("message").is_string())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -422,7 +439,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "is-scaling-elastic-ep")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("is_scaling_elastic_ep")
                     || !response_json.at("is_scaling_elastic_ep").is_boolean()
                     || !response_json.contains("phase") || !response_json.at("phase").is_string()
@@ -440,7 +457,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "fault-tolerance-apply")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("message") || !response_json.at("message").is_string()
                     || !response_json.contains("request_id") || response_json.at("request_id") != fault_tolerance_options.at("request_id"))
                 {
@@ -450,7 +467,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "fault-tolerance-status")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 const bool valid_status{ response_json.is_object() && response_json.contains("schema_version")
                     && response_json.at("schema_version") == 1 && response_json.contains("total_engines")
                     && (response_json.at("total_engines").is_number_unsigned()
@@ -471,7 +488,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "weight-checker")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 const bool valid_response{ weight_checker_action == "checksum"
                     ? response_json.is_object() && response_json.contains("checksums") && response_json.at("checksums").is_object()
                         && std::all_of(response_json.at("checksums").begin(), response_json.at("checksums").end(), [](const nlohmann::json& digest_value)
@@ -496,7 +513,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "set-weight-version")
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("success")
                     || response_json.at("success") != true || !response_json.contains("new_version")
                     || !response_json.at("new_version").is_string()
@@ -508,7 +525,7 @@ namespace hermit
             }
             else if (cfg.llm.model_action == "collective-rpc" && !response.body.empty())
             {
-                const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
                 if (!response_json.is_object() || !response_json.contains("results") || !response_json.at("results").is_array())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -524,9 +541,9 @@ namespace hermit
                 || cfg.llm.model_action == "update-weights" || cfg.llm.model_action == "finish-weight-update"
                 || cfg.llm.model_action == "set-weight-version" || cfg.llm.model_action == "shutdown-weight-transfer" };
             nlohmann::json weight_transfer_options;
-            if (is_weight_transfer_action && !cfg.llm.server_weight_transfer_options.empty())
+            if (is_weight_transfer_action && !cfg.vllm.weight_transfer_options.empty())
             {
-                weight_transfer_options = nlohmann::json::parse(cfg.llm.server_weight_transfer_options);
+                weight_transfer_options = nlohmann::json::parse(cfg.vllm.weight_transfer_options);
                 if (!weight_transfer_options.is_object()
                     || (cfg.llm.model_action == "init-weight-transfer"
                         && (!weight_transfer_options.contains("init_info") || !weight_transfer_options.at("init_info").is_object()))
@@ -545,15 +562,15 @@ namespace hermit
             }
             else if ((cfg.llm.model_action == "init-weight-transfer" || cfg.llm.model_action == "update-weights"
                 || cfg.llm.model_action == "set-weight-version")
-                && cfg.llm.server_weight_transfer_options.empty())
+                && cfg.vllm.weight_transfer_options.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM init-weight-transfer requires init_info, update-weights requires update_info, and set-weight-version requires new_version in --llm-server-weight-transfer-options" });
+                    "vLLM init-weight-transfer requires init_info, update-weights requires update_info, and set-weight-version requires new_version in --vllm-server-weight-transfer-options" });
             }
             nlohmann::json profile_options;
-            if (cfg.llm.model_action == "start-profile" && !cfg.llm.server_profile_options.empty())
+            if (cfg.llm.model_action == "start-profile" && !cfg.vllm.profile_options.empty())
             {
-                profile_options = nlohmann::json::parse(cfg.llm.server_profile_options);
+                profile_options = nlohmann::json::parse(cfg.vllm.profile_options);
                 if (!profile_options.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -563,12 +580,12 @@ namespace hermit
             nlohmann::json collective_rpc_options;
             if (cfg.llm.model_action == "collective-rpc")
             {
-                if (cfg.llm.server_collective_rpc_options.empty())
+                if (cfg.vllm.collective_rpc_options.empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM collective RPC requires --llm-server-collective-rpc-options with a method" });
+                        "vLLM collective RPC requires --vllm-server-collective-rpc-options with a method" });
                 }
-                collective_rpc_options = nlohmann::json::parse(cfg.llm.server_collective_rpc_options);
+                collective_rpc_options = nlohmann::json::parse(cfg.vllm.collective_rpc_options);
                 const bool valid_args{ collective_rpc_options.is_object() && collective_rpc_options.contains("args")
                     && collective_rpc_options.at("args").is_array()
                     && std::all_of(collective_rpc_options.at("args").begin(), collective_rpc_options.at("args").end(),
@@ -590,15 +607,15 @@ namespace hermit
                         "vLLM collective RPC options must contain a non-empty method, string args/kwargs, and non-negative timeout" });
                 }
             }
-            if (cfg.llm.model_action == "pause" && cfg.llm.server_pause_mode != "abort"
-                && cfg.llm.server_pause_mode != "wait" && cfg.llm.server_pause_mode != "keep")
+            if (cfg.llm.model_action == "pause" && cfg.vllm.pause_mode != "abort"
+                && cfg.vllm.pause_mode != "wait" && cfg.vllm.pause_mode != "keep")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM pause mode must be abort, wait, or keep" });
             }
             if (cfg.llm.model_action == "checkpoint-prepare"
-                && cfg.llm.server_checkpoint_mode != "abort" && cfg.llm.server_checkpoint_mode != "wait"
-                && cfg.llm.server_checkpoint_mode != "keep")
+                && cfg.vllm.checkpoint_mode != "abort" && cfg.vllm.checkpoint_mode != "wait"
+                && cfg.vllm.checkpoint_mode != "keep")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM checkpoint mode must be abort, wait, or keep" });
@@ -641,12 +658,12 @@ namespace hermit
             nlohmann::json elastic_ep_options;
             if (cfg.llm.model_action == "scale-elastic-ep")
             {
-                if (cfg.llm.server_elastic_ep_options.empty())
+                if (cfg.vllm.elastic_ep_options.empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM scale-elastic-ep requires --llm-server-elastic-ep-options" });
+                        "vLLM scale-elastic-ep requires --vllm-server-elastic-ep-options" });
                 }
-                elastic_ep_options = nlohmann::json::parse(cfg.llm.server_elastic_ep_options);
+                elastic_ep_options = nlohmann::json::parse(cfg.vllm.elastic_ep_options);
                 const auto is_positive_integer = [](const nlohmann::json& value)
                 {
                     return value.is_number_unsigned() ? value.get<std::uint64_t>() > 0
@@ -665,12 +682,12 @@ namespace hermit
             std::string weight_checker_action;
             if (cfg.llm.model_action == "weight-checker")
             {
-                if (cfg.llm.server_weight_checker_options.empty())
+                if (cfg.vllm.weight_checker_options.empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM weight checker requires --llm-server-weight-checker-options" });
+                        "vLLM weight checker requires --vllm-server-weight-checker-options" });
                 }
-                weight_checker_options = nlohmann::json::parse(cfg.llm.server_weight_checker_options);
+                weight_checker_options = nlohmann::json::parse(cfg.vllm.weight_checker_options);
                 if (!weight_checker_options.is_object() || !weight_checker_options.contains("action")
                     || !weight_checker_options.at("action").is_string())
                 {
@@ -723,11 +740,11 @@ namespace hermit
             const bool is_unauthenticated_route{ cfg.llm.model_action == "ping" || cfg.llm.model_action == "invocations"
                 || cfg.llm.model_action == "scale-elastic-ep" || cfg.llm.model_action == "is-scaling-elastic-ep"
                 || (cfg.llm.model_action == "abort-token-requests" && target == "/abort_requests") };
-            if (!is_unauthenticated_route && !cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!is_unauthenticated_route && !cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             if (cfg.llm.model_action == "wake-up")
-                for (const std::string& tag : cfg.llm.server_wake_up_tags) target += (target.find('?') == std::string::npos ? "?tags=" : "&tags=") + tag;
+                for (const std::string& tag : cfg.vllm.wake_up_tags) target += (target.find('?') == std::string::npos ? "?tags=" : "&tags=") + tag;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, {}, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, {}, std::move(options)) };
             const bool is_control_action{ cfg.llm.model_action == "pause" || cfg.llm.model_action == "resume"
                 || cfg.llm.model_action == "sleep" || cfg.llm.model_action == "wake-up" || cfg.llm.model_action == "release-kv-cache"
                 || cfg.llm.model_action == "reset-prefix-cache" || cfg.llm.model_action == "reset-mm-cache"
@@ -747,8 +764,8 @@ namespace hermit
             if (cfg.llm.model_action == "abort-requests" || cfg.llm.model_action == "abort-token-requests")
             {
                 request.method = public_api::HttpMethod::kPost;
-                request.body = cfg.llm.server_abort_request_ids.empty() ? "{}"
-                    : nlohmann::json{ { "request_ids", cfg.llm.server_abort_request_ids } }.dump();
+                request.body = cfg.vllm.abort_request_ids.empty() ? "{}"
+                    : nlohmann::json{ { "request_ids", cfg.vllm.abort_request_ids } }.dump();
                 request.headers.emplace("Content-Type", "application/json");
             }
             else if (cfg.llm.model_action == "start-profile" && !profile_options.empty())

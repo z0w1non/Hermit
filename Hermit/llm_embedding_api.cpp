@@ -17,27 +17,57 @@ namespace hermit::llm
 {
     std::string CreateEmbeddings(const Config& cfg, const public_api::HttpExecutor& executor)
     {
-        if (cfg.llm.model.empty() && cfg.llm.backend_name != "tg")
+        if (cfg.llm.model.empty() && cfg.llm.backend_name != "text-generation-webui")
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{ "embeddings create requires --llm-model" });
+            hermit::ThrowException(CommandLineException{} << error_info::Description{ "embeddings create requires --model" });
         }
 
-        const bool lmstudio_rest_v0{ cfg.llm.backend_name == "lmstudio" && cfg.llm.embedding_target == "/api/v0/embeddings" };
+        const bool lmstudio_rest_v0{ cfg.llm.backend_name == "lm-studio" && cfg.llm.embedding_target == "/api/v0/embeddings" };
         const bool llama_cpp_native_embedding{ cfg.llm.backend_name == "llama-cpp"
             && cfg.llm.embedding_target == "/embedding" };
         const bool llama_cpp_embeddings{ cfg.llm.backend_name == "llama-cpp"
             && cfg.llm.embedding_target == "/embeddings" };
         const bool llama_cpp_openai_embeddings{ cfg.llm.backend_name == "llama-cpp"
             && cfg.llm.embedding_target == "/v1/embeddings" };
-        const bool ollama_compatible_embeddings{ (cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "kc")
+        const bool ollama_compatible_embeddings{ (cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
             && cfg.llm.embedding_target == "/api/embed" };
-        const bool kc_native_embeddings{ cfg.llm.backend_name == "kc"
+        const bool kc_native_embeddings{ cfg.llm.backend_name == "koboldcpp"
             && cfg.llm.embedding_target == "/api/extra/embeddings" };
         const bool ollama_legacy_embeddings{ cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embeddings" };
-        const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "kc")
+        const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
             && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings };
         const std::string_view input_key{ llama_cpp_native_embedding ? "content" : ollama_legacy_embeddings ? "prompt" : "input" };
         nlohmann::json input = cfg.llm.prompt;
+        nlohmann::json token_id_input;
+        if (!cfg.llm.embedding_token_ids.empty())
+        {
+            if (cfg.llm.backend_name != "text-generation-webui" || !cfg.llm.prompt.empty() || !cfg.llm.embedding_inputs.empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "--embedding-token-ids is exclusive to Text Generation Web UI and cannot be combined with text input" });
+            try
+            {
+                token_id_input = nlohmann::json::parse(cfg.llm.embedding_token_ids);
+            }
+            catch (const nlohmann::json::exception&)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "--embedding-token-ids must be a JSON array of integers or a batch of integer arrays" });
+            }
+            const auto is_token_array = [](const nlohmann::json& value)
+            {
+                return value.is_array() && !value.empty()
+                    && std::all_of(value.begin(), value.end(), [](const nlohmann::json& token)
+                {
+                    return token.is_number_integer();
+                });
+            };
+            const bool valid_single_input{ is_token_array(token_id_input) };
+            const bool valid_batch{ token_id_input.is_array() && !token_id_input.empty()
+                && std::all_of(token_id_input.begin(), token_id_input.end(), is_token_array) };
+            if (!valid_single_input && !valid_batch)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "--embedding-token-ids must be a JSON array of integers or a batch of integer arrays" });
+        }
         if (!cfg.llm.embedding_inputs.empty())
         {
             if (lmstudio_rest_v0 || llama_cpp_native_embedding || ollama_legacy_embeddings || kc_native_embeddings)
@@ -46,12 +76,12 @@ namespace hermit::llm
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         lmstudio_rest_v0
-                            ? "LM Studio REST v0 embeddings accepts one input text; use --llm-prompt or one --llm-embedding-input"
+                            ? "LM Studio REST v0 embeddings accepts one input text; use --prompt or one --embedding-input"
                             : llama_cpp_native_embedding
-                                ? "llama.cpp /embedding accepts one input; use --llm-prompt or one --llm-embedding-input"
+                                ? "llama.cpp /embedding accepts one input; use --prompt or one --embedding-input"
                                 : ollama_legacy_embeddings
-                                    ? "Ollama /api/embeddings accepts one input; use --llm-prompt or one --llm-embedding-input"
-                                    : "KoboldCpp /api/extra/embeddings accepts one input; use --llm-prompt or one --llm-embedding-input" });
+                                    ? "Ollama /api/embeddings accepts one input; use --prompt or one --embedding-input"
+                                    : "KoboldCpp /api/extra/embeddings accepts one input; use --prompt or one --embedding-input" });
                 }
                 input = cfg.llm.embedding_inputs.front();
             }
@@ -63,7 +93,8 @@ namespace hermit::llm
         }
 
         nlohmann::json body{ { input_key, std::move(input) } };
-        if (!cfg.llm.model.empty()) body["model"] = cfg.llm.model;
+        if (!cfg.llm.embedding_token_ids.empty()) body[input_key] = std::move(token_id_input);
+        if (!cfg.llm.model.empty() && cfg.llm.backend_name != "text-generation-webui") body["model"] = cfg.llm.model;
         if (!llama_cpp_native_embedding && !ollama_compatible_embeddings && !ollama_legacy_embeddings
             && !lmstudio_rest_v0 && !kc_native_embeddings)
         {
@@ -71,7 +102,7 @@ namespace hermit::llm
         }
         if (!cfg.llm.embedding_options.empty())
         {
-            nlohmann::json extra_options{ nlohmann::json::parse(cfg.llm.embedding_options) };
+            nlohmann::json extra_options = nlohmann::json::parse(cfg.llm.embedding_options);
             const bool has_input_override{ extra_options.is_object() && extra_options.contains(input_key) };
             const std::string_view other_input_key{ llama_cpp_native_embedding ? "input" : "content" };
             if (!extra_options.is_object() || extra_options.contains("model")
@@ -80,13 +111,14 @@ namespace hermit::llm
                 || (has_input_override && !llama_cpp_native_embedding && !llama_cpp_embeddings
                     && !llama_cpp_openai_embeddings && !openai_compatible_embeddings)
                 || (has_input_override && kc_native_embeddings)
-                || (has_input_override && (!cfg.llm.embedding_inputs.empty() || !cfg.llm.prompt.empty()))
+                || (has_input_override && (!cfg.llm.embedding_inputs.empty() || !cfg.llm.prompt.empty()
+                    || !cfg.llm.embedding_token_ids.empty()))
                 || (lmstudio_rest_v0 && extra_options.contains("encoding_format")))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     lmstudio_rest_v0
-                        ? "--llm-embedding-options for LM Studio REST v0 must be a JSON object without input, model, or encoding_format"
-                        : "--llm-embedding-options contains a reserved field or conflicts with the selected input" });
+                        ? "--embedding-options for LM Studio REST v0 must be a JSON object without input, model, or encoding_format"
+                        : "--embedding-options contains a reserved field or conflicts with the selected input" });
             }
             if (has_input_override)
             {
@@ -119,7 +151,7 @@ namespace hermit::llm
             if (extra_options.contains(other_input_key))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "--llm-embedding-options uses the wrong input field for the selected llama.cpp endpoint" });
+                    "--embedding-options uses the wrong input field for the selected llama.cpp endpoint" });
             }
             body.update(extra_options);
         }
@@ -140,15 +172,15 @@ namespace hermit::llm
         public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
 
         const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-            cfg.llm.host, cfg.llm.port, cfg.llm.embedding_target, body.dump(), std::move(options)) };
+            cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.embedding_target, body.dump(), std::move(options)) };
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (lmstudio_rest_v0)
         {
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
@@ -172,9 +204,11 @@ namespace hermit::llm
         }
         else if (openai_compatible_embeddings)
         {
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
-            const std::size_t expected_count{ body.at("input").is_string() ? 1
-                : body.at("input").is_array() ? body.at("input").size() : 0 };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json& request_input{ body.at("input") };
+            const std::size_t expected_count{ request_input.is_string() ? 1
+                : request_input.is_array() && !request_input.empty() && request_input.front().is_number_integer() ? 1
+                    : request_input.is_array() ? request_input.size() : 0 };
             const bool valid_records{ response_json.is_object() && response_json.contains("object")
                 && response_json.at("object") == "list" && response_json.contains("data")
                 && response_json.at("data").is_array() && response_json.at("data").size() == expected_count
@@ -204,7 +238,7 @@ namespace hermit::llm
         }
         else if (ollama_legacy_embeddings)
         {
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const bool valid_embedding{ response_json.is_object() && response_json.contains("embedding")
                 && response_json.at("embedding").is_array() && !response_json.at("embedding").empty()
                 && std::all_of(response_json.at("embedding").begin(), response_json.at("embedding").end(),
@@ -217,7 +251,7 @@ namespace hermit::llm
         }
         else if (ollama_compatible_embeddings)
         {
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const nlohmann::json& embeddings{ response_json.is_object() && response_json.contains("embeddings")
                 ? response_json.at("embeddings") : nlohmann::json{} };
             const nlohmann::json& request_input{ body.at("input") };

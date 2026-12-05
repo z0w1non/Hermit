@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -76,6 +77,529 @@ TEST(cu, creates_assets_from_an_existing_hash_without_a_file)
             R"({"id":"asset-id","name":"0123456789abcdef","created_new":true,"created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-02T00:00:00Z","tags":["output"],"user_metadata":{}})", "application/json" };
     } };
     EXPECT_NO_THROW(hermit::cu::ManageApi(cfg, executor, reader));
+}
+
+TEST(cu, gets_asset_metadata_and_validates_asset_schema)
+{
+    hermit::Config cfg;
+    cfg.cu.host = "comfy-host";
+    cfg.cu.port = "8188";
+    cfg.cu.api_action = "asset-get";
+    cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+    const std::string response{ R"({"id":"01234567-89ab-cdef-0123-456789abcdef","name":"model.safetensors","created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-03T00:00:00Z","tags":["models","model_type:checkpoints"],"user_metadata":{"source":"hermit"},"size":42,"is_immutable":false,"metadata":{"format":"safetensors"},"hash":"blake3:0123456789abcdef"})" };
+    const hermit::public_api::HttpExecutor executor{ [&cfg, &response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.host, "comfy-host");
+        EXPECT_EQ(request.port, "8188");
+        EXPECT_EQ(request.target, "/api/assets/" + cfg.cu.api_asset_id);
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+    } };
+
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
+}
+
+TEST(cu, checks_asset_hash_existence_with_head_status_contract)
+{
+    const std::string canonical_hash{ "blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" };
+    for (const auto& [status_code, expected] : std::vector<std::pair<int, std::string>>
+        { { 200, R"({"exists":true})" }, { 404, R"({"exists":false})" } })
+    {
+        hermit::Config cfg;
+        cfg.cu.api_action = "asset-hash-exists";
+        cfg.cu.api_asset_hash = " BLAKE3:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF ";
+        const hermit::public_api::HttpExecutor executor{ [status_code](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kHead);
+            EXPECT_EQ(request.target, "/api/assets/hash/blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+            EXPECT_TRUE(request.body.empty());
+            return hermit::public_api::HttpResponseData{ status_code, "" };
+        } };
+        EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), expected);
+    }
+
+    hermit::Config invalid_cfg;
+    invalid_cfg.cu.api_action = "asset-hash-exists";
+    const std::vector<std::string> invalid_hashes
+    {
+        "",
+        "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "blake3:0123456789abcdef",
+        "blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg"
+    };
+    for (const std::string& hash : invalid_hashes)
+    {
+        invalid_cfg.cu.api_asset_hash = hash;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 200, "" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, unused_executor), std::invalid_argument) << hash;
+        EXPECT_FALSE(request_sent) << hash;
+    }
+
+    invalid_cfg.cu.api_asset_hash = canonical_hash;
+    const std::vector<hermit::public_api::HttpResponseData> invalid_responses
+    {
+        { 404, "unexpected" }, { 200, "unexpected" }, { 204, "" }
+    };
+    for (const auto& invalid_response : invalid_responses)
+    {
+        const hermit::public_api::HttpExecutor invalid_executor{ [&invalid_response](const hermit::public_api::HttpRequestData&)
+        {
+            return invalid_response;
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, invalid_executor), std::runtime_error);
+    }
+}
+
+TEST(cu, creates_asset_reference_from_hash_with_json_contract)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-create-from-hash";
+    cfg.cu.api_options = R"({"hash":" BLAKE3:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF ","name":"existing-image","tags":[" output ","output"],"user_metadata":{"source":"hermit"},"mime_type":"image/png"})";
+    const std::string response{ R"({"id":"asset-id","name":"existing-image","created_new":false,"created_at":"2026-12-04T00:00:00Z","updated_at":"2026-12-04T00:00:00Z","tags":["output"],"user_metadata":{"source":"hermit"}})" };
+    const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/api/assets/from-hash");
+        EXPECT_TRUE(request.content_type.empty());
+        const nlohmann::json sent = nlohmann::json::parse(request.body);
+        EXPECT_EQ(sent.at("hash"), "blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        EXPECT_EQ(sent.at("tags"), nlohmann::json::array({ "output" }));
+        return hermit::public_api::HttpResponseData{ 201, response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
+
+    const std::vector<std::string> invalid_options
+    {
+        R"({"tags":["output"]})",
+        R"({"hash":"sha256:0123456789abcdef"})",
+        R"({"hash":"blake3:0123456789abcdef","unknown":true})",
+        R"({"hash":"blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","tags":[1]})",
+        R"({"hash":"blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","user_metadata":[]})"
+    };
+    for (const std::string& options : invalid_options)
+    {
+        cfg.cu.api_options = options;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 201, "{}" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument) << options;
+        EXPECT_FALSE(request_sent) << options;
+    }
+
+    cfg.cu.api_options = R"({"hash":"blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"})";
+    const hermit::public_api::HttpExecutor invalid_status_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"asset-id","name":"asset","created_new":false,"created_at":"now","updated_at":"now","tags":[],"user_metadata":{}})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_status_executor), std::runtime_error);
+}
+
+TEST(cu, updates_asset_metadata_and_rejects_invalid_update_fields)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-update";
+    cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+    cfg.cu.api_options = R"({"name":"renamed","user_metadata":{"source":"hermit"},"preview_id":null})";
+    const std::string response{ R"({"id":"01234567-89ab-cdef-0123-456789abcdef","name":"renamed","created_at":"2026-12-04T00:00:00Z","updated_at":"2026-12-04T00:01:00Z","tags":["output"],"user_metadata":{"source":"hermit"}})" };
+    const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPut);
+        EXPECT_EQ(request.target, "/api/assets/01234567-89ab-cdef-0123-456789abcdef");
+        EXPECT_EQ(nlohmann::json::parse(request.body), nlohmann::json::parse(R"({"name":"renamed","user_metadata":{"source":"hermit"},"preview_id":null})"));
+        return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
+
+    const std::vector<std::string> invalid_options
+    {
+        "{}",
+        R"({"unknown":true})",
+        R"({"name":null,"preview_id":null})",
+        R"({"user_metadata":[]})",
+        R"({"preview_id":"01234567-89ab-cdef-0123-456789abcdef"})"
+    };
+    for (const std::string& options : invalid_options)
+    {
+        cfg.cu.api_options = options;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 200, "{}" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument) << options;
+        EXPECT_FALSE(request_sent) << options;
+    }
+
+    cfg.cu.api_options = R"({"name":"renamed"})";
+    const hermit::public_api::HttpExecutor invalid_response_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"id":"asset-id"})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response_executor), std::runtime_error);
+}
+
+TEST(cu, deletes_assets_only_after_an_empty_no_content_response)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-delete";
+    cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kDelete);
+        EXPECT_EQ(request.target, "/api/assets/01234567-89ab-cdef-0123-456789abcdef");
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 204, "" };
+    } };
+    EXPECT_TRUE(hermit::cu::ManageApi(cfg, executor).empty());
+
+    const std::vector<hermit::public_api::HttpResponseData> invalid_responses
+    {
+        { 200, "" }, { 204, "unexpected" }
+    };
+    for (const auto& invalid_response : invalid_responses)
+    {
+        const hermit::public_api::HttpExecutor invalid_executor{ [&invalid_response](const hermit::public_api::HttpRequestData&)
+        {
+            return invalid_response;
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error);
+    }
+}
+
+TEST(cu, mutates_asset_tags_with_typed_add_and_remove_contracts)
+{
+    const std::string asset_path{ "/api/assets/01234567-89ab-cdef-0123-456789abcdef/tags" };
+    const std::vector<std::pair<std::string, hermit::public_api::HttpMethod>> operations
+    {
+        { "asset-tags-add", hermit::public_api::HttpMethod::kPost },
+        { "asset-tags-remove", hermit::public_api::HttpMethod::kDelete }
+    };
+    for (const auto& [action, expected_method] : operations)
+    {
+        hermit::Config cfg;
+        cfg.cu.api_action = action;
+        cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+        cfg.cu.api_options = R"({"tags":[" favorite ","favorite","project:demo"]})";
+        const std::string response = action == "asset-tags-add"
+            ? R"({"added":["favorite","project:demo"],"already_present":[],"total_tags":["output","favorite","project:demo"]})"
+            : R"({"removed":["favorite"],"not_present":["project:demo"],"total_tags":["output"],"protected":[]})";
+        const hermit::public_api::HttpExecutor executor{ [&asset_path, &expected_method, action, &response](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, expected_method);
+            EXPECT_EQ(request.target, asset_path);
+            const nlohmann::json sent = nlohmann::json::parse(request.body);
+            EXPECT_EQ(sent.at("tags"), nlohmann::json::array({ "favorite", "project:demo" }));
+            return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+        } };
+        EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
+
+        for (const std::string& invalid_options : std::vector<std::string>
+            { R"({"tags":[]})", R"({"tags":["preview"]})", R"({"tags":["missing"]})", R"({"tags":[1]})", R"({"other":[]})" })
+        {
+            cfg.cu.api_options = invalid_options;
+            bool request_sent{};
+            const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+            {
+                request_sent = true;
+                return hermit::public_api::HttpResponseData{ 200, "{}" };
+            } };
+            EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument) << invalid_options;
+            EXPECT_FALSE(request_sent) << invalid_options;
+        }
+
+        cfg.cu.api_options = R"({"tags":["favorite"]})";
+        const hermit::public_api::HttpExecutor invalid_response_executor{ [action](const hermit::public_api::HttpRequestData&)
+        {
+            const std::string invalid_response = action == "asset-tags-add"
+                ? R"({"added":[],"already_present":[]})" : R"({"removed":[],"not_present":[],"total_tags":[]})";
+            return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response_executor), std::runtime_error);
+    }
+}
+
+TEST(cu, scans_and_prunes_assets_with_typed_contracts)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-seed";
+    cfg.cu.api_options = R"({"roots":["output","models"],"wait":true})";
+    const std::string completed_response{ R"({"status":"completed","progress":{"scanned":12,"total":12,"created":2,"skipped":10},"errors":[]})" };
+    const hermit::public_api::HttpExecutor wait_executor{ [&completed_response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/api/assets/seed?wait=true");
+        EXPECT_EQ(nlohmann::json::parse(request.body), nlohmann::json::parse(R"({"roots":["output","models"]})"));
+        return hermit::public_api::HttpResponseData{ 200, completed_response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, wait_executor), completed_response);
+
+    cfg.cu.api_options = R"({"roots":["output"]})";
+    const hermit::public_api::HttpExecutor start_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/api/assets/seed");
+        EXPECT_EQ(nlohmann::json::parse(request.body), nlohmann::json::parse(R"({"roots":["output"]})"));
+        return hermit::public_api::HttpResponseData{ 202, R"({"status":"started"})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, start_executor), R"({"status":"started"})");
+
+    const std::vector<std::string> invalid_seed_options
+    {
+        R"({"roots":[]})", R"({"roots":["unknown"]})", R"({"roots":["output","output"]})",
+        R"({"roots":[1]})", R"({"wait":"true"})", R"({"unexpected":true})"
+    };
+    for (const std::string& options : invalid_seed_options)
+    {
+        cfg.cu.api_options = options;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 202, R"({"status":"started"})" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument) << options;
+        EXPECT_FALSE(request_sent) << options;
+    }
+
+    struct OperationCase
+    {
+        std::string action;
+        hermit::public_api::HttpMethod method;
+        std::string target;
+        std::string response;
+    };
+    const std::vector<OperationCase> operations
+    {
+        { "asset-seed-status", hermit::public_api::HttpMethod::kGet, "/api/assets/seed/status",
+            R"({"state":"running","progress":{"scanned":5,"total":10,"created":1,"skipped":4},"errors":[]})" },
+        { "asset-seed-status", hermit::public_api::HttpMethod::kGet, "/api/assets/seed/status", R"({"state":"idle","errors":[]})" },
+        { "asset-seed-cancel", hermit::public_api::HttpMethod::kPost, "/api/assets/seed/cancel", R"({"status":"idle"})" },
+        { "asset-prune", hermit::public_api::HttpMethod::kPost, "/api/assets/prune", R"({"status":"completed","marked":3})" }
+    };
+    for (const OperationCase& operation : operations)
+    {
+        cfg.cu.api_action = operation.action;
+        cfg.cu.api_options.clear();
+        const hermit::public_api::HttpExecutor executor{ [&operation](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, operation.method);
+            EXPECT_EQ(request.target, operation.target);
+            EXPECT_TRUE(request.body.empty());
+            return hermit::public_api::HttpResponseData{ 200, operation.response, "application/json" };
+        } };
+        EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), operation.response);
+    }
+
+    const std::vector<std::pair<std::string, std::string>> malformed_responses
+    {
+        { "asset-seed-status", R"({"state":1,"progress":null,"errors":[]})" },
+        { "asset-seed-cancel", R"({"status":"running"})" },
+        { "asset-prune", R"({"status":"completed","marked":-1})" }
+    };
+    for (const auto& [action, response] : malformed_responses)
+    {
+        cfg.cu.api_action = action;
+        const hermit::public_api::HttpExecutor invalid_executor{ [&response](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error) << action;
+    }
+}
+
+TEST(cu, rejects_malformed_asset_detail_schema)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-get";
+    cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+    const std::vector<std::string> responses
+    {
+        R"({"id":"asset-id","name":"model.safetensors","created_at":"now","updated_at":"now","tags":[1],"user_metadata":{}})",
+        R"({"id":"asset-id","name":"model.safetensors","created_at":"now","updated_at":"now","tags":[],"user_metadata":{},"size":-1})",
+        R"({"id":"asset-id","name":"model.safetensors","created_at":"now","updated_at":"now","tags":[],"user_metadata":{},"is_immutable":"false"})",
+        R"({"id":"asset-id","name":"model.safetensors","created_at":"now","updated_at":"now","tags":[],"user_metadata":{},"metadata":[]})"
+    };
+    for (const std::string& response : responses)
+    {
+        const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, executor), std::runtime_error);
+    }
+}
+
+TEST(cu, downloads_asset_content_as_binary_with_safe_disposition)
+{
+    struct DownloadCase
+    {
+        std::string options;
+        std::string target;
+    };
+    const std::vector<DownloadCase> cases
+    {
+        { "", "/api/assets/01234567-89ab-cdef-0123-456789abcdef/content" },
+        { R"({"disposition":" Inline "})", "/api/assets/01234567-89ab-cdef-0123-456789abcdef/content?disposition=inline" },
+        { R"({"disposition":"document"})", "/api/assets/01234567-89ab-cdef-0123-456789abcdef/content?disposition=attachment" }
+    };
+    const std::string binary{ '\0', static_cast<char>(0xFF), 'A' };
+    for (const DownloadCase& test_case : cases)
+    {
+        hermit::Config cfg;
+        cfg.cu.api_action = "asset-content";
+        cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+        cfg.cu.api_options = test_case.options;
+        const hermit::public_api::HttpExecutor executor{ [&test_case, &binary](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, test_case.target);
+            EXPECT_TRUE(request.body.empty());
+            return hermit::public_api::HttpResponseData{ 200, binary, "application/octet-stream" };
+        } };
+        EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), binary);
+        EXPECT_TRUE(hermit::cu::ApiReturnsBinary(cfg.cu));
+    }
+
+    hermit::Config invalid_cfg;
+    invalid_cfg.cu.api_action = "asset-content";
+    invalid_cfg.cu.api_asset_id = "01234567-89ab-cdef-0123-456789abcdef";
+    invalid_cfg.cu.api_options = R"({"disposition":true})";
+    const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "Invalid asset content options must be rejected before sending a request";
+        return hermit::public_api::HttpResponseData{ 200, "" };
+    } };
+    EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, unused_executor), std::invalid_argument);
+
+    invalid_cfg.cu.api_options = R"({"filename":"unexpected"})";
+    EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, unused_executor), std::invalid_argument);
+
+    const hermit::public_api::HttpExecutor no_content_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 204, "" };
+    } };
+    invalid_cfg.cu.api_options.clear();
+    EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, no_content_executor), std::runtime_error);
+}
+
+TEST(cu, lists_asset_tags_with_validated_filters_and_response)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-tags";
+    cfg.cu.api_options = R"({"prefix":" model type ","limit":25,"offset":50,"order":"name_asc","include_zero":false})";
+    const std::string response{ R"({"tags":[{"name":"model_type:checkpoints","count":12},{"name":"model_type:loras","count":3}],"total":2,"has_more":false})" };
+    const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/api/tags?include_zero=false&limit=25&offset=50&order=name_asc&prefix=model+type");
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
+
+    const std::vector<std::string> invalid_options
+    {
+        R"({"unknown":true})",
+        R"({"limit":0})",
+        R"({"offset":10000001})",
+        R"({"order":"count_asc"})",
+        R"({"include_zero":"false"})"
+    };
+    for (const std::string& options : invalid_options)
+    {
+        cfg.cu.api_options = options;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 200, "{}" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument) << options;
+        EXPECT_FALSE(request_sent) << options;
+    }
+
+    cfg.cu.api_options.clear();
+    const std::vector<std::string> invalid_responses
+    {
+        R"({"tags":[],"total":-1,"has_more":false})",
+        R"({"tags":[{"name":"model_type:x","count":-1}],"total":1,"has_more":false})",
+        R"({"tags":[{"name":"","count":1}],"total":1,"has_more":false})",
+        R"({"tags":[],"total":0,"has_more":"false"})"
+    };
+    for (const std::string& invalid_response : invalid_responses)
+    {
+        const hermit::public_api::HttpExecutor invalid_executor{ [&invalid_response](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error) << invalid_response;
+    }
+}
+
+TEST(cu, refines_asset_tags_with_repeated_filters_and_validates_histogram)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-tags-refine";
+    cfg.cu.api_options = R"({"tags_all":[" output "],"tags_any":"model_type:checkpoints,model_type:loras","name_contains":"model","limit":40})";
+    const std::string response{ R"({"tag_counts":{"output":8,"model_type:checkpoints":3}})" };
+    const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/api/assets/tags/refine?limit=40&name_contains=model&tags_all=output&tags_any=model_type:checkpoints&tags_any=model_type:loras");
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
+
+    const std::vector<std::string> invalid_options
+    {
+        R"({"unknown":true})",
+        R"({"limit":1001})",
+        R"({"tags_any":["output",1]})",
+        R"({"include_tags":["output"],"tags_all":["input"]})",
+        R"({"exclude_tags":["input"],"tags_none":["output"]})"
+    };
+    for (const std::string& options : invalid_options)
+    {
+        cfg.cu.api_options = options;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor unused_executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 200, "{}" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument) << options;
+        EXPECT_FALSE(request_sent) << options;
+    }
+
+    cfg.cu.api_options.clear();
+    const std::vector<std::string> invalid_responses
+    {
+        R"({"tags":{}})",
+        R"({"tag_counts":[]})",
+        R"({"tag_counts":{"":1}})",
+        R"({"tag_counts":{"output":-1}})",
+        R"({"tag_counts":{"output":"8"}})"
+    };
+    for (const std::string& invalid_response : invalid_responses)
+    {
+        const hermit::public_api::HttpExecutor invalid_executor{ [&invalid_response](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error) << invalid_response;
+    }
 }
 
 TEST(cu, rejects_malformed_asset_created_responses)
@@ -494,7 +1018,11 @@ TEST(cu, forwards_optional_asset_api_operations_with_raw_request_contracts)
         { "GET", hermit::public_api::HttpMethod::kGet, "/api/tags?prefix=model_type", "", "", false, false },
         { "POST", hermit::public_api::HttpMethod::kPost, "/api/assets/" + asset_id + "/tags", R"({"tags":["favorite"]})", "application/json", false, false },
         { "DELETE", hermit::public_api::HttpMethod::kDelete, "/api/assets/" + asset_id + "/tags", R"({"tags":["favorite"]})", "application/json", false, false },
-        { "GET", hermit::public_api::HttpMethod::kGet, "/api/assets/tags/refine?tags_any=output", "", "", false, false }
+        { "GET", hermit::public_api::HttpMethod::kGet, "/api/assets/tags/refine?tags_any=output", "", "", false, false },
+        { "POST", hermit::public_api::HttpMethod::kPost, "/api/assets/seed?wait=true", R"({"roots":["output"]})", "application/json", false, false },
+        { "GET", hermit::public_api::HttpMethod::kGet, "/api/assets/seed/status", "", "", false, false },
+        { "POST", hermit::public_api::HttpMethod::kPost, "/api/assets/seed/cancel", "", "", false, false },
+        { "POST", hermit::public_api::HttpMethod::kPost, "/api/assets/prune", "", "", false, false }
     };
     const std::string file_body{ '\0', static_cast<char>(0xFF), 'A' };
 
@@ -509,7 +1037,7 @@ TEST(cu, forwards_optional_asset_api_operations_with_raw_request_contracts)
         cfg.cu.api_options = test_case.body;
         cfg.cu.api_content_type = test_case.content_type;
         cfg.cu.api_prefix = "api";
-        cfg.cu.api_headers = R"({"X-Client":"asset-contract"})";
+        cfg.http_headers = R"({"X-Client":"asset-contract"})";
         cfg.cu.api_raw_response = test_case.raw_response;
         if (test_case.use_body_file) cfg.cu.api_body_file = "asset-upload.bin";
         const hermit::filesystem::FileReader reader{ [&file_body, &test_case](const std::filesystem::path& path,
@@ -574,6 +1102,151 @@ TEST(cu, forwards_builtin_manager_and_experimental_model_routes)
         EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), "response") << test_case.path;
         EXPECT_EQ(hermit::cu::ApiReturnsBinary(cfg.cu), test_case.raw_response) << test_case.path;
     }
+}
+
+TEST(cu, forwards_asset_export_task_status_url_and_archive_routes)
+{
+    struct RequestCase
+    {
+        std::string method;
+        hermit::public_api::HttpMethod expected_method;
+        std::string path;
+        std::string body;
+        std::string content_type;
+        int response_status;
+        std::string response_body;
+        bool raw_response;
+    };
+    const std::string task_id{ "4f1f3c6a-0d64-4ee5-86b0-5e558a4bf011" };
+    const std::string export_name{ "comfy-export-2026-12-04-abcdef12.zip" };
+    const std::string archive_path{ "/api/view?filename=" + export_name + "&type=temp&subfolder=exports" };
+    const std::string archive_bytes{ 'P', 'K', '\0', static_cast<char>(0xFF) };
+    const std::vector<RequestCase> cases
+    {
+        { "POST", hermit::public_api::HttpMethod::kPost, "/api/assets/export",
+            R"({"asset_ids":["01234567-89ab-cdef-0123-456789abcdef"]})", "application/json", 202,
+            "{\"task_id\":\"" + task_id + "\",\"status\":\"created\",\"message\":\"Export task created. Use task_id to track progress.\"}", false },
+        { "GET", hermit::public_api::HttpMethod::kGet, "/api/tasks/" + task_id, "", "", 200,
+            "{\"id\":\"" + task_id + "\",\"idempotency_key\":\"export:key\",\"task_name\":\"task:export\","
+            "\"payload\":{\"job_ids\":[],\"asset_ids\":[\"01234567-89ab-cdef-0123-456789abcdef\"],"
+            "\"naming_strategy\":\"group_by_job_time\",\"job_asset_name_filters\":{},\"include_previews\":false},"
+            "\"status\":\"running\",\"create_time\":\"2026-12-04T00:00:00Z\","
+            "\"update_time\":\"2026-12-04T00:00:01Z\"}", false },
+        { "GET", hermit::public_api::HttpMethod::kGet, "/api/assets/exports/" + export_name, "", "", 200,
+            R"({"url":"/api/view?filename=comfy-export-2026-12-04-abcdef12.zip&type=temp&subfolder=exports"})", false },
+        { "GET", hermit::public_api::HttpMethod::kGet, archive_path, "", "", 200, archive_bytes, true }
+    };
+
+    for (const RequestCase& test_case : cases)
+    {
+        hermit::Config cfg;
+        cfg.cu.host = "comfy-host";
+        cfg.cu.port = "8188";
+        cfg.cu.api_action = "request";
+        cfg.cu.api_method = test_case.method;
+        cfg.cu.api_path = test_case.path;
+        cfg.cu.api_options = test_case.body;
+        cfg.cu.api_content_type = test_case.content_type;
+        cfg.cu.api_prefix = "api";
+        cfg.http_headers = R"({"Cookie":"session=asset-export-user"})";
+        cfg.cu.api_raw_response = test_case.raw_response;
+        const hermit::public_api::HttpExecutor executor{ [&test_case](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, test_case.expected_method);
+            EXPECT_EQ(request.target, test_case.path);
+            EXPECT_EQ(request.body, test_case.body);
+            EXPECT_EQ(request.content_type, test_case.content_type);
+            EXPECT_EQ(request.headers.at("Cookie"), "session=asset-export-user");
+            return hermit::public_api::HttpResponseData{ test_case.response_status, test_case.response_body,
+                test_case.raw_response ? "application/zip" : "application/json" };
+        } };
+
+        EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), test_case.response_body) << test_case.path;
+        EXPECT_EQ(hermit::cu::ApiReturnsBinary(cfg.cu), test_case.raw_response) << test_case.path;
+    }
+}
+
+TEST(cu, manages_asset_export_with_typed_routes_and_authenticated_headers)
+{
+    const std::string task_id{ "4f1f3c6a-0d64-4ee5-86b0-5e558a4bf011" };
+    const std::string export_name{ "comfy-export-2026-12-04-abcdef12.zip" };
+    const std::string task_response{ "{\"id\":\"" + task_id + "\",\"idempotency_key\":\"export:key\",\"task_name\":\"task:export\","
+        "\"payload\":{\"job_ids\":[],\"asset_ids\":[\"01234567-89ab-cdef-0123-456789abcdef\"],"
+        "\"naming_strategy\":\"preserve\",\"job_asset_name_filters\":{},\"include_previews\":false},"
+        "\"status\":\"completed\",\"create_time\":\"2026-12-04T00:00:00Z\","
+        "\"update_time\":\"2026-12-04T00:00:01Z\",\"result\":{\"success\":true}}" };
+    const std::string archive_bytes{ 'P', 'K', '\0', static_cast<char>(0xFF) };
+    struct Case
+    {
+        std::string action;
+        std::string target;
+        std::string body;
+        int status;
+        std::string response;
+        bool binary;
+    };
+    const std::vector<Case> cases
+    {
+        { "asset-export", "/api/assets/export", R"({"asset_ids":["01234567-89ab-cdef-0123-456789abcdef"],"naming_strategy":"preserve"})",
+            202, "{\"task_id\":\"" + task_id + "\",\"status\":\"created\",\"message\":\"Export task created\"}", false },
+        { "asset-export-status", "/api/tasks/" + task_id, "", 200, task_response, false },
+        { "asset-export-url", "/api/assets/exports/" + export_name, "", 200,
+            R"({"url":"/api/view?filename=comfy-export-2026-12-04-abcdef12.zip&type=temp&subfolder=exports"})", false },
+        { "asset-export-download", "/api/view?filename=" + export_name + "&type=temp&subfolder=exports", "", 200, archive_bytes, true }
+    };
+
+    for (const Case& test_case : cases)
+    {
+        hermit::Config cfg;
+        cfg.cu.host = "comfy-host";
+        cfg.cu.port = "8188";
+        cfg.cu.api_action = test_case.action;
+        cfg.cu.api_prefix = "api";
+        cfg.cu.api_task_id = task_id;
+        cfg.cu.api_export_name = export_name;
+        cfg.cu.api_options = test_case.body;
+        cfg.http_headers = R"({"Cookie":"session=asset-export-user"})";
+        const hermit::public_api::HttpExecutor executor{ [&test_case](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, test_case.action == "asset-export" ? hermit::public_api::HttpMethod::kPost : hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, test_case.target);
+            EXPECT_EQ(request.headers.at("Cookie"), "session=asset-export-user");
+            if (!test_case.body.empty()) EXPECT_EQ(nlohmann::json::parse(request.body), nlohmann::json::parse(test_case.body));
+            return hermit::public_api::HttpResponseData{ test_case.status, test_case.response, test_case.binary ? "application/zip" : "application/json" };
+        } };
+        EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), test_case.response) << test_case.action;
+        EXPECT_EQ(hermit::cu::ApiReturnsBinary(cfg.cu), test_case.binary) << test_case.action;
+    }
+}
+
+TEST(cu, rejects_invalid_asset_export_requests_and_responses)
+{
+    hermit::Config cfg;
+    cfg.cu.host = "comfy-host";
+    cfg.cu.port = "8188";
+    cfg.cu.api_action = "asset-export";
+    cfg.cu.api_options = R"({"asset_ids":[]})";
+    const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "Invalid Asset Export input must be rejected before sending an HTTP request";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
+
+    cfg.cu.api_options = R"({"asset_ids":["not-a-uuid"]})";
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
+
+    cfg.cu.api_options = R"({"asset_ids":["01234567-89ab-cdef-0123-456789abcdef"]})";
+    const hermit::public_api::HttpExecutor invalid_response{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"task_id":"bad","status":"created","message":"ok"})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response), std::runtime_error);
+
+    cfg.cu.api_action = "asset-export-url";
+    cfg.cu.api_options.clear();
+    cfg.cu.api_export_name = "../outside.zip";
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
 }
 
 TEST(cu, keeps_internal_subapp_routes_unprefixed)
@@ -688,7 +1361,7 @@ TEST(cu, forwards_deploy_to_cloud_api_routes_with_caller_credentials)
         cfg.cu.api_options = test_case.body;
         cfg.cu.api_content_type = test_case.content_type;
         cfg.cu.api_prefix = "api";
-        cfg.cu.api_headers = R"({"Authorization":"Bearer deploy-token"})";
+        cfg.http_headers = R"({"Authorization":"Bearer deploy-token"})";
         const hermit::public_api::HttpExecutor executor{ [&test_case](const hermit::public_api::HttpRequestData& request)
         {
             EXPECT_EQ(request.method, test_case.expected_method);
@@ -732,7 +1405,7 @@ TEST(cu, forwards_optional_agent_http_routes_generically)
         cfg.cu.api_path = test_case.path;
         cfg.cu.api_options = test_case.body;
         cfg.cu.api_prefix = "api";
-        cfg.cu.api_headers = R"({"Authorization":"Bearer agent-token"})";
+        cfg.http_headers = R"({"Authorization":"Bearer agent-token"})";
         const hermit::public_api::HttpExecutor executor{ [&test_case](const hermit::public_api::HttpRequestData& request)
         {
             EXPECT_EQ(request.method, test_case.expected_method);
@@ -922,7 +1595,47 @@ TEST(cu, forwards_text_and_binary_websocket_events)
 
     ASSERT_EQ(output.size(), 2);
     EXPECT_EQ(output[0], R"({"type":"progress","value":1})");
-    const nlohmann::json binary_event{ nlohmann::json::parse(output[1]) };
+    const nlohmann::json binary_event = nlohmann::json::parse(output[1]);
+    EXPECT_EQ(binary_event.at("type"), "binary");
+    EXPECT_EQ(binary_event.at("data"), "YWJj");
+}
+
+TEST(cu, routes_event_receive_through_shared_session_executor)
+{
+    hermit::Config cfg;
+    cfg.cu.host = "https://comfy.example.test";
+    cfg.cu.port = "9443";
+    cfg.cu.event_count = 2;
+    cfg.timeout_connect = 5;
+    cfg.timeout_request = 10;
+    std::vector<std::string> output;
+    const hermit::public_api::WebsocketSessionExecutor executor{ [](const hermit::public_api::HttpRequestData& request,
+        const hermit::public_api::WebsocketMessageSource& source,
+        const hermit::public_api::WebsocketMessageHandler& handler)
+    {
+        EXPECT_EQ(request.host, "comfy.example.test");
+        EXPECT_EQ(request.port, "9443");
+        EXPECT_EQ(request.target, "/ws");
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_TRUE(request.secure_transport);
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 5 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 10 });
+        std::string outgoing_message;
+        EXPECT_EQ(source(outgoing_message), hermit::public_api::WebsocketMessageSourceResult::kWait);
+        EXPECT_TRUE(outgoing_message.empty());
+        EXPECT_TRUE(handler({ R"({"type":"progress"})", false }));
+        EXPECT_FALSE(handler({ "abc", true }));
+    } };
+    const hermit::cu::WebsocketEventWriter writer{ [&output](std::string_view message)
+    {
+        output.emplace_back(message);
+    } };
+
+    hermit::cu::ReceiveEvents(cfg, executor, writer);
+
+    ASSERT_EQ(output.size(), 2U);
+    EXPECT_EQ(output[0], R"({"type":"progress"})");
+    const nlohmann::json binary_event = nlohmann::json::parse(output[1]);
     EXPECT_EQ(binary_event.at("type"), "binary");
     EXPECT_EQ(binary_event.at("data"), "YWJj");
 }
@@ -930,34 +1643,43 @@ TEST(cu, forwards_text_and_binary_websocket_events)
 TEST(cu, sends_and_receives_generic_websocket_frames)
 {
     hermit::Config cfg;
-    cfg.cu.host = "comfy-host";
+    cfg.cu.host = "https://comfy-host";
     cfg.cu.port = "8188";
     cfg.cu.api_path = "/api/agent/events?cursor=latest";
     cfg.cu.api_websocket_token = "a&b";
     cfg.cu.api_user_id = "user_1";
-    cfg.cu.api_headers = R"({"Authorization":"Bearer token"})";
+    cfg.http_headers = R"({"Authorization":"Bearer token"})";
     cfg.cu.api_websocket_messages = { R"({"type":"message","text":"hello"})" };
+    cfg.cu.api_websocket_binary_files = { "preview.bin" };
     cfg.cu.api_websocket_receive_count = 2;
     cfg.timeout_connect = 5;
     cfg.timeout_request = 10;
     std::vector<std::string> output;
     const hermit::public_api::WebsocketExecutor executor{ [](const hermit::public_api::HttpRequestData& request,
-        const std::vector<std::string>& outgoing_messages, std::size_t receive_count,
+        const std::vector<hermit::public_api::WebsocketMessage>& outgoing_messages, std::size_t receive_count,
         const hermit::public_api::WebsocketMessageHandler& handler)
     {
         EXPECT_EQ(request.host, "comfy-host");
         EXPECT_EQ(request.port, "8188");
+        EXPECT_TRUE(request.secure_transport);
         EXPECT_EQ(request.target, "/api/agent/events?cursor=latest&token=a%26b");
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 5 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 10 });
         EXPECT_EQ(request.headers.at("comfy-user"), "user_1");
         EXPECT_EQ(request.headers.at("Authorization"), "Bearer token");
-        ASSERT_EQ(outgoing_messages.size(), 1U);
-        EXPECT_EQ(nlohmann::json::parse(outgoing_messages[0]).at("text"), "hello");
+        ASSERT_EQ(outgoing_messages.size(), 2U);
+        EXPECT_EQ(nlohmann::json::parse(outgoing_messages[0].data).at("text"), "hello");
+        EXPECT_FALSE(outgoing_messages[0].binary);
+        EXPECT_EQ(outgoing_messages[1].data, (std::string{ "\x00\xFF", 2 }));
+        EXPECT_TRUE(outgoing_messages[1].binary);
         EXPECT_EQ(receive_count, 2U);
         EXPECT_TRUE(handler({ R"({"type":"ack"})", false }));
         EXPECT_TRUE(handler({ "abc", true }));
+    } };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{ "\x00\xFF", 2 };
     } };
     const hermit::public_api::WebsocketMessageHandler writer{ [&output](const hermit::public_api::WebsocketMessage& message)
     {
@@ -965,7 +1687,7 @@ TEST(cu, sends_and_receives_generic_websocket_frames)
         return true;
     } };
 
-    hermit::cu::PerformApiWebsocket(cfg, executor, writer);
+    hermit::cu::PerformApiWebsocket(cfg, executor, reader, writer);
 
     ASSERT_EQ(output.size(), 2U);
     EXPECT_EQ(output[0], R"({"type":"ack"})");
@@ -978,15 +1700,16 @@ TEST(cu, rejects_invalid_generic_websocket_path_headers_and_frames)
     cfg.cu.api_path = "/api/agent";
     cfg.cu.api_websocket_receive_count = 1;
     const hermit::public_api::WebsocketExecutor executor{ [](const hermit::public_api::HttpRequestData&,
-        const std::vector<std::string>&, std::size_t, const hermit::public_api::WebsocketMessageHandler&) {} };
+        const std::vector<hermit::public_api::WebsocketMessage>&, std::size_t, const hermit::public_api::WebsocketMessageHandler&) {} };
     const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage&) { return true; } };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode) { return std::string{}; } };
 
     cfg.cu.api_path = "/api/%2e%2e/agent";
-    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, handler), std::invalid_argument);
+    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
     cfg.cu.api_path = "/api/agent";
-    cfg.cu.api_headers = R"({"Sec-WebSocket-Key":"override"})";
-    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, handler), std::invalid_argument);
-    cfg.cu.api_headers.clear();
+    cfg.http_headers = R"({"Sec-WebSocket-Key":"override"})";
+    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    cfg.http_headers.clear();
     cfg.cu.api_websocket_messages = { "[]" };
-    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, handler), std::invalid_argument);
+    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
 }

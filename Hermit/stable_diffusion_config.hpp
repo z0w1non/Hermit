@@ -1,5 +1,5 @@
-#ifndef HERMIT_SD_CONFIG_HPP
-#define HERMIT_SD_CONFIG_HPP
+#ifndef HERMIT_STABLE_DIFFUSION_CONFIG_HPP
+#define HERMIT_STABLE_DIFFUSION_CONFIG_HPP
 
 #include <string>
 #include <vector>
@@ -11,13 +11,13 @@
 namespace hermit
 {
     struct Config;
-    BOOST_DEFINE_ENUM_CLASS(SdMode, kTxt2img, kImg2img);
+    BOOST_DEFINE_ENUM_CLASS(StableDiffusionMode, kTxt2img, kImg2img);
 
-    SdMode StringToSdMode(std::string_view name);
+    StableDiffusionMode StringToStableDiffusionMode(std::string_view name);
 
-    std::string SdModeToTarget(SdMode mode, const Config& cfg);
+    std::string StableDiffusionModeToTarget(StableDiffusionMode mode, const Config& cfg);
 
-    struct SdCommonParameters
+    struct StableDiffusionCommonParameters
     {
         std::string prompt;
         std::string negative_prompt;
@@ -64,7 +64,7 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        SdCommonParameters,
+        StableDiffusionCommonParameters,
         /*prompt,*/
         /*negative_prompt,*/
         styles,
@@ -108,7 +108,7 @@ namespace hermit
         /*alwayson_scripts*/
     );
 
-    struct SdTxt2ImgParameters
+    struct StableDiffusionTextToImageParameters
     {
         std::string target;
 
@@ -130,7 +130,7 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        SdTxt2ImgParameters,
+        StableDiffusionTextToImageParameters,
         enable_hr,
         /*firstpass_image,*/
         firstphase_width,
@@ -147,7 +147,7 @@ namespace hermit
         hr_negative_prompt
     );
 
-    struct SdImg2ImgParameters
+    struct StableDiffusionImageToImageParameters
     {
         std::string target;
         std::vector<std::string> init_images;
@@ -170,7 +170,7 @@ namespace hermit
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
     (
-        SdImg2ImgParameters,
+        StableDiffusionImageToImageParameters,
         target,
         /*init_images,*/
         seed_resize_from_h,
@@ -190,7 +190,7 @@ namespace hermit
         latent_mask
     );
 
-    struct SdParameters
+    struct StableDiffusionParameters
     {
         std::string host;
         std::string port;
@@ -200,9 +200,9 @@ namespace hermit
         std::string api_path;
         std::string api_body_file;
         std::string api_content_type;
-        std::string api_headers;
         bool api_show_response_headers{};
         std::vector<std::string> api_websocket_messages;
+        std::vector<std::string> api_websocket_binary_files;
         int api_websocket_receive_count{};
         int api_gradio_fn_index{ -1 };
         std::string api_gradio_api_name;
@@ -216,10 +216,10 @@ namespace hermit
         std::string negative_prompt_file;
         std::string output_file;
 
-        SdMode mode;
-        SdCommonParameters common;
-        SdTxt2ImgParameters txt2img;
-        SdImg2ImgParameters img2img;
+        StableDiffusionMode mode;
+        StableDiffusionCommonParameters common;
+        StableDiffusionTextToImageParameters txt2img;
+        StableDiffusionImageToImageParameters img2img;
         bool abg_remover_enable{};
     };
 

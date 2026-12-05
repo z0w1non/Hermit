@@ -84,7 +84,7 @@ namespace hermit
 
             Json ParseModelInfoResponse(std::string_view body)
             {
-                const Json models{ Json::parse(body) };
+                const Json models = Json::parse(body);
                 RequireObject(models, "/models/info", "root");
                 for (const auto& [model_id, model] : models.items())
                 {
@@ -115,7 +115,7 @@ namespace hermit
 
             Json ParseStatusResponse(std::string_view body)
             {
-                const Json status{ Json::parse(body) };
+                const Json status = Json::parse(body);
                 RequireObject(status, "/status", "root");
                 for (const std::string_view field : { "devices", "gpu" })
                 {
@@ -158,7 +158,7 @@ namespace hermit
 
             Json ParsePhonemesResponse(std::string_view body)
             {
-                const Json phonemes{ Json::parse(body) };
+                const Json phonemes = Json::parse(body);
                 if (!phonemes.is_array())
                 {
                     throw std::invalid_argument{ "Style-Bert-VITS2 /g2p response must be an array" };

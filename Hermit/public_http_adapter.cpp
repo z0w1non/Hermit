@@ -6,13 +6,36 @@
 
 #include <boost/beast/version.hpp>
 
+#include "nlohmann/json.hpp"
+
 #include "public_http_adapter.hpp"
+#include "platform/platform_http_adapter.hpp"
 #include "errors.hpp"
 
 namespace hermit::public_api
 {
     namespace
     {
+        std::string GetRustFrontendNotSupportedMessage(const HttpResponseData& response)
+        {
+            if (response.status_code != 501) return {};
+            try
+            {
+                const nlohmann::json error = nlohmann::json::parse(response.body);
+                if (error.is_object() && error.contains("error") && error.at("error").is_object()
+                    && error.at("error").contains("message") && error.at("error").at("message").is_string())
+                {
+                    std::string message{ error.at("error").at("message").get<std::string>() };
+                    if (message.find("Rust frontend") != std::string::npos) return message;
+                }
+            }
+            catch (const nlohmann::json::exception&)
+            {
+                // Preserve the ordinary status exception for unrecognized response bodies.
+            }
+            return {};
+        }
+
         bool IsBinaryContentType(std::string_view content_type)
         {
             if (content_type.empty()) return false;
@@ -34,6 +57,11 @@ namespace hermit::public_api
     {
         if (response.status_code < 200 || response.status_code >= 300)
         {
+            if (const std::string message{ GetRustFrontendNotSupportedMessage(response) }; !message.empty())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM Rust frontend does not support this operation: " + message });
+            }
             hermit::ThrowException
             (
                 HttpStatusException{}
@@ -75,7 +103,7 @@ namespace hermit::public_api
 
     HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor, HttpExecutor secure_executor)
     {
-        if (!secure_executor) secure_executor = MakeWinHttpExecutor();
+        if (!secure_executor) secure_executor = MakePlatformHttpsExecutor();
         return [executor = std::move(executor), secure_executor = std::move(secure_executor)](const HttpRequestData& data)
         {
             if (data.secure_transport) return secure_executor(data);
@@ -129,7 +157,7 @@ namespace hermit::public_api
     HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor,
         HttpStreamExecutor secure_executor)
     {
-        if (!secure_executor) secure_executor = MakeWinHttpStreamExecutor();
+        if (!secure_executor) secure_executor = MakePlatformHttpsStreamExecutor();
         return [executor = std::move(executor), secure_executor = std::move(secure_executor)](const HttpRequestData& data, const HttpStreamHandler& handler)
         {
             if (data.secure_transport) return secure_executor(data, handler);

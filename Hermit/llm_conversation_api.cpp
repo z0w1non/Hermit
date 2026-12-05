@@ -49,7 +49,7 @@ namespace hermit
                     line_start = line_end + 1;
                 }
                 if (event_name.empty() && data.empty()) return;
-                const nlohmann::json payload{ nlohmann::json::parse(data) };
+                const nlohmann::json payload = nlohmann::json::parse(data);
                 if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                     || payload.at("type").get<std::string>() != event_name)
                 {
@@ -242,9 +242,9 @@ namespace hermit
                 public_api::HttpTransportOptions options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
                 options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-                if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+                if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                    cfg.llm.host, cfg.llm.port, "/api/generate", body.dump(), std::move(options)) };
+                    cfg.backend_connection.host, cfg.backend_connection.port, "/api/generate", body.dump(), std::move(options)) };
                 request.content_type = "application/json";
                 return request;
             }
@@ -428,7 +428,7 @@ namespace hermit
                 }
                 if (data.empty()) return;
 
-                const nlohmann::json value{ nlohmann::json::parse(data) };
+                const nlohmann::json value = nlohmann::json::parse(data);
                 if (!value.is_object() || !value.contains("type") || !value.at("type").is_string())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Text Generation Web UI Anthropic stream data must contain an event type" });
@@ -606,21 +606,22 @@ namespace hermit
 
             void AddAnthropicMessagesAuthentication(public_api::HttpRequestData& request, const Config& cfg)
             {
-                if (cfg.llm.api_key.empty()) return;
-                if (cfg.llm.backend_name == "vllm" || cfg.llm.backend_name == "llama-cpp" || cfg.llm.backend_name == "ollama")
+                if (cfg.backend_connection.api_key.empty()) return;
+                if (cfg.llm.backend_name == "vllm" || cfg.llm.backend_name == "llama-cpp" || cfg.llm.backend_name == "ollama"
+                    || cfg.llm.backend_name == "koboldcpp")
                 {
-                    request.options.authorization = "Bearer " + cfg.llm.api_key;
+                    request.options.authorization = "Bearer " + cfg.backend_connection.api_key;
                 }
                 else
                 {
-                    request.headers.emplace("x-api-key", cfg.llm.api_key);
+                    request.headers.emplace("x-api-key", cfg.backend_connection.api_key);
                 }
             }
         }
 
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array()))
@@ -641,13 +642,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/v1/chat", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/v1/chat", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("model_instance_id")
                 || !response_json.at("model_instance_id").is_string() || !response_json.contains("output")
                 || !response_json.at("output").is_array())
@@ -660,25 +661,25 @@ namespace hermit
 
         std::string CreateOllamaChat(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             ValidateOllamaChatRequest(body);
             if (body.contains("stream") && (!body.at("stream").is_boolean() || body.at("stream").get<bool>()))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama chat streaming requires the streaming executor" });
             }
-            nlohmann::json request_body{ body };
+            nlohmann::json request_body = body ;
             request_body["stream"] = false;
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/chat", request_body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/chat", request_body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             bool done{};
             ValidateOllamaChatRecord(response_json, done);
             if (!done)
@@ -692,7 +693,7 @@ namespace hermit
         std::string CreateOllamaChat(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             ValidateOllamaChatRequest(body);
             if (!body.contains("stream") || !body.at("stream").is_boolean() || !body.at("stream").get<bool>())
             {
@@ -700,14 +701,14 @@ namespace hermit
             }
             if (!stream_executor || !handler) throw std::invalid_argument{ "Ollama chat stream executor and handler are required" };
 
-            nlohmann::json request_body{ body };
+            nlohmann::json request_body = body ;
             request_body["stream"] = true;
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/api/chat", request_body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/api/chat", request_body.dump(), std::move(options)) };
             request.content_type = "application/json";
 
             std::string pending{};
@@ -729,7 +730,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama chat stream contains an empty line or data after its terminal chunk" });
                     }
-                    const nlohmann::json stream_chunk{ nlohmann::json::parse(json_line) };
+                    const nlohmann::json stream_chunk = nlohmann::json::parse(json_line);
                     bool chunk_done{};
                     ValidateOllamaChatRecord(stream_chunk, chunk_done);
                     saw_chunk = true;
@@ -761,7 +762,7 @@ namespace hermit
 
         std::string CreateOllamaGenerate(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             ValidateOllamaGenerateRequest(body);
             if (body.value("stream", false))
             {
@@ -771,7 +772,7 @@ namespace hermit
             body["stream"] = false;
             const public_api::HttpResponseData response{ executor(MakeOllamaGenerateRequest(cfg, body)) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             bool done{};
             ValidateOllamaGenerateRecord(response_json, done);
             if (!done)
@@ -785,7 +786,7 @@ namespace hermit
         std::string CreateOllamaGenerate(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             ValidateOllamaGenerateRequest(body);
             if (body.contains("stream") && !body.at("stream").get<bool>()) return CreateOllamaGenerate(cfg, executor);
             if (!stream_executor || !handler) throw std::invalid_argument{ "Ollama generate stream executor and handler are required" };
@@ -810,7 +811,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama generate stream contains an empty line or data after its terminal record" });
                     }
-                    const nlohmann::json record{ nlohmann::json::parse(json_line) };
+                    const nlohmann::json record = nlohmann::json::parse(json_line);
                     bool record_done{};
                     ValidateOllamaGenerateRecord(record, record_done);
                     saw_record = true;
@@ -837,7 +838,7 @@ namespace hermit
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (body.is_object() && body.contains("stream") && body.at("stream").is_boolean() && body.at("stream").get<bool>())
             {
                 if (!body.contains("model") || !body.at("model").is_string() || body.at("model").get<std::string>().empty()
@@ -850,9 +851,9 @@ namespace hermit
                 public_api::HttpTransportOptions options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
                 options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-                if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+                if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                    cfg.llm.host, cfg.llm.port, "/api/v1/chat", body.dump(), std::move(options)) };
+                    cfg.backend_connection.host, cfg.backend_connection.port, "/api/v1/chat", body.dump(), std::move(options)) };
                 request.content_type = "application/json";
                 std::string event_buffer;
                 bool saw_start{};
@@ -888,7 +889,7 @@ namespace hermit
 
         std::string CreateOpenAiResponse(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array()))
@@ -914,16 +915,16 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-            const std::string target{ (cfg.llm.backend_name == "llama-cpp" || cfg.llm.backend_name == "kc")
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            const std::string target{ (cfg.llm.backend_name == "llama-cpp" || cfg.llm.backend_name == "koboldcpp")
                 && cfg.llm.api_path == "/responses"
                 ? "/responses" : "/v1/responses" };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || !response_json.contains("output") || !response_json.at("output").is_array())
             {
@@ -939,13 +940,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("object")
                 || response_json.at("object") != "response.input_tokens" || !response_json.contains("input_tokens")
                 || !response_json.at("input_tokens").is_number_integer()
@@ -959,7 +960,7 @@ namespace hermit
 
         std::string CountOpenAiResponseInputTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (cfg.llm.backend_name != "llama-cpp"
                 || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/responses/input_tokens"
                     && cfg.llm.api_path != "/responses/input_tokens") || !body.is_object()
@@ -976,7 +977,7 @@ namespace hermit
 
         std::string CountOpenAiChatCompletionInputTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (cfg.llm.backend_name != "llama-cpp"
                 || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/"
                     && cfg.llm.api_path != "/v1/chat/completions/input_tokens"
@@ -1005,7 +1006,7 @@ namespace hermit
 
         std::string CompactOllamaResponse(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (cfg.llm.backend_name != "ollama" || !body.is_object()
                 || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty()
@@ -1020,13 +1021,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/responses/compact", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/responses/compact", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const auto is_non_negative_integer = [](const nlohmann::json& value)
             {
                 return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
@@ -1065,7 +1066,7 @@ namespace hermit
         public_api::HttpStreamResponseData CreateOpenAiResponseStream(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -1083,12 +1084,12 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
-            const std::string target{ (cfg.llm.backend_name == "llama-cpp" || cfg.llm.backend_name == "kc")
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            const std::string target{ (cfg.llm.backend_name == "llama-cpp" || cfg.llm.backend_name == "koboldcpp")
                 && cfg.llm.api_path == "/responses"
                 ? "/responses" : "/v1/responses" };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, target, body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpStreamResponseData response{ executor(request, handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
@@ -1103,7 +1104,7 @@ namespace hermit
         std::string CreateOpenAiResponse(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (body.is_object() && body.contains("stream") && body.at("stream").is_boolean() && body.at("stream").get<bool>())
             {
                 CreateOpenAiResponseStream(cfg, stream_executor, handler);
@@ -1125,7 +1126,7 @@ namespace hermit
 
         std::string CreateLmstudioDecision(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -1146,13 +1147,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/decisions", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/decisions", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_array())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -1168,7 +1169,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM Decisions requires the vllm backend and an HTTP executor" });
             }
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -1256,13 +1257,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/decisions", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/decisions", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_array()
                 || response_json.at("answers").size() != body.at("questions").size()
                 || (response_json.contains("usage") && !response_json.at("usage").is_object()))
@@ -1283,8 +1284,8 @@ namespace hermit
 
         std::string CreateAnthropicMessages(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
-            ValidateAnthropicMessagesRequest(body, cfg.llm.backend_name != "tg", true, false);
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            ValidateAnthropicMessagesRequest(body, cfg.llm.backend_name != "text-generation-webui", true, false);
             if (cfg.llm.backend_name == "ollama") ValidateOllamaAnthropicMessagesRequest(body);
             if (body.value("stream", false))
             {
@@ -1295,13 +1296,13 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/messages", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/messages", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             AddAnthropicMessagesAuthentication(request, cfg);
             AddAnthropicMessagesHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || response_json.at("id").get<std::string>().empty()
                 || !response_json.contains("type") || response_json.at("type") != "message"
@@ -1314,30 +1315,30 @@ namespace hermit
                     "Anthropic Messages API returned an invalid response object" });
             }
             if (cfg.llm.backend_name == "ollama") ValidateOllamaAnthropicMessagesResponse(response_json);
-            if (cfg.llm.backend_name == "tg") ValidateTgAnthropicMessagesResponse(response_json);
+            if (cfg.llm.backend_name == "text-generation-webui") ValidateTgAnthropicMessagesResponse(response_json);
             return response.body;
         }
 
         std::string CreateAnthropicMessages(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (body.is_object() && body.contains("stream") && body.at("stream").is_boolean() && body.at("stream").get<bool>())
             {
-                ValidateAnthropicMessagesRequest(body, cfg.llm.backend_name != "tg", true, false);
+                ValidateAnthropicMessagesRequest(body, cfg.llm.backend_name != "text-generation-webui", true, false);
                 if (cfg.llm.backend_name == "ollama") ValidateOllamaAnthropicMessagesRequest(body);
                 if (!stream_executor || !handler) throw std::invalid_argument{ "Anthropic Messages stream executor and handler are required" };
                 public_api::HttpTransportOptions options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
                 options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                    cfg.llm.host, cfg.llm.port, "/v1/messages", body.dump(), std::move(options)) };
+                    cfg.backend_connection.host, cfg.backend_connection.port, "/v1/messages", body.dump(), std::move(options)) };
                 request.content_type = "application/json";
                 AddAnthropicMessagesAuthentication(request, cfg);
                 AddAnthropicMessagesHeaders(cfg, request);
                 AnthropicSseState stream_state;
                 std::string event_buffer;
-                const public_api::HttpStreamHandler forwarding_handler{ cfg.llm.backend_name == "tg"
+                const public_api::HttpStreamHandler forwarding_handler{ cfg.llm.backend_name == "text-generation-webui"
                     ? public_api::HttpStreamHandler{ [&handler, &stream_state, &event_buffer](std::string_view chunk)
                     {
                         event_buffer.append(chunk);
@@ -1357,7 +1358,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Anthropic Messages streaming API did not return text/event-stream" });
                 }
-                if (cfg.llm.backend_name == "tg" && !stream_state.consumer_cancelled)
+                if (cfg.llm.backend_name == "text-generation-webui" && !stream_state.consumer_cancelled)
                 {
                     ConsumeTgAnthropicSseEvents(event_buffer, stream_state, true);
                     if (!stream_state.saw_error && !stream_state.saw_message_stop)
@@ -1371,19 +1372,19 @@ namespace hermit
 
         std::string CountAnthropicMessageTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             ValidateAnthropicMessagesRequest(body, true, false, true);
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/messages/count_tokens", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/messages/count_tokens", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("input_tokens")
                 || !response_json.at("input_tokens").is_number_integer()
                 || response_json.at("input_tokens").get<std::int64_t>() < 0
@@ -1402,7 +1403,7 @@ namespace hermit
 
         std::string CreateLmstudioSystemOne(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("state")
                 || (!body.at("state").is_string() && !body.at("state").is_object() && !body.at("state").is_array())
@@ -1433,13 +1434,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/systemone", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/systemone", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -1463,7 +1464,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama System One requires the ollama backend and an HTTP executor" });
             }
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             const bool valid_state{ body.is_object() && body.contains("state")
                 && ((body.at("state").is_string() && !body.at("state").get_ref<const std::string&>().empty())
                     || body.at("state").is_object() || body.at("state").is_array()) };
@@ -1540,13 +1541,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/systemone", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/systemone", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("model") || !response_json.at("model").is_string()
                 || response_json.at("model") != body.at("model")
                 || !response_json.contains("answers") || !response_json.at("answers").is_object()
@@ -1579,7 +1580,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM System One requires the vllm backend and an HTTP executor" });
             }
-            const nlohmann::json body{ nlohmann::json::parse(cfg.llm.api_options) };
+            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty() || !body.contains("state")
                 || !body.contains("questions") || !body.at("questions").is_object()
@@ -1651,13 +1652,13 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.llm.api_key.empty()) options.authorization = "Bearer " + cfg.llm.api_key;
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.llm.host, cfg.llm.port, "/v1/systemone", body.dump(), std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/systemone", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

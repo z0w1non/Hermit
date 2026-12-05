@@ -54,8 +54,15 @@ namespace hermit::public_api
         bool binary{};
     };
     using WebsocketMessageHandler = std::function<bool(const WebsocketMessage&)>;
-    using WebsocketExecutor = std::function<void(const HttpRequestData&, const std::vector<std::string>&,
+    using WebsocketExecutor = std::function<void(const HttpRequestData&, const std::vector<WebsocketMessage>&,
         std::size_t, const WebsocketMessageHandler&)>;
+    inline std::vector<WebsocketMessage> MakeWebsocketTextFrames(const std::vector<std::string>& messages)
+    {
+        std::vector<WebsocketMessage> frames;
+        frames.reserve(messages.size());
+        for (const auto& message : messages) frames.push_back({ message, false });
+        return frames;
+    }
     enum class WebsocketMessageSourceResult
     {
         kMessage,

@@ -1,0 +1,39 @@
+name: POSIX build and tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check CLI option inventory
+        run: bash ./bootstrap-posix-toolchain.sh check-cli-option-inventory
+
+      - name: Bootstrap toolchain, build, and test
+        run: bash ./bootstrap-posix-toolchain.sh verify
+
+      - name: Record linked runtime libraries
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            ldd build-posix/hermit
+          else
+            libraries=$(otool -L build-posix/hermit)
+            printf '%s\n' "$libraries"
+            curl_prefix=$(brew --prefix curl)
+            if ! grep -F "$curl_prefix/" <<< "$libraries"; then
+              printf 'Hermit is not linked to the bootstrapped Homebrew libcurl under %s.\n' "$curl_prefix" >&2
+              exit 1
+            fi
+          fi
+

@@ -20,7 +20,7 @@ Hermit は、複数の AI backend に対する汎用 HTTP request/stream と API
 ## 差別化の柱
 
 1. **使える転送・互換性の幅を伸ばす:** raw request, streaming, WebSocket, binary input/output, timeout/auth 等を AI server の運用に必要な形で広げ、route の直接利用も妨げない。
-2. **AI task を直接表す command:** `generate`, `models`, `embeddings`, `rerank`, `pooling`, `classify`, `comfy` などで method/path の手組みを減らし、request/response contract と出力を検証する。
+2. **AI task を直接表す command:** `generate`, `models`, `embeddings`, `rerank`, `pooling`, `classify`, `comfyui` などで method/path の手組みを減らし、request/response contract と出力を検証する。
 3. **workflow の実行能力:** prompt file、式マクロ、phase、反復番号、出力先、複数 backend/modality をつなぎ、手作業で複製せず生成工程を動かす。
 4. **backend の広さと深さ:** REQ-005 に従い、対象9 backend の公開 API を網羅し、モデル/機能条件と互換差を明示する。
 

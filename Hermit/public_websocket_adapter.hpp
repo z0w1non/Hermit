@@ -7,6 +7,7 @@ namespace hermit::public_api
 {
     WebsocketHandshakeExecutor MakeWebsocketHandshakeExecutor();
     WebsocketExecutor MakeWebsocketExecutor();
+    std::string FormatWebsocketMessageForOutput(const WebsocketMessage& message);
     WebsocketSessionExecutor MakeWebsocketSessionExecutor();
 }
 

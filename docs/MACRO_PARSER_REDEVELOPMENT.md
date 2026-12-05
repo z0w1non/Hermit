@@ -1,17 +1,19 @@
 # マクロパーサー再開発方針
 
+> **記録の鮮度:** 以下の段階別ビルド・テスト件数は2026-11時点の実験記録であり、現行のビルド手順・テスト件数を示さない。現在のビルドとテスト手順は [`TESTING.md`](TESTING.md) を参照する。
+
 > **製品機能の方針:** 公開構文の拡張・縮小判断は [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) を正とする。以下の MPR-STG-001〜008 は statement grammar の調査・実験記録であり、製品構文へ段階導入するロードマップではない。ユーザーがマクロ機能の拡張方針を改めて指示するまで、statement 構文を公開経路へ接続しない。
 
 ## 方針
 
-マクロ parser の実装方式は Boost.Spirit Qi を維持する。現在の `Hermit_parser_grammar_impl.hpp` と `Hermit_parser_*_rules.hpp` に分散した EBNF 相当の rule 定義は、移植中の旧文法として一時退避し、式 grammar の実験・再構成を段階的に行う。
+マクロ parser の実装方式は Boost.Spirit Qi を維持する。現在の `Hermit/parser_grammar_impl.hpp` と `Hermit/parser_*_rules.hpp` に分散した EBNF 相当の rule 定義は、移植中の旧文法として一時退避し、式 grammar の実験・再構成を段階的に行う。
 
 旧実装を削除して一度に置き換えるのではなく、公開 API、評価処理、既存テストを維持したまま、文法と AST 属性の境界を再設計する。
 
 ## 旧実装の退避対象
 
-- `Hermit_parser_grammar_impl.hpp` の document／expression／statement rule 定義
-- `Hermit_parser_lexical_rules.hpp`、`Hermit_parser_primary_macro_rules.hpp`、`Hermit_parser_unary_postfix_rules.hpp`、`Hermit_parser_arithmetic_comparison_rules.hpp`、`Hermit_parser_assignment_document_rules.hpp`
+- `Hermit/parser_grammar_impl.hpp` の document／expression／statement rule 定義
+- `Hermit/parser_lexical_rules.hpp`、`Hermit/parser_primary_macro_rules.hpp`、`Hermit/parser_unary_postfix_rules.hpp`、`Hermit/parser_arithmetic_comparison_rules.hpp`、`Hermit/parser_assignment_document_rules.hpp`
 - Qi rule への `BOOST_FUSION_ADAPT_STRUCT` による直接属性伝播
 - 制御文移植のために追加した `statement_type`、`if_statement_type`、`while_statement_type` の未完成経路
 

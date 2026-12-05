@@ -8,7 +8,7 @@
 #include "filesystem.hpp"
 #include "aux_config.hpp"
 #include "llm_config.hpp"
-#include "sd_config.hpp"
+#include "stable_diffusion_config.hpp"
 #include "tg_kc_config.hpp"
 #include "config.hpp"
 #include "builtin.hpp"

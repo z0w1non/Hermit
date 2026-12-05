@@ -38,10 +38,13 @@ namespace hermit
         std::string GetOllamaCloudStatus(const Config&, const public_api::HttpExecutor&);
         std::string GetOllamaAccount(const Config&, const public_api::HttpExecutor&);
         std::string SignoutOllamaAccount(const Config&, const public_api::HttpExecutor&);
+        std::string DisconnectOllamaAccount(const Config&, const public_api::HttpExecutor&);
         std::string CheckOllamaBlob(const Config&, const public_api::HttpExecutor&);
         std::string CreateOllamaBlob(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
         std::string ListOllamaModelRecommendations(const Config&, const public_api::HttpExecutor&);
         std::string SearchOllamaWeb(const Config&, const public_api::HttpExecutor&);
+        std::string SearchKcWeb(const Config&, const public_api::HttpExecutor&);
+        std::string ManageKcServerFeature(const Config&, const public_api::HttpExecutor&);
         std::string FetchOllamaWeb(const Config&, const public_api::HttpExecutor&);
         std::string ShowModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ManageOllamaModel(const Config& cfg, const public_api::HttpExecutor& executor);
@@ -95,16 +98,34 @@ namespace hermit
         std::string CreateVllmTokenGeneration(const Config&, const public_api::HttpExecutor&);
         std::string CreateVllmTokenGeneration(const Config&, const public_api::HttpExecutor&,
             const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string CreateVllmCohereChat(const Config&, const public_api::HttpExecutor&);
+        std::string StreamVllmCohereChat(const Config&, const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
         std::string CreateVllmCohereEmbed(const Config&, const public_api::HttpExecutor&);
         std::string CreateTgModerations(const Config&, const public_api::HttpExecutor&);
         std::string CreateTgImageGeneration(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData CreateKcImageGeneration(const Config&, const public_api::HttpExecutor&);
+        std::vector<public_api::HttpResponseData> CreateVllmOmniImageGeneration(const Config&, const public_api::HttpExecutor&);
+        std::string SegmentVllmOmniImage(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        std::vector<public_api::HttpResponseData> EditVllmOmniImage(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        std::string CreateVllmOmniVideo(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        public_api::HttpResponseData CreateSyncVllmOmniVideo(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        std::string ListVllmOmniVideos(const Config&, const public_api::HttpExecutor&);
+        std::string GetVllmOmniVideo(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpResponseData DownloadVllmOmniVideo(const Config&, const public_api::HttpExecutor&);
+        std::string DeleteVllmOmniVideo(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData EditKcImage(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         std::string InterrogateKcImage(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         std::string GetKcImageProgress(const Config&, const public_api::HttpExecutor&);
+        std::string GetKcImageResult(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcImageModels(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcImageLoras(const Config&, const public_api::HttpExecutor&);
         std::string ListKcImageUpscalers(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcImageSamplers(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcImageSchedulers(const Config&, const public_api::HttpExecutor&);
         std::vector<public_api::HttpResponseData> UpscaleKcImagesBatch(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         public_api::HttpResponseData UpscaleKcImage(const Config&, const public_api::HttpExecutor&,
@@ -129,8 +150,17 @@ namespace hermit
             const public_api::HttpStreamExecutor&);
         public_api::HttpResponseData CreateOllamaSpeech(const Config&, const public_api::HttpExecutor&,
             const public_api::HttpStreamExecutor&);
+        public_api::HttpResponseData CreateVllmOmniSpeech(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&);
+        public_api::HttpResponseData GenerateVllmOmniAudio(const Config&, const public_api::HttpExecutor&);
+        std::string CreateVllmOmniSpeechBatch(const Config&, const public_api::HttpExecutor&);
+        std::vector<std::string> CreateVllmOmniSpeechStream(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&);
         public_api::HttpResponseData CreateKcTts(const Config&, const public_api::HttpExecutor&);
         std::string ListKcSpeakers(const Config&, const public_api::HttpExecutor&);
+        std::string ListVllmOmniVoices(const Config&, const public_api::HttpExecutor&);
+        std::string UploadVllmOmniVoice(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        std::string DeleteVllmOmniVoice(const Config&, const public_api::HttpExecutor&);
         std::string PrepareKcMusic(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData GenerateKcMusic(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
@@ -166,7 +196,8 @@ namespace hermit
         void CancelLlamaCppStream(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData MakeApiRequest(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
         void PerformApiWebsocketHandshake(const Config&, const public_api::WebsocketHandshakeExecutor&);
-        void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const public_api::WebsocketMessageHandler&);
+        void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const filesystem::FileReader&,
+            const public_api::WebsocketMessageHandler&);
         public_api::HttpStreamResponseData StreamApiRequest(const Config&, const public_api::HttpStreamExecutor&,
             const public_api::HttpStreamHandler&);
         public_api::HttpStreamResponseData StreamApiRequest(const Config&, const public_api::HttpStreamExecutor&,

@@ -21,7 +21,7 @@ namespace hermit::llm::internal
 {
     bool IsTgAudioTranscriptionTarget(const Config& cfg)
     {
-        if (cfg.llm.backend_name != "tg") return false;
+        if (cfg.llm.backend_name != "text-generation-webui") return false;
         const std::string& path{ cfg.llm.api_path };
         return path.substr(0, path.find('?')) == "/v1/audio/transcriptions";
     }
@@ -37,15 +37,15 @@ namespace hermit::llm::internal
 
     bool IsTgBillingUsageTarget(const Config& cfg)
     {
-        if (cfg.llm.backend_name != "tg") return false;
+        if (cfg.llm.backend_name != "text-generation-webui") return false;
         const std::string& path{ cfg.llm.api_path };
         return path.substr(0, path.find('?')) == "/v1/billing/usage";
     }
 
     void AddApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
     {
-        if (cfg.llm.api_headers.empty()) return;
-        const nlohmann::json headers{ nlohmann::json::parse(cfg.llm.api_headers) };
+        if (cfg.http_headers.empty()) return;
+        const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
         if (!headers.is_object()) throw std::invalid_argument{ "backend-api headers must be a JSON object" };
         const std::string token_characters{ "!#$%&'*+-.^_`|~" };
         for (const auto& [name, value] : headers.items())
@@ -127,7 +127,15 @@ namespace hermit::llm::internal
         }
         else if (!cfg.llm.api_options.empty())
         {
-            const nlohmann::json json_body{ nlohmann::json::parse(cfg.llm.api_options) };
+            nlohmann::json json_body;
+            try
+            {
+                json_body = nlohmann::json::parse(cfg.llm.api_options);
+            }
+            catch (const nlohmann::json::parse_error&)
+            {
+                throw std::invalid_argument{ "backend-api JSON request body is malformed" };
+            }
             if (!json_body.is_object() && !json_body.is_array())
             {
                 throw std::invalid_argument{ "backend-api JSON body must be an object or array" };
@@ -137,9 +145,9 @@ namespace hermit::llm::internal
         public_api::HttpTransportOptions transport_options;
         transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.llm.api_key.empty()) transport_options.authorization = "Bearer " + cfg.llm.api_key;
+        if (!cfg.backend_connection.api_key.empty()) transport_options.authorization = "Bearer " + cfg.backend_connection.api_key;
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-            cfg.llm.host, cfg.llm.port, path, std::move(body), std::move(transport_options)) };
+            cfg.backend_connection.host, cfg.backend_connection.port, path, std::move(body), std::move(transport_options)) };
         request.method = method;
         const std::string_view content_type{ content_type_override.empty()
             ? std::string_view{ cfg.llm.api_content_type } : content_type_override };
@@ -159,7 +167,7 @@ namespace hermit::llm::internal
             if (method != HttpMethod::kPost || cfg.llm.api_body_file.empty() || request.body.empty()
                 || !content_type.starts_with("multipart/form-data"))
             {
-                throw std::invalid_argument{ "Text Generation Web UI audio transcription requires POST, --llm-api-body-file, and multipart/form-data" };
+                throw std::invalid_argument{ "Text Generation Web UI audio transcription requires POST, --request-body-file, and multipart/form-data" };
             }
         }
         if (validate_backend_body && IsVllmAudioTarget(cfg))
@@ -178,7 +186,7 @@ namespace hermit::llm::internal
             if (method != HttpMethod::kPost || cfg.llm.api_body_file.empty() || request.body.empty()
                 || !content_type.starts_with("multipart/form-data;") || !has_boundary)
             {
-                throw std::invalid_argument{ "vLLM audio transcription and translation require POST, --llm-api-body-file, and multipart/form-data" };
+                throw std::invalid_argument{ "vLLM audio transcription and translation require POST, --request-body-file, and multipart/form-data" };
             }
         }
         AddApiHeaders(cfg, request);

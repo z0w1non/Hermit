@@ -36,7 +36,7 @@ namespace hermit
             const std::string_view target{ cfg.cu.prompt_target };
 
             nlohmann::json json;
-            nlohmann::json prompt_json{ nlohmann::json::parse(prompt) };
+            nlohmann::json prompt_json = nlohmann::json::parse(prompt);
             json["prompt"] = prompt_json;
 
             const std::string request_body{ json.dump() };
@@ -49,7 +49,7 @@ namespace hermit
             Tcp::EnsureSuccess(response);
             HERMIT_LOG(info) << "Response: " << response.body();
 
-            nlohmann::json response_json{ nlohmann::json::parse(response.body()) };
+            nlohmann::json response_json = nlohmann::json::parse(response.body());
             const std::string prompt_id{ response_json.at("prompt_id").get<std::string>() };
             HERMIT_LOG(info) << "Queued successfully. Prompt ID: " << prompt_id;
 
@@ -133,7 +133,7 @@ namespace hermit
                 const Tcp::Response history_response{ executor(cfg.cu.host, cfg.cu.port, request) };
                 Tcp::EnsureSuccess(history_response);
 
-                nlohmann::json history_json{ nlohmann::json::parse(history_response.body()) };
+                nlohmann::json history_json = nlohmann::json::parse(history_response.body());
 
                 if (!history_json.is_object())
                 {

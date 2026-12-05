@@ -14,11 +14,11 @@ namespace hermit
     struct TgCommonParameters
     {
         std::string model;
-        int max_tokens{};
-        double temperature{};
-        double top_p{};
+        int max_tokens{ 512 };
+        double temperature{ 1.0 };
+        double top_p{ 1.0 };
         int top_k{};
-        int seed{};
+        int seed{ -1 };
         bool stream{};
         std::vector<std::string> stop;
         std::string user;
@@ -113,6 +113,7 @@ namespace hermit
         : LlmBackendParameters
     {
         bool openai_compatible{};
+        std::string admin_api_key;
         TgCommonParameters common{};
         TgCompletionsParameters completions{};
         TgChatCompletionsParameters chat_completions{};
@@ -130,15 +131,17 @@ namespace hermit
     struct KcCommonParameters
     {
         int max_context_length{};
-        int max_length{};
+        int max_length{ 512 };
 
-        double temperature{};
+        double temperature{ 1.0 };
         double tfs{};
         double top_a{};
         double top_k{};
-        double top_p{};
+        double top_p{ 1.0 };
         double min_p{};
         double typical{};
+        double frequency_penalty{};
+        double presence_penalty{};
 
         double dynatemp_range{};
         double smoothing_factor{};
@@ -164,7 +167,7 @@ namespace hermit
         std::vector<std::string> banned_tokens;
 
         std::vector<int> sampler_order;
-        int sampler_seed{};
+        int sampler_seed{ 1 };
         std::vector<std::string> stop_sequence;
 
         std::string genkey;
@@ -180,7 +183,7 @@ namespace hermit
     (
         KcCommonParameters,
         max_context_length, max_length,
-        temperature, tfs, top_a, top_k, top_p, min_p, typical,
+        temperature, tfs, top_a, top_k, top_p, min_p, typical, frequency_penalty, presence_penalty,
         dynatemp_range, smoothing_factor, dynatemp_exponent,
         mirostat, mirostat_tau, mirostat_eta,
         dry_multiplier, dry_base, dry_allowed_length, dry_penalty_last_n, dry_sequence_breakers,
@@ -212,7 +215,10 @@ namespace hermit
         : LlmBackendParameters
     {
         bool ollama_compatible{};
+        std::string generation_action;
         std::string model;
+        std::string config_filename;
+        std::string json_to_grammar_options;
         KcCommonParameters common{};
         KcCompletionsParameters completions{};
         KcChatCompletionsParameters chat_completions{};

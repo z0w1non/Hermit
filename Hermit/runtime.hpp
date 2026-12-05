@@ -30,7 +30,6 @@ namespace hermit
     using ProcessTerminator = std::function<std::size_t(const std::filesystem::path&)>;
     void CreateProcessAsync(std::string_view excutable_file, const std::vector<std::string>& arguments);
     void CreateProcessAsync(std::string_view executable_file, const std::vector<std::string>& arguments, const ProcessLauncher& launcher);
-    std::size_t TerminateProcessByPath(const std::filesystem::path& executable_file_path);
     void GenerateAndOutput(const Config& cfg);
     void GenerateAndOutput(const Config& cfg, const filesystem::FileWriter& writer);
     void GenerateAndOutput(const Config& cfg, const filesystem::FileWriter& writer, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader);

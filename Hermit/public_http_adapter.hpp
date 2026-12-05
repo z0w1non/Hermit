@@ -13,8 +13,6 @@ namespace hermit::public_api
     HttpExecutor MakeHttpExecutor(Tcp::RequestExecutor executor, HttpExecutor secure_executor = {});
     HttpStreamExecutor MakeHttpStreamExecutor(Tcp::StreamRequestExecutor executor,
         HttpStreamExecutor secure_executor = {});
-    HttpExecutor MakeWinHttpExecutor();
-    HttpStreamExecutor MakeWinHttpStreamExecutor();
     Tcp::RequestExecutor MakeTcpExecutor(HttpExecutor executor);
 }
 

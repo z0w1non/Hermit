@@ -1,0 +1,38 @@
+name: Windows build and tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check CLI option inventory
+        shell: pwsh
+        run: ./build.ps1 check-cli-option-inventory
+
+      - name: Build application
+        shell: pwsh
+        run: ./build.ps1 build
+
+      - name: Build and run all tests
+        shell: pwsh
+        run: ./build.ps1 test
+
+      - name: Record toolchain and runtime libraries
+        shell: pwsh
+        run: |
+          $msys = Join-Path $PWD '.tools/msys64'
+          & (Join-Path $msys 'ucrt64/bin/g++.exe') --version
+          & (Join-Path $msys 'ucrt64/bin/cmake.exe') --version
+          & (Join-Path $msys 'ucrt64/bin/ctest.exe') --version
+          & (Join-Path $msys 'usr/bin/make.exe') --version
+          & (Join-Path $msys 'usr/bin/bash.exe') -lc 'pacman -Q mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-gtest'
+          & (Join-Path $msys 'ucrt64/bin/objdump.exe') -p build-network/hermit.exe | Select-String 'DLL Name'

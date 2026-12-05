@@ -19,15 +19,15 @@ namespace hermit
         using Map = StringViewUnorderedMap<CommandMode>;
         static const Map macros
         {
-            { "tg", CommandMode::kTg },
-            { "kc", CommandMode::kKc },
-            { "lmstudio", CommandMode::kLmStudio },
+            { "text-generation-webui", CommandMode::kTg },
+            { "koboldcpp", CommandMode::kKc },
+            { "lm-studio", CommandMode::kLmStudio },
             { "llama-cpp", CommandMode::kLlamaCpp },
             { "vllm", CommandMode::kVllm },
             { "ollama", CommandMode::kOllama },
-            { "sd", CommandMode::kSd },
-            { "sb", CommandMode::kSb },
-            { "cu", CommandMode::kCu },
+            { "stable-diffusion-webui", CommandMode::kSd },
+            { "style-bert-vits2", CommandMode::kSb },
+            { "comfyui", CommandMode::kCu },
             { "extract-png-parameters", CommandMode::kExtractPngParameters },
             { "create-process", CommandMode::kCreateProcess },
             { "terminate-process", CommandMode::kTerminateProcess }
@@ -96,24 +96,24 @@ namespace hermit
         return const_cast<Value*>(static_cast<const Context&>(*this).get(key));
     }
 
-    SdMode StringToSdMode(std::string_view name)
+    StableDiffusionMode StringToStableDiffusionMode(std::string_view name)
     {
-        if (name == "txt2img") return SdMode::kTxt2img;
-        if (name == "img2img") return SdMode::kImg2img;
-        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown sd-mode string " + std::string{ name } });
+        if (name == "txt2img") return StableDiffusionMode::kTxt2img;
+        if (name == "img2img") return StableDiffusionMode::kImg2img;
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown stable-diffusion-webui-mode string " + std::string{ name } });
     }
 
-    std::string SdModeToTarget(SdMode mode, const Config& cfg)
+    std::string StableDiffusionModeToTarget(StableDiffusionMode mode, const Config& cfg)
     {
-        if (mode == SdMode::kTxt2img)
+        if (mode == StableDiffusionMode::kTxt2img)
         {
-            return cfg.sd.txt2img.target;
+            return cfg.stable_diffusion.txt2img.target;
         }
-        else if (mode == SdMode::kImg2img)
+        else if (mode == StableDiffusionMode::kImg2img)
         {
-            return cfg.sd.img2img.target;
+            return cfg.stable_diffusion.img2img.target;
         }
-        hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown sd-mode" });
+        hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown stable-diffusion-webui-mode" });
     }
 
     LlmMode StringToLlmMode(std::string_view name)
@@ -122,7 +122,7 @@ namespace hermit
         std::replace(normalized.begin(), normalized.end(), '-', '_');
         if (normalized == "completions") return LlmMode::kCompletions;
         if (normalized == "chat_completions") return LlmMode::kChatCompletions;
-        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown llm-mode string " + std::string{ name } });
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown generation-mode string " + std::string{ name } });
     }
 
     std::string LlmModeToTarget(LlmMode mode, const Config& cfg)
@@ -135,7 +135,7 @@ namespace hermit
         {
             return cfg.llm.chat_completions_target;
         }
-        hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown sd-mode" });
+        hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown stable-diffusion-webui-mode" });
     }
 
     Config::Cache::Callback Config::MakeLruCacheCallback()

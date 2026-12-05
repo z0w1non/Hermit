@@ -1,0 +1,49 @@
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)]
+    [ValidateSet('build', 'test', 'test-affected', 'check-cli-option-inventory', 'toolchain-info', 'clean')]
+    [string]$Target = 'build',
+    [string[]]$TestTargets = @(),
+    [string]$TestFilter = '*',
+    [string]$BuildDirectory = 'build-network'
+)
+$ErrorActionPreference = 'Stop'
+$repoRoot = (Resolve-Path $PSScriptRoot).Path
+$msysRoot = Join-Path $repoRoot '.tools\msys64'
+& (Join-Path $PSScriptRoot 'bootstrap-toolchain.ps1') | Out-Host
+$cmake = Join-Path $msysRoot 'ucrt64\bin\cmake.exe'
+$make = (Join-Path $msysRoot 'usr\bin\make.exe').Replace([char]92, [char]47)
+$compiler = (Join-Path $msysRoot 'ucrt64\bin\g++.exe').Replace([char]92, [char]47)
+$prefix = (Join-Path $msysRoot 'ucrt64').Replace([char]92, [char]47)
+$env:PATH = (Join-Path $msysRoot 'ucrt64\bin') + ';' + (Join-Path $msysRoot 'usr\bin') + ';' + $env:PATH
+$env:CMAKE = $cmake
+$env:CMAKE_GENERATOR = 'Unix Makefiles'
+$env:CMAKE_ARGS = "-DCMAKE_CXX_COMPILER=`"$compiler`" -DCMAKE_MAKE_PROGRAM=`"$make`" -DCMAKE_PREFIX_PATH=`"$prefix`" -DBoost_ROOT=`"$prefix`""
+$env:BUILD_DIR = $BuildDirectory
+if ($Target -eq 'clean') {
+    $resolvedBuildDirectory = [IO.Path]::GetFullPath((Join-Path $repoRoot $BuildDirectory))
+    if (-not $resolvedBuildDirectory.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'BuildDirectory for clean must be inside the repository.'
+    }
+}
+$env:TEST_BUILD_DIR = $BuildDirectory
+$makeArgs = @($Target)
+if ($Target -eq 'test-affected') {
+    if ($TestTargets.Count -eq 0) { throw 'Pass -TestTargets hermit_test_<module> for test-affected.' }
+    $env:TEST_TARGETS = $TestTargets -join ' '
+    $env:TEST_FILTER = $TestFilter
+}
+if ($Target -eq 'toolchain-info') {
+    Write-Output "Make: $make"
+    & $make --version
+    Write-Output "CMake: $cmake"
+    & $cmake --version
+    Write-Output "C++ compiler: $compiler"
+    & $compiler --version
+    exit 0
+}
+& $make @makeArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+
+

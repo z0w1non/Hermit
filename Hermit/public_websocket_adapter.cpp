@@ -25,7 +25,7 @@ namespace hermit::public_api
 
     WebsocketExecutor MakeWebsocketExecutor()
     {
-        return [](const HttpRequestData& request, const std::vector<std::string>& outgoing_messages,
+        return [](const HttpRequestData& request, const std::vector<WebsocketMessage>& outgoing_messages,
             std::size_t incoming_message_count, const WebsocketMessageHandler& handler)
         {
             namespace asio = boost::asio;
@@ -63,11 +63,12 @@ namespace hermit::public_api
             {
                 socket.handshake(request.host + ":" + request.port, request.target);
             });
-            for (const std::string& message : outgoing_messages)
+            for (const WebsocketMessage& message : outgoing_messages)
             {
                 with_timeout([&]
                 {
-                    socket.write(asio::buffer(message));
+                    socket.binary(message.binary);
+                    socket.write(asio::buffer(message.data));
                 });
             }
             for (std::size_t index{}; index < incoming_message_count; ++index)
@@ -85,11 +86,18 @@ namespace hermit::public_api
                 boost::system::error_code close_error;
                 bool close_timed_out{};
                 asio::steady_timer close_timer{ context };
-                socket.async_close(websocket::close_code::normal, [&close_error, &close_timer](boost::system::error_code error)
+                try
                 {
-                    close_error = error;
-                    close_timer.cancel();
-                });
+                    socket.async_close(websocket::close_code::normal, [&close_error, &close_timer](boost::system::error_code error)
+                    {
+                        close_error = error;
+                        close_timer.cancel();
+                    });
+                }
+                catch (const std::exception& error)
+                {
+                    throw std::runtime_error{ std::string{ "WebSocket async_close: " } + error.what() };
+                }
                 if (request.options.request_timeout > std::chrono::milliseconds::zero())
                 {
                     close_timer.expires_after(request.options.request_timeout);
@@ -103,8 +111,15 @@ namespace hermit::public_api
                         }
                     });
                 }
-                context.restart();
-                context.run();
+                try
+                {
+                    context.restart();
+                    context.run();
+                }
+                catch (const std::exception& error)
+                {
+                    throw std::runtime_error{ std::string{ "WebSocket close run: " } + error.what() };
+                }
                 if (close_timed_out) throw boost::system::system_error{ asio::error::timed_out };
                 if (close_error && close_error != asio::error::connection_reset)
                     throw boost::system::system_error{ close_error };

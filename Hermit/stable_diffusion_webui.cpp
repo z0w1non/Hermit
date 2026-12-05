@@ -29,7 +29,7 @@ namespace hermit
     namespace sd
     {
         // unused
-        std::string MakePngParameters(const SdParameters& parameters, std::string_view prompt, std::string_view negative_prompt)
+        std::string MakePngParameters(const StableDiffusionParameters& parameters, std::string_view prompt, std::string_view negative_prompt)
         {
             std::ostringstream oss;
             oss
@@ -51,20 +51,20 @@ namespace hermit
 
         nlohmann::json MakeTxt2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
-            nlohmann::json json(cfg.sd.txt2img);
-            if (!cfg.sd.txt2img.firstpass_image.empty())
+            nlohmann::json json(cfg.stable_diffusion.txt2img);
+            if (!cfg.stable_diffusion.txt2img.firstpass_image.empty())
             {
-                json["firstpass_image"] = filesystem::ImagePathToBase64EncodedString(cfg.sd.txt2img.firstpass_image, cfg);
+                json["firstpass_image"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.txt2img.firstpass_image, cfg);
             }
             return json;
         }
 
         static nlohmann::json MakeTxt2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
-            nlohmann::json json(cfg.sd.txt2img);
-            if (!cfg.sd.txt2img.firstpass_image.empty())
+            nlohmann::json json(cfg.stable_diffusion.txt2img);
+            if (!cfg.stable_diffusion.txt2img.firstpass_image.empty())
             {
-                const auto image{ ImageInfo::FromFile(cfg.sd.txt2img.firstpass_image, cfg, reader) };
+                const auto image{ ImageInfo::FromFile(cfg.stable_diffusion.txt2img.firstpass_image, cfg, reader) };
                 json["firstpass_image"] = image.base64_image;
             }
             return json;
@@ -72,50 +72,50 @@ namespace hermit
 
         nlohmann::json MakeImg2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
-            nlohmann::json json(cfg.sd.img2img);
-            if (cfg.sd.img2img.seed_resize_from_h == -1)
+            nlohmann::json json(cfg.stable_diffusion.img2img);
+            if (cfg.stable_diffusion.img2img.seed_resize_from_h == -1)
             {
-                json["seed_resize_from_h"] = cfg.sd.common.seed_resize_from_h;
+                json["seed_resize_from_h"] = cfg.stable_diffusion.common.seed_resize_from_h;
             }
-            if (cfg.sd.img2img.seed_resize_from_w == -1)
+            if (cfg.stable_diffusion.img2img.seed_resize_from_w == -1)
             {
-                json["seed_resize_from_w"] = cfg.sd.common.seed_resize_from_w;
+                json["seed_resize_from_w"] = cfg.stable_diffusion.common.seed_resize_from_w;
             }
-            json["init_images"] = filesystem::ImagePathsToBase64EncodedStrings(cfg.sd.img2img.init_images, cfg);
-            json["mask"] = filesystem::ImagePathToBase64EncodedString(cfg.sd.img2img.mask, cfg);
-            json["latent_mask"] = filesystem::ImagePathToBase64EncodedString(cfg.sd.img2img.latent_mask, cfg);
+            json["init_images"] = filesystem::ImagePathsToBase64EncodedStrings(cfg.stable_diffusion.img2img.init_images, cfg);
+            json["mask"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.img2img.mask, cfg);
+            json["latent_mask"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.img2img.latent_mask, cfg);
             return json;
         }
 
         static nlohmann::json MakeImg2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
-            nlohmann::json json(cfg.sd.img2img);
-            if (cfg.sd.img2img.seed_resize_from_h == -1)
+            nlohmann::json json(cfg.stable_diffusion.img2img);
+            if (cfg.stable_diffusion.img2img.seed_resize_from_h == -1)
             {
-                json["seed_resize_from_h"] = cfg.sd.common.seed_resize_from_h;
+                json["seed_resize_from_h"] = cfg.stable_diffusion.common.seed_resize_from_h;
             }
-            if (cfg.sd.img2img.seed_resize_from_w == -1)
+            if (cfg.stable_diffusion.img2img.seed_resize_from_w == -1)
             {
-                json["seed_resize_from_w"] = cfg.sd.common.seed_resize_from_w;
+                json["seed_resize_from_w"] = cfg.stable_diffusion.common.seed_resize_from_w;
             }
-            nlohmann::json images{ nlohmann::json::array() };
-            for (const auto& path : cfg.sd.img2img.init_images)
+            nlohmann::json images = nlohmann::json::array();
+            for (const auto& path : cfg.stable_diffusion.img2img.init_images)
             {
                 images.push_back(ImageInfo::FromFile(path, cfg, reader).base64_image);
             }
             json["init_images"] = std::move(images);
-            json["mask"] = cfg.sd.img2img.mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.sd.img2img.mask, cfg, reader).base64_image;
-            json["latent_mask"] = cfg.sd.img2img.latent_mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.sd.img2img.latent_mask, cfg, reader).base64_image;
+            json["mask"] = cfg.stable_diffusion.img2img.mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.stable_diffusion.img2img.mask, cfg, reader).base64_image;
+            json["latent_mask"] = cfg.stable_diffusion.img2img.latent_mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.stable_diffusion.img2img.latent_mask, cfg, reader).base64_image;
             return json;
         }
 
         static void ApplyGenerationOptions(const Config& cfg, nlohmann::json& request)
         {
-            if (cfg.sd.generation_options.empty()) return;
-            const nlohmann::json options{ nlohmann::json::parse(cfg.sd.generation_options) };
+            if (cfg.stable_diffusion.generation_options.empty()) return;
+            const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.generation_options);
             if (!options.is_object())
             {
-                throw std::invalid_argument{ "--sd-generation-options requires a JSON object" };
+                throw std::invalid_argument{ "--stable-diffusion-webui-generation-options requires a JSON object" };
             }
             request.update(options);
         }
@@ -123,17 +123,17 @@ namespace hermit
         nlohmann::json MakeAdetailerRequest(const Config& cfg)
         {
             nlohmann::json json(nlohmann::json::object());
-            nlohmann::json alwayson_scripts{ nlohmann::json::object() };
-            nlohmann::json adetailer{ nlohmann::json::object() };
-            nlohmann::json object{ nlohmann::json::object() };
-            object["ad_model"] = cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_model;
-            if (!cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_prompt.empty())
+            nlohmann::json alwayson_scripts = nlohmann::json::object();
+            nlohmann::json adetailer = nlohmann::json::object();
+            nlohmann::json object = nlohmann::json::object();
+            object["ad_model"] = cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.args1.ad_model;
+            if (!cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.args1.ad_prompt.empty())
             {
-                object["ad_prompt"] = cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_prompt;
+                object["ad_prompt"] = cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.args1.ad_prompt;
             }
-            if (!cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_negative_prompt.empty())
+            if (!cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.args1.ad_negative_prompt.empty())
             {
-                object["ad_negative_prompt"] = cfg.sd.common.alwayson_scripts.adetailer_parameters.args1.ad_negative_prompt;
+                object["ad_negative_prompt"] = cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.args1.ad_negative_prompt;
             }
             adetailer["args"] = { true, false, object };
             alwayson_scripts["ADetailer"] = adetailer;
@@ -158,36 +158,36 @@ namespace hermit
 
         nlohmann::json MakeRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
-            nlohmann::json json(cfg.sd.common);
+            nlohmann::json json(cfg.stable_diffusion.common);
 
             json["prompt"] = prompt;
             json["negative_prompt"] = negative_prompt;
 
-            if (!cfg.sd.common.sampler_name.empty())
+            if (!cfg.stable_diffusion.common.sampler_name.empty())
             {
-                json["sampler_name"] = cfg.sd.common.sampler_name;
+                json["sampler_name"] = cfg.stable_diffusion.common.sampler_name;
             }
 
-            if (!cfg.sd.common.sampler_index.empty())
+            if (!cfg.stable_diffusion.common.sampler_index.empty())
             {
-                json["sampler_index"] = cfg.sd.common.sampler_index;
+                json["sampler_index"] = cfg.stable_diffusion.common.sampler_index;
             }
 
-            if (cfg.sd.mode == SdMode::kTxt2img)
+            if (cfg.stable_diffusion.mode == StableDiffusionMode::kTxt2img)
             {
                 json.update(MakeTxt2ImgRequest(cfg, prompt, negative_prompt));
             }
-            else if (cfg.sd.mode == SdMode::kImg2img)
+            else if (cfg.stable_diffusion.mode == StableDiffusionMode::kImg2img)
             {
                 json.update(MakeImg2ImgRequest(cfg, prompt, negative_prompt));
             }
 
-            if (cfg.sd.common.alwayson_scripts.adetailer_parameters.ad_enable)
+            if (cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.ad_enable)
             {
                 json.update(MakeAdetailerRequest(cfg));
             }
 
-            if (cfg.sd.abg_remover_enable)
+            if (cfg.stable_diffusion.abg_remover_enable)
             {
                 json.update(MakeAbgRemoverRequest());
             }
@@ -199,24 +199,24 @@ namespace hermit
 
         nlohmann::json MakeRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
-            nlohmann::json json(cfg.sd.common);
+            nlohmann::json json(cfg.stable_diffusion.common);
             json["prompt"] = prompt;
             json["negative_prompt"] = negative_prompt;
-            if (!cfg.sd.common.sampler_name.empty()) json["sampler_name"] = cfg.sd.common.sampler_name;
-            if (!cfg.sd.common.sampler_index.empty()) json["sampler_index"] = cfg.sd.common.sampler_index;
-            if (cfg.sd.mode == SdMode::kTxt2img)
+            if (!cfg.stable_diffusion.common.sampler_name.empty()) json["sampler_name"] = cfg.stable_diffusion.common.sampler_name;
+            if (!cfg.stable_diffusion.common.sampler_index.empty()) json["sampler_index"] = cfg.stable_diffusion.common.sampler_index;
+            if (cfg.stable_diffusion.mode == StableDiffusionMode::kTxt2img)
             {
                 json.update(MakeTxt2ImgRequest(cfg, prompt, negative_prompt, reader));
             }
-            else if (cfg.sd.mode == SdMode::kImg2img)
+            else if (cfg.stable_diffusion.mode == StableDiffusionMode::kImg2img)
             {
                 json.update(MakeImg2ImgRequest(cfg, prompt, negative_prompt, reader));
             }
-            if (cfg.sd.common.alwayson_scripts.adetailer_parameters.ad_enable)
+            if (cfg.stable_diffusion.common.alwayson_scripts.adetailer_parameters.ad_enable)
             {
                 json.update(MakeAdetailerRequest(cfg));
             }
-            if (cfg.sd.abg_remover_enable)
+            if (cfg.stable_diffusion.abg_remover_enable)
             {
                 json.update(MakeAbgRemoverRequest());
             }
@@ -245,14 +245,14 @@ namespace hermit
 
         std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const Tcp::RequestExecutor& executor, const filesystem::FileReader& reader)
         {
-            const std::string_view host{ cfg.sd.host };
-            const std::string_view port{ cfg.sd.port };
+            const std::string_view host{ cfg.stable_diffusion.host };
+            const std::string_view port{ cfg.stable_diffusion.port };
 
-            const nlohmann::json json{ MakeRequest(cfg, prompt, negative_prompt, reader) };
+            const nlohmann::json json = MakeRequest(cfg, prompt, negative_prompt, reader);
             const std::string request_body{ json.dump() };
             HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
 
-            const std::string target{ SdModeToTarget(cfg.sd.mode, cfg) };
+            const std::string target{ StableDiffusionModeToTarget(cfg.stable_diffusion.mode, cfg) };
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
             request.prepare_payload();
 
@@ -260,7 +260,7 @@ namespace hermit
             Tcp::EnsureSuccess(response);
             HERMIT_LOG(trace) << "Receive JSON\n```\n" << response.body() << "\n```";
 
-            nlohmann::json response_json{ nlohmann::json::parse(response.body()) };
+            nlohmann::json response_json = nlohmann::json::parse(response.body());
 
             const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
 
@@ -286,15 +286,15 @@ namespace hermit
 
         std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
         {
-            const nlohmann::json json{ MakeRequest(cfg, prompt, negative_prompt, reader) };
+            const nlohmann::json json = MakeRequest(cfg, prompt, negative_prompt, reader);
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.sd.host, cfg.sd.port, SdModeToTarget(cfg.sd.mode, cfg), json.dump(), std::move(options)) };
+                cfg.stable_diffusion.host, cfg.stable_diffusion.port, StableDiffusionModeToTarget(cfg.stable_diffusion.mode, cfg), json.dump(), std::move(options)) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json{ nlohmann::json::parse(response.body) };
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
             if (base64_image_data.empty()) hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
             return string_utils::Base64Decode(base64_image_data);
@@ -306,7 +306,7 @@ namespace hermit
         std::string ManageApi(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             using public_api::HttpMethod;
-            const std::string& action{ cfg.sd.api_action };
+            const std::string& action{ cfg.stable_diffusion.api_action };
             std::string target;
             std::string body;
             HttpMethod method{ HttpMethod::kPost };
@@ -314,9 +314,9 @@ namespace hermit
             {
                 target = "/sdapi/v1/progress";
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty())
+                if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    const nlohmann::json options{ nlohmann::json::parse(cfg.sd.api_options) };
+                    const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                     if (!options.is_object() || (options.size() > 1) || (options.contains("skip_current_image") && !options.at("skip_current_image").is_boolean()))
                     {
                         throw std::invalid_argument{ "sd progress options must be an object containing only boolean skip_current_image" };
@@ -334,19 +334,19 @@ namespace hermit
             {
                 target = "/openapi.json";
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty()) throw std::invalid_argument{ "sd-api routes does not accept --sd-api-options" };
+                if (!cfg.stable_diffusion.api_options.empty()) throw std::invalid_argument{ "stable-diffusion-api routes does not accept --stable-diffusion-api-options" };
             }
             else if (action == "gradio-info")
             {
-                target = NormalizeGradioPathPrefix(cfg.sd.api_gradio_path_prefix) + "/info";
+                target = NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) + "/info";
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty())
+                if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    const nlohmann::json gradio_options{ nlohmann::json::parse(cfg.sd.api_options) };
+                    const nlohmann::json gradio_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                     if (!gradio_options.is_object() || gradio_options.size() > 1
                         || (gradio_options.contains("serialize") && !gradio_options.at("serialize").is_boolean()))
                     {
-                        throw std::invalid_argument{ "sd-api gradio-info options must contain only boolean serialize" };
+                        throw std::invalid_argument{ "stable-diffusion-api gradio-info options must contain only boolean serialize" };
                     }
                     if (gradio_options.contains("serialize"))
                     {
@@ -356,30 +356,30 @@ namespace hermit
             }
             else if (action == "gradio-queue-status")
             {
-                target = NormalizeGradioPathPrefix(cfg.sd.api_gradio_path_prefix) + "/queue/status";
+                target = NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) + "/queue/status";
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty())
-                    throw std::invalid_argument{ "sd-api gradio-queue-status does not accept --sd-api-options" };
+                if (!cfg.stable_diffusion.api_options.empty())
+                    throw std::invalid_argument{ "stable-diffusion-api gradio-queue-status does not accept --stable-diffusion-api-options" };
             }
             else if (action == "gradio-startup-events")
             {
-                target = NormalizeGradioPathPrefix(cfg.sd.api_gradio_path_prefix) + "/startup-events";
+                target = NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) + "/startup-events";
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty())
-                    throw std::invalid_argument{ "sd-api gradio-startup-events does not accept --sd-api-options" };
+                if (!cfg.stable_diffusion.api_options.empty())
+                    throw std::invalid_argument{ "stable-diffusion-api gradio-startup-events does not accept --stable-diffusion-api-options" };
             }
             else if (action == "gradio-reset")
             {
-                target = NormalizeGradioPathPrefix(cfg.sd.api_gradio_path_prefix) + "/reset";
+                target = NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) + "/reset";
                 method = HttpMethod::kPost;
-                const nlohmann::json reset_options{ nlohmann::json::parse(cfg.sd.api_options) };
+                const nlohmann::json reset_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                 if (!reset_options.is_object() || reset_options.size() != 2
                     || !reset_options.contains("session_hash") || !reset_options.at("session_hash").is_string()
                     || reset_options.at("session_hash").get_ref<const std::string&>().empty()
                     || !reset_options.contains("fn_index") || !reset_options.at("fn_index").is_number_integer()
                     || reset_options.at("fn_index") < 0)
                 {
-                    throw std::invalid_argument{ "sd-api gradio-reset requires session_hash and non-negative fn_index" };
+                    throw std::invalid_argument{ "stable-diffusion-api gradio-reset requires session_hash and non-negative fn_index" };
                 }
                 body = reset_options.dump();
             }
@@ -388,41 +388,41 @@ namespace hermit
             {
                 target = "/internal/" + action;
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty()) throw std::invalid_argument{ "sd-api " + action + " does not accept --sd-api-options" };
+                if (!cfg.stable_diffusion.api_options.empty()) throw std::invalid_argument{ "stable-diffusion-api " + action + " does not accept --stable-diffusion-api-options" };
             }
             else if (action == "internal-progress")
             {
                 target = "/internal/progress";
-                const nlohmann::json options{ nlohmann::json::parse(cfg.sd.api_options) };
-                if (!options.is_object()) throw std::invalid_argument{ "sd-api internal-progress requires a JSON object" };
+                const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                if (!options.is_object()) throw std::invalid_argument{ "stable-diffusion-api internal-progress requires a JSON object" };
                 body = options.dump();
             }
             else if (action == "options")
             {
                 target = "/sdapi/v1/options";
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty())
+                if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    throw std::invalid_argument{ "sd-api options does not accept --sd-api-options" };
+                    throw std::invalid_argument{ "stable-diffusion-api options does not accept --stable-diffusion-api-options" };
                 }
             }
             else if (action == "options-set")
             {
                 target = "/sdapi/v1/options";
-                const nlohmann::json request_options{ nlohmann::json::parse(cfg.sd.api_options) };
+                const nlohmann::json request_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                 if (!request_options.is_object() || request_options.empty())
                 {
-                    throw std::invalid_argument{ "sd-api options-set requires a non-empty JSON object in --sd-api-options" };
+                    throw std::invalid_argument{ "stable-diffusion-api options-set requires a non-empty JSON object in --stable-diffusion-api-options" };
                 }
                 body = request_options.dump();
             }
             else if (action == "create-embedding" || action == "create-hypernetwork"
                 || action == "train-embedding" || action == "train-hypernetwork")
             {
-                const nlohmann::json request_options{ nlohmann::json::parse(cfg.sd.api_options) };
+                const nlohmann::json request_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                 if (!request_options.is_object() || request_options.empty())
                 {
-                    throw std::invalid_argument{ "sd-api " + action + " requires a non-empty JSON object in --sd-api-options" };
+                    throw std::invalid_argument{ "stable-diffusion-api " + action + " requires a non-empty JSON object in --stable-diffusion-api-options" };
                 }
                 const bool is_create{ action.starts_with("create-") };
                 const std::string operation{ is_create ? "create/" : "train/" };
@@ -431,49 +431,49 @@ namespace hermit
                 body = request_options.dump();
             }
             else if (action == "cmd-flags" || action == "samplers" || action == "schedulers" || action == "upscalers"
-                || action == "latent-upscale-modes" || action == "sd-models" || action == "sd-vae" || action == "hypernetworks"
+                || action == "latent-upscale-modes" || action == "stable-diffusion-webui-models" || action == "stable-diffusion-webui-vae" || action == "hypernetworks"
                 || action == "face-restorers" || action == "realesrgan-models" || action == "prompt-styles" || action == "embeddings"
                 || action == "memory" || action == "scripts" || action == "script-info" || action == "extensions")
             {
                 target = "/sdapi/v1/" + action;
                 method = HttpMethod::kGet;
-                if (!cfg.sd.api_options.empty())
+                if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    throw std::invalid_argument{ "sd-api " + action + " does not accept --sd-api-options" };
+                    throw std::invalid_argument{ "stable-diffusion-api " + action + " does not accept --stable-diffusion-api-options" };
                 }
             }
             else if (action == "refresh-embeddings" || action == "refresh-checkpoints" || action == "refresh-vae")
             {
                 target = "/sdapi/v1/" + action;
-                if (!cfg.sd.api_options.empty())
+                if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    throw std::invalid_argument{ "sd-api " + action + " does not accept --sd-api-options" };
+                    throw std::invalid_argument{ "stable-diffusion-api " + action + " does not accept --stable-diffusion-api-options" };
                 }
             }
             else if (action == "unload-checkpoint" || action == "reload-checkpoint"
                 || action == "server-kill" || action == "server-restart" || action == "server-stop")
             {
                 target = "/sdapi/v1/" + action;
-                if (!cfg.sd.api_options.empty())
+                if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    throw std::invalid_argument{ "sd-api " + action + " does not accept --sd-api-options" };
+                    throw std::invalid_argument{ "stable-diffusion-api " + action + " does not accept --stable-diffusion-api-options" };
                 }
             }
             else if (action == "interrogate")
             {
                 target = "/sdapi/v1/interrogate";
-                const nlohmann::json options{ nlohmann::json::parse(cfg.sd.api_options) };
+                const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                 if (!options.is_object() || !options.contains("image") || !options.at("image").is_string()
                     || options.at("image").get_ref<const std::string&>().empty() || !options.contains("model")
                     || !options.at("model").is_string() || (options.at("model") != "clip" && options.at("model") != "deepdanbooru"))
                 {
-                    throw std::invalid_argument{ "sd interrogate requires --sd-api-options with image and model (clip or deepdanbooru)" };
+                    throw std::invalid_argument{ "sd interrogate requires --stable-diffusion-api-options with image and model (clip or deepdanbooru)" };
                 }
                 body = options.dump();
             }
             else if (action == "extra-single-image" || action == "extra-batch-images" || action == "png-info")
             {
-                const nlohmann::json request_options{ nlohmann::json::parse(cfg.sd.api_options) };
+                const nlohmann::json request_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                 if (!request_options.is_object())
                 {
                     throw std::invalid_argument{ "Stable Diffusion API options must be a JSON object" };
@@ -496,14 +496,14 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.sd.host, cfg.sd.port, target, std::move(body), std::move(options)) };
+                cfg.stable_diffusion.host, cfg.stable_diffusion.port, target, std::move(body), std::move(options)) };
             request.method = method;
-            request.headers = ParseApiHeaders(cfg.sd.api_headers);
+            request.headers = ParseApiHeaders(cfg.http_headers);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (action == "gradio-info")
             {
-                const nlohmann::json info{ nlohmann::json::parse(response.body) };
+                const nlohmann::json info = nlohmann::json::parse(response.body);
                 if (!info.is_object() || !info.contains("named_endpoints") || !info.at("named_endpoints").is_object()
                     || !info.contains("unnamed_endpoints") || !info.at("unnamed_endpoints").is_object())
                 {
@@ -525,7 +525,7 @@ namespace hermit
             }
             if (action == "gradio-queue-status")
             {
-                const nlohmann::json status{ nlohmann::json::parse(response.body) };
+                const nlohmann::json status = nlohmann::json::parse(response.body);
                 if (!status.is_object() || !status.contains("queue_size") || !status.at("queue_size").is_number_integer()
                     || status.at("queue_size") < 0 || !status.contains("queue_eta") || !status.at("queue_eta").is_number()
                     || status.at("queue_eta") < 0)
@@ -545,14 +545,14 @@ namespace hermit
             }
             if (action == "gradio-startup-events")
             {
-                const nlohmann::json startup_events{ nlohmann::json::parse(response.body) };
+                const nlohmann::json startup_events = nlohmann::json::parse(response.body);
                 if (!startup_events.is_boolean())
                     throw std::invalid_argument{ "Gradio /startup-events response must be a boolean" };
                 return startup_events.dump();
             }
             if (action == "gradio-reset")
             {
-                const nlohmann::json reset_result{ nlohmann::json::parse(response.body) };
+                const nlohmann::json reset_result = nlohmann::json::parse(response.body);
                 if (!reset_result.is_object() || !reset_result.contains("success") || !reset_result.at("success").is_boolean())
                     throw std::invalid_argument{ "Gradio /reset response must contain a boolean success" };
                 return reset_result.dump();
@@ -572,8 +572,8 @@ namespace hermit
         {
             std::map<std::string, std::string> parsed_headers{};
             if (configured_headers.empty()) return parsed_headers;
-            const nlohmann::json headers{ nlohmann::json::parse(configured_headers) };
-            if (!headers.is_object()) throw std::invalid_argument{ "sd-api request headers must be a JSON object of string values" };
+            const nlohmann::json headers = nlohmann::json::parse(configured_headers);
+            if (!headers.is_object()) throw std::invalid_argument{ "stable-diffusion-api request headers must be a JSON object of string values" };
             const std::string token_characters{ "!#$%&'*+-.^_`|~" };
             for (const auto& [name, value] : headers.items())
             {
@@ -591,13 +591,13 @@ namespace hermit
                     || normalized_name == "transfer-encoding" || normalized_name == "connection" || normalized_name == "content-type"
                     || !value.is_string())
                 {
-                    throw std::invalid_argument{ "sd-api request contains an invalid, reserved, or non-string header" };
+                    throw std::invalid_argument{ "stable-diffusion-api request contains an invalid, reserved, or non-string header" };
                 }
                 const std::string header_value{ value.get<std::string>() };
                 if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
                     { return (character < 0x20 && character != '\t') || character == 0x7f; }))
                 {
-                    throw std::invalid_argument{ "sd-api request header value contains a control character" };
+                    throw std::invalid_argument{ "stable-diffusion-api request header value contains a control character" };
                 }
                 parsed_headers.emplace(name, header_value);
             }
@@ -608,7 +608,7 @@ namespace hermit
         {
             using public_api::HttpMethod;
             HttpMethod method;
-            const std::string& method_name{ cfg.sd.api_method };
+            const std::string& method_name{ cfg.stable_diffusion.api_method };
             if (method_name == "GET") method = HttpMethod::kGet;
             else if (method_name == "POST") method = HttpMethod::kPost;
             else if (method_name == "PUT") method = HttpMethod::kPut;
@@ -616,9 +616,9 @@ namespace hermit
             else if (method_name == "DELETE") method = HttpMethod::kDelete;
             else if (method_name == "HEAD") method = HttpMethod::kHead;
             else if (method_name == "OPTIONS") method = HttpMethod::kOptions;
-            else throw std::invalid_argument{ "sd-api request method must be GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS" };
+            else throw std::invalid_argument{ "stable-diffusion-api request method must be GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS" };
 
-            const std::string& path{ cfg.sd.api_path };
+            const std::string& path{ cfg.stable_diffusion.api_path };
             const std::string decoded_path{ boost::urls::pct_string_view{ path }.decode() };
             const std::size_t file_route_position{ decoded_path.find("/file=") };
             const bool is_gradio_file_route{ file_route_position != std::string::npos };
@@ -645,24 +645,24 @@ namespace hermit
                 || std::any_of(path.begin(), path.end(), [](unsigned char character)
                     { return character <= 0x20 || character == 0x7f; }))
             {
-                throw std::invalid_argument{ "sd-api request path must be an absolute local path without traversal or fragment" };
+                throw std::invalid_argument{ "stable-diffusion-api request path must be an absolute local path without traversal or fragment" };
             }
-            if (!cfg.sd.api_options.empty() && !cfg.sd.api_body_file.empty())
+            if (!cfg.stable_diffusion.api_options.empty() && !cfg.stable_diffusion.api_body_file.empty())
             {
-                throw std::invalid_argument{ "sd-api request accepts either --sd-api-options or --sd-api-body-file, not both" };
+                throw std::invalid_argument{ "stable-diffusion-api request accepts either --stable-diffusion-api-options or --stable-diffusion-api-body-file, not both" };
             }
             std::string body;
-            if (!cfg.sd.api_body_file.empty())
+            if (!cfg.stable_diffusion.api_body_file.empty())
             {
-                const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.sd.api_body_file, cfg) };
+                const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.stable_diffusion.api_body_file, cfg) };
                 body = filesystem::ReadFileToString(body_path, std::ios::binary, reader);
             }
-            else if (!cfg.sd.api_options.empty())
+            else if (!cfg.stable_diffusion.api_options.empty())
             {
-                const nlohmann::json options{ nlohmann::json::parse(cfg.sd.api_options) };
+                const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
                 if (!options.is_object() && !options.is_array())
                 {
-                    throw std::invalid_argument{ "sd-api request body must be a JSON object or array" };
+                    throw std::invalid_argument{ "stable-diffusion-api request body must be a JSON object or array" };
                 }
                 body = options.dump();
             }
@@ -670,18 +670,18 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.sd.host, cfg.sd.port, path, std::move(body), std::move(options)) };
+                cfg.stable_diffusion.host, cfg.stable_diffusion.port, path, std::move(body), std::move(options)) };
             request.method = method;
-            if (!cfg.sd.api_content_type.empty())
+            if (!cfg.stable_diffusion.api_content_type.empty())
             {
-                if (std::any_of(cfg.sd.api_content_type.begin(), cfg.sd.api_content_type.end(), [](unsigned char character)
+                if (std::any_of(cfg.stable_diffusion.api_content_type.begin(), cfg.stable_diffusion.api_content_type.end(), [](unsigned char character)
                     { return character < 0x20 || character == 0x7f; }))
                 {
-                    throw std::invalid_argument{ "sd-api request Content-Type contains a control character" };
+                    throw std::invalid_argument{ "stable-diffusion-api request Content-Type contains a control character" };
                 }
-                request.content_type = cfg.sd.api_content_type;
+                request.content_type = cfg.stable_diffusion.api_content_type;
             }
-            request.headers = ParseApiHeaders(cfg.sd.api_headers);
+            request.headers = ParseApiHeaders(cfg.http_headers);
             return request;
         }
 
@@ -697,7 +697,7 @@ namespace hermit
         public_api::HttpStreamResponseData StreamApiRequest(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
-            if (!executor || !handler) throw std::invalid_argument{ "sd-api stream executor and handler are required" };
+            if (!executor || !handler) throw std::invalid_argument{ "stable-diffusion-api stream executor and handler are required" };
             const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
             {
                 return filesystem::ReadFileToString(path, mode);
@@ -709,26 +709,23 @@ namespace hermit
         }
 
         void PerformApiWebsocket(const Config& cfg, const public_api::WebsocketExecutor& executor,
-            const public_api::WebsocketMessageHandler& handler)
+            const filesystem::FileReader& reader, const public_api::WebsocketMessageHandler& handler)
         {
-            if (!executor || !handler) throw std::invalid_argument{ "sd-api websocket executor and handler are required" };
-            if (cfg.sd.api_method != "GET" || !cfg.sd.api_options.empty() || !cfg.sd.api_body_file.empty()
-                || !cfg.sd.api_content_type.empty())
+            if (!executor || !reader || !handler)
+                throw std::invalid_argument{ "stable-diffusion-api websocket executor, file reader, and handler are required" };
+            if (cfg.stable_diffusion.api_method != "GET" || !cfg.stable_diffusion.api_options.empty() || !cfg.stable_diffusion.api_body_file.empty()
+                || !cfg.stable_diffusion.api_content_type.empty())
             {
-                throw std::invalid_argument{ "sd-api websocket requires GET and does not accept an HTTP request body or Content-Type" };
+                throw std::invalid_argument{ "stable-diffusion-api websocket requires GET and does not accept an HTTP request body or Content-Type" };
             }
-            if (cfg.sd.api_websocket_receive_count <= 0)
-                throw std::invalid_argument{ "sd-api websocket requires a positive receive count" };
-            for (const std::string& message : cfg.sd.api_websocket_messages)
+            if (cfg.stable_diffusion.api_websocket_receive_count <= 0)
+                throw std::invalid_argument{ "stable-diffusion-api websocket requires a positive receive count" };
+            for (const std::string& message : cfg.stable_diffusion.api_websocket_messages)
             {
-                const nlohmann::json event{ nlohmann::json::parse(message) };
-                if (!event.is_object()) throw std::invalid_argument{ "sd-api WebSocket messages must be JSON objects" };
+                const nlohmann::json event = nlohmann::json::parse(message);
+                if (!event.is_object()) throw std::invalid_argument{ "stable-diffusion-api WebSocket messages must be JSON objects" };
             }
-            const filesystem::FileReader unused_reader{ [](const std::filesystem::path&, std::ios_base::openmode)
-            {
-                return std::string{};
-            } };
-            const public_api::HttpRequestData request{ BuildApiRequestData(cfg, unused_reader) };
+            const public_api::HttpRequestData request{ BuildApiRequestData(cfg, reader) };
             constexpr std::string_view kReservedHeaders[]{
                 "host", "connection", "content-length", "transfer-encoding", "content-type", "upgrade",
                 "sec-websocket-key", "sec-websocket-version", "sec-websocket-accept", "sec-websocket-protocol",
@@ -742,10 +739,16 @@ namespace hermit
                     return static_cast<char>(std::tolower(character));
                 });
                 if (std::find(std::begin(kReservedHeaders), std::end(kReservedHeaders), normalized_name) != std::end(kReservedHeaders))
-                    throw std::invalid_argument{ "sd-api websocket contains a reserved WebSocket header" };
+                    throw std::invalid_argument{ "stable-diffusion-api websocket contains a reserved WebSocket header" };
             }
-            executor(request, cfg.sd.api_websocket_messages,
-                static_cast<std::size_t>(cfg.sd.api_websocket_receive_count), handler);
+            auto outgoing_messages{ public_api::MakeWebsocketTextFrames(cfg.stable_diffusion.api_websocket_messages) };
+            for (const std::string& file : cfg.stable_diffusion.api_websocket_binary_files)
+            {
+                const std::filesystem::path path{ filesystem::StringToPathByConfig(file, cfg) };
+                outgoing_messages.push_back({ filesystem::ReadFileToString(path, std::ios::binary, reader), true });
+            }
+            executor(request, outgoing_messages,
+                static_cast<std::size_t>(cfg.stable_diffusion.api_websocket_receive_count), handler);
         }
 
         static bool GradioSupportsQueuedWebsocket(const nlohmann::json& config)
@@ -781,7 +784,7 @@ namespace hermit
                     || std::any_of(path_prefix.begin(), path_prefix.end(), [](unsigned char character)
                         { return character <= 0x20 || character == 0x7f; }))
                 {
-                    throw std::invalid_argument{ "sd-api gradio path prefix must be a local absolute path without query or fragment" };
+                    throw std::invalid_argument{ "stable-diffusion-api gradio path prefix must be a local absolute path without query or fragment" };
                 }
                 while (path_prefix.size() > 1 && path_prefix.back() == '/') path_prefix.pop_back();
                 if (path_prefix == "/") path_prefix.clear();
@@ -798,7 +801,7 @@ namespace hermit
                     return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
                         || (character >= '0' && character <= '9') || character == '-' || character == '_';
                 }) };
-                if (!valid) throw std::invalid_argument{ "sd-api gradio session hash may contain only letters, digits, hyphen, and underscore" };
+                if (!valid) throw std::invalid_argument{ "stable-diffusion-api gradio session hash may contain only letters, digits, hyphen, and underscore" };
                 return std::string{ configured_session_hash };
             }
             std::random_device random_device{};
@@ -849,15 +852,15 @@ namespace hermit
             const public_api::BinaryStorage& binary_storage)
         {
             if (!http_executor || !websocket_executor || !handler)
-                throw std::invalid_argument{ "sd-api gradio HTTP executor, WebSocket executor, and handler are required" };
-            if ((cfg.sd.api_gradio_fn_index < 0 && cfg.sd.api_gradio_api_name.empty())
-                || (cfg.sd.api_gradio_fn_index >= 0 && !cfg.sd.api_gradio_api_name.empty()) || cfg.sd.api_options.empty())
-                throw std::invalid_argument{ "sd-api gradio requires exactly one function index or API name and a JSON input array" };
-            nlohmann::json inputs{ nlohmann::json::parse(cfg.sd.api_options) };
-            if (!inputs.is_array()) throw std::invalid_argument{ "sd-api gradio inputs must be a JSON array" };
+                throw std::invalid_argument{ "stable-diffusion-api gradio HTTP executor, WebSocket executor, and handler are required" };
+            if ((cfg.stable_diffusion.api_gradio_fn_index < 0 && cfg.stable_diffusion.api_gradio_api_name.empty())
+                || (cfg.stable_diffusion.api_gradio_fn_index >= 0 && !cfg.stable_diffusion.api_gradio_api_name.empty()) || cfg.stable_diffusion.api_options.empty())
+                throw std::invalid_argument{ "stable-diffusion-api gradio requires exactly one function index or API name and a JSON input array" };
+            nlohmann::json inputs = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+            if (!inputs.is_array()) throw std::invalid_argument{ "stable-diffusion-api gradio inputs must be a JSON array" };
 
-            const std::string path_prefix{ NormalizeGradioPathPrefix(cfg.sd.api_gradio_path_prefix) };
-            const std::string session_hash{ MakeGradioSessionHash(cfg.sd.api_gradio_session_hash) };
+            const std::string path_prefix{ NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) };
+            const std::string session_hash{ MakeGradioSessionHash(cfg.stable_diffusion.api_gradio_session_hash) };
             const filesystem::FileReader unused_reader{ [](const std::filesystem::path&, std::ios_base::openmode)
             {
                 return std::string{};
@@ -867,67 +870,158 @@ namespace hermit
                 Config request_config{};
                 request_config.timeout_connect = cfg.timeout_connect;
                 request_config.timeout_request = cfg.timeout_request;
-                request_config.sd.host = cfg.sd.host;
-                request_config.sd.port = cfg.sd.port;
-                request_config.sd.api_headers = cfg.sd.api_headers;
-                request_config.sd.api_method = method;
-                request_config.sd.api_path = std::move(target);
-                request_config.sd.api_content_type = std::move(content_type);
-                if (request_config.sd.api_content_type.starts_with("multipart/form-data; boundary="))
-                    request_config.sd.api_body_file = "gradio-upload";
+                request_config.stable_diffusion.host = cfg.stable_diffusion.host;
+                request_config.stable_diffusion.port = cfg.stable_diffusion.port;
+                request_config.stable_diffusion.api_method = method;
+                request_config.stable_diffusion.api_path = std::move(target);
+                request_config.stable_diffusion.api_content_type = std::move(content_type);
+                if (request_config.stable_diffusion.api_content_type.starts_with("multipart/form-data; boundary="))
+                    request_config.stable_diffusion.api_body_file = "gradio-upload";
                 else
-                    request_config.sd.api_options = std::move(body);
+                    request_config.stable_diffusion.api_options = std::move(body);
                 const filesystem::FileReader body_reader{ [&body](const std::filesystem::path&, std::ios_base::openmode)
                 {
                     return body;
                 } };
-                return BuildApiRequestData(request_config, request_config.sd.api_body_file.empty() ? unused_reader : body_reader);
+                return BuildApiRequestData(request_config, request_config.stable_diffusion.api_body_file.empty() ? unused_reader : body_reader);
             } };
+            if (cfg.stable_diffusion.api_action == "gradio-call")
+            {
+                if (!http_stream_executor || cfg.stable_diffusion.api_gradio_api_name.empty()
+                    || cfg.stable_diffusion.api_gradio_api_name.starts_with('/'))
+                    throw std::invalid_argument{ "stable-diffusion-api gradio-call requires an unprefixed API name and HTTP stream executor" };
+                nlohmann::json request_body{ { "data", inputs } };
+                if (!cfg.stable_diffusion.api_gradio_session_hash.empty())
+                    request_body["session_hash"] = MakeGradioSessionHash(cfg.stable_diffusion.api_gradio_session_hash);
+                const std::string encoded_api_name{ EncodeGradioFilePath(cfg.stable_diffusion.api_gradio_api_name) };
+                const std::string call_path{ path_prefix + "/call/" + encoded_api_name };
+                const public_api::HttpResponseData submitted{ http_executor(make_request("POST", call_path,
+                    request_body.dump(), "application/json")) };
+                public_api::EnsureSuccess(submitted);
+                const nlohmann::json submission = nlohmann::json::parse(submitted.body);
+                if (!submission.is_object() || !submission.contains("event_id") || !submission.at("event_id").is_string()
+                    || submission.at("event_id").get_ref<const std::string&>().empty())
+                    throw std::invalid_argument{ "Gradio call response must contain a non-empty event_id" };
+                const std::string event_id{ submission.at("event_id").get<std::string>() };
+                const std::string encoded_event_id{ EncodeGradioFilePath(event_id) };
+                const public_api::HttpRequestData result_request{ make_request("GET", call_path + "/" + encoded_event_id, {}, {}) };
+                std::string line_buffer;
+                std::string event_name;
+                std::string event_data;
+                std::optional<nlohmann::json> final_data;
+                const auto dispatch_event{ [&]
+                {
+                    if (event_name.empty() && event_data.empty()) return;
+                    if (final_data) throw std::invalid_argument{ "Gradio SSE stream contained events after completion" };
+                    if (event_name == "heartbeat")
+                    {
+                        if (!event_data.empty()) throw std::invalid_argument{ "Gradio heartbeat event must not contain data" };
+                    }
+                    else if (event_name == "error")
+                        throw std::runtime_error{ event_data.empty() ? "Gradio call failed" : event_data };
+                    else if (event_name == "generating" || event_name == "complete")
+                    {
+                        nlohmann::json data = nlohmann::json::parse(event_data);
+                        if (!data.is_array()) throw std::invalid_argument{ "Gradio SSE event data must be a JSON array" };
+                        if (event_name == "complete") final_data = std::move(data);
+                    }
+                    else throw std::invalid_argument{ "Gradio SSE stream contained an unsupported event type" };
+                    event_name.clear();
+                    event_data.clear();
+                } };
+                const public_api::HttpStreamHandler sse_handler{ [&](std::string_view chunk)
+                {
+                    line_buffer.append(chunk);
+                    std::size_t newline{};
+                    while ((newline = line_buffer.find('\n')) != std::string::npos)
+                    {
+                        std::string line{ line_buffer.substr(0, newline) };
+                        line_buffer.erase(0, newline + 1);
+                        if (!line.empty() && line.back() == '\r') line.pop_back();
+                        if (line.empty()) dispatch_event();
+                        else if (line.front() != ':')
+                        {
+                            const std::size_t separator{ line.find(':') };
+                            const std::string_view field{ line.data(), separator == std::string::npos ? line.size() : separator };
+                            std::string_view value{ separator == std::string::npos ? std::string_view{} : std::string_view{ line }.substr(separator + 1) };
+                            if (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+                            if (field == "event") event_name.assign(value);
+                            else if (field == "data")
+                            {
+                                if (!event_data.empty()) event_data.push_back('\n');
+                                event_data.append(value);
+                            }
+                        }
+                    }
+                    return true;
+                } };
+                const public_api::HttpStreamResponseData streamed{ http_stream_executor(result_request, sse_handler) };
+                if (streamed.status_code < 200 || streamed.status_code >= 300)
+                    throw std::runtime_error{ "Gradio result stream returned HTTP status " + std::to_string(streamed.status_code) };
+                std::string stream_content_type{ streamed.content_type };
+                std::transform(stream_content_type.begin(), stream_content_type.end(), stream_content_type.begin(), [](unsigned char character)
+                {
+                    return static_cast<char>(std::tolower(character));
+                });
+                if (!stream_content_type.starts_with("text/event-stream"))
+                    throw std::invalid_argument{ "Gradio call result must use text/event-stream content type" };
+                if (!line_buffer.empty())
+                {
+                    std::string trailing_line{ std::move(line_buffer) };
+                    line_buffer.clear();
+                    trailing_line.push_back('\n');
+                    if (!sse_handler(trailing_line)) throw std::runtime_error{ "Gradio SSE result handler stopped before completion" };
+                }
+                dispatch_event();
+                if (!final_data) throw std::runtime_error{ "Gradio SSE stream ended without a complete event" };
+                if (!handler({ final_data->dump(), false })) return;
+                return;
+            }
             const public_api::HttpRequestData config_request{ make_request("GET", path_prefix + "/config", {}, {}) };
             const public_api::HttpResponseData config_response{ http_executor(config_request) };
             public_api::EnsureSuccess(config_response);
-            const nlohmann::json config{ nlohmann::json::parse(config_response.body) };
+            const nlohmann::json config = nlohmann::json::parse(config_response.body);
             if (!config.is_object() || !config.contains("dependencies") || !config.at("dependencies").is_array())
                 throw std::invalid_argument{ "Gradio /config response must contain a dependencies array" };
             const auto& dependencies{ config.at("dependencies") };
             std::size_t function_index{};
-            if (!cfg.sd.api_gradio_api_name.empty())
+            if (!cfg.stable_diffusion.api_gradio_api_name.empty())
             {
                 bool found{};
                 for (std::size_t dependency_index{}; dependency_index < dependencies.size(); ++dependency_index)
                 {
                     const nlohmann::json& candidate{ dependencies.at(dependency_index) };
                     if (!candidate.is_object() || !candidate.contains("api_name") || !candidate.at("api_name").is_string()
-                        || candidate.at("api_name").get<std::string>() != cfg.sd.api_gradio_api_name)
+                        || candidate.at("api_name").get<std::string>() != cfg.stable_diffusion.api_gradio_api_name)
                         continue;
                     if (found)
-                        throw std::invalid_argument{ "sd-api gradio API name matches multiple server dependencies" };
+                        throw std::invalid_argument{ "stable-diffusion-api gradio API name matches multiple server dependencies" };
                     function_index = dependency_index;
                     found = true;
                 }
                 if (!found)
-                    throw std::invalid_argument{ "sd-api gradio API name is not present in the server dependencies" };
+                    throw std::invalid_argument{ "stable-diffusion-api gradio API name is not present in the server dependencies" };
             }
             else
             {
-                function_index = static_cast<std::size_t>(cfg.sd.api_gradio_fn_index);
+                function_index = static_cast<std::size_t>(cfg.stable_diffusion.api_gradio_fn_index);
                 if (function_index >= dependencies.size())
-                    throw std::invalid_argument{ "sd-api gradio function index is not present in the server dependencies" };
+                    throw std::invalid_argument{ "stable-diffusion-api gradio function index is not present in the server dependencies" };
             }
             if (!dependencies.at(function_index).is_object())
-                throw std::invalid_argument{ "sd-api gradio function index is not present in the server dependencies" };
+                throw std::invalid_argument{ "stable-diffusion-api gradio function index is not present in the server dependencies" };
             const nlohmann::json& dependency{ dependencies.at(function_index) };
             if (!dependency.contains("inputs") || !dependency.at("inputs").is_array())
                 throw std::invalid_argument{ "Gradio dependency inputs must be an array" };
             if (!dependency.contains("backend_fn") || !dependency.at("backend_fn").is_boolean()
                 || !dependency.at("backend_fn").get<bool>())
             {
-                throw std::invalid_argument{ "sd-api gradio function index does not refer to a backend function" };
+                throw std::invalid_argument{ "stable-diffusion-api gradio function index does not refer to a backend function" };
             }
             if (dependency.contains("api_name") && dependency.at("api_name").is_boolean()
                 && !dependency.at("api_name").get<bool>())
             {
-                throw std::invalid_argument{ "sd-api gradio function index is not exposed as an API endpoint" };
+                throw std::invalid_argument{ "stable-diffusion-api gradio function index is not exposed as an API endpoint" };
             }
             if (dependency.contains("queue") && !dependency.at("queue").is_boolean() && !dependency.at("queue").is_null())
                 throw std::invalid_argument{ "Gradio dependency queue field must be a boolean or null" };
@@ -956,8 +1050,8 @@ namespace hermit
             } };
             const auto deserialize_outputs{ [&](nlohmann::json& output_data)
             {
-                if (cfg.sd.api_gradio_output_dir.empty()) return;
-                if (!binary_storage) throw std::invalid_argument{ "sd-api gradio output directory requires binary storage" };
+                if (cfg.stable_diffusion.api_gradio_output_dir.empty()) return;
+                if (!binary_storage) throw std::invalid_argument{ "stable-diffusion-api gradio output directory requires binary storage" };
                 if (!dependency.contains("outputs") || !dependency.at("outputs").is_array()
                     || !config.contains("components") || !config.at("components").is_array())
                     throw std::invalid_argument{ "Gradio output deserialization requires dependency outputs and components" };
@@ -986,7 +1080,7 @@ namespace hermit
                     std::string_view bytes, std::string_view output_base)
                 {
                     const std::string relative_base{ output_base.empty()
-                        ? cfg.sd.api_gradio_output_dir + "/gradio-output-" + std::to_string(output_index) + std::string{ item_suffix }
+                        ? cfg.stable_diffusion.api_gradio_output_dir + "/gradio-output-" + std::to_string(output_index) + std::string{ item_suffix }
                         : std::string{ output_base } };
                     const std::string relative_path{ relative_base + "." + std::string{ extension } };
                     binary_storage(relative_path, bytes);
@@ -1115,8 +1209,8 @@ namespace hermit
                     {
                         if (value.is_null()) continue;
                         if (!value.is_array()) throw std::invalid_argument{ "Gradio GallerySerializable output must be an array" };
-                        const std::string gallery_path{ cfg.sd.api_gradio_output_dir + "/gradio-output-" + std::to_string(output_index) };
-                        nlohmann::json captions{ nlohmann::json::object() };
+                        const std::string gallery_path{ cfg.stable_diffusion.api_gradio_output_dir + "/gradio-output-" + std::to_string(output_index) };
+                        nlohmann::json captions = nlohmann::json::object();
                         for (std::size_t image_index{}; image_index < value.size(); ++image_index)
                         {
                             const nlohmann::json& item{ value.at(image_index) };
@@ -1129,7 +1223,7 @@ namespace hermit
                                 caption = item.at(1);
                             }
                             const std::string image_base{ gallery_path + "/image-" + std::to_string(image_index) };
-                            const nlohmann::json saved_image{ save_file_data(output_index, {}, *image_value, image_base) };
+                            const nlohmann::json saved_image = save_file_data(output_index, {}, *image_value, image_base);
                             if (saved_image.is_string()) captions[saved_image.get<std::string>()] = std::move(caption);
                         }
                         binary_storage(gallery_path + "/captions.json", captions.dump(2));
@@ -1144,11 +1238,11 @@ namespace hermit
                 std::string serializer;
             };
             std::vector<GradioFileInput> file_inputs;
-            if (!cfg.sd.api_gradio_files.empty())
+            if (!cfg.stable_diffusion.api_gradio_files.empty())
             {
-                if (!file_reader) throw std::invalid_argument{ "sd-api gradio file input requires a file reader" };
-                const nlohmann::json files{ nlohmann::json::parse(cfg.sd.api_gradio_files) };
-                if (!files.is_object()) throw std::invalid_argument{ "sd-api gradio files must be a JSON object" };
+                if (!file_reader) throw std::invalid_argument{ "stable-diffusion-api gradio file input requires a file reader" };
+                const nlohmann::json files = nlohmann::json::parse(cfg.stable_diffusion.api_gradio_files);
+                if (!files.is_object()) throw std::invalid_argument{ "stable-diffusion-api gradio files must be a JSON object" };
                 if (!config.contains("components") || !config.at("components").is_array())
                     throw std::invalid_argument{ "Gradio /config response must contain components to validate file inputs" };
                 for (const auto& [input_index_text, file_values] : files.items())
@@ -1159,7 +1253,7 @@ namespace hermit
                         || index_result.ptr != input_index_text.data() + input_index_text.size()
                         || input_index >= inputs.size() || input_index >= dependency.at("inputs").size())
                     {
-                        throw std::invalid_argument{ "sd-api gradio file input index is invalid or out of range" };
+                        throw std::invalid_argument{ "stable-diffusion-api gradio file input index is invalid or out of range" };
                     }
                     const nlohmann::json& component_id{ dependency.at("inputs").at(input_index) };
                     const auto component_iterator{ std::find_if(config.at("components").begin(), config.at("components").end(),
@@ -1170,7 +1264,7 @@ namespace hermit
                     if (component_iterator == config.at("components").end() || !component_iterator->contains("type")
                         || !component_iterator->at("type").is_string())
                     {
-                        throw std::invalid_argument{ "sd-api gradio file input index must identify a configured component" };
+                        throw std::invalid_argument{ "stable-diffusion-api gradio file input index must identify a configured component" };
                     }
                     const std::string component_type{ component_iterator->at("type").get<std::string>() };
                     std::string component_serializer{};
@@ -1182,7 +1276,7 @@ namespace hermit
                     }
                     std::string serializer_kind{ get_serializer_kind(component_type, component_serializer) };
                     if (serializer_kind.empty())
-                        throw std::invalid_argument{ "sd-api gradio file input component uses an unsupported Gradio serializer" };
+                        throw std::invalid_argument{ "stable-diffusion-api gradio file input component uses an unsupported Gradio serializer" };
                     GradioFileInput file_input;
                     file_input.input_index = input_index;
                     file_input.serializer = std::move(serializer_kind);
@@ -1191,15 +1285,15 @@ namespace hermit
                     {
                         for (const auto& path : file_values)
                         {
-                            if (!path.is_string()) throw std::invalid_argument{ "sd-api gradio file paths must be strings" };
+                            if (!path.is_string()) throw std::invalid_argument{ "stable-diffusion-api gradio file paths must be strings" };
                             file_input.paths.push_back(path.get<std::string>());
                         }
                     }
-                    else throw std::invalid_argument{ "sd-api gradio file inputs must be paths or arrays of paths" };
+                    else throw std::invalid_argument{ "stable-diffusion-api gradio file inputs must be paths or arrays of paths" };
                     if (file_input.paths.empty() || std::any_of(file_input.paths.begin(), file_input.paths.end(),
                         [](const std::string& path) { return path.empty(); }))
                     {
-                        throw std::invalid_argument{ "sd-api gradio file input paths must not be empty" };
+                        throw std::invalid_argument{ "stable-diffusion-api gradio file input paths must not be empty" };
                     }
                     if ((file_input.serializer == "image" || file_input.serializer == "video" || file_input.serializer == "json"
                         || file_input.serializer == "gallery")
@@ -1279,7 +1373,7 @@ namespace hermit
                         std::move(multipart_body), "multipart/form-data; boundary=" + boundary) };
                     const public_api::HttpResponseData upload_response{ http_executor(upload_request) };
                     public_api::EnsureSuccess(upload_response);
-                    const nlohmann::json uploaded_paths{ nlohmann::json::parse(upload_response.body) };
+                    const nlohmann::json uploaded_paths = nlohmann::json::parse(upload_response.body);
                     if (!uploaded_paths.is_array() || uploaded_paths.size() != upload_original_names.size()
                         || std::any_of(uploaded_paths.begin(), uploaded_paths.end(), [](const nlohmann::json& value) { return !value.is_string(); }))
                     {
@@ -1288,7 +1382,7 @@ namespace hermit
                     std::size_t uploaded_index{};
                     for (const GradioFileInput* file_input : upload_inputs)
                     {
-                        nlohmann::json metadata{ nlohmann::json::array() };
+                        nlohmann::json metadata = nlohmann::json::array();
                         for (std::size_t file_index{}; file_index < file_input->paths.size(); ++file_index, ++uploaded_index)
                         {
                             metadata.push_back({ { "is_file", true }, { "name", uploaded_paths.at(uploaded_index) },
@@ -1304,9 +1398,9 @@ namespace hermit
                     {
                         const std::filesystem::path gallery_path{ filesystem::StringToPathByConfig(file_input.paths.at(0), cfg) };
                         const std::filesystem::path captions_path{ gallery_path / "captions.json" };
-                        const nlohmann::ordered_json captions{ nlohmann::ordered_json::parse(file_reader(captions_path, std::ios::binary)) };
+                        const nlohmann::ordered_json captions = nlohmann::ordered_json::parse(file_reader(captions_path, std::ios::binary));
                         if (!captions.is_object()) throw std::invalid_argument{ "Gradio GallerySerializable captions.json must contain an object" };
-                        nlohmann::json gallery_items{ nlohmann::json::array() };
+                        nlohmann::json gallery_items = nlohmann::json::array();
                         for (const auto& [image_path_text, caption] : captions.items())
                         {
                             if (image_path_text.empty()) throw std::invalid_argument{ "Gradio gallery image path must not be empty" };
@@ -1325,7 +1419,7 @@ namespace hermit
                         inputs[file_input.input_index] = std::move(gallery_items);
                         continue;
                     }
-                    nlohmann::json serialized_files{ nlohmann::json::array() };
+                    nlohmann::json serialized_files = nlohmann::json::array();
                     for (const std::string& file_name : file_input.paths)
                     {
                         const std::filesystem::path path{ filesystem::StringToPathByConfig(file_name, cfg) };
@@ -1355,6 +1449,7 @@ namespace hermit
                         };
                         serialized_files.push_back(std::move(file_metadata));
                     }
+                    if (file_input.serializer == "image" || file_input.serializer == "json") continue;
                     if (file_input.serializer == "video")
                         inputs[file_input.input_index] = nlohmann::json::array({ serialized_files.at(0), nullptr });
                     else
@@ -1368,10 +1463,10 @@ namespace hermit
                 const public_api::HttpRequestData request{ make_request("POST", path_prefix + "/api/predict/", payload.dump(), "application/json") };
                 const public_api::HttpResponseData response{ http_executor(request) };
                 public_api::EnsureSuccess(response);
-                nlohmann::json result{ nlohmann::json::parse(response.body) };
+                nlohmann::json result = nlohmann::json::parse(response.body);
                 if (!result.is_object() || !result.contains("data") || !result.at("data").is_array())
                     throw std::invalid_argument{ "Gradio /api/predict response must contain a data array" };
-                if (!cfg.sd.api_gradio_output_dir.empty())
+                if (!cfg.stable_diffusion.api_gradio_output_dir.empty())
                 {
                     deserialize_outputs(result.at("data"));
                     if (!handler({ result.dump(), false })) return;
@@ -1397,7 +1492,7 @@ namespace hermit
             const public_api::WebsocketMessageHandler message_handler{ [&](const public_api::WebsocketMessage& message)
             {
                 if (message.binary) return handler(message);
-                nlohmann::json event{ nlohmann::json::parse(message.data) };
+                nlohmann::json event = nlohmann::json::parse(message.data);
                 if (!event.is_object() || !event.contains("msg") || !event.at("msg").is_string())
                     throw std::invalid_argument{ "Gradio WebSocket event must contain a string msg" };
                 const std::string& message_type{ event.at("msg").get_ref<const std::string&>() };
@@ -1415,10 +1510,10 @@ namespace hermit
                     }
                     if (event.contains("success") && event.at("success").is_boolean() && !event.at("success").get<bool>())
                         throw std::runtime_error{ event.value("error", "Gradio prediction failed") };
-                    if (!cfg.sd.api_gradio_output_dir.empty()) deserialize_outputs(event.at("output").at("data"));
+                    if (!cfg.stable_diffusion.api_gradio_output_dir.empty()) deserialize_outputs(event.at("output").at("data"));
                     completed = true;
                 }
-                if (completed && !cfg.sd.api_gradio_output_dir.empty())
+                if (completed && !cfg.stable_diffusion.api_gradio_output_dir.empty())
                 {
                     if (!handler({ event.dump(), false })) return false;
                 }
@@ -1431,4 +1526,3 @@ namespace hermit
     } // namespace sd
 
 } // namespace Hermit
-

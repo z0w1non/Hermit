@@ -21,7 +21,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 | --- | --- | --- |
 | 式言語: `int`、`double`、`char`、`string`、四則/比較/論理/条件式 | `builtin.cpp`、公開 parser。個々の関数例は少ない | 小さな prompt 式の基盤として維持。一般制御構文は追加しない。 |
 | `N`、`date`、`time`、`datetime`、`phase`、`prev_phase`、`next_phase` | `iteration.cpp`、`process.cpp`。README は反復出力名と phase の例を示す | Hermit の実行時状態。維持の中心的な差別化。 |
-| `stdin`、`--variable`、ComfyUI upload 変数 | `process.cpp`、`command_line.cpp`、`cu.cpp`。README は upload path 変数の利用を示す | 外部入力を Hermit context に渡す境界。維持する。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
+| `stdin`、`--variable`、ComfyUI upload 変数 | `Hermit/process.cpp`、`Hermit/cli/command_line.cpp`、`Hermit/comfyui.cpp`。README は upload path 変数の利用を示す | 外部入力を Hermit context に渡す境界。維持する。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
 | `file(path)` | filesystem reader、base path と拡張子解決。README の `tail(file("output"), 1024)` 例 | first-party 文書で用途を確認。prompt 内の動的読込と安全な外部移行を比較するまで維持。 |
 | `head`、`tail`、`head_tail` | token-count callback / backend API。README に `tail(file(...))` 例 | backend tokenizer と prompt の近接連携。Hermit 内に残す価値が高い。 |
 | `generated`、`summary` | 現在の LLM backend、context 継承、reasoning 除去、token 切り詰めを利用 | 一般関数としては独自だが、反復中の再帰生成に固有性がある。workflow 全体を置き換えず、context 継承を保持できる外部案ができるまで維持。 |
@@ -30,7 +30,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 | `random`、`choice` | 整数乱数源の注入可能 helper | 汎用機能だが、Hermit の反復ごとの評価タイミングを外へ移すと意味が変わる。用途確認後に判定。 |
 | `json_literal`、`code_block` | JSON escaping、Markdown code block 抽出 | 一般的な変換/抽出。first-party README の利用例は未確認。移行例の簡潔さを比較する候補。 |
 
-展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`process.cpp` の日時/標準入力/phase、`cu.cpp` の upload path、`builtin_process.cpp` の `exit_code`。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
+展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`process.cpp` の日時/標準入力/phase、`comfyui.cpp` の upload path、`builtin_process.cpp` の `exit_code`。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
 
 ## 機能配置の原則
 

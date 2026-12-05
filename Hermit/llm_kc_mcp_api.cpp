@@ -1,8 +1,10 @@
+#include <chrono>
 #include <filesystem>
 #include <ios>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "nlohmann/json.hpp"
 
@@ -21,7 +23,7 @@ namespace hermit::llm
 
         Json ParseKcMcpRequest(std::string_view body)
         {
-            Json request{ Json::parse(body) };
+            Json request = Json::parse(body);
             const auto invalid_request = []
             {
                 throw std::invalid_argument{ "KoboldCpp MCP request must be a JSON-RPC 2.0 request for initialize, tools/list, or tools/call" };
@@ -36,7 +38,7 @@ namespace hermit::llm
 
             const std::string& method{ request.at("method").get_ref<const std::string&>() };
             if (method != "tools/list" && !request.contains("params")) invalid_request();
-            const Json empty_params{ Json::object() };
+            const Json empty_params = Json::object();
             const Json& params{ request.contains("params") ? request.at("params") : empty_params };
             if (method == "initialize")
             {
@@ -70,7 +72,7 @@ namespace hermit::llm
 
         void ValidateKcMcpResponse(std::string_view body, const Json& request)
         {
-            const Json response{ Json::parse(body) };
+            const Json response = Json::parse(body);
             const auto invalid_response = []
             {
                 throw std::invalid_argument{ "KoboldCpp MCP response must match the JSON-RPC 2.0 method contract" };
@@ -150,10 +152,143 @@ namespace hermit::llm
             {
                 return filesystem::ReadFileToString(path, mode);
             }) };
-        const Json mcp_request{ ParseKcMcpRequest(request.body) };
+        const Json mcp_request = ParseKcMcpRequest(request.body);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         ValidateKcMcpResponse(response.body, mcp_request);
         return response;
+    }
+
+    std::string SearchKcWeb(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (cfg.llm.web_query.empty())
+            throw std::invalid_argument{ "web search requires --query" };
+        public_api::HttpTransportOptions options;
+        options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        const Json body{ { "q", cfg.llm.web_query } };
+        const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            cfg.backend_connection.host, cfg.backend_connection.port, "/api/extra/websearch", body.dump(), std::move(options)) };
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        const Json results = Json::parse(response.body);
+        if (!results.is_array()) throw std::invalid_argument{ "KoboldCpp web search response must be an array" };
+        return response.body;
+    }
+
+    std::string ManageKcServerFeature(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        const std::string& path{ cfg.llm.api_path };
+        const bool is_shared_story{ path.starts_with("/api/extra/multiplayer/") };
+        const bool is_server_save{ path.starts_with("/api/extra/data/") };
+        const bool is_server_shutdown{ path == "/api/extra/shutdown" };
+        if (cfg.llm.backend_name != "koboldcpp" || cfg.llm.api_method != "POST"
+            || (!is_shared_story && !is_server_save && !is_server_shutdown))
+            throw std::invalid_argument{ "KoboldCpp server feature requires a supported POST route" };
+
+        const std::string& action{ cfg.llm.model_action };
+        public_api::HttpRequestData request{ internal::BuildApiRequestData(cfg,
+            [](const std::filesystem::path& file, std::ios_base::openmode mode)
+            {
+                return filesystem::ReadFileToString(file, mode);
+            }) };
+        if (action == "server-shutdown") request.options.authorization.reset();
+        const auto invalid_request = []
+        {
+            throw std::invalid_argument{ "KoboldCpp server feature request does not match the route schema" };
+        };
+        Json body = Json::object();
+        if (!request.body.empty())
+        {
+            body = Json::parse(request.body);
+            if (!body.is_object()) invalid_request();
+        }
+        if (action == "shared-story-status")
+        {
+            if (path != "/api/extra/multiplayer/status") invalid_request();
+            if (body.contains("sender") && !body.at("sender").is_string()) invalid_request();
+            if (body.contains("senderbusy") && !body.at("senderbusy").is_boolean()) invalid_request();
+        }
+        else if (action == "shared-story-get")
+        {
+            if (path != "/api/extra/multiplayer/getstory" || !request.body.empty()) invalid_request();
+        }
+        else if (action == "shared-story-set")
+        {
+            if (path != "/api/extra/multiplayer/setstory" || !body.contains("full_update") || !body.at("full_update").is_boolean()
+                || !body.contains("sender") || !body.at("sender").is_string()
+                || !body.contains("data_format") || !body.at("data_format").is_string()
+                || !body.contains("data") || !body.at("data").is_string()) invalid_request();
+        }
+        else if (action == "server-saves-list")
+        {
+            if (path != "/api/extra/data/list" || !request.body.empty()) invalid_request();
+        }
+        else if (action == "server-saves-load")
+        {
+            if (path != "/api/extra/data/load" || !body.contains("slot") || !body.at("slot").is_string()) invalid_request();
+        }
+        else if (action == "server-saves-save")
+        {
+            if (path != "/api/extra/data/save" || !body.contains("slot") || !body.at("slot").is_string()
+                || !body.contains("format") || !body.at("format").is_string()
+                || !body.contains("title") || !body.at("title").is_string()
+                || !body.contains("data") || !body.at("data").is_string()) invalid_request();
+        }
+        else if (action == "server-shutdown")
+        {
+            if (!is_server_shutdown || !request.body.empty()) invalid_request();
+        }
+        else invalid_request();
+
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        if (action == "shared-story-get")
+        {
+            if (!response.content_type.starts_with("text/plain"))
+                throw std::invalid_argument{ "KoboldCpp multiplayer story response must be text/plain" };
+            return response.body;
+        }
+
+        const Json result = Json::parse(response.body);
+        if (action == "server-saves-list")
+        {
+            if (!result.is_array() || !std::all_of(result.begin(), result.end(), [](const Json& item) { return item.is_string(); }))
+                throw std::invalid_argument{ "KoboldCpp server save list response must be a string array" };
+        }
+        else if (action == "shared-story-status")
+        {
+            if (!result.is_object() || !result.contains("turn_major") || !result.at("turn_major").is_number_integer()
+                || !result.contains("turn_minor") || !result.at("turn_minor").is_number_integer()
+                || !result.contains("idle") || !result.at("idle").is_boolean()
+                || !result.contains("data_format") || !result.at("data_format").is_string())
+                throw std::invalid_argument{ "KoboldCpp multiplayer status response does not match its documented schema" };
+        }
+        else if (action == "shared-story-set")
+        {
+            if (!result.is_object() || !result.contains("success") || !result.at("success").is_boolean()
+                || !result.contains("turn_major") || !result.at("turn_major").is_number_integer()
+                || !result.contains("turn_minor") || !result.at("turn_minor").is_number_integer()
+                || !result.contains("idle") || !result.at("idle").is_boolean()
+                || !result.contains("data_format") || !result.at("data_format").is_string())
+                throw std::invalid_argument{ "KoboldCpp multiplayer story update response does not match its documented schema" };
+        }
+        else if (action == "server-saves-load")
+        {
+            if (!result.is_object() || !result.contains("success") || !result.at("success").is_boolean()
+                || !result.contains("data") || (!result.at("data").is_null() && (!result.at("data").is_object()
+                    || !result.at("data").contains("title") || !result.at("data").at("title").is_string()
+                    || !result.at("data").contains("format") || !result.at("data").at("format").is_string()
+                    || !result.at("data").contains("data") || !result.at("data").at("data").is_string())))
+                throw std::invalid_argument{ "KoboldCpp server save load response does not match its documented schema" };
+        }
+        else if (!result.is_object() || !result.contains("success") || !result.at("success").is_boolean()
+            || (result.contains("error") && !result.at("error").is_string()))
+            throw std::invalid_argument{ "KoboldCpp server save response does not match its documented schema" };
+
+        if (result.contains("success") && !result.at("success").get<bool>())
+            throw std::invalid_argument{ result.value("error", "KoboldCpp server feature operation failed") };
+        return response.body;
     }
 }

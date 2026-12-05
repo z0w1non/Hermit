@@ -20,6 +20,8 @@ namespace hermit
             const boost::program_options::variables_map& vm);
         ParseResult ConfigureKcAdminStateCommand(std::string_view action, Config& cfg,
             const boost::program_options::variables_map& vm);
+        ParseResult ConfigureKcServerFeatureCommand(std::string_view command, std::string_view action, Config& cfg,
+            const boost::program_options::variables_map& vm);
     }
 }
 

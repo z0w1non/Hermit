@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "public_http_adapter.hpp"
+#include "platform/platform_http_adapter.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -209,7 +210,7 @@ namespace hermit::public_api
         }
     }
 
-    HttpExecutor MakeWinHttpExecutor()
+    HttpExecutor MakePlatformHttpsExecutor()
     {
         return [](const HttpRequestData& data)
         {
@@ -226,7 +227,7 @@ namespace hermit::public_api
         };
     }
 
-    HttpStreamExecutor MakeWinHttpStreamExecutor()
+    HttpStreamExecutor MakePlatformHttpsStreamExecutor()
     {
         return [](const HttpRequestData& data, const HttpStreamHandler& handler)
         {
