@@ -285,6 +285,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            ApplyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return response.body;
@@ -299,6 +300,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.api_path == "/v1/health" ? "/v1/health" : "/health",
                 {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            ApplyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -324,6 +326,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/", {}, std::move(options)) };
             request.method = use_head ? public_api::HttpMethod::kHead : public_api::HttpMethod::kGet;
+            ApplyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (use_head)

@@ -820,7 +820,6 @@ namespace hermit
 
             po::options_description tg_options("Text Generation Web UI (text-generation-webui)");
             tg_options.add_options()
-                ("text-generation-webui-best-of", po::value(&cfg.tg.completions.best_of)->default_value(1), "Text Generation Web UI best of candidate count")
                 ("text-generation-webui-echo", po::bool_switch(&cfg.tg.completions.echo)->default_value(false), "Text Generation Web UI echo")
                 ("text-generation-webui-logprobs", po::value(&cfg.tg.completions.logprobs)->default_value(0.0), "Text Generation Web UI log probabilities")
                 ("text-generation-webui-response-count", po::value(&cfg.tg.completions.n)->default_value(1), "Text Generation Web UI number of responses generated for the same prompt")
@@ -920,7 +919,12 @@ namespace hermit
             po::options_description stable_diffusion_api_gradio_options("Gradio invocation");
             stable_diffusion_api_gradio_options.add_options()
                 ("stable-diffusion-api-gradio-function-index", po::value(&cfg.stable_diffusion.api_gradio_fn_index)->default_value(-1), "Gradio API dependency index to invoke")
-                ("stable-diffusion-api-gradio-files", po::value(&cfg.stable_diffusion.api_gradio_files)->default_value(""), "Gradio file inputs as a JSON object mapping input indexes to file paths")
+                ;
+
+            po::options_description stable_diffusion_api_gradio_files_options("Gradio file inputs");
+            stable_diffusion_api_gradio_files_options.add_options()
+                ("stable-diffusion-api-gradio-files", po::value(&cfg.stable_diffusion.api_gradio_files)->default_value(""),
+                    "Gradio file inputs as a JSON object mapping data indexes to local file paths")
                 ;
 
             po::options_description stable_diffusion_api_gradio_common_options("Gradio invocation");
@@ -1181,7 +1185,7 @@ namespace hermit
             const bool embedding_backend{ backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                 || backend == "llama-cpp" || backend == "vllm" || backend == "ollama" };
             const bool model_action_json_command{
-                (command == "models" && ((backend == "llama-cpp" && action == "download")
+                (command == "models" && ((backend == "llama-cpp" && (action == "download" || action == "delete"))
                     || (backend == "ollama" && (action == "create" || action == "copy" || action == "delete"
                         || action == "pull" || action == "push"))
                     || (backend == "text-generation-webui" && action == "load")
@@ -1327,7 +1331,9 @@ namespace hermit
             }
             if (command == "videos" && (action == "segment" || action == "depth" || action == "bodies") && backend == "vllm")
                 options_description.add(video_input_options);
-            if (all_options || (api_backend && !backend.empty())
+            const bool backend_connection_command{ api_backend && !backend.empty()
+                && !(command == "server" && (action == "start" || action == "stop")) };
+            if (all_options || backend_connection_command
                 || (command == "robot-policy" && action == "session" && backend == "vllm"))
             {
                 options_description.add(backend_connection_options).add(network_options);
@@ -1336,10 +1342,13 @@ namespace hermit
                     && !(command == "server" && backend == "vllm"
                         && (action == "ping" || action == "invocations" || action == "scale-elastic-ep"
                             || action == "is-scaling-elastic-ep"))
+                    && !(command == "health" && backend == "vllm" && (action == "check" || action == "ready"))
                     && !(backend == "ollama" && (command == "account" || command == "cloud"))
                     && !(backend == "ollama" && command == "blobs")
+                    && !(backend == "ollama" && command == "health" && action == "check")
                     && !(backend == "koboldcpp" && command == "images")
                     && !(backend == "koboldcpp" && command == "loras" && action == "list")
+                    && !(backend == "koboldcpp" && command == "speech" && action == "speakers")
                     && !(backend == "koboldcpp" && command == "server" && action == "properties")
                     && !(backend == "koboldcpp" && command == "server" && action == "shutdown")
                     && !(backend == "koboldcpp" && command == "models"
@@ -1359,7 +1368,7 @@ namespace hermit
                         || (action == "stream" && backend == "vllm")
                         || (action == "transcribe" && (backend == "text-generation-webui" || backend == "vllm" || backend == "ollama"))
                         || (action == "translate" && (backend == "vllm" || backend == "ollama"))
-                        || (action == "realtime-transcribe" && (backend == "llama-cpp" || backend == "vllm"))
+                        || (action == "realtime-transcribe" && backend == "vllm")
                         || (action == "duplex" && backend == "vllm")))
                     || (command == "audio" && action == "generate" && backend == "vllm")
                     || (command == "images" && (action == "generate" || action == "segment" || action == "edit") && backend == "vllm")
@@ -1378,6 +1387,7 @@ namespace hermit
                     || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
                     || (command == "native-generate" && action == "create" && backend == "ollama")
                     || (command == "cohere-chat" && (action == "create" || action == "stream") && backend == "vllm")
+                    || (command == "render" && action == "create" && backend == "vllm")
                     || (command == "decisions" && action == "create" && (backend == "lm-studio" || backend == "vllm"))
                     || (command == "systemone" && action == "create" && (backend == "lm-studio" || backend == "vllm" || backend == "ollama"))
                     || (command == "chat-control" && action == "reasoning-end" && backend == "llama-cpp")
@@ -1397,23 +1407,79 @@ namespace hermit
                     (command == "backend-api" && (action == "request" || action == "stream" || action == "handshake" || action == "websocket"
                         || (action == "mcp" && backend == "koboldcpp")))
                     || (command == "blobs" && backend == "ollama" && (action == "exists" || action == "create"))
+                    || (command == "responses" && action == "create"
+                        && (backend == "koboldcpp" || backend == "lm-studio" || backend == "llama-cpp" || backend == "ollama"))
                     || (command == "responses" && action == "compact" && backend == "ollama")
+                    || (command == "decisions" && action == "create" && (backend == "lm-studio" || backend == "vllm"))
+                    || (command == "systemone" && action == "create"
+                        && (backend == "lm-studio" || backend == "ollama" || backend == "vllm"))
                     || (command == "embeddings" && action == "create" && embedding_backend)
+                    || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
+                    || (command == "native-generate" && action == "create" && backend == "ollama")
+                    || (command == "tokenize" && (action == "encode" || action == "decode")
+                        && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
+                    || (command == "models" && backend == "koboldcpp"
+                        && (action == "info" || action == "model" || action == "max-length" || action == "max-context-length"
+                            || action == "soft-prompt" || action == "soft-prompts-list" || action == "version" || action == "admin-list"
+                            || action == "reload-config" || action == "show" || action == "running" || action == "ollama-version"
+                            || action == "true-max-context-length" || action == "performance" || action == "preloadstory"))
+                    || (command == "models" && backend == "ollama"
+                        && (action == "show" || action == "running" || action == "version" || action == "ollama-version"
+                            || action == "create" || action == "copy" || action == "delete" || action == "pull" || action == "push"))
+                    || (command == "models" && backend == "lm-studio"
+                        && (action == "show" || action == "load" || action == "unload" || action == "download" || action == "download-status"))
+                    || (command == "admin-state" && backend == "koboldcpp")
+                    || (command == "models" && backend == "llama-cpp"
+                        && (action == "load" || action == "unload" || action == "download" || action == "delete"))
+                    || (command == "models" && ((action == "list"
+                        && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
+                            || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
+                        || (action == "openai-list"
+                            && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio" || backend == "ollama"))))
+                    || (command == "generate" && text_backend)
+                    || (command == "completion" && action == "create" && backend == "llama-cpp")
+                    || (command == "infill" && action == "complete" && backend == "llama-cpp")
+                    || (command == "chat-control" && action == "reasoning-end" && backend == "llama-cpp")
+                    || (command == "stream-session" && (action == "resume" || action == "lookup" || action == "cancel")
+                        && backend == "llama-cpp")
+                    || (command == "generation" && backend == "koboldcpp"
+                        && (action == "stream" || action == "check" || action == "abort" || action == "logprobs"))
+                    || (command == "web" && backend == "ollama" && (action == "search" || action == "fetch"))
+                    || (command == "web" && backend == "koboldcpp" && action == "search")
+                    || (command == "usage" && action == "show" && backend == "text-generation-webui")
+                    || (command == "moderations" && action == "create" && backend == "text-generation-webui")
+                    || (command == "images" && action == "generate" && backend == "text-generation-webui")
+                    || (command == "models" && backend == "text-generation-webui"
+                        && (action == "info" || action == "load" || action == "unload"))
+                    || (command == "generation" && action == "stop" && backend == "text-generation-webui")
+                    || (command == "logits" && action == "get" && backend == "text-generation-webui")
+                    || (command == "chat-prompt" && action == "create" && backend == "text-generation-webui")
+                    || (command == "loras" && backend == "text-generation-webui"
+                        && (action == "list" || action == "load" || action == "unload"))
                     || (command == "speech" && action == "transcribe"
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp"
                             || backend == "vllm" || backend == "ollama"))
                     || (command == "speech" && action == "create"
                         && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "ollama" || backend == "vllm"))
+                    || (command == "speech" && action == "speakers" && backend == "koboldcpp")
                     || (command == "speech" && action == "batch" && backend == "vllm")
                     || (command == "audio" && action == "generate" && backend == "vllm")
                     || (command == "speech" && action == "translate" && (backend == "vllm" || backend == "ollama"))
                     || (command == "music" && action == "transcribe" && backend == "koboldcpp")
                     || (command == "speech" && action == "stream" && backend == "vllm")
+                    || (command == "batch-chat" && action == "create" && backend == "vllm")
+                    || (command == "rerank" && action == "create" && (backend == "vllm" || backend == "llama-cpp"))
+                    || ((command == "pooling" || command == "classify" || command == "score"
+                        || command == "generative-score" || command == "token-generation" || command == "render"
+                        || command == "derender" || command == "cohere-embed") && action == "create" && backend == "vllm")
                     || (command == "speech" && action == "realtime-transcribe" && (backend == "llama-cpp" || backend == "vllm"))
                     || (command == "speech" && action == "duplex" && backend == "vllm")
                     || (command == "robot-policy" && action == "session" && backend == "vllm")
                     || (command == "server" && action == "properties" && backend == "koboldcpp")
                     || (command == "server" && backend == "vllm" && action != "start" && action != "stop")
+                    || (command == "health" && (action == "check" || action == "ready") && backend == "vllm")
+                    || (command == "health" && action == "check"
+                        && (backend == "text-generation-webui" || backend == "llama-cpp" || backend == "ollama"))
                     || (command == "completions" && action == "create"
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                             || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
@@ -1434,6 +1500,10 @@ namespace hermit
                             || action == "models" || action == "samplers" || action == "schedulers"
                             || action == "cached-result" || action == "upscalers" || action == "upscale" || action == "upscale-batch"))
                     || (command == "loras" && action == "list" && backend == "koboldcpp")
+                    || (command == "loras" && backend == "vllm"
+                        && (action == "list" || action == "load" || action == "unload"
+                            || action == "sagemaker-load" || action == "sagemaker-unload"))
+                    || (command == "loras" && backend == "llama-cpp" && (action == "list" || action == "set"))
                     };
                 if (http_headers_command) options_description.add(http_headers_options);
                 if (http_path_command) options_description.add(http_path_options);
@@ -1682,6 +1752,8 @@ namespace hermit
             if (all_options || (stable_diffusion_api_command && action == "request")) options_description.add(stable_diffusion_api_response_options);
             if (all_options || (stable_diffusion_api_command && action == "websocket")) options_description.add(stable_diffusion_api_websocket_options);
             if (all_options || (stable_diffusion_api_command && action == "gradio")) options_description.add(stable_diffusion_api_gradio_options);
+            if (all_options || (stable_diffusion_api_command && (action == "gradio" || action == "gradio-call")))
+                options_description.add(stable_diffusion_api_gradio_files_options);
             if (all_options || (stable_diffusion_api_command && (action == "gradio" || action == "gradio-call"))) options_description.add(stable_diffusion_api_gradio_common_options);
             if (all_options || stable_diffusion_api_gradio_command) options_description.add(stable_diffusion_api_gradio_path_options);
             if (all_options || (command == "generate" && backend == "stable-diffusion-webui")) options_description.add(stable_diffusion_generation_options);
@@ -1743,11 +1815,6 @@ namespace hermit
             {
                 options_description.add(cu_json_options);
             }
-            if (server_process_command && backend.empty())
-            {
-                options_description.add(network_options);
-            }
-
             return options_description;
         }
     } // namespace command_line

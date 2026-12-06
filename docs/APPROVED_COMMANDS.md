@@ -4,7 +4,7 @@
 
 Codex、OS、sandbox の実行制御はこの一覧で解除されません。別途 platform approval が要求された場合は、その承認機構に従います。承認 review の自動判定を人間の許可とみなしません。
 
-Windows の launcher build/test/check は bootstrap で MSYS2 を起動する可能性があるため、最初の launcher invocation から `require_escalated`、MSYS2 起動、および project workdir 配下の生成 directory 作成・書き込み権限をまとめて要求します。loopback のユーザー承認は、失敗後の再試行許可ではなく、対象を決める時点で必要権限を把握し初回実行から含める許可です。standalone CLI smoke を含め loopback を使う操作では、その最初の操作の permission request と理由に `127.0.0.1` bind/connect permission を含めます。launcher を使う場合は MSYS2/bootstrap と生成物書き込み権限も同じ初回要求に含めます。通常権限での probe や権限不足後の同一操作再実行を挟みません。platform controls はこの恒久 command 一覧では解除されません。初回要求を自動 review が拒否したら経路を変えず停止します。
+Windows launcher の権限要求、loopback test/smoke の初回実行手順、拒否時の扱いは [`TESTING.md`](TESTING.md) を正本とします。この一覧は command prefix と用途・対象範囲だけを管理し、platform controls を解除しません。
 
 単発許可はこの一覧へ登録しません。恒久許可の追加・変更・取消は、ユーザーが該当する command prefix と用途・範囲を明示した場合に行います。阻害や単発承認の履歴は保存しません。作業中の課題に関する検証阻害は、必要な事実と影響だけを `ISSUES.md` または専門資料へ記録します。
 

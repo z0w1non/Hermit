@@ -55,6 +55,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/chat/completions/batch", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -95,6 +96,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -149,6 +151,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -194,6 +197,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/pooling", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -232,6 +236,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/classify", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -285,6 +290,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -330,6 +336,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/generative_scoring", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -374,6 +381,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, "/inference/v1/generate", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -550,6 +558,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, "/inference/v1/generate", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
@@ -739,7 +748,8 @@ namespace hermit
 
         std::string CreateVllmCohereEmbed(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            if (body.is_object() && !cfg.llm.model.empty()) body["model"] = cfg.llm.model;
             const auto has_non_empty_array = [](const nlohmann::json& value)
             {
                 return value.is_array() && !value.empty();
@@ -776,6 +786,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v2/embed", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);

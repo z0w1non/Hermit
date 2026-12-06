@@ -115,6 +115,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             if (!cfg.llama_cpp.conversation_id.empty())
             {
                 if (!body.value("stream", false)
@@ -223,6 +224,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/chat/completions/control", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_body = nlohmann::json::parse(response.body);
@@ -246,6 +248,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, target, std::move(body), std::move(options)) };
             request.method = method;
             if (method == public_api::HttpMethod::kPost) request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             return request;
         }
 
@@ -341,6 +344,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/extra/generate/stream", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             if (!executor || !handler) throw std::invalid_argument{ "KoboldCpp stream executor and handler are required" };
             const public_api::HttpStreamResponseData response{ executor(request, handler) };
             if (response.status_code < 200 || response.status_code >= 300)
@@ -383,6 +387,7 @@ namespace hermit
                 has_body ? body.dump() : std::string{}, std::move(options)) };
             request.method = (action == "check" || action == "logprobs") && !has_body
                 ? public_api::HttpMethod::kGet : public_api::HttpMethod::kPost;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (action == "abort")

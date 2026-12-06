@@ -168,8 +168,9 @@ namespace hermit::llm
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
         if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
         const Json body{ { "q", cfg.llm.web_query } };
-        const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.backend_connection.host, cfg.backend_connection.port, "/api/extra/websearch", body.dump(), std::move(options)) };
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         const Json results = Json::parse(response.body);

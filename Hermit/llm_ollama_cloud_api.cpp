@@ -12,6 +12,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "llm.hpp"
+#include "llm_http_api_internal.hpp"
 #include "public_http_adapter.hpp"
 
 namespace hermit::llm
@@ -277,8 +278,9 @@ namespace hermit::llm
             const std::string_view request_path{ use_local_server
                 ? operation == "web search" ? "/api/experimental/web_search" : "/api/experimental/web_fetch"
                 : path };
-            const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, request_path, body.dump(), std::move(options)) };
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);

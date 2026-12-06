@@ -442,6 +442,7 @@ namespace hermit
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                     cfg.backend_connection.host, cfg.backend_connection.port, "/api/generate", body.dump(), std::move(options)) };
                 request.content_type = "application/json";
+                internal::AddApiHeaders(cfg, request);
                 return request;
             }
 
@@ -868,6 +869,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/chat", request_body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -901,6 +903,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/chat", request_body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
 
             std::string pending{};
             bool saw_chunk{};
@@ -1046,6 +1049,7 @@ namespace hermit
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                     cfg.backend_connection.host, cfg.backend_connection.port, "/api/v1/chat", body.dump(), std::move(options)) };
                 request.content_type = "application/json";
+                internal::AddApiHeaders(cfg, request);
                 std::string event_buffer;
                 bool saw_start{};
                 bool saw_end{};
@@ -1113,6 +1117,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1285,6 +1290,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpStreamResponseData response{ executor(request, handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
             if (response.content_type.find("text/event-stream") == std::string::npos)
@@ -1345,6 +1351,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/decisions", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1455,6 +1462,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/decisions", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1632,6 +1640,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/systemone", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1739,6 +1748,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/systemone", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1850,6 +1860,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/systemone", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);

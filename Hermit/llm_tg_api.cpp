@@ -12,6 +12,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "llm.hpp"
+#include "llm_http_api_internal.hpp"
 #include "public_http_adapter.hpp"
 
 namespace hermit
@@ -30,6 +31,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
                 cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
 
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -72,6 +74,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/moderations", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -118,6 +121,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/images/generations", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -145,6 +149,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/health", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -166,6 +171,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/model/info", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -221,6 +227,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, target, cfg.llm.model_action == "load" ? body.dump() : std::string{}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             if (cfg.llm.model_action == "load") request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -241,6 +248,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/stop-generation", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -267,6 +275,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/logits", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -302,6 +311,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/chat-prompt", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -323,6 +333,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/lora/list", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -375,6 +386,7 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, target, cfg.llm.model_action == "load" ? body.dump() : std::string{}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             if (cfg.llm.model_action == "load") request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -396,6 +408,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/encode", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -422,6 +435,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/internal/decode", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);

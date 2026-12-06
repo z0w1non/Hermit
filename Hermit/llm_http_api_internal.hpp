@@ -27,6 +27,8 @@ namespace hermit::llm::internal
     public_api::HttpStreamResponseData StreamOpenAiChatCompletionRequest(const public_api::HttpRequestData& request,
         const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler,
         bool include_usage, bool continuous_usage_stats);
+    std::string StreamOpenAiCompletionRequest(const public_api::HttpRequestData& request,
+        const public_api::HttpStreamExecutor& executor);
     public_api::HttpRequestData BuildApiRequestData(const Config& cfg, const filesystem::FileReader& reader,
         std::string_view method_override = {}, std::string_view path_override = {},
         std::string_view content_type_override = {}, bool validate_backend_body = true);

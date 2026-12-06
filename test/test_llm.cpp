@@ -147,6 +147,7 @@ TEST(llm, injects_type_erased_executor_for_completions)
     cfg.backend_connection.port = "8080";
     cfg.llm.completions_target = "/completion";
     cfg.backend_connection.api_key = "test-key";
+    cfg.http_headers = R"({"X-Proxy-Token":"generate"})";
     hermit::TgParameters parameters;
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -154,6 +155,7 @@ TEST(llm, injects_type_erased_executor_for_completions)
         EXPECT_EQ(request.port, "8080");
         EXPECT_EQ(request.target, "/completion");
         EXPECT_EQ(request.options.authorization, "Bearer test-key");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "generate");
         return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"text":"typed completion"}]})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::SendCompletionsRequest(cfg, "prompt", parameters, 16, executor), "typed completion");
@@ -167,6 +169,7 @@ TEST(llm, sends_openai_compatible_ollama_completion_request)
     cfg.backend_connection.port = "11434";
     cfg.llm.completions_target = "/v1/completions";
     cfg.backend_connection.api_key = "test-key";
+    cfg.http_headers = R"({"X-Proxy-Token":"generate"})";
     cfg.llm.api_options = R"({"suffix":"!","best_of":2,"echo":true,"n":1,"logit_bias":{"42":-1.5},"user":"session-1"})";
     cfg.tg.openai_compatible = true;
     hermit::TgParameters parameters;
@@ -176,6 +179,7 @@ TEST(llm, sends_openai_compatible_ollama_completion_request)
     {
         EXPECT_EQ(request.target, "/v1/completions");
         EXPECT_EQ(request.options.authorization, "Bearer test-key");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "generate");
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("model"), "llama3.2");
         EXPECT_EQ(body.at("prompt"), "hello");
@@ -213,12 +217,14 @@ TEST(llm, sends_additional_ollama_openai_chat_options)
     cfg.backend_connection.host = "localhost";
     cfg.backend_connection.port = "11434";
     cfg.llm.chat_completions_target = "/v1/chat/completions";
+    cfg.http_headers = R"({"X-Proxy-Token":"generate"})";
     cfg.llm.api_options = R"({"response_format":{"type":"json_object"},"reasoning_effort":"high","reasoning":{"effort":"medium"}})";
     cfg.tg.openai_compatible = true;
     cfg.tg.common.model = "llama3.2";
     const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "generate");
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("model"), "llama3.2");
         EXPECT_EQ(body.at("response_format").at("type"), "json_object");

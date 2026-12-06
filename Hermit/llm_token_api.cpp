@@ -10,6 +10,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "llm.hpp"
+#include "llm_http_api_internal.hpp"
 #include "public_http_adapter.hpp"
 
 namespace hermit::llm
@@ -61,6 +62,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (is_kc)
@@ -122,6 +124,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.backend_connection.host, cfg.backend_connection.port, target, (is_vllm ? vllm_body : body).dump(), std::move(options)) };
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (is_kc)

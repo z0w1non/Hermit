@@ -479,6 +479,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.models_target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (cfg.llm.backend_name == "text-generation-webui")
@@ -588,6 +589,14 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/models", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            try
+            {
+                internal::AddApiHeaders(cfg, request);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -656,6 +665,14 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, target, is_sagemaker && !is_load ? std::string{} : request_body.dump(), std::move(options)) };
             request.method = is_load || !is_sagemaker ? public_api::HttpMethod::kPost : public_api::HttpMethod::kDelete;
             if (is_load) request.content_type = "application/json";
+            try
+            {
+                internal::AddApiHeaders(cfg, request);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
 if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/api/ps")
@@ -681,6 +698,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            try
+            {
+                internal::AddApiHeaders(cfg, request);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json adapters = nlohmann::json::parse(response.body);
@@ -726,6 +751,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 cfg.backend_connection.host, cfg.backend_connection.port, "/lora-adapters", adapters.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            try
+            {
+                internal::AddApiHeaders(cfg, request);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -748,6 +781,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/models", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -831,6 +865,14 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target->second, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            try
+            {
+                internal::AddApiHeaders(cfg, request);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return response.body;
@@ -898,6 +940,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/admin/reload_config", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -924,6 +967,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/admin/list_options", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -984,6 +1028,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 cfg.backend_connection.host, cfg.backend_connection.port, target, request_body, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1029,6 +1074,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, cfg.ollama.running_models_target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (cfg.llm.backend_name == "koboldcpp" && cfg.ollama.running_models_target == "/api/ps")
@@ -1064,6 +1110,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/version", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1183,6 +1230,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                     cfg.backend_connection.host, cfg.backend_connection.port, url.encoded_path(), {}, std::move(options)) };
                 request.method = public_api::HttpMethod::kGet;
+                internal::AddApiHeaders(cfg, request);
                 const public_api::HttpResponseData response{ executor(request) };
                 public_api::EnsureSuccess(response);
                 const nlohmann::json model = nlohmann::json::parse(response.body);
@@ -1217,8 +1265,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             if (!cfg.backend_connection.api_key.empty()
                 && !(cfg.llm.backend_name == "koboldcpp" && cfg.ollama.model_info_target == "/api/show"))
                 options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, cfg.ollama.model_info_target, body.dump(), std::move(options)) };
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (cfg.llm.backend_name == "koboldcpp" && cfg.ollama.model_info_target == "/api/show")
@@ -1297,6 +1346,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             request.options = std::move(options);
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             EnsureOllamaModelActionSucceeded(response, cfg.llm.model_action);
             return response.body;
@@ -1369,6 +1419,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             request.options = std::move(options);
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1401,6 +1452,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             EnsureLlamaCppModelActionSucceeded(response, cfg.llm.model_action);
             return response.body;
@@ -1435,6 +1487,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 cfg.backend_connection.host, cfg.backend_connection.port, "/models", body.dump(), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             EnsureLlamaCppModelActionSucceeded(response, cfg.llm.model_action);
             return response.body;
@@ -1474,6 +1527,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kDelete;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             EnsureLlamaCppModelActionSucceeded(response, cfg.llm.model_action);
             return response.body;

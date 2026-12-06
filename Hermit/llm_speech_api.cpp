@@ -1458,6 +1458,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
             request_path, {}, std::move(transport_options)) };
         request.method = public_api::HttpMethod::kGet;
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))

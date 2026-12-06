@@ -1,4 +1,5 @@
 #include <array>
+#include <cmath>
 
 #include <filesystem>
 #include <ios>
@@ -157,7 +158,7 @@ namespace hermit
                 RequireEditorObjectField(request, "text");
             }
 
-            void ValidateEditorSynthesisRequest(const Json& request)
+            void ValidateEditorSynthesisRequest(const Json& request, bool validate_silence_after)
             {
                 RequireEditorObjectField(request, "model");
                 RequireEditorObjectField(request, "modelFile");
@@ -169,9 +170,10 @@ namespace hermit
                 for (const Json& mora_tone : request.at("moraToneList"))
                 {
                     if (!mora_tone.is_object() || !mora_tone.contains("mora") || !mora_tone.at("mora").is_string()
-                        || !mora_tone.contains("tone") || !mora_tone.at("tone").is_number_integer())
+                        || !mora_tone.contains("tone") || !mora_tone.at("tone").is_number_integer()
+                        || (mora_tone.at("tone") != 0 && mora_tone.at("tone") != 1))
                     {
-                        throw std::invalid_argument{ "Style-Bert-VITS2 Editor moraToneList entries require string mora and integer tone" };
+                        throw std::invalid_argument{ "Style-Bert-VITS2 Editor moraToneList entries require string mora and tone 0 or 1" };
                     }
                 }
 
@@ -189,12 +191,17 @@ namespace hermit
                     "noisew", "sdpRatio", "silenceAfter", "pitchScale", "intonationScale" };
                 for (const std::string_view field : numeric_fields)
                 {
-                    if (request.contains(field) && !request.at(field).is_number())
+                    if (request.contains(field) && (!request.at(field).is_number()
+                        || !std::isfinite(request.at(field).get<double>())))
                     {
                         throw std::invalid_argument{ "Style-Bert-VITS2 Editor synthesis field '" + std::string{ field }
-                            + "' must be numeric" };
+                            + "' must be a finite number" };
                     }
                 }
+                if (request.contains("speed") && request.at("speed").get<double>() <= 0.0)
+                    throw std::invalid_argument{ "Style-Bert-VITS2 Editor synthesis speed must be greater than zero" };
+                if (validate_silence_after && request.contains("silenceAfter") && request.at("silenceAfter").get<double>() < 0.0)
+                    throw std::invalid_argument{ "Style-Bert-VITS2 Editor synthesis silenceAfter must be non-negative" };
                 if (request.contains("language") && (!request.at("language").is_string()
                     || (request.at("language") != "JP" && request.at("language") != "EN" && request.at("language") != "ZH")))
                 {
@@ -256,12 +263,16 @@ namespace hermit
 
                 const Json body = Json::parse(request.body);
                 if (path == "/api/g2p" || path == "/api/normalize") ValidateEditorTextRequest(body);
-                else if (path == "/api/synthesis") ValidateEditorSynthesisRequest(body);
+                else if (path == "/api/synthesis") ValidateEditorSynthesisRequest(body, false);
                 else if (path == "/api/multi_synthesis")
                 {
                     if (!body.is_object() || !body.contains("lines") || !body.at("lines").is_array())
                         throw std::invalid_argument{ "Style-Bert-VITS2 Editor multi-synthesis request requires array 'lines'" };
-                    for (const Json& line : body.at("lines")) ValidateEditorSynthesisRequest(line);
+                    const Json& lines{ body.at("lines") };
+                    if (lines.empty())
+                        throw std::invalid_argument{ "Style-Bert-VITS2 Editor multi-synthesis requires at least one line" };
+                    for (std::size_t index{ 0 }; index < lines.size(); ++index)
+                        ValidateEditorSynthesisRequest(lines.at(index), index + 1 < lines.size());
                 }
                 else ValidateEditorUserDictionaryRequest(body);
             }

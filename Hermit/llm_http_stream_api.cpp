@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -114,7 +115,8 @@ namespace hermit
         }
 
         static void ValidateOpenAiCompletionStreamRequest(const public_api::HttpRequestData& request,
-            bool& include_usage, bool& continuous_usage_stats, bool supports_continuous_usage_stats)
+            bool& include_usage, bool& continuous_usage_stats, bool supports_continuous_usage_stats,
+            bool rejects_continuous_usage_stats)
         {
             if (request.method != public_api::HttpMethod::kPost || request.content_type.find("application/json") == std::string::npos)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -127,14 +129,23 @@ namespace hermit
                     "OpenAI-compatible completion streaming requires stream:true and an optional stream_options object" });
             if (!body.contains("stream_options")) return;
             const nlohmann::json& stream_options{ body.at("stream_options") };
-            if ((stream_options.contains("include_usage") && !stream_options.at("include_usage").is_boolean())
+            if ((stream_options.contains("include_usage") && !stream_options.at("include_usage").is_boolean()
+                    && !stream_options.at("include_usage").is_null())
                 || (stream_options.contains("continuous_usage_stats")
-                    && !stream_options.at("continuous_usage_stats").is_boolean()))
+                    && !stream_options.at("continuous_usage_stats").is_boolean()
+                    && !stream_options.at("continuous_usage_stats").is_null()))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible stream_options include_usage and continuous_usage_stats must be booleans" });
-            include_usage = stream_options.value("include_usage", false);
+                    "OpenAI-compatible stream_options include_usage and continuous_usage_stats must be booleans or null" });
+            include_usage = stream_options.contains("include_usage") && stream_options.at("include_usage").is_boolean()
+                && stream_options.at("include_usage").get<bool>();
+            const bool requested_continuous_usage_stats{ stream_options.contains("continuous_usage_stats")
+                && stream_options.at("continuous_usage_stats").is_boolean()
+                && stream_options.at("continuous_usage_stats").get<bool>() };
+            if (rejects_continuous_usage_stats && requested_continuous_usage_stats)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI-compatible continuous_usage_stats is not supported by this backend" });
             continuous_usage_stats = supports_continuous_usage_stats && include_usage
-                && stream_options.value("continuous_usage_stats", false);
+                && requested_continuous_usage_stats;
         }
 
         static void ValidateOpenAiUsage(const nlohmann::json& usage)
@@ -202,7 +213,7 @@ namespace hermit
 
         static void ValidateOpenAiCompletionSseEvent(std::string_view event, bool is_chat_completion,
             bool include_usage, bool continuous_usage_stats, bool recognize_kc_error,
-            bool& saw_usage, bool& saw_done, bool& saw_kc_error)
+            bool& saw_usage, bool& saw_done, bool& saw_kc_error, std::string* completion_text = nullptr)
         {
             std::string data;
             std::size_t line_start{};
@@ -272,6 +283,8 @@ namespace hermit
                             ? "OpenAI-compatible chat completion stream choice requires a non-negative index, delta object, and optional string finish_reason"
                             : "OpenAI-compatible completion stream choice requires a non-negative index, text string, and optional string finish_reason" });
                 if (is_chat_completion) ValidateOpenAiChatDelta(choice.at("delta"));
+                else if (completion_text && choice.at("index") == 0)
+                    completion_text->append(choice.at("text").get_ref<const std::string&>());
                 if (recognize_kc_error && choice.contains("finish_reason")
                     && choice.at("finish_reason") == "error") saw_kc_error = true;
             }
@@ -279,21 +292,21 @@ namespace hermit
 
         static void ConsumeOpenAiCompletionStreamEvents(std::string& event_buffer, bool is_chat_completion,
             bool include_usage, bool continuous_usage_stats, bool recognize_kc_error,
-            bool& saw_usage, bool& saw_done, bool& saw_kc_error, bool flush)
+            bool& saw_usage, bool& saw_done, bool& saw_kc_error, bool flush, std::string* completion_text = nullptr)
         {
             std::size_t event_end{};
             while ((event_end = event_buffer.find("\n\n")) != std::string::npos)
             {
                 ValidateOpenAiCompletionSseEvent(std::string_view{ event_buffer }.substr(0, event_end),
                     is_chat_completion, include_usage, continuous_usage_stats, recognize_kc_error,
-                    saw_usage, saw_done, saw_kc_error);
+                    saw_usage, saw_done, saw_kc_error, completion_text);
                 event_buffer.erase(0, event_end + 2);
             }
             if (flush && !event_buffer.empty())
             {
                 ValidateOpenAiCompletionSseEvent(event_buffer, is_chat_completion,
                     include_usage, continuous_usage_stats, recognize_kc_error,
-                    saw_usage, saw_done, saw_kc_error);
+                    saw_usage, saw_done, saw_kc_error, completion_text);
                 event_buffer.clear();
             }
         }
@@ -343,6 +356,49 @@ namespace hermit
             return response;
         }
 
+        std::string internal::StreamOpenAiCompletionRequest(const public_api::HttpRequestData& request,
+            const public_api::HttpStreamExecutor& executor)
+        {
+            if (!executor) throw std::invalid_argument{ "OpenAI completion stream executor is required" };
+            bool include_usage{};
+            bool continuous_usage_stats{};
+            ValidateOpenAiCompletionStreamRequest(request, include_usage, continuous_usage_stats, false, true);
+
+            std::string event_buffer;
+            std::string completion_text;
+            bool saw_usage{};
+            bool saw_done{};
+            bool saw_error{};
+            const public_api::HttpStreamHandler validating_handler{ [&event_buffer, &completion_text, include_usage,
+                continuous_usage_stats, &saw_usage, &saw_done, &saw_error](std::string_view chunk)
+            {
+                event_buffer.append(chunk);
+                while (event_buffer.find("\r\n") != std::string::npos)
+                {
+                    const std::size_t line_ending{ event_buffer.find("\r\n") };
+                    event_buffer.replace(line_ending, 2, "\n");
+                }
+                ConsumeOpenAiCompletionStreamEvents(event_buffer, false, include_usage,
+                    continuous_usage_stats, false, saw_usage, saw_done, saw_error, false, &completion_text);
+                return true;
+            } };
+
+            const public_api::HttpStreamResponseData response{ executor(request, validating_handler) };
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            std::string content_type{ response.content_type };
+            std::transform(content_type.begin(), content_type.end(), content_type.begin(),
+                [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+            if (content_type.find("text/event-stream") == std::string::npos)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI completion streaming response must use text/event-stream" });
+            ConsumeOpenAiCompletionStreamEvents(event_buffer, false, include_usage,
+                continuous_usage_stats, false, saw_usage, saw_done, saw_error, true, &completion_text);
+            if (!saw_done)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI completion stream ended without its [DONE] terminator" });
+            return completion_text;
+        }
+
         public_api::HttpStreamResponseData StreamApiRequest(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
@@ -363,6 +419,8 @@ namespace hermit
             bool is_chat_completion{};
             const bool is_openai_completion{ IsOpenAiCompletionStreamTarget(cfg, is_chat_completion) };
             const bool supports_continuous_usage_stats{ cfg.llm.backend_name == "vllm" };
+            const bool rejects_continuous_usage_stats{ cfg.llm.backend_name == "text-generation-webui"
+                || cfg.llm.backend_name == "lm-studio" || cfg.llm.backend_name == "ollama" };
             bool include_usage{};
             bool continuous_usage_stats{};
             bool saw_usage{};
@@ -371,7 +429,7 @@ namespace hermit
             const bool is_llama_cpp_router_models_stream{ IsLlamaCppRouterModelsStreamTarget(cfg) };
             if (is_openai_completion)
                 ValidateOpenAiCompletionStreamRequest(request, include_usage, continuous_usage_stats,
-                    supports_continuous_usage_stats);
+                    supports_continuous_usage_stats, rejects_continuous_usage_stats);
             if (is_llama_cpp_router_models_stream && request.method != public_api::HttpMethod::kGet)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "llama.cpp router model event streaming requires GET /models/sse" });

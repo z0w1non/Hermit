@@ -82,19 +82,24 @@ namespace hermit::command_line::internal
         if (action == "gradio-call")
         {
             if (cfg.stable_diffusion.api_method != "GET" || cfg.stable_diffusion.api_gradio_fn_index != -1
-                || cfg.stable_diffusion.api_gradio_api_name.empty() || !cfg.stable_diffusion.api_gradio_files.empty()
+                || cfg.stable_diffusion.api_gradio_api_name.empty()
                 || !cfg.stable_diffusion.api_body_file.empty()
                 || !cfg.stable_diffusion.api_content_type.empty() || !cfg.stable_diffusion.api_websocket_messages.empty()
                 || !cfg.stable_diffusion.api_websocket_binary_files.empty() || cfg.stable_diffusion.api_websocket_receive_count != 0
                 || cfg.stable_diffusion.api_options.empty())
             {
-                boost::nowide::cerr << "stable-diffusion-api gradio-call には --stable-diffusion-api-gradio-api-name と JSON 入力 array が必要です。file input、HTTP body/method、WebSocket flags は指定できません。\n";
+                boost::nowide::cerr << "stable-diffusion-api gradio-call には --stable-diffusion-api-gradio-api-name と JSON 入力 array が必要です。HTTP body/method と WebSocket flags は指定できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
             try
             {
                 if (!nlohmann::json::parse(cfg.stable_diffusion.api_options).is_array())
                     throw std::invalid_argument{ "stable-diffusion-api gradio-call inputs must be a JSON array" };
+                if (!cfg.stable_diffusion.api_gradio_files.empty()
+                    && !nlohmann::json::parse(cfg.stable_diffusion.api_gradio_files).is_object())
+                {
+                    throw std::invalid_argument{ "stable-diffusion-api gradio-call files must be a JSON object mapping data indexes to paths" };
+                }
             }
             catch (const std::exception& error)
             {

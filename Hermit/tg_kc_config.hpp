@@ -89,14 +89,13 @@ namespace hermit
     {
         std::string suffix;
         bool echo{};
-        int best_of{};
         int n{};
         double logprobs{};
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
         TgCompletionsParameters,
-        suffix, echo, best_of, n, logprobs
+        suffix, echo, n, logprobs
     );
 
     struct TgChatCompletionsParameters

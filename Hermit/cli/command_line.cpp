@@ -704,6 +704,56 @@ namespace hermit
                     boost::nowide::cerr << "未対応の生成バックエンドです: " << backend << '\n';
                     return ParseResult::kProgramOptionsError;
                 }
+                const auto is_explicit_option = [&vm](const char* option_name)
+                {
+                    const auto option{ vm.find(option_name) };
+                    return option != vm.end() && !option->second.defaulted();
+                };
+                if (backend == "koboldcpp")
+                {
+                    if (cfg.llm.mode == LlmMode::kChatCompletions)
+                    {
+                        if (is_explicit_option("koboldcpp-memory") || is_explicit_option("koboldcpp-replace-instruct-placeholders"))
+                        {
+                            boost::nowide::cerr << "--koboldcpp-memory と --koboldcpp-replace-instruct-placeholders は KoboldCpp の --generation-mode completions でのみ使えます。\n";
+                            return ParseResult::kProgramOptionsError;
+                        }
+                    }
+                    else if (is_explicit_option("koboldcpp-images"))
+                    {
+                        boost::nowide::cerr << "--koboldcpp-images は KoboldCpp の --generation-mode chat-completions でのみ使えます。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                else if (backend == "text-generation-webui")
+                {
+                    if (cfg.llm.mode == LlmMode::kChatCompletions)
+                    {
+                        if (is_explicit_option("text-generation-webui-echo")
+                            || is_explicit_option("text-generation-webui-logprobs")
+                            || is_explicit_option("text-generation-webui-response-count")
+                            || is_explicit_option("text-generation-webui-suffix"))
+                        {
+                            boost::nowide::cerr << "Text Generation Web UI の --text-generation-webui-echo、--text-generation-webui-logprobs、--text-generation-webui-response-count、--text-generation-webui-suffix は --generation-mode completions でのみ使えます。\n";
+                            return ParseResult::kProgramOptionsError;
+                        }
+                        if (is_explicit_option("text-generation-webui-stream"))
+                        {
+                            boost::nowide::cerr << "--text-generation-webui-stream は Text Generation Web UI の --generation-mode completions でのみ使えます。\n";
+                            return ParseResult::kProgramOptionsError;
+                        }
+                    }
+                    else if (is_explicit_option("text-generation-webui-negative-prompt"))
+                    {
+                        boost::nowide::cerr << "--text-generation-webui-negative-prompt は Text Generation Web UI の --generation-mode chat-completions でのみ使えます。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.tg.common.stream && is_explicit_option("text-generation-webui-response-count"))
+                    {
+                        boost::nowide::cerr << "--text-generation-webui-response-count は Text Generation Web UI streaming と併用できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
                 const bool supports_text_generation{ backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                     || backend == "llama-cpp" || backend == "vllm" || backend == "ollama" };
                 const bool has_media_input{ !cfg.llm.image_file.empty() || !cfg.llm.audio_file.empty() || !cfg.llm.video_file.empty() };
@@ -1420,6 +1470,13 @@ namespace hermit
                     boost::nowide::cerr << "speech create の --http-path は backend が対応する speech endpoint でなければなりません。\n";
                     return ParseResult::kProgramOptionsError;
                 }
+                const auto api_key_option{ vm.find("api-key") };
+                if (action == "create" && kc_backend && cfg.llm.api_path == "/tts_to_audio"
+                    && api_key_option != vm.end() && !api_key_option->second.defaulted())
+                {
+                    boost::nowide::cerr << "KoboldCpp XTTS /tts_to_audio は API password を使いません。reverse proxy 認証には --http-headers を指定してください。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
                 if (action == "create" && vllm_backend && (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()))
                 {
                     boost::nowide::cerr << "vLLM speech create は --request-json を使用し、--http-path は /v1/audio/speech 固定です。\n";
@@ -1446,23 +1503,28 @@ namespace hermit
                     boost::nowide::cerr << "speech transcribe の --http-path は /v1/audio/transcriptions または /audio/transcriptions です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
+                const auto http_path_option{ vm.find("http-path") };
+                if (action == "transcribe" && (tg_backend || vllm_backend || ollama_backend)
+                    && http_path_option != vm.end() && !http_path_option->second.defaulted())
+                {
+                    boost::nowide::cerr << "この backend の speech transcribe は固定 route を使うため --http-path を指定できません。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
                 if (vllm_backend && (action == "transcribe" || action == "translate"))
                 {
                     const std::string_view expected_path{ action == "translate"
                         ? "/v1/audio/translations" : "/v1/audio/transcriptions" };
                     if (cfg.llm.audio_file.empty() || cfg.llm.model.empty()
-                        || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
-                        || (cfg.llm.api_path != "/" && cfg.llm.api_path != expected_path))
+                        || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
                     {
-                        boost::nowide::cerr << "vLLM speech transcribe|translate には --input-audio と --model が必要です。multipart body は自動生成し、--http-path は対象 route のみ指定できます。\n";
+                        boost::nowide::cerr << "vLLM speech transcribe|translate には --input-audio と --model が必要です。multipart body と route は command が選択します。\n";
                         return ParseResult::kProgramOptionsError;
                     }
                 }
                 if (tg_backend && action == "transcribe"
-                    && (cfg.llm.audio_file.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
-                        || (cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/audio/transcriptions")))
+                    && (cfg.llm.audio_file.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()))
                 {
-                    boost::nowide::cerr << "Text Generation Web UI speech transcribe には --input-audio が必要です。multipart body は自動生成し、--http-path は /v1/audio/transcriptions のみ指定できます。\n";
+                    boost::nowide::cerr << "Text Generation Web UI speech transcribe には --input-audio が必要です。multipart body と route は command が選択します。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 if (kc_backend && action == "transcribe")
@@ -1498,13 +1560,10 @@ namespace hermit
                 }
                 if (ollama_backend && (action == "transcribe" || action == "translate"))
                 {
-                    const std::string_view expected_path{ action == "translate"
-                        ? "/v1/audio/translations" : "/v1/audio/transcriptions" };
                     if (cfg.llm.audio_file.empty() || cfg.llm.model.empty()
-                        || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
-                        || (cfg.llm.api_path != "/" && cfg.llm.api_path != expected_path))
+                        || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
                     {
-                        boost::nowide::cerr << "Ollama speech transcribe|translate には --input-audio と --model が必要です。multipart body は自動生成し、--http-path は対象 route のみ指定できます。\n";
+                        boost::nowide::cerr << "Ollama speech transcribe|translate には --input-audio と --model が必要です。multipart body と route は command が選択します。\n";
                         return ParseResult::kProgramOptionsError;
                     }
                 }
@@ -2799,6 +2858,12 @@ namespace hermit
             else if (command == "png" && action_iterator != vm.end()
                 && action_iterator->second.as<std::string>() == "extract")
             {
+                const auto backend_option{ vm.find("backend") };
+                if (backend_option != vm.end() && !backend_option->second.defaulted())
+                {
+                    boost::nowide::cerr << "png extract は --backend を受け付けません。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
                 cfg.command_mode = CommandMode::kExtractPngParameters;
             }
             else

@@ -185,7 +185,8 @@ TEST(sd, uploads_local_files_for_modern_gradio_calls_and_forwards_headers)
     cfg.stable_diffusion.api_action = "gradio-call";
     cfg.stable_diffusion.api_gradio_api_name = "predict";
     cfg.stable_diffusion.api_gradio_path_prefix = "/mounted";
-    cfg.stable_diffusion.api_options = R"([{"file":{"path":"input.png"},"files":[{"path":"second.wav"}],"url":{"path":"https://example.test/image.png"}}])";
+    cfg.stable_diffusion.api_options = R"([null,null,{"file":{"path":"input.png"},"files":[{"path":"second.wav"}],"url":{"path":"https://example.test/image.png"}}])";
+    cfg.stable_diffusion.api_gradio_files = R"({"0":"indexed.png","1":["front.png","back.png"]})";
     cfg.http_headers = R"({"Cookie":"session=123"})";
     int http_calls{};
     const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
@@ -198,18 +199,26 @@ TEST(sd, uploads_local_files_for_modern_gradio_calls_and_forwards_headers)
         if (request.target == "/mounted/gradio_api/upload")
         {
             EXPECT_TRUE(request.content_type.starts_with("multipart/form-data; boundary="));
+            EXPECT_NE(request.body.find("name=\"files\"; filename=\"indexed.png\""), std::string::npos);
+            EXPECT_NE(request.body.find("name=\"files\"; filename=\"front.png\""), std::string::npos);
+            EXPECT_NE(request.body.find("name=\"files\"; filename=\"back.png\""), std::string::npos);
             EXPECT_NE(request.body.find("name=\"files\"; filename=\"input.png\""), std::string::npos);
             EXPECT_NE(request.body.find("name=\"files\"; filename=\"second.wav\""), std::string::npos);
+            EXPECT_NE(request.body.find("INDEXEDDATA"), std::string::npos);
+            EXPECT_NE(request.body.find("FRONTDATA"), std::string::npos);
+            EXPECT_NE(request.body.find("BACKDATA"), std::string::npos);
             EXPECT_NE(request.body.find("PNGDATA"), std::string::npos);
             EXPECT_NE(request.body.find("AUDIODATA"), std::string::npos);
-            response.body = R"(["/tmp/gradio/uploaded.png","/tmp/gradio/uploaded.wav"])";
+            response.body = R"(["/tmp/gradio/indexed.png","/tmp/gradio/front.png","/tmp/gradio/back.png","/tmp/gradio/uploaded.png","/tmp/gradio/uploaded.wav"])";
         }
         else
         {
             EXPECT_EQ(request.target, "/mounted/call/predict");
             EXPECT_EQ(request.content_type, "application/json");
             const nlohmann::json body = nlohmann::json::parse(request.body);
-            EXPECT_EQ(body.at("data"), nlohmann::json::array({ nlohmann::json::object({
+            EXPECT_EQ(body.at("data"), nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/indexed.png" } },
+                nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/front.png" } },
+                    nlohmann::json{ { "path", "/tmp/gradio/back.png" } } }), nlohmann::json::object({
                 { "file", nlohmann::json{ { "path", "/tmp/gradio/uploaded.png" } } },
                 { "files", nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/uploaded.wav" } } }) },
                 { "url", nlohmann::json{ { "path", "https://example.test/image.png" } } }
@@ -239,6 +248,9 @@ TEST(sd, uploads_local_files_for_modern_gradio_calls_and_forwards_headers)
     const hermit::filesystem::FileReader file_reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
     {
         const std::string filename{ path.filename().string() };
+        if (filename == "indexed.png") return std::string{ "INDEXEDDATA" };
+        if (filename == "front.png") return std::string{ "FRONTDATA" };
+        if (filename == "back.png") return std::string{ "BACKDATA" };
         if (filename == "input.png") return std::string{ "PNGDATA" };
         EXPECT_EQ(filename, "second.wav");
         return std::string{ "AUDIODATA" };

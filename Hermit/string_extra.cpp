@@ -139,6 +139,7 @@ namespace hermit
         json.update(nlohmann::json(common));
         json.update(nlohmann::json(completions));
         json.erase("seed");
+        if (common.stream) json.erase("n");
 
         json["prompt"] = prompt;
         json["max_tokens"] = max_tokens;

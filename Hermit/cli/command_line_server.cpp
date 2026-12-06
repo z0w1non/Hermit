@@ -163,6 +163,13 @@ namespace hermit::command_line::internal
     ParseResult ConfigureServerCommand(std::string_view action, Config& cfg,
         const boost::program_options::variables_map& vm)
     {
+        const auto backend_option{ vm.find("backend") };
+        if ((action == "start" || action == "stop")
+            && backend_option != vm.end() && !backend_option->second.defaulted())
+        {
+            boost::nowide::cerr << "ローカル process の server start/stop では --backend を指定できません。\n";
+            return ParseResult::kProgramOptionsError;
+        }
         if (action == "start")
         {
             if (cfg.proc.server_executable_file.empty())

@@ -24,6 +24,7 @@
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm.hpp"
+#include "llm_http_api_internal.hpp"
 #include "log.hpp"
 #include "public_http_adapter.hpp"
 #include "runtime.hpp"
@@ -184,6 +185,18 @@ namespace hermit
 
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens)
         {
+            if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
+            {
+                Tcp transport;
+                const public_api::HttpStreamExecutor executor{ public_api::MakeHttpStreamExecutor(
+                    [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request,
+                        const Tcp::StreamHandler& handler)
+                    {
+                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).StreamRequest(request, handler);
+                    }) };
+                return SendCompletionsRequest(cfg, prompt, params, max_tokens, executor);
+            }
             Tcp transport;
             return SendCompletionsRequest(cfg, prompt, params, max_tokens,
                 [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
@@ -195,6 +208,8 @@ namespace hermit
 
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const Tcp::RequestExecutor& executor)
         {
+            if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
+                throw std::invalid_argument{ "Text Generation Web UI streaming requires an HTTP stream executor" };
             const std::string_view host{ cfg.backend_connection.host };
             const std::string_view port{ cfg.backend_connection.port };
             const std::string_view target{ cfg.llm.completions_target };
@@ -219,17 +234,39 @@ namespace hermit
 
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const public_api::HttpExecutor& executor)
         {
+            if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
+                throw std::invalid_argument{ "Text Generation Web UI streaming requires an HTTP stream executor" };
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             const std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
-            const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, body, std::move(options)) };
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return params.ParseResponseForCompletions(response.body);
+        }
+
+        std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params,
+            int max_tokens, const public_api::HttpStreamExecutor& executor)
+        {
+            if (cfg.llm.backend_name != "text-generation-webui" || !cfg.tg.common.stream)
+                throw std::invalid_argument{ "HTTP stream executor is only valid for streamed Text Generation Web UI completions" };
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            const std::string body{ AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, body, std::move(options)) };
+            request.method = public_api::HttpMethod::kPost;
+            request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
+            return internal::StreamOpenAiCompletionRequest(request, executor);
         }
 
         std::string SendChatCompletionsRequest(const Config& cfg, const LlmBackendParameters& params, const nlohmann::json& messages)
@@ -285,8 +322,9 @@ namespace hermit
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             const std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForChatCompletions(messages), true).dump() };
-            const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.chat_completions_target, body, std::move(options)) };
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return params.ParseResponseForChatCompletions(response.body);

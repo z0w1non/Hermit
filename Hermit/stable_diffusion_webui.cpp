@@ -891,6 +891,42 @@ namespace hermit
                 if (!http_stream_executor || cfg.stable_diffusion.api_gradio_api_name.empty()
                     || cfg.stable_diffusion.api_gradio_api_name.starts_with('/'))
                     throw std::invalid_argument{ "stable-diffusion-api gradio-call requires an unprefixed API name and HTTP stream executor" };
+                if (!cfg.stable_diffusion.api_gradio_files.empty())
+                {
+                    const nlohmann::json files = nlohmann::json::parse(cfg.stable_diffusion.api_gradio_files);
+                    if (!files.is_object())
+                        throw std::invalid_argument{ "stable-diffusion-api gradio-call files must be a JSON object" };
+                    for (const auto& [input_index_text, file_values] : files.items())
+                    {
+                        std::size_t input_index{};
+                        const auto index_result{ std::from_chars(input_index_text.data(), input_index_text.data() + input_index_text.size(), input_index) };
+                        if (input_index_text.empty() || index_result.ec != std::errc{}
+                            || index_result.ptr != input_index_text.data() + input_index_text.size()
+                            || input_index >= inputs.size())
+                            throw std::invalid_argument{ "stable-diffusion-api gradio-call file input index is invalid or out of range" };
+                        if (file_values.is_string())
+                        {
+                            if (file_values.get_ref<const std::string&>().empty())
+                                throw std::invalid_argument{ "stable-diffusion-api gradio-call file paths must not be empty" };
+                            inputs[input_index] = nlohmann::json{ { "path", file_values } };
+                        }
+                        else if (file_values.is_array() && !file_values.empty())
+                        {
+                            nlohmann::json file_array = nlohmann::json::array();
+                            for (const auto& path : file_values)
+                            {
+                                if (!path.is_string() || path.get_ref<const std::string&>().empty())
+                                    throw std::invalid_argument{ "stable-diffusion-api gradio-call file paths must be non-empty strings" };
+                                file_array.push_back(nlohmann::json{ { "path", path } });
+                            }
+                            inputs[input_index] = std::move(file_array);
+                        }
+                        else
+                        {
+                            throw std::invalid_argument{ "stable-diffusion-api gradio-call files must map indexes to paths or non-empty path arrays" };
+                        }
+                    }
+                }
                 const auto to_utf8{ [](const std::u8string& value)
                 {
                     return std::string{ reinterpret_cast<const char*>(value.data()), value.size() };
