@@ -54,7 +54,20 @@ namespace hermit
     {
         std::string video_id;
         std::string content_variant{ "video" };
+        std::string frames_file;
+        std::string stream_events_file;
+        std::string output_controls_file;
+        std::string intrinsics_file;
         std::vector<std::string> upload_files;
+    };
+
+    struct VllmOmniDuplexParameters
+    {
+        int response_count{ 1 };
+        std::string resume_session_id;
+        std::string resume_token;
+        std::uint64_t last_received_server_event_seq{};
+        bool resume_mode{};
     };
 
     struct LlamaCppParameters

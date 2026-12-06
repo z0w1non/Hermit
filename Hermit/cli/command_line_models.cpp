@@ -111,6 +111,20 @@ namespace hermit::command_line::internal
             return ParseResult::kProgramOptionsError;
         }
         cfg.llm.backend_name = backend_iterator->second.as<std::string>();
+        if (action == "list" && cfg.llm.backend_name == "koboldcpp")
+        {
+            const auto api_key_option{ vm.find("api-key") };
+            const auto models_target_option{ vm.find("models-target") };
+            const bool has_explicit_api_key{ api_key_option != vm.end() && !api_key_option->second.defaulted() };
+            const std::string requested_target{ models_target_option == vm.end()
+                ? std::string{} : models_target_option->second.as<std::string>() };
+            if (has_explicit_api_key && (requested_target.empty() || requested_target == "/api/tags"
+                || requested_target.starts_with("/api/tags?")))
+            {
+                boost::nowide::cerr << "KoboldCpp models list の公開 /api/tags では --api-key を使用できません。認証付きの独自 route を --models-target で指定してください。\n";
+                return ParseResult::kProgramOptionsError;
+            }
+        }
         if (action == "admin-list" && cfg.llm.backend_name == "koboldcpp")
         {
             if (cfg.backend_connection.api_key.empty())

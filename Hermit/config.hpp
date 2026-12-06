@@ -68,6 +68,7 @@ namespace hermit
         VllmServerParameters vllm;
         VllmOmniVoiceParameters vllm_omni_voice;
         VllmOmniVideoParameters vllm_omni_video;
+        VllmOmniDuplexParameters vllm_omni_duplex;
         LlamaCppParameters llama_cpp;
         TgParameters tg;
         KcParameters kc;

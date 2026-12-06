@@ -1,6 +1,6 @@
 # 資料ガイド
 
-Hermit の資料を目的別に案内します。内容の正本がある資料は、他の文書へ詳細を重複して記載せず、相互リンクで参照します。
+Hermit の資料を目的別に案内します。内容の正本がある資料は、他の文書へ詳細を重複して記載せず、相互リンクで参照します。`AGENTS.md` はエージェント向け作業規範、`CODE_STYLE.md` は C++ の実装規約、`SPECIFICATION.md` は現行実装の技術事実を扱います。
 
 各資料の正本範囲は下表のとおりです。規範的な要求は `REQUIREMENTS.md`、現在の実装事実はコード・テストと `SPECIFICATION.md`、進捗と作業管理は `DEVELOPMENT_PLAN.md` / `ISSUES.md`、API operation の根拠と対応は coverage 台帳を基準にし、他文書の要約はこれらに従います。
 
@@ -13,6 +13,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [ISSUES.md](ISSUES.md) | 課題ごとの優先度、状態、根拠、直近の一手、課題単位の検証結果。API 操作の詳細一覧は持ちません。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | 現行実装の技術事実、ファイル構成、依存関係、CLI・設定仕様。計画・課題・最新検証件数は管理しません。 |
 | [CLI_DESIGN.md](CLI_DESIGN.md) | 全 backend の command/option を統合する規範、共有範囲、命名、移行方針。実装済み仕様は SPECIFICATION を参照します。 |
+| [CODE_STYLE.md](CODE_STYLE.md) | C++ naming、初期化、include、Windows API、JSON の実装規約。エージェント向け適用指示はルート `AGENTS.md` にあります。 |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | build dependency and license inventory |
 | [TESTING.md](TESTING.md) | Makefile/CTest test targets and change-impact selection guide. |
 | [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久的に許可するコマンド prefix、その目的と実行範囲。単発許可・阻害履歴は記録しません。 |
@@ -20,7 +21,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) | 現行 option 登録宣言の一覧、source group、config binding、初期 owner 分類。設計判断は CLI_DESIGN を参照します。 |
 | [../README.md](../README.md) | 利用者向けの導入、基本的な使い方、実行例。詳細な仕様は技術仕様書を参照します。 |
 | [README/en/README.md](README/en/README.md) | 英語版の利用者向け導入と基本的な使い方。日本語版と公開 CLI の説明を同期します。 |
-| [../AGENTS.md](../AGENTS.md) | エージェント向けの変更制約、資料の正本関係、ビルド・テスト手順。要求本文は管理しません。 |
+| [../AGENTS.md](../AGENTS.md) | エージェント向けの作業・検証・資料同期規範と各正本への案内。製品仕様、要求本文、詳細な C++ 規約は管理しません。 |
 
 ## 専門台帳・方針・知見
 
@@ -40,4 +41,5 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 - 要求への追加・変更は、ユーザーの明示的な指示に基づいて [REQUIREMENTS.md](REQUIREMENTS.md) を更新します。
 - 要求横断の進捗・工程は [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、各課題の状態・直近作業は [ISSUES.md](ISSUES.md) に記録します。実装記録を更新する際は、両方に同じ作業履歴を書かず、各々の役割に必要な情報だけを記載します。
 - 公開 CLI、設定、入出力の変更時は [../README.md](../README.md) と [SPECIFICATION.md](SPECIFICATION.md) を実装に合わせて更新します。
+- C++ naming、formatting、initialization、include、JSON 規約の変更は [CODE_STYLE.md](CODE_STYLE.md) を更新し、適用規範を [../AGENTS.md](../AGENTS.md) に同期します。
 - API の対応状況は [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md)、計測の再現可能な結果は `build-profile/` の資料を正本として維持します。

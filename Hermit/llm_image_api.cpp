@@ -61,6 +61,46 @@ namespace hermit::llm
             return { response.status_code, std::move(image_data), "image/png", true };
         }
 
+        public_api::HttpResponseData DecodeKcA1111ImageResponse(const public_api::HttpResponseData& response)
+        {
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            if (!response_json.is_object() || !response_json.contains("images") || !response_json.at("images").is_array()
+                || response_json.at("images").size() != 1U || !response_json.at("images").front().is_string()
+                || !response_json.contains("parameters") || !response_json.at("parameters").is_object()
+                || !response_json.contains("info") || !response_json.at("info").is_string()
+                || !response_json.contains("animated") || !response_json.at("animated").is_boolean()
+                || !response_json.contains("extra_data") || !response_json.at("extra_data").is_string()
+                || !response_json.contains("final_frame") || !response_json.at("final_frame").is_string())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 image response must contain one image and the documented metadata fields" });
+            }
+            if (response_json.at("animated").get<bool>() || !response_json.at("extra_data").get_ref<const std::string&>().empty()
+                || !response_json.at("final_frame").get_ref<const std::string&>().empty())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 animated outputs require backend-api request to preserve the full response" });
+            }
+
+            std::string image_data;
+            try
+            {
+                image_data = string_utils::Base64Decode(response_json.at("images").front().get<std::string>());
+            }
+            catch (const std::exception&)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 image response must contain valid base64 PNG data" });
+            }
+            constexpr std::string_view kPngSignature{ "\x89PNG\r\n\x1a\n", 8 };
+            if (!std::string_view{ image_data }.starts_with(kPngSignature))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 image response must contain PNG data" });
+            }
+            return { response.status_code, std::move(image_data), "image/png", true };
+        }
+
         public_api::HttpResponseData DecodeKcUpscaleResponse(const public_api::HttpResponseData& response)
         {
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -209,13 +249,25 @@ namespace hermit::llm
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp image generation HTTP executor is required" };
         const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
-        KcImagePrompt(body, "image generation");
-        if (body.contains("n") && !body.at("n").is_number_integer())
+        const bool a1111_route{ cfg.llm.api_path == "/sdapi/v1/txt2img" };
+        if (a1111_route)
+        {
+            if (!body.is_object() || (body.contains("prompt") && !body.at("prompt").is_string()))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 txt2img request must be a JSON object with an optional string prompt" });
+            }
+        }
+        else
+        {
+            KcImagePrompt(body, "image generation");
+        }
+        if (!a1111_route && body.contains("n") && !body.at("n").is_number_integer())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp image generation n must be an integer" });
 
-        const std::string_view api_path{ cfg.llm.api_path == "/images/generations"
-            ? "/images/generations" : "/v1/images/generations" };
+        const std::string_view api_path{ a1111_route ? "/sdapi/v1/txt2img"
+            : cfg.llm.api_path == "/images/generations" ? "/images/generations" : "/v1/images/generations" };
         public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
@@ -223,9 +275,10 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, api_path, body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        return DecodeKcImageResponse(response);
+        return a1111_route ? DecodeKcA1111ImageResponse(response) : DecodeKcImageResponse(response);
     }
 
     std::vector<public_api::HttpResponseData> CreateVllmOmniImageGeneration(const Config& cfg,
@@ -278,6 +331,7 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, "/v1/images/generations", body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
 
@@ -425,6 +479,7 @@ namespace hermit::llm
             cfg.backend_connection.port, "/v1/images/segmentations", std::move(multipart_body), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "multipart/form-data; boundary=" + boundary;
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !IsJsonResponseContentType(response.content_type))
@@ -618,6 +673,7 @@ namespace hermit::llm
             cfg.backend_connection.port, "/v1/images/edits", std::move(multipart_body), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "multipart/form-data; boundary=" + boundary;
+        internal::AddApiHeaders(cfg, request);
 
         const std::size_t expected_count{ options.value("n", 1U) };
         if (!options.value("stream", false))
@@ -736,7 +792,25 @@ namespace hermit::llm
         if (!reader) throw std::invalid_argument{ "KoboldCpp image edit file reader is required" };
 
         const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
-        KcImagePrompt(options, "image edit");
+        const bool a1111_route{ cfg.llm.api_path == "/sdapi/v1/img2img" };
+        if (a1111_route)
+        {
+            if (!options.is_object() || !options.contains("prompt") || !options.at("prompt").is_string()
+                || options.at("prompt").get_ref<const std::string&>().empty())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 img2img request requires a JSON object with a non-empty string prompt" });
+            }
+            if (options.contains("init_images") || options.contains("mask"))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp A1111 img2img init_images and mask must be supplied through image file options" });
+            }
+        }
+        else
+        {
+            KcImagePrompt(options, "image edit");
+        }
         if (options.contains("image") || options.contains("image[]") || options.contains("mask"))
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -756,6 +830,38 @@ namespace hermit::llm
 
         const std::filesystem::path mask_path{ cfg.llm.image_mask_file.empty()
             ? std::filesystem::path{} : filesystem::StringToPathByConfig(cfg.llm.image_mask_file, cfg) };
+        if (a1111_route)
+        {
+            nlohmann::json body = options;
+            body["init_images"] = nlohmann::json::array();
+            for (const std::filesystem::path& image_path : image_paths)
+            {
+                const std::string image_data{ filesystem::ReadFileToString(image_path, std::ios::binary, reader) };
+                if (image_data.empty())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "KoboldCpp A1111 img2img input files must not be empty" });
+                body["init_images"].push_back(string_utils::Base64Encode(image_data));
+            }
+            if (!mask_path.empty())
+            {
+                const std::string mask_data{ filesystem::ReadFileToString(mask_path, std::ios::binary, reader) };
+                if (mask_data.empty())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "KoboldCpp A1111 img2img mask file must not be empty" });
+                body["mask"] = string_utils::Base64Encode(mask_data);
+            }
+            public_api::HttpTransportOptions transport_options;
+            transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.backend_connection.host, cfg.backend_connection.port, "/sdapi/v1/img2img", body.dump(), std::move(transport_options)) };
+            request.method = public_api::HttpMethod::kPost;
+            request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            return DecodeKcA1111ImageResponse(response);
+        }
         const std::string boundary{ "HermitBoundary" + GenerateUuidV4() };
         std::string multipart_body;
         for (std::size_t index{}; index < image_paths.size(); ++index)
@@ -916,6 +1022,27 @@ namespace hermit::llm
         return response_json.dump();
     }
 
+    std::string GetKcImageOptions(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (!executor) throw std::invalid_argument{ "KoboldCpp image options HTTP executor is required" };
+        public_api::HttpTransportOptions transport_options;
+        transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            cfg.backend_connection.host, cfg.backend_connection.port, "/sdapi/v1/options", {}, std::move(transport_options)) };
+        request.method = public_api::HttpMethod::kGet;
+        internal::AddApiHeaders(cfg, request);
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        if (!response_json.is_object())
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "KoboldCpp image options response must be a JSON object" });
+        }
+        return response_json.dump();
+    }
+
     std::string ListKcImageUpscalers(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp image upscaler list HTTP executor is required" };
@@ -950,6 +1077,27 @@ namespace hermit::llm
         return response_json.dump();
     }
 
+    std::string ListKcImageLatentUpscaleModes(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        if (!executor) throw std::invalid_argument{ "KoboldCpp latent upscale mode list HTTP executor is required" };
+        public_api::HttpTransportOptions transport_options;
+        transport_options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+        transport_options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            cfg.backend_connection.host, cfg.backend_connection.port, "/sdapi/v1/latent-upscale-modes", {}, std::move(transport_options)) };
+        request.method = public_api::HttpMethod::kGet;
+        internal::AddApiHeaders(cfg, request);
+        const public_api::HttpResponseData response{ executor(request) };
+        public_api::EnsureSuccess(response);
+        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        if (!response_json.is_array() || !response_json.empty())
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "KoboldCpp latent upscale modes response must be an empty JSON array" });
+        }
+        return response_json.dump();
+    }
+
     std::string ListKcImageModels(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp image model list HTTP executor is required" };
@@ -959,6 +1107,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.backend_connection.host, cfg.backend_connection.port, "/sdapi/v1/sd-models", {}, std::move(transport_options)) };
         request.method = public_api::HttpMethod::kGet;
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -992,6 +1141,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.backend_connection.host, cfg.backend_connection.port, "/sdapi/v1/loras", {}, std::move(transport_options)) };
         request.method = public_api::HttpMethod::kGet;
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         const nlohmann::json response_json = nlohmann::json::parse(response.body);

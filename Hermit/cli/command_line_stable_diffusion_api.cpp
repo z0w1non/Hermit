@@ -83,12 +83,12 @@ namespace hermit::command_line::internal
         {
             if (cfg.stable_diffusion.api_method != "GET" || cfg.stable_diffusion.api_gradio_fn_index != -1
                 || cfg.stable_diffusion.api_gradio_api_name.empty() || !cfg.stable_diffusion.api_gradio_files.empty()
-                || !cfg.stable_diffusion.api_gradio_output_dir.empty() || !cfg.stable_diffusion.api_body_file.empty()
+                || !cfg.stable_diffusion.api_body_file.empty()
                 || !cfg.stable_diffusion.api_content_type.empty() || !cfg.stable_diffusion.api_websocket_messages.empty()
                 || !cfg.stable_diffusion.api_websocket_binary_files.empty() || cfg.stable_diffusion.api_websocket_receive_count != 0
                 || cfg.stable_diffusion.api_options.empty())
             {
-                boost::nowide::cerr << "stable-diffusion-api gradio-call には --stable-diffusion-api-gradio-api-name と JSON 入力 array が必要です。file/output-dir、HTTP body/method、WebSocket flags は指定できません。\n";
+                boost::nowide::cerr << "stable-diffusion-api gradio-call には --stable-diffusion-api-gradio-api-name と JSON 入力 array が必要です。file input、HTTP body/method、WebSocket flags は指定できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
             try
@@ -237,9 +237,10 @@ namespace hermit::command_line::internal
             boost::nowide::cerr << "--stable-diffusion-api-websocket-send と --stable-diffusion-api-websocket-receive-count は stable-diffusion-api websocket 専用です。\n";
             return ParseResult::kProgramOptionsError;
         }
-        if (!cfg.stable_diffusion.api_body_file.empty() || !cfg.stable_diffusion.api_content_type.empty() || !cfg.http_headers.empty())
+        if ((!cfg.stable_diffusion.api_body_file.empty() || !cfg.stable_diffusion.api_content_type.empty())
+            && action != "request" && action != "stream")
         {
-            boost::nowide::cerr << "--stable-diffusion-api-body-file、--stable-diffusion-api-content-type、--http-headers は stable-diffusion-api request 専用です。\n";
+            boost::nowide::cerr << "--stable-diffusion-api-body-file と --stable-diffusion-api-content-type は stable-diffusion-api request|stream 専用です。\n";
             return ParseResult::kProgramOptionsError;
         }
         if (action == "internal-progress" && cfg.stable_diffusion.api_options.empty())

@@ -1,3 +1,4 @@
+#include <charconv>
 #include <cmath>
 #include <string>
 #include <string_view>
@@ -466,7 +467,7 @@ namespace hermit
 
             po::options_description http_method_options("HTTP method override");
             http_method_options.add_options()
-                ("http-method", po::value(&cfg.llm.api_method)->default_value("GET"), "HTTP method for raw requests or vLLM server ping")
+                ("http-method", po::value(&cfg.llm.api_method)->default_value("GET"), "HTTP method for raw requests, vLLM server ping, or Ollama health check")
                 ;
 
             po::options_description request_json_options("JSON request body");
@@ -476,7 +477,7 @@ namespace hermit
 
             po::options_description output_file_options("Generated output file");
             output_file_options.add_options()
-                ("output-file", po::value(&cfg.llm.output_file)->default_value("output"), "Output file for text, image, audio, or music generation")
+                ("output-file", po::value(&cfg.llm.output_file)->default_value("output"), "Output destination for generated or downloaded text, image, audio, video, or music content")
                 ;
 
             po::options_description prompt_options("Prompt text");
@@ -502,16 +503,21 @@ namespace hermit
                 ("input-image", po::value(&cfg.llm.image_file)->default_value(""), "Image file for image-capable generation or image operations")
                 ;
 
-            po::options_description image_edit_input_options("Image edit input");
-            image_edit_input_options.add_options()
+            po::options_description image_files_options("Additional image files");
+            image_files_options.add_options()
                 ("input-images", po::value<std::vector<std::string>>()->multitoken()->composing()
-                    ->notifier([&cfg](const auto& paths) { cfg.llm.image_files = paths; }), "Additional image files for image editing")
+                    ->notifier([&cfg](const auto& paths) { cfg.llm.image_files = paths; }), "Additional image files for editing or batch upscaling")
+                ;
+
+            po::options_description image_mask_options("Image edit mask");
+            image_mask_options.add_options()
                 ("input-mask", po::value(&cfg.llm.image_mask_file)->default_value(""), "Image edit mask file")
                 ;
 
             po::options_description audio_input_options("Audio task input");
             audio_input_options.add_options()
-                ("input-audio", po::value(&cfg.llm.audio_file)->default_value(""), "Audio file for KoboldCpp/llama.cpp/Ollama/vLLM chat generation or speech operations")
+                ("input-audio", po::value(&cfg.llm.audio_file)->default_value(""),
+                    "Audio file for multimodal generation, speech operations, KoboldCpp music transcription, or vLLM voice upload")
                 ;
 
             po::options_description voice_name_options("vLLM-Omni voice registry name");
@@ -547,6 +553,26 @@ namespace hermit
                 ("video-upload", po::value<std::vector<std::string>>()->composing()->notifier([&cfg](const auto& files)
                     { cfg.vllm_omni_video.upload_files.insert(cfg.vllm_omni_video.upload_files.end(), files.begin(), files.end()); }),
                     "Multipart file as field=path; repeat for additional video API upload fields")
+                ;
+
+            po::options_description video_bodies_file_options("vLLM-Omni video bodies JSON file parts");
+            video_bodies_file_options.add_options()
+                ("video-frames-file", po::value(&cfg.vllm_omni_video.frames_file)->default_value(""),
+                    "JSON file part for per-frame people and boxes (max 32 MiB)")
+                ("video-intrinsics-file", po::value(&cfg.vllm_omni_video.intrinsics_file)->default_value(""),
+                    "JSON file part for camera intrinsics")
+                ;
+
+            po::options_description video_stream_options("vLLM-Omni streaming video input");
+            video_stream_options.add_options()
+                ("video-stream-events-file", po::value(&cfg.vllm_omni_video.stream_events_file)->default_value(""),
+                    "JSON array of video.frame, audio.chunk, and video.query events; frame/audio data is Base64")
+                ;
+
+            po::options_description video_output_controls_options("vLLM-Omni streaming video output controls");
+            video_output_controls_options.add_options()
+                ("video-output-controls-file", po::value(&cfg.vllm_omni_video.output_controls_file)->default_value(""),
+                    "JSON array of timed session.playback, session.interaction, session.ping, and session.stop events")
                 ;
 
             po::options_description llama_cpp_slot_id_options("llama.cpp slot cache selection");
@@ -592,9 +618,13 @@ namespace hermit
                 ("token-ids", po::value<std::vector<int>>()->multitoken()->notifier([&cfg](const auto& ids) { cfg.llm.token_ids = ids; }), "Token IDs for Detokenize")
                 ;
 
-            po::options_description websocket_options("Backend WebSocket");
-            websocket_options.add_options()
+            po::options_description websocket_send_options("Backend WebSocket text events");
+            websocket_send_options.add_options()
                 ("websocket-send", po::value<std::vector<std::string>>()->multitoken()->notifier(make_unescape_strings_notifier(cfg.llm.api_websocket_messages)), "backend-api WebSocket JSON event(s) to send")
+                ;
+
+            po::options_description websocket_options("Backend WebSocket");
+            websocket_options.add(websocket_send_options).add_options()
                 ("websocket-send-binary-file", po::value<std::vector<std::string>>()->multitoken()->notifier([&cfg](const auto& files)
                 {
                     cfg.llm.api_websocket_binary_files.insert(cfg.llm.api_websocket_binary_files.end(), files.begin(), files.end());
@@ -602,11 +632,33 @@ namespace hermit
                 ("websocket-receive-count", po::value(&cfg.llm.api_websocket_receive_count)->default_value(1), "backend-api WebSocket message count to receive")
                 ;
 
+            po::options_description vllm_omni_duplex_options("vLLM-Omni full-duplex session");
+            vllm_omni_duplex_options.add_options()
+                ("vllm-omni-duplex-response-count", po::value(&cfg.vllm_omni_duplex.response_count)->default_value(1),
+                    "Number of response.done events before Hermit closes the duplex session")
+                ("vllm-omni-duplex-session-id", po::value(&cfg.vllm_omni_duplex.resume_session_id),
+                    "Existing vLLM-Omni duplex session ID to resume")
+                ("vllm-omni-duplex-resume-token", po::value(&cfg.vllm_omni_duplex.resume_token),
+                    "Resume token from the latest session.created or session.resumed event")
+                ("vllm-omni-duplex-last-server-event-seq", po::value<std::string>()->notifier(
+                    [&cfg](const std::string& value)
+                    {
+                        std::uint64_t sequence{};
+                        const auto [end, error]{ std::from_chars(value.data(), value.data() + value.size(), sequence) };
+                        if (value.empty() || end != value.data() + value.size() || error != std::errc{})
+                        {
+                            throw po::validation_error(po::validation_error::invalid_option_value,
+                                "vllm-omni-duplex-last-server-event-seq", value);
+                        }
+                        cfg.vllm_omni_duplex.last_received_server_event_seq = sequence;
+                    }), "Last server_event_seq fully received before disconnect")
+                ;
+
             po::options_description embedding_options("Embeddings");
             embedding_options.add_options()
                 ("embedding-target", po::value(&cfg.llm.embedding_target), "Embeddings API path override")
                 ("embedding-input", po::value<std::vector<std::string>>()->multitoken()->notifier(make_unescape_strings_notifier(cfg.llm.embedding_inputs)), "Embeddings input texts; multiple values create a batch")
-                ("embedding-options", po::value(&cfg.llm.embedding_options)->default_value(""), "Additional embeddings request fields as a JSON object")
+                ("embedding-options", po::value(&cfg.llm.embedding_options)->default_value(""), "Additional embeddings request fields as JSON; Ollama native /api/embed also accepts text/image/audio input")
                 ;
 
             po::options_description textgen_embedding_options("Text Generation Web UI token embeddings");
@@ -623,6 +675,12 @@ namespace hermit
             po::options_description tg_admin_options("Text Generation Web UI administration");
             tg_admin_options.add_options()
                 ("text-generation-webui-admin-key", po::value(&cfg.tg.admin_api_key)->default_value(""), "Text Generation Web UI admin API key")
+                ;
+
+            po::options_description textgen_billing_options("Text Generation Web UI billing usage");
+            textgen_billing_options.add_options()
+                ("text-generation-webui-usage-start-date", po::value(&cfg.tg.billing_start_date)->default_value(""), "Billing usage start date (YYYY-MM-DD)")
+                ("text-generation-webui-usage-end-date", po::value(&cfg.tg.billing_end_date)->default_value(""), "Billing usage end date (YYYY-MM-DD)")
                 ;
 
             po::options_description request_body_file_options("Raw request body file");
@@ -686,7 +744,7 @@ namespace hermit
 
             po::options_description ollama_web_search_options("Ollama web search");
             ollama_web_search_options.add_options()
-                ("ollama-web-max-results", po::value(&cfg.ollama.web_max_results)->default_value(5), "Ollama hosted web search result count (1-10)")
+                ("ollama-web-max-results", po::value(&cfg.ollama.web_max_results)->default_value(5), "Ollama web search result count (1-10)")
                 ;
 
             po::options_description web_search_options("Web search");
@@ -696,7 +754,7 @@ namespace hermit
 
             po::options_description ollama_web_fetch_options("Ollama web fetch");
             ollama_web_fetch_options.add_options()
-                ("ollama-web-url", po::value(&cfg.ollama.web_url)->default_value(""), "URL to fetch with Ollama hosted web fetch")
+                ("ollama-web-url", po::value(&cfg.ollama.web_url)->default_value(""), "URL to fetch with Ollama web fetch")
                 ;
 
             po::options_description ollama_running_models_options("Ollama running models");
@@ -717,7 +775,7 @@ namespace hermit
 
             po::options_description model_action_options("Model action request");
             model_action_options.add_options()
-                ("model-action-json", po::value(&cfg.llm.model_action_options)->default_value(""), "Ollama, LM Studio, vLLM, or Text Generation Web UI model action request body as a JSON object")
+                ("model-action-json", po::value(&cfg.llm.model_action_options)->default_value(""), "Model action JSON body for supported Ollama, LM Studio, Text Generation Web UI, vLLM, llama.cpp, or KoboldCpp operations")
                 ;
 
             po::options_description vllm_options("vLLM server");
@@ -863,13 +921,13 @@ namespace hermit
             stable_diffusion_api_gradio_options.add_options()
                 ("stable-diffusion-api-gradio-function-index", po::value(&cfg.stable_diffusion.api_gradio_fn_index)->default_value(-1), "Gradio API dependency index to invoke")
                 ("stable-diffusion-api-gradio-files", po::value(&cfg.stable_diffusion.api_gradio_files)->default_value(""), "Gradio file inputs as a JSON object mapping input indexes to file paths")
-                ("stable-diffusion-api-gradio-output-dir", po::value(&cfg.stable_diffusion.api_gradio_output_dir)->default_value(""), "Directory for deserialized Gradio output files")
                 ;
 
             po::options_description stable_diffusion_api_gradio_common_options("Gradio invocation");
             stable_diffusion_api_gradio_common_options.add_options()
                 ("stable-diffusion-api-gradio-api-name", po::value(&cfg.stable_diffusion.api_gradio_api_name)->default_value(""), "Named Gradio API endpoint to invoke")
                 ("stable-diffusion-api-gradio-session-hash", po::value(&cfg.stable_diffusion.api_gradio_session_hash)->default_value(""), "Optional Gradio state session identifier")
+                ("stable-diffusion-api-gradio-output-dir", po::value(&cfg.stable_diffusion.api_gradio_output_dir)->default_value(""), "Directory for deserialized Gradio output files")
                 ;
 
             po::options_description stable_diffusion_api_gradio_path_options("Gradio route");
@@ -1059,7 +1117,12 @@ namespace hermit
 
             po::options_description cu_model_folder_options("ComfyUI model folder selection");
             cu_model_folder_options.add_options()
-                ("comfyui-model-folder", po::value(&cfg.cu.api_model_folder)->default_value(""), "ComfyUI model folder for models and models-folder");
+                ("comfyui-model-folder", po::value(&cfg.cu.api_model_folder)->default_value(""), "ComfyUI model folder for model listing and preview");
+
+            po::options_description cu_model_preview_options("ComfyUI experimental model preview");
+            cu_model_preview_options.add_options()
+                ("comfyui-model-file", po::value(&cfg.cu.api_model_file)->default_value(""), "Relative model file path for model-preview")
+                ("comfyui-model-path-index", po::value(&cfg.cu.api_model_path_index)->default_value(""), "Non-negative model path index for model-preview");
 
             po::options_description cu_metadata_folder_options("ComfyUI metadata folder selection");
             cu_metadata_folder_options.add_options()
@@ -1095,6 +1158,16 @@ namespace hermit
                 ("comfyui-user-id", po::value(&cfg.cu.api_user_id)->default_value(""), "ComfyUI user ID sent in the comfy-user header")
                 ;
 
+            po::options_description cu_setting_id_options("ComfyUI user settings");
+            cu_setting_id_options.add_options()
+                ("comfyui-setting-id", po::value(&cfg.cu.api_setting_id)->default_value(""), "ComfyUI setting ID for settings-get or settings-set")
+                ;
+
+            po::options_description cu_subgraph_id_options("ComfyUI global subgraph");
+            cu_subgraph_id_options.add_options()
+                ("comfyui-subgraph-id", po::value(&cfg.cu.api_subgraph_id)->default_value(""), "ComfyUI global subgraph ID")
+                ;
+
             po::options_description cu_json_options("ComfyUI API action fields");
             cu_json_options.add_options()
                 ("comfyui-api-options", po::value(&cfg.cu.api_options)->default_value(""), "ComfyUI API action fields as JSON; raw body for comfyui request");
@@ -1119,9 +1192,11 @@ namespace hermit
                     || (backend == "vllm" && (action == "load" || action == "unload"
                         || action == "sagemaker-load" || action == "sagemaker-unload")))) };
             const bool request_json_command{
-                (command == "videos" && (action == "create" || action == "create-sync") && backend == "vllm")
-                ||
-                (command == "admin-state" && (action == "save" || action == "load") && backend == "koboldcpp")
+                (command == "server" && (action == "omni-sleep" || action == "omni-wake-up" || action == "run") && backend == "vllm")
+                || (command == "speech" && action == "duplex" && backend == "vllm")
+                || (command == "robot-policy" && action == "session" && backend == "vllm")
+                || (command == "videos" && (action == "create" || action == "create-sync" || action == "segment" || action == "depth" || action == "bodies" || action == "stream" || action == "stream-output") && backend == "vllm")
+                || (command == "admin-state" && (action == "save" || action == "load") && backend == "koboldcpp")
                 || (command == "shared-story" && (action == "status" || action == "set") && backend == "koboldcpp")
                 || (command == "server-saves" && (action == "load" || action == "save") && backend == "koboldcpp")
                 || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
@@ -1153,7 +1228,6 @@ namespace hermit
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "vllm" || backend == "ollama"))))
                 || (command == "audio" && action == "generate" && backend == "vllm")
                 || (command == "images" && (action == "generate" || action == "segment" || action == "edit") && backend == "vllm")
-                || (command == "videos" && (action == "create" || action == "create-sync") && backend == "vllm")
                 || (command == "chat-control" && action == "reasoning-end" && backend == "llama-cpp")
                 || (command == "stream-session" && action == "lookup" && backend == "llama-cpp")
                 || (command == "apply-template" && action == "create" && backend == "llama-cpp")
@@ -1194,8 +1268,8 @@ namespace hermit
                 || (command == "rerank" && action == "create" && (backend == "vllm" || backend == "llama-cpp"))
                 || (command == "score" && action == "create" && backend == "vllm")
                 || ((command == "render" || command == "derender") && action == "create" && backend == "vllm")
-                || (command == "images" && ((action == "generate" && (backend == "text-generation-webui" || backend == "koboldcpp"))
-                    || (backend == "koboldcpp" && (action == "edit" || action == "models" || action == "samplers" || action == "schedulers" || action == "upscalers" || action == "upscale"))))
+                || (command == "images" && ((action == "generate" && backend == "koboldcpp")
+                    || (backend == "koboldcpp" && (action == "edit" || action == "upscale"))))
                 || (command == "health" && action == "check" && backend == "llama-cpp")
                 || (command == "server" && action == "abort-token-requests" && backend == "vllm")
                 || (command == "vertex-ai" && action == "predict" && backend == "llama-cpp")
@@ -1251,7 +1325,10 @@ namespace hermit
             {
                 options_description.add(stop_sequence_options);
             }
-            if (all_options || (api_backend && !backend.empty()))
+            if (command == "videos" && (action == "segment" || action == "depth" || action == "bodies") && backend == "vllm")
+                options_description.add(video_input_options);
+            if (all_options || (api_backend && !backend.empty())
+                || (command == "robot-policy" && action == "session" && backend == "vllm"))
             {
                 options_description.add(backend_connection_options).add(network_options);
                 const bool api_key_command{
@@ -1260,8 +1337,16 @@ namespace hermit
                         && (action == "ping" || action == "invocations" || action == "scale-elastic-ep"
                             || action == "is-scaling-elastic-ep"))
                     && !(backend == "ollama" && (command == "account" || command == "cloud"))
-                    && !(backend == "koboldcpp" && command == "images" && (action == "models" || action == "samplers" || action == "schedulers" || action == "upscalers"))
+                    && !(backend == "ollama" && command == "blobs")
+                    && !(backend == "koboldcpp" && command == "images")
                     && !(backend == "koboldcpp" && command == "loras" && action == "list")
+                    && !(backend == "koboldcpp" && command == "server" && action == "properties")
+                    && !(backend == "koboldcpp" && command == "server" && action == "shutdown")
+                    && !(backend == "koboldcpp" && command == "models"
+                        && (action == "openai-list" || action == "show" || action == "running" || action == "ollama-version"
+                            || action == "info" || action == "max-length" || action == "max-context-length"
+                            || action == "soft-prompt" || action == "soft-prompts-list" || action == "version"
+                            || action == "true-max-context-length" || action == "performance" || action == "preloadstory"))
                     };
                 if (api_key_command) options_description.add(api_key_options);
                 const bool model_option_command{
@@ -1274,10 +1359,11 @@ namespace hermit
                         || (action == "stream" && backend == "vllm")
                         || (action == "transcribe" && (backend == "text-generation-webui" || backend == "vllm" || backend == "ollama"))
                         || (action == "translate" && (backend == "vllm" || backend == "ollama"))
-                        || (action == "realtime-transcribe" && (backend == "llama-cpp" || backend == "vllm"))))
+                        || (action == "realtime-transcribe" && (backend == "llama-cpp" || backend == "vllm"))
+                        || (action == "duplex" && backend == "vllm")))
                     || (command == "audio" && action == "generate" && backend == "vllm")
                     || (command == "images" && (action == "generate" || action == "segment" || action == "edit") && backend == "vllm")
-                    || (command == "videos" && (action == "create" || action == "create-sync") && backend == "vllm")
+                    || (command == "videos" && (action == "create" || action == "create-sync" || action == "segment" || action == "depth" || action == "bodies" || action == "stream" || action == "stream-output") && backend == "vllm")
                     || (command == "models" && ((action == "openai-show" && (backend == "text-generation-webui" || backend == "ollama"))
                         || (action == "show" && (backend == "lm-studio" || backend == "koboldcpp" || backend == "ollama"))
                         || (backend == "llama-cpp" && (action == "load" || action == "unload" || action == "delete"))))
@@ -1300,7 +1386,7 @@ namespace hermit
                     || ((command == "pooling" || command == "classify" || command == "score" || command == "generative-score"
                         || command == "cohere-chat" || command == "cohere-embed") && action == "create" && backend == "vllm")
                     || (command == "slot-cache" && backend == "llama-cpp")
-                    || (command == "loras" && action == "list" && (backend == "llama-cpp" || backend == "koboldcpp"))
+                    || (command == "loras" && action == "list" && backend == "llama-cpp")
                     || (command == "server" && (action == "metrics" || action == "properties") && backend == "llama-cpp")
                     };
                 if (model_option_command) options_description.add(model_options);
@@ -1308,9 +1394,26 @@ namespace hermit
                     options_description.add(kc_config_filename_options);
                 if (command == "generate" && text_backend) options_description.add(generation_behavior_options);
                 const bool http_headers_command{
-                    (command == "backend-api" && (action == "request" || action == "stream" || action == "handshake" || action == "websocket"))
+                    (command == "backend-api" && (action == "request" || action == "stream" || action == "handshake" || action == "websocket"
+                        || (action == "mcp" && backend == "koboldcpp")))
+                    || (command == "blobs" && backend == "ollama" && (action == "exists" || action == "create"))
+                    || (command == "responses" && action == "compact" && backend == "ollama")
+                    || (command == "embeddings" && action == "create" && embedding_backend)
+                    || (command == "speech" && action == "transcribe"
+                        && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp"
+                            || backend == "vllm" || backend == "ollama"))
+                    || (command == "speech" && action == "create"
+                        && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "ollama" || backend == "vllm"))
+                    || (command == "speech" && action == "batch" && backend == "vllm")
+                    || (command == "audio" && action == "generate" && backend == "vllm")
+                    || (command == "speech" && action == "translate" && (backend == "vllm" || backend == "ollama"))
+                    || (command == "music" && action == "transcribe" && backend == "koboldcpp")
                     || (command == "speech" && action == "stream" && backend == "vllm")
                     || (command == "speech" && action == "realtime-transcribe" && (backend == "llama-cpp" || backend == "vllm"))
+                    || (command == "speech" && action == "duplex" && backend == "vllm")
+                    || (command == "robot-policy" && action == "session" && backend == "vllm")
+                    || (command == "server" && action == "properties" && backend == "koboldcpp")
+                    || (command == "server" && backend == "vllm" && action != "start" && action != "stop")
                     || (command == "completions" && action == "create"
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                             || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
@@ -1318,18 +1421,25 @@ namespace hermit
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                             || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
                     || (command == "messages" && action == "create"
-                        && (backend == "lm-studio" || backend == "text-generation-webui" || backend == "vllm"
+                        && (backend == "lm-studio" || backend == "text-generation-webui" || backend == "koboldcpp" || backend == "vllm"
                             || backend == "llama-cpp" || backend == "ollama"))
                     || (command == "cohere-chat" && (action == "create" || action == "stream") && backend == "vllm")
-                    || (command == "server" && action == "invocations" && backend == "vllm")
+                    || (command == "images" && backend == "vllm"
+                        && (action == "generate" || action == "segment" || action == "edit"))
+                    || (command == "videos" && backend == "vllm"
+                        && (action == "create" || action == "create-sync" || action == "list" || action == "show" || action == "stream" || action == "stream-output"
+                            || action == "content" || action == "delete" || action == "segment" || action == "depth" || action == "bodies"))
                     || (command == "images" && backend == "koboldcpp"
-                        && (action == "edit" || action == "interrogate" || action == "progress"
+                        && (action == "generate" || action == "edit" || action == "interrogate" || action == "options" || action == "latent-upscale-modes" || action == "progress"
+                            || action == "models" || action == "samplers" || action == "schedulers"
                             || action == "cached-result" || action == "upscalers" || action == "upscale" || action == "upscale-batch"))
+                    || (command == "loras" && action == "list" && backend == "koboldcpp")
                     };
                 if (http_headers_command) options_description.add(http_headers_options);
                 if (http_path_command) options_description.add(http_path_options);
                 if ((command == "backend-api" && (action == "request" || action == "stream"))
-                    || (command == "server" && action == "ping" && backend == "vllm"))
+                    || (command == "server" && action == "ping" && backend == "vllm")
+                    || (command == "health" && action == "check" && backend == "ollama"))
                 {
                     options_description.add(http_method_options);
                 }
@@ -1339,8 +1449,8 @@ namespace hermit
                     && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "ollama" || backend == "vllm") };
                 const bool video_generation{ generation_input && (backend == "llama-cpp" || backend == "vllm") };
                 const bool llm_output_file_command{ generation_input
-                    || (command == "videos" && (action == "create-sync" || action == "content") && backend == "vllm")
-                    || (command == "images" && ((action == "generate" && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "vllm"))
+                    || (command == "videos" && (action == "create-sync" || action == "stream-output" || action == "content" || action == "depth" || action == "bodies") && backend == "vllm")
+                    || (command == "images" && ((action == "generate" && (backend == "koboldcpp" || backend == "vllm"))
                         || (action == "edit" && backend == "vllm")
                         || (backend == "koboldcpp" && (action == "edit" || action == "upscale" || action == "upscale-batch"))))
                     || (command == "speech" && ((action == "create"
@@ -1356,6 +1466,12 @@ namespace hermit
                     options_description.add(video_variant_options);
                 if (command == "videos" && (action == "create" || action == "create-sync") && backend == "vllm")
                     options_description.add(video_upload_options);
+                if (command == "videos" && action == "bodies" && backend == "vllm")
+                    options_description.add(video_bodies_file_options);
+                if (command == "videos" && action == "stream" && backend == "vllm")
+                    options_description.add(video_stream_options);
+                if (command == "videos" && action == "stream-output" && backend == "vllm")
+                    options_description.add(video_output_controls_options);
                 if (generation_input || (command == "speech" && action == "stream" && backend == "vllm"))
                 {
                     options_description.add(prompt_options).add(prompt_file_options);
@@ -1386,7 +1502,7 @@ namespace hermit
                     (command == "speech" && backend == "llama-cpp"
                         && (action == "create" || action == "transcribe"))
                 || (command == "vertex-ai" && action == "predict" && backend == "llama-cpp")
-                    || (command == "backend-api" && (action == "request" || action == "stream" || action == "mcp")) };
+                    || (command == "backend-api" && (action == "request" || action == "stream")) };
                 if (raw_request_body_command) options_description.add(request_body_file_options);
                 if (explicit_content_type_command) options_description.add(request_content_type_options);
                 const bool image_operation{ command == "images" && ((backend == "koboldcpp"
@@ -1398,10 +1514,17 @@ namespace hermit
                 }
                 if (command == "images" && action == "edit" && (backend == "koboldcpp" || backend == "vllm"))
                 {
-                    options_description.add(image_edit_input_options);
+                    options_description.add(image_files_options).add(image_mask_options);
                 }
-                if (audio_generation || (command == "voices" && action == "upload" && backend == "vllm") || (command == "speech"
-                    && (action == "transcribe" || action == "translate" || action == "realtime-transcribe")))
+                if (command == "images" && action == "upscale-batch" && backend == "koboldcpp")
+                    options_description.add(image_files_options);
+                if (audio_generation || (command == "voices" && action == "upload" && backend == "vllm")
+                    || (command == "music" && action == "transcribe" && backend == "koboldcpp")
+                    || (command == "speech" && action == "transcribe"
+                        && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp"
+                            || backend == "vllm" || backend == "ollama"))
+                    || (command == "speech" && action == "translate" && (backend == "vllm" || backend == "ollama"))
+                    || (command == "speech" && action == "realtime-transcribe" && (backend == "llama-cpp" || backend == "vllm")))
                 {
                     options_description.add(audio_input_options);
                 }
@@ -1411,7 +1534,8 @@ namespace hermit
                 }
                 if (command == "voices" && backend == "vllm" && action == "delete")
                     options_description.add(voice_name_options);
-                if (video_generation) options_description.add(video_input_options);
+                if (video_generation)
+                    options_description.add(video_input_options);
                 if (command == "tokenize" && action == "encode"
                     && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
                 {
@@ -1428,6 +1552,8 @@ namespace hermit
                     if (backend == "text-generation-webui") options_description.add(textgen_embedding_options);
                 }
                 if (command == "backend-api" && action == "websocket") options_description.add(websocket_options);
+                if (command == "speech" && action == "duplex" && backend == "vllm")
+                    options_description.add(websocket_send_options).add(vllm_omni_duplex_options);
                 if (model_action_json_command) options_description.add(model_action_options);
 
                 if (backend == "ollama")
@@ -1511,14 +1637,15 @@ namespace hermit
                     .add(llama_cpp_slot_id_options).add(llama_cpp_slot_file_options).add(llama_cpp_slot_status_options)
                     .add(llama_cpp_stream_options).add(llama_cpp_stream_offset_options)
                     .add(llama_cpp_realtime_options).add(vllm_options).add(vllm_health_options);
-                options_description.add(tokenize_options).add(detokenize_options).add(grammar_options).add(tg_admin_options);
-                options_description.add(websocket_options).add(embedding_options).add(textgen_embedding_options);
+                options_description.add(tokenize_options).add(detokenize_options).add(grammar_options).add(tg_admin_options).add(textgen_billing_options);
+                options_description.add(websocket_options).add(vllm_omni_duplex_options).add(embedding_options).add(textgen_embedding_options);
                 options_description.add(http_headers_options);
                 options_description.add(model_options).add(kc_config_filename_options).add(generation_behavior_options);
-                options_description.add(image_input_options).add(image_edit_input_options)
+                options_description.add(image_input_options).add(image_files_options).add(image_mask_options)
                     .add(audio_input_options).add(video_input_options)
                     .add(voice_name_options).add(voice_upload_options)
-                    .add(video_id_options).add(video_variant_options).add(video_upload_options);
+                    .add(video_id_options).add(video_variant_options).add(video_upload_options).add(video_bodies_file_options)
+                    .add(video_stream_options).add(video_output_controls_options);
             }
             if (command == "editor" && (action == "g2p" || action == "normalize"))
             {
@@ -1532,6 +1659,8 @@ namespace hermit
             {
                 options_description.add(tg_admin_options);
             }
+            if (backend == "text-generation-webui" && command == "usage" && action == "show")
+                options_description.add(textgen_billing_options);
             if (all_options || command == "stable-diffusion-api" || (command == "generate" && backend == "stable-diffusion-webui")) options_description.add(stable_diffusion_connection_options);
             const bool stable_diffusion_api_command{ command == "stable-diffusion-api" };
             const bool stable_diffusion_api_path_command{ stable_diffusion_api_command && (action == "request" || action == "stream" || action == "websocket") };
@@ -1548,10 +1677,7 @@ namespace hermit
             if (all_options || stable_diffusion_api_method_command) options_description.add(stable_diffusion_api_method_options);
             if (all_options || stable_diffusion_api_path_command) options_description.add(stable_diffusion_api_path_options);
             if (all_options || stable_diffusion_api_body_command) options_description.add(stable_diffusion_api_body_options);
-            if (!all_options && (stable_diffusion_api_path_command || stable_diffusion_api_gradio_command
-                || (stable_diffusion_api_command && (action == "progress" || action == "internal-progress" || action == "interrogate"
-                    || action == "extra-single-image" || action == "extra-batch-images" || action == "png-info" || action == "options-set"
-                    || action == "create-embedding" || action == "create-hypernetwork" || action == "train-embedding" || action == "train-hypernetwork"))))
+            if (!all_options && stable_diffusion_api_command)
                 options_description.add(http_headers_options);
             if (all_options || (stable_diffusion_api_command && action == "request")) options_description.add(stable_diffusion_api_response_options);
             if (all_options || (stable_diffusion_api_command && action == "websocket")) options_description.add(stable_diffusion_api_websocket_options);
@@ -1569,6 +1695,9 @@ namespace hermit
                 || (command == "comfyui" && action == "upload-image")) options_description.add(cu_image_upload_target_options);
             if (all_options || command == "comfyui") options_description.add(cu_api_options);
             if (all_options || (command == "comfyui" && action == "request")) options_description.add(cu_request_options);
+            if (all_options || (command == "comfyui" && (action == "settings-get" || action == "settings-set")))
+                options_description.add(cu_setting_id_options);
+            if (all_options || (command == "comfyui" && action == "subgraph")) options_description.add(cu_subgraph_id_options);
             if (all_options || (command == "comfyui" && (action == "request" || action == "websocket")))
                 options_description.add(cu_api_path_options);
             if (all_options || (command == "comfyui" && action == "websocket")) options_description.add(cu_websocket_options);
@@ -1587,8 +1716,10 @@ namespace hermit
             if (all_options || (command == "comfyui" && action == "asset-hash-exists"))
                 options_description.add(cu_asset_hash_options);
             if (all_options || (command == "comfyui" && action == "object-info")) options_description.add(cu_node_class_options);
-            if (all_options || (command == "comfyui" && (action == "models" || action == "models-folder")))
+            if (all_options || (command == "comfyui" && (action == "models-folder"
+                || action == "models-experimental-folder" || action == "model-preview")))
                 options_description.add(cu_model_folder_options);
+            if (all_options || (command == "comfyui" && action == "model-preview")) options_description.add(cu_model_preview_options);
             if (all_options || (command == "comfyui" && action == "view-metadata")) options_description.add(cu_metadata_folder_options);
             if (all_options || (command == "comfyui" && (action == "userdata-get" || action == "userdata-put"
                 || action == "userdata-delete" || action == "userdata-move"))) options_description.add(cu_userdata_path_options);
@@ -1607,7 +1738,8 @@ namespace hermit
                 || action == "asset-list" || action == "asset-content" || action == "asset-update" || action == "asset-tags-add" || action == "asset-tags-remove"
                 || action == "asset-tags" || action == "asset-tags-refine"
                 || action == "asset-seed" || action == "asset-export"
-                || action == "history" || action == "history-update" || action == "queue-update" || action == "upload-mask")))
+                || action == "history" || action == "history-update" || action == "queue-update" || action == "upload-mask"
+                || action == "settings-set")))
             {
                 options_description.add(cu_json_options);
             }

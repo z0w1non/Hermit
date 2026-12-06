@@ -24,6 +24,7 @@
 
 #include "app_types.hpp"
 #include "builtin.hpp"
+#include "cli/command_line_models_internal.hpp"
 #include "command_line.hpp"
 #include "config.hpp"
 #include "context.hpp"
@@ -215,7 +216,8 @@ TEST(ParseCommandLine, applies_common_defaults_and_values)
 TEST(ParseCommandLine, configures_koboldcpp_xtts_speech)
 {
     CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "koboldcpp", "--http-path", "/tts_to_audio",
-        "--request-json", R"({"text":"Hello","speaker_wav":"kobo","language":"en"})" };
+        "--request-json", R"({"text":"Hello","speaker_wav":"kobo","language":"en"})", "--http-headers",
+        R"({"X-Proxy-Token":"tts"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateKcTts);
@@ -223,6 +225,7 @@ TEST(ParseCommandLine, configures_koboldcpp_xtts_speech)
     EXPECT_EQ(cfg.llm.api_path, "/tts_to_audio");
     EXPECT_EQ(cfg.backend_connection.port, "5001");
     EXPECT_EQ(cfg.llm.api_options, R"({"text":"Hello","speaker_wav":"kobo","language":"en"})");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"tts"})");
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_openai_compatible_speech)
@@ -230,12 +233,13 @@ TEST(ParseCommandLine, configures_koboldcpp_openai_compatible_speech)
     for (const std::string& path : std::vector<std::string>{ "/v1/audio/speech", "/audio/speech" })
     {
         CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "koboldcpp", "--http-path", path,
-            "--request-json", R"({"input":"Hello","voice":"alloy"})" };
+            "--request-json", R"({"input":"Hello","voice":"alloy"})", "--http-headers", R"({"X-Proxy-Token":"tts"})" };
         hermit::Config cfg;
         EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
         EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateKcTts);
         EXPECT_EQ(cfg.llm.api_path, path);
         EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
+        EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"tts"})");
     }
 }
 
@@ -252,6 +256,54 @@ TEST(ParseCommandLine, configures_koboldcpp_openai_compatible_transcription)
         EXPECT_EQ(cfg.llm.api_path, path);
         EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
     }
+}
+
+TEST(ParseCommandLine, configures_koboldcpp_native_json_transcription)
+{
+    CommandLineArgs args{ "Hermit.exe", "speech", "transcribe", "--backend", "koboldcpp", "--request-json",
+        R"({"audio_data":"UklGRg==","language":"ja"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kTranscribeKcAudio);
+    EXPECT_TRUE(cfg.llm.audio_file.empty());
+
+    CommandLineArgs openai_args{ "Hermit.exe", "speech", "transcribe", "--backend", "koboldcpp",
+        "--http-path", "/v1/audio/transcriptions", "--request-json", R"({"audio_data":"UklGRg=="})" };
+    hermit::Config openai_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(openai_args.argc(), openai_args.argv(), openai_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_koboldcpp_music_transcription_audio_input)
+{
+    CommandLineArgs args{ "Hermit.exe", "music", "transcribe", "--backend", "koboldcpp", "--input-audio", "music.wav" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kTranscribeKcMusic);
+    EXPECT_EQ(cfg.llm.audio_file, "music.wav");
+
+    CommandLineArgs inapplicable_args{ "Hermit.exe", "music", "prepare", "--backend", "koboldcpp", "--input-audio", "music.wav" };
+    hermit::Config inapplicable_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(inapplicable_args.argc(), inapplicable_args.argv(), inapplicable_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs json_args{ "Hermit.exe", "music", "transcribe", "--backend", "koboldcpp", "--request-json",
+        R"({"audio_data":"UklGRg==","suppress_non_speech":true})" };
+    hermit::Config json_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(json_args.argc(), json_args.argv(), json_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(json_cfg.llm.audio_file.empty());
+
+    CommandLineArgs missing_input_args{ "Hermit.exe", "music", "transcribe", "--backend", "koboldcpp" };
+    hermit::Config missing_input_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_input_args.argc(), missing_input_args.argv(), missing_input_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs both_inputs_args{ "Hermit.exe", "music", "transcribe", "--backend", "koboldcpp",
+        "--input-audio", "music.wav", "--request-json", R"({"audio_data":"UklGRg=="})" };
+    hermit::Config both_inputs_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(both_inputs_args.argc(), both_inputs_args.argv(), both_inputs_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, configures_new_local_llm_backends)
@@ -395,6 +447,7 @@ TEST(ParseCommandLine, configures_model_list_routes_for_local_llm_backends)
         { "llama-cpp", "9931", "/v1/models" },
         { "vllm", "8000", "/v1/models" },
         { "ollama", "11434", "/api/tags" },
+        { "koboldcpp", "5001", "/api/tags" },
         { "text-generation-webui", "5000", "/v1/internal/model/list" }
     };
 
@@ -414,6 +467,25 @@ TEST(ParseCommandLine, configures_model_list_routes_for_local_llm_backends)
     EXPECT_EQ(hermit::command_line::Parse(override_args.argc(), override_args.argv(), override_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(override_cfg.backend_connection.port, "12000");
     EXPECT_EQ(override_cfg.llm.models_target, "/custom/tags");
+
+    CommandLineArgs kobold_public_key{ "Hermit.exe", "models", "list", "--backend", "koboldcpp", "--api-key", "password" };
+    hermit::Config kobold_public_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(kobold_public_key.argc(), kobold_public_key.argv(), kobold_public_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs kobold_custom_auth{ "Hermit.exe", "models", "list", "--backend", "koboldcpp", "--api-key", "password",
+        "--models-target", "/api/v1/model" };
+    hermit::Config kobold_custom_auth_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(kobold_custom_auth.argc(), kobold_custom_auth.argv(), kobold_custom_auth_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(kobold_custom_auth_cfg.llm.models_target, "/api/v1/model");
+    EXPECT_EQ(kobold_custom_auth_cfg.backend_connection.api_key, "password");
+
+    CommandLineArgs kobold_public_query{ "Hermit.exe", "models", "list", "--backend", "koboldcpp", "--api-key", "password",
+        "--models-target", "/api/tags?filter=loaded" };
+    hermit::Config kobold_public_query_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(kobold_public_query.argc(), kobold_public_query.argv(), kobold_public_query_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs tg_args{ "Hermit.exe", "models", "list", "--backend", "text-generation-webui" };
     hermit::Config tg_cfg;
@@ -485,13 +557,46 @@ TEST(ParseCommandLine, configures_lmstudio_openai_model_list)
 
 TEST(ParseCommandLine, configures_koboldcpp_openai_model_list)
 {
-    CommandLineArgs args{ "Hermit.exe", "models", "openai-list", "--backend", "koboldcpp", "--api-key", "server-password" };
+    CommandLineArgs args{ "Hermit.exe", "models", "openai-list", "--backend", "koboldcpp" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListOpenAiModels);
     EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
     EXPECT_EQ(cfg.backend_connection.port, "5001");
-    EXPECT_EQ(cfg.backend_connection.api_key, "server-password");
+    CommandLineArgs with_api_key{ "Hermit.exe", "models", "openai-list", "--backend", "koboldcpp", "--api-key", "password" };
+    hermit::Config with_api_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(with_api_key.argc(), with_api_key.argv(), with_api_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, rejects_api_key_for_public_koboldcpp_model_operations)
+{
+    const std::vector<std::vector<std::string>> arguments{
+        { "Hermit.exe", "models", "info", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "max-length", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "max-context-length", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "soft-prompt", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "soft-prompts-list", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "version", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "true-max-context-length", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "performance", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "preloadstory", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "show", "--backend", "koboldcpp", "--model", "example", "--api-key", "password" },
+        { "Hermit.exe", "models", "running", "--backend", "koboldcpp", "--api-key", "password" },
+        { "Hermit.exe", "models", "ollama-version", "--backend", "koboldcpp", "--api-key", "password" }
+    };
+    for (const auto& values : arguments)
+    {
+        CommandLineArgs args{ values };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError)
+            << values[2];
+    }
+
+    CommandLineArgs protected_model{ "Hermit.exe", "models", "model", "--backend", "koboldcpp", "--api-key", "password" };
+    hermit::Config protected_model_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(protected_model.argc(), protected_model.argv(), protected_model_cfg),
+        hermit::command_line::ParseResult::kSuccess);
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_admin_config_reload)
@@ -592,12 +697,14 @@ TEST(ParseCommandLine, configures_ollama_openai_model_routes)
 
 TEST(ParseCommandLine, configures_textgen_embeddings)
 {
-    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui" };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui",
+        "--http-headers", R"({"X-Proxy-Token":"embedding"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateEmbeddings);
     EXPECT_EQ(cfg.backend_connection.port, "5000");
     EXPECT_EQ(cfg.llm.embedding_target, "/v1/embeddings");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"embedding"})");
 
     CommandLineArgs model_args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui", "--model", "ignored-model" };
     hermit::Config model_cfg;
@@ -627,12 +734,13 @@ TEST(ParseCommandLine, configures_textgen_embeddings)
 TEST(ParseCommandLine, configures_ollama_model_details_and_running_models)
 {
     CommandLineArgs show_args{ "Hermit.exe", "models", "show", "--backend", "ollama", "--model", "gemma4",
-        "--ollama-model-info-json", R"({"verbose":true})" };
+        "--ollama-model-info-json", R"({"verbose":true,"all_manifests":true})" };
     hermit::Config show_cfg;
     EXPECT_EQ(hermit::command_line::Parse(show_args.argc(), show_args.argv(), show_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(show_cfg.command_mode, hermit::CommandMode::kShowModel);
     EXPECT_EQ(show_cfg.backend_connection.port, "11434");
     EXPECT_EQ(show_cfg.ollama.model_info_target, "/api/show");
+    EXPECT_EQ(show_cfg.ollama.model_info_options, R"({"verbose":true,"all_manifests":true})");
 
     CommandLineArgs running_args{ "Hermit.exe", "models", "running", "--backend", "ollama" };
     hermit::Config running_cfg;
@@ -676,6 +784,36 @@ TEST(ParseCommandLine, configures_ollama_cloud_usage_and_balance)
     EXPECT_EQ(balance_cfg.backend_connection.port, "443");
 }
 
+TEST(ParseCommandLine, configures_textgen_billing_usage)
+{
+    CommandLineArgs args{ "Hermit.exe", "usage", "show", "--backend", "text-generation-webui", "--backend-port", "5100",
+        "--text-generation-webui-usage-start-date", "2026-11-01", "--text-generation-webui-usage-end-date", "2026-11-28" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kGetTgBillingUsage);
+    EXPECT_EQ(cfg.llm.backend_name, "text-generation-webui");
+    EXPECT_EQ(cfg.backend_connection.port, "5100");
+    EXPECT_EQ(cfg.tg.billing_start_date, "2026-11-01");
+    EXPECT_EQ(cfg.tg.billing_end_date, "2026-11-28");
+
+    CommandLineArgs default_args{ "Hermit.exe", "usage", "show", "--backend", "text-generation-webui" };
+    hermit::Config default_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(default_args.argc(), default_args.argv(), default_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(default_cfg.backend_connection.port, "5000");
+
+    CommandLineArgs invalid_args{ "Hermit.exe", "usage", "show", "--backend", "text-generation-webui", "--ollama-usage-range", "30d" };
+    hermit::Config invalid_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_backend_args{ "Hermit.exe", "usage", "show", "--backend", "ollama", "--api-key", "test-key",
+        "--text-generation-webui-usage-start-date", "2026-11-01" };
+    hermit::Config invalid_backend_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_backend_args.argc(), invalid_backend_args.argv(), invalid_backend_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, configures_ollama_local_cloud_status)
 {
     CommandLineArgs args{ "Hermit.exe", "cloud", "status", "--backend", "ollama" };
@@ -700,6 +838,20 @@ TEST(ParseCommandLine, configures_ollama_account_operations)
     EXPECT_EQ(hermit::command_line::Parse(signout_args.argc(), signout_args.argv(), signout_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(signout_cfg.command_mode, hermit::CommandMode::kSignoutOllamaAccount);
+
+    CommandLineArgs disconnect_args{ "Hermit.exe", "account", "disconnect", "--backend", "ollama",
+        "--ollama-account-encoded-key", "key/with reserved" };
+    hermit::Config disconnect_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(disconnect_args.argc(), disconnect_args.argv(), disconnect_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(disconnect_cfg.command_mode, hermit::CommandMode::kDisconnectOllamaAccount);
+    EXPECT_EQ(disconnect_cfg.ollama.account_encoded_key, "key/with reserved");
+    EXPECT_EQ(disconnect_cfg.backend_connection.port, "11434");
+
+    CommandLineArgs missing_key_args{ "Hermit.exe", "account", "disconnect", "--backend", "ollama" };
+    hermit::Config missing_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_key_args.argc(), missing_key_args.argv(), missing_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs unsupported_args{ "Hermit.exe", "account", "show", "--backend", "text-generation-webui" };
     hermit::Config unsupported_cfg;
@@ -738,6 +890,17 @@ TEST(ParseCommandLine, configures_ollama_blob_operations)
     hermit::Config missing_body_cfg;
     EXPECT_EQ(hermit::command_line::Parse(missing_body_args.argc(), missing_body_args.argv(), missing_body_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs body_on_exists_args{ "Hermit.exe", "blobs", "exists", "--backend", "ollama", "--ollama-blob-digest", digest,
+        "--request-body-file", "weights.bin" };
+    hermit::Config body_on_exists_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(body_on_exists_args.argc(), body_on_exists_args.argv(), body_on_exists_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs body_on_models_list_args{ "Hermit.exe", "models", "list", "--backend", "ollama", "--request-body-file", "weights.bin" };
+    hermit::Config body_on_models_list_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(body_on_models_list_args.argc(), body_on_models_list_args.argv(), body_on_models_list_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, configures_ollama_hosted_web_search_and_fetch)
@@ -773,6 +936,30 @@ TEST(ParseCommandLine, configures_ollama_hosted_web_search_and_fetch)
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(local_fetch_cfg.backend_connection.host, "http://localhost");
     EXPECT_EQ(local_fetch_cfg.backend_connection.port, "11434");
+
+    CommandLineArgs hosted_search_without_key{ "Hermit.exe", "web", "search", "--backend", "ollama",
+        "--query", "latest Ollama release" };
+    hermit::Config hosted_search_without_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(hosted_search_without_key.argc(), hosted_search_without_key.argv(),
+        hosted_search_without_key_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs hosted_search_insecure_host{ "Hermit.exe", "web", "search", "--backend", "ollama",
+        "--api-key", "test-key", "--backend-host", "http://ollama.com", "--query", "latest Ollama release" };
+    hermit::Config hosted_search_insecure_host_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(hosted_search_insecure_host.argc(), hosted_search_insecure_host.argv(),
+        hosted_search_insecure_host_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs local_search_with_key{ "Hermit.exe", "web", "search", "--backend", "ollama", "--api-key", "test-key",
+        "--ollama-web-target", "local", "--query", "latest Ollama release" };
+    hermit::Config local_search_with_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(local_search_with_key.argc(), local_search_with_key.argv(),
+        local_search_with_key_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_search_target{ "Hermit.exe", "web", "search", "--backend", "ollama", "--api-key", "test-key",
+        "--ollama-web-target", "remote", "--query", "latest Ollama release" };
+    hermit::Config invalid_search_target_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_search_target.argc(), invalid_search_target.argv(),
+        invalid_search_target_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, configures_ollama_model_lifecycle_commands)
@@ -919,6 +1106,28 @@ TEST(ParseCommandLine, configures_llama_cpp_properties)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_koboldcpp_server_properties)
+{
+    CommandLineArgs args{ "Hermit.exe", "server", "properties", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Proxy-Token":"properties-token"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kGetKcProperties);
+    EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
+    EXPECT_EQ(cfg.backend_connection.port, "5001");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"properties-token"})");
+
+    CommandLineArgs api_key_args{ "Hermit.exe", "server", "properties", "--backend", "koboldcpp", "--api-key", "secret" };
+    hermit::Config api_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(api_key_args.argc(), api_key_args.argv(), api_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs body_args{ "Hermit.exe", "server", "properties", "--backend", "koboldcpp", "--request-json", "{}" };
+    hermit::Config body_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(body_args.argc(), body_args.argv(), body_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, configures_llama_cpp_apply_template)
 {
     CommandLineArgs args{ "Hermit.exe", "apply-template", "create", "--backend", "llama-cpp",
@@ -960,13 +1169,15 @@ TEST(ParseCommandLine, configures_lmstudio_responses_create)
     EXPECT_EQ(ollama_cfg.backend_connection.port, "11434");
 
     CommandLineArgs ollama_compact_args{ "Hermit.exe", "responses", "compact", "--backend", "ollama",
-        "--request-json", R"({"model":"qwen3","input":[{"type":"message","role":"user","content":"hello"}]})" };
+        "--request-json", R"({"model":"qwen3","input":[{"type":"message","role":"user","content":"hello"}]})",
+        "--http-headers", R"({"X-Proxy-Token":"compact"})" };
     hermit::Config ollama_compact_cfg;
     EXPECT_EQ(hermit::command_line::Parse(ollama_compact_args.argc(), ollama_compact_args.argv(), ollama_compact_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(ollama_compact_cfg.command_mode, hermit::CommandMode::kCompactOllamaResponse);
     EXPECT_EQ(ollama_compact_cfg.llm.backend_name, "ollama");
     EXPECT_EQ(ollama_compact_cfg.backend_connection.port, "11434");
+    EXPECT_EQ(ollama_compact_cfg.http_headers, R"({"X-Proxy-Token":"compact"})");
 
     CommandLineArgs ollama_compact_alias_args{ "Hermit.exe", "responses", "compact", "--backend", "ollama",
         "--http-path", "/v1/responses/compact", "--request-json", R"({"model":"qwen3","input":"hello"})" };
@@ -1045,18 +1256,6 @@ TEST(ParseCommandLine, configures_kc_image_samplers)
     EXPECT_EQ(cfg.backend_connection.port, "5001");
     EXPECT_EQ(cfg.llm.api_path, "/");
 
-    CommandLineArgs route_args{ "Hermit.exe", "images", "samplers", "--backend", "koboldcpp",
-        "--http-path", "/sdapi/v1/samplers" };
-    hermit::Config route_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(route_args.argc(), route_args.argv(), route_cfg),
-        hermit::command_line::ParseResult::kSuccess);
-
-    CommandLineArgs wrong_route_args{ "Hermit.exe", "images", "samplers", "--backend", "koboldcpp",
-        "--http-path", "/sdapi/v1/upscalers" };
-    hermit::Config wrong_route_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(wrong_route_args.argc(), wrong_route_args.argv(), wrong_route_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
-
     CommandLineArgs request_args{ "Hermit.exe", "images", "samplers", "--backend", "koboldcpp", "--request-json", "{}" };
     hermit::Config request_cfg;
     EXPECT_EQ(hermit::command_line::Parse(request_args.argc(), request_args.argv(), request_cfg),
@@ -1065,7 +1264,8 @@ TEST(ParseCommandLine, configures_kc_image_samplers)
     CommandLineArgs headers_args{ "Hermit.exe", "images", "samplers", "--backend", "koboldcpp", "--http-headers", "{}" };
     hermit::Config headers_cfg;
     EXPECT_EQ(hermit::command_line::Parse(headers_args.argc(), headers_args.argv(), headers_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(headers_cfg.http_headers, "{}");
 
     CommandLineArgs api_key_args{ "Hermit.exe", "images", "samplers", "--backend", "koboldcpp", "--api-key", "password" };
     hermit::Config api_key_cfg;
@@ -1083,20 +1283,15 @@ TEST(ParseCommandLine, configures_kc_image_models)
     EXPECT_EQ(cfg.backend_connection.port, "5001");
     EXPECT_EQ(cfg.llm.api_path, "/");
 
-    CommandLineArgs route_args{ "Hermit.exe", "images", "models", "--backend", "koboldcpp",
-        "--http-path", "/sdapi/v1/sd-models" };
-    hermit::Config route_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(route_args.argc(), route_args.argv(), route_cfg),
+    CommandLineArgs headers_args{ "Hermit.exe", "images", "models", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Proxy-Token":"secret"})" };
+    hermit::Config headers_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(headers_args.argc(), headers_args.argv(), headers_cfg),
         hermit::command_line::ParseResult::kSuccess);
-
-    CommandLineArgs wrong_route_args{ "Hermit.exe", "images", "models", "--backend", "koboldcpp",
-        "--http-path", "/sdapi/v1/samplers" };
-    hermit::Config wrong_route_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(wrong_route_args.argc(), wrong_route_args.argv(), wrong_route_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
+    EXPECT_EQ(headers_cfg.http_headers, R"({"X-Proxy-Token":"secret"})");
 
     for (const std::vector<std::string> invalid_options : {
-        std::vector<std::string>{ "--request-json", "{}" }, { "--http-headers", "{}" }, { "--api-key", "password" } })
+        std::vector<std::string>{ "--request-json", "{}" }, { "--api-key", "password" } })
     {
         std::vector<std::string> argv{ "Hermit.exe", "images", "models", "--backend", "koboldcpp" };
         argv.insert(argv.end(), invalid_options.begin(), invalid_options.end());
@@ -1107,6 +1302,40 @@ TEST(ParseCommandLine, configures_kc_image_models)
     }
 }
 
+TEST(ParseCommandLine, configures_kc_image_options)
+{
+    CommandLineArgs args{ "Hermit.exe", "images", "options", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Proxy-Token":"secret"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kGetKcImageOptions);
+    EXPECT_EQ(cfg.backend_connection.port, "5001");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"secret"})");
+
+    for (const std::vector<std::string> invalid_options : {
+        std::vector<std::string>{ "--http-path", "/sdapi/v1/samplers" },
+        { "--request-json", "{}" }, { "--api-key", "password" } })
+    {
+        std::vector<std::string> argv{ "Hermit.exe", "images", "options", "--backend", "koboldcpp" };
+        argv.insert(argv.end(), invalid_options.begin(), invalid_options.end());
+        CommandLineArgs invalid_args{ argv };
+        hermit::Config invalid_cfg;
+        EXPECT_NE(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
+            hermit::command_line::ParseResult::kSuccess);
+    }
+}
+
+TEST(ParseCommandLine, configures_kc_image_latent_upscale_modes)
+{
+    CommandLineArgs args{ "Hermit.exe", "images", "latent-upscale-modes", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Proxy-Token":"secret"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListKcImageLatentUpscaleModes);
+    EXPECT_EQ(cfg.backend_connection.port, "5001");
+
+}
+
 TEST(ParseCommandLine, configures_kc_image_schedulers)
 {
     CommandLineArgs args{ "Hermit.exe", "images", "schedulers", "--backend", "koboldcpp" };
@@ -1114,18 +1343,6 @@ TEST(ParseCommandLine, configures_kc_image_schedulers)
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListKcImageSchedulers);
     EXPECT_EQ(cfg.backend_connection.port, "5001");
-
-    CommandLineArgs route_args{ "Hermit.exe", "images", "schedulers", "--backend", "koboldcpp",
-        "--http-path", "/sdapi/v1/schedulers" };
-    hermit::Config route_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(route_args.argc(), route_args.argv(), route_cfg),
-        hermit::command_line::ParseResult::kSuccess);
-
-    CommandLineArgs wrong_route_args{ "Hermit.exe", "images", "schedulers", "--backend", "koboldcpp",
-        "--http-path", "/sdapi/v1/samplers" };
-    hermit::Config wrong_route_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(wrong_route_args.argc(), wrong_route_args.argv(), wrong_route_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs api_key_args{ "Hermit.exe", "images", "schedulers", "--backend", "koboldcpp", "--api-key", "password" };
     hermit::Config api_key_cfg;
@@ -1136,6 +1353,47 @@ TEST(ParseCommandLine, configures_kc_image_schedulers)
         "--http-headers", "{}" };
     hermit::Config headers_cfg;
     EXPECT_EQ(hermit::command_line::Parse(headers_args.argc(), headers_args.argv(), headers_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(headers_cfg.http_headers, "{}");
+}
+
+TEST(ParseCommandLine, rejects_http_path_for_fixed_koboldcpp_image_endpoints)
+{
+    for (const auto& [action, path, required_arguments] : std::vector<std::tuple<std::string, std::string,
+        std::vector<std::string>>>{
+        { "interrogate", "/sdapi/v1/interrogate", { "--input-image", "input.png" } },
+        { "progress", "/sdapi/v1/progress", {} },
+        { "cached-result", "/sdapi/v1/get_last.json", { "--request-json", R"({"genkey":"cached"})" } },
+        { "upscale-batch", "/sdapi/v1/extra-batch-images", { "--input-images", "first.png", "second.png" } },
+        { "models", "/sdapi/v1/sd-models", {} }, { "options", "/sdapi/v1/options", {} },
+        { "latent-upscale-modes", "/sdapi/v1/latent-upscale-modes", {} }, { "samplers", "/sdapi/v1/samplers", {} },
+        { "schedulers", "/sdapi/v1/schedulers", {} }, { "upscalers", "/sdapi/v1/upscalers", {} }
+    })
+    {
+        std::vector<std::string> argv{ "Hermit.exe", "images", action, "--backend", "koboldcpp", "--http-path", path };
+        argv.insert(argv.end(), required_arguments.begin(), required_arguments.end());
+        CommandLineArgs args{ argv };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << action;
+    }
+}
+
+TEST(ParseCommandLine, rejects_http_path_for_fixed_text_generation_webui_image_endpoint)
+{
+    CommandLineArgs args{ "Hermit.exe", "images", "generate", "--backend", "text-generation-webui", "--request-json",
+        R"({"prompt":"a blue square"})", "--http-path", "/custom/images" };
+    hermit::Config cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, rejects_output_file_for_text_generation_webui_image_generation)
+{
+    CommandLineArgs args{ "Hermit.exe", "images", "generate", "--backend", "text-generation-webui", "--request-json",
+        R"({"prompt":"a blue square"})", "--output-file", "image.png" };
+    hermit::Config cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
@@ -1677,6 +1935,14 @@ TEST(ParseCommandLine, configures_lmstudio_anthropic_messages_create)
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateAnthropicMessages);
     EXPECT_EQ(cfg.llm.backend_name, "lm-studio");
     EXPECT_EQ(cfg.backend_connection.port, "1234");
+    CommandLineArgs koboldcpp_args{ "Hermit.exe", "messages", "create", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Client-Name":"Hermit"})",
+        "--request-json", R"({"model":"test-model","max_tokens":32,"messages":[{"role":"user","content":"hello"}]})" };
+    hermit::Config koboldcpp_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(koboldcpp_args.argc(), koboldcpp_args.argv(), koboldcpp_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(koboldcpp_cfg.command_mode, hermit::CommandMode::kCreateAnthropicMessages);
+    EXPECT_EQ(koboldcpp_cfg.http_headers, R"({"X-Client-Name":"Hermit"})");
     CommandLineArgs ollama_args{ "Hermit.exe", "messages", "create", "--backend", "ollama",
         "--request-json", R"({"model":"gemma4:31b","max_tokens":32,"messages":[{"role":"user","content":"hello"}]})" };
     hermit::Config ollama_cfg;
@@ -1885,13 +2151,14 @@ TEST(ParseCommandLine, configures_lmstudio_systemone_create)
 TEST(ParseCommandLine, configures_llama_cpp_vertex_ai_predict)
 {
     CommandLineArgs args{ "Hermit.exe", "vertex-ai", "predict", "--backend", "llama-cpp",
-        "--request-json", R"({"instances":[{"@requestFormat":"chatCompletions","messages":[{"role":"user","content":"hello"}]}]})" };
+        "--request-json", R"({"instances":[{"@requestFormat":"chatCompletions","messages":[{"role":"user","content":"hello"}]}]})",
+        "--request-content-type", "application/json; charset=utf-8" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kPredictLlamaCppVertexAi);
     EXPECT_EQ(cfg.llm.api_method, "POST");
     EXPECT_EQ(cfg.llm.api_path, "/predict");
-    EXPECT_EQ(cfg.llm.api_content_type, "application/json");
+    EXPECT_EQ(cfg.llm.api_content_type, "application/json; charset=utf-8");
     EXPECT_EQ(cfg.backend_connection.port, "9931");
 
     CommandLineArgs invalid_args{ "Hermit.exe", "vertex-ai", "predict", "--backend", "vllm", "--request-json", "{}" };
@@ -2844,28 +3111,43 @@ TEST(ParseCommandLine, configures_tg_image_generation)
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateTgImageGeneration);
     EXPECT_EQ(cfg.llm.backend_name, "text-generation-webui");
     EXPECT_EQ(cfg.backend_connection.port, "5000");
-    CommandLineArgs unsupported{ "Hermit.exe", "images", "generate", "--backend", "vllm",
+    CommandLineArgs vllm_args{ "Hermit.exe", "images", "generate", "--backend", "vllm",
         "--request-json", R"({"prompt":"blue square"})" };
-    hermit::Config unsupported_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
+    hermit::Config vllm_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(vllm_args.argc(), vllm_args.argv(), vllm_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(vllm_cfg.command_mode, hermit::CommandMode::kCreateVllmOmniImageGeneration);
+    EXPECT_EQ(vllm_cfg.llm.backend_name, "vllm");
+    EXPECT_EQ(vllm_cfg.backend_connection.port, "8000");
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_image_generation)
 {
     CommandLineArgs args{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
-        "--request-json", R"({"prompt":"blue square"})" };
+        "--http-headers", R"({"x-proxy-token":"secret"})", "--request-json", R"({"prompt":"blue square"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateKcImageGeneration);
     EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
     EXPECT_EQ(cfg.backend_connection.port, "5001");
+    EXPECT_EQ(cfg.http_headers, R"({"x-proxy-token":"secret"})");
+
+    CommandLineArgs api_key_args{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
+        "--request-json", R"({"prompt":"blue square"})", "--api-key", "unused-password" };
+    hermit::Config api_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(api_key_args.argc(), api_key_args.argv(), api_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs alias{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
         "--http-path", "/images/generations", "--request-json", R"({"prompt":"blue square"})" };
     hermit::Config alias_cfg;
     EXPECT_EQ(hermit::command_line::Parse(alias.argc(), alias.argv(), alias_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(alias_cfg.llm.api_path, "/images/generations");
+
+    CommandLineArgs a1111{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
+        "--http-path", "/sdapi/v1/txt2img", "--request-json", R"({"prompt":"blue square"})" };
+    hermit::Config a1111_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(a1111.argc(), a1111.argv(), a1111_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(a1111_cfg.llm.api_path, "/sdapi/v1/txt2img");
 
     CommandLineArgs invalid_path{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
         "--http-path", "/images/edits", "--request-json", R"({"prompt":"blue square"})" };
@@ -2877,13 +3159,15 @@ TEST(ParseCommandLine, configures_koboldcpp_image_generation)
 TEST(ParseCommandLine, configures_vllm_omni_image_generation)
 {
     CommandLineArgs args{ "Hermit.exe", "images", "generate", "--backend", "vllm", "--model", "Qwen/Qwen-Image",
-        "--api-key", "omni-token", "--request-json", R"({"prompt":"blue square","n":2})", "--output-file", "images" };
+        "--api-key", "omni-token", "--request-json", R"({"prompt":"blue square","n":2})", "--output-file", "images",
+        "--http-headers", R"({"X-Proxy-Token":"image-generation"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateVllmOmniImageGeneration);
     EXPECT_EQ(cfg.llm.backend_name, "vllm");
     EXPECT_EQ(cfg.llm.model, "Qwen/Qwen-Image");
     EXPECT_EQ(cfg.backend_connection.api_key, "omni-token");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"image-generation"})");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
     EXPECT_EQ(cfg.llm.output_file, "images");
 
@@ -2896,7 +3180,8 @@ TEST(ParseCommandLine, configures_vllm_omni_image_generation)
 TEST(ParseCommandLine, configures_vllm_omni_image_segmentation)
 {
     CommandLineArgs args{ "Hermit.exe", "images", "segment", "--backend", "vllm", "--model", "facebook/sam3",
-        "--input-image", "input.png", "--api-key", "omni-token", "--request-json", R"({"prompt":"yellow taxi"})" };
+        "--input-image", "input.png", "--api-key", "omni-token", "--request-json", R"({"prompt":"yellow taxi"})",
+        "--http-headers", R"({"X-Proxy-Token":"image-segmentation"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kSegmentVllmOmniImage);
@@ -2904,6 +3189,7 @@ TEST(ParseCommandLine, configures_vllm_omni_image_segmentation)
     EXPECT_EQ(cfg.llm.model, "facebook/sam3");
     EXPECT_EQ(cfg.llm.image_file, "input.png");
     EXPECT_EQ(cfg.backend_connection.api_key, "omni-token");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"image-segmentation"})");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
 
     CommandLineArgs missing_image{ "Hermit.exe", "images", "segment", "--backend", "vllm", "--request-json",
@@ -2916,7 +3202,8 @@ TEST(ParseCommandLine, configures_vllm_omni_image_segmentation)
 TEST(ParseCommandLine, configures_vllm_omni_image_edit)
 {
     CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "vllm", "--model", "Qwen/Qwen-Image-Edit-2511",
-        "--input-image", "input.png", "--input-mask", "mask.png", "--request-json", R"({"prompt":"make it blue"})" };
+        "--input-image", "input.png", "--input-mask", "mask.png", "--request-json", R"({"prompt":"make it blue"})",
+        "--http-headers", R"({"X-Proxy-Token":"proxy-token"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kEditVllmOmniImage);
@@ -2924,6 +3211,7 @@ TEST(ParseCommandLine, configures_vllm_omni_image_edit)
     EXPECT_EQ(cfg.llm.model, "Qwen/Qwen-Image-Edit-2511");
     EXPECT_EQ(cfg.llm.image_file, "input.png");
     EXPECT_EQ(cfg.llm.image_mask_file, "mask.png");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"proxy-token"})");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
 
     CommandLineArgs missing_request{ "Hermit.exe", "images", "edit", "--backend", "vllm" };
@@ -2932,11 +3220,54 @@ TEST(ParseCommandLine, configures_vllm_omni_image_edit)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, scopes_output_file_to_generation_and_file_output_operations)
+{
+    CommandLineArgs video_content{ "Hermit.exe", "videos", "content", "--backend", "vllm", "--video-id", "job-1",
+        "--output-file", "result" };
+    hermit::Config video_content_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(video_content.argc(), video_content.argv(), video_content_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(video_content_cfg.llm.output_file, "result");
+
+    CommandLineArgs video_list_with_output{ "Hermit.exe", "videos", "list", "--backend", "vllm", "--output-file", "result" };
+    hermit::Config video_list_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(video_list_with_output.argc(), video_list_with_output.argv(), video_list_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs image_upscale{ "Hermit.exe", "images", "upscale", "--backend", "koboldcpp", "--input-image", "input.png",
+        "--output-file", "result" };
+    hermit::Config image_upscale_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(image_upscale.argc(), image_upscale.argv(), image_upscale_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(image_upscale_cfg.llm.output_file, "result");
+
+    CommandLineArgs image_options_with_output{ "Hermit.exe", "images", "options", "--backend", "koboldcpp", "--output-file", "result" };
+    hermit::Config image_options_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(image_options_with_output.argc(), image_options_with_output.argv(), image_options_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    hermit::Config video_content_ini_cfg;
+    const auto video_content_ini_options{ hermit::command_line::MakeOptionsDescription(video_content_ini_cfg, "videos", "content", "vllm") };
+    boost::program_options::variables_map video_content_ini_values;
+    std::istringstream video_content_ini{ "video-id=job-1\noutput-file=from-config\n" };
+    hermit::command_line::ParseConfigStream(video_content_ini_options, video_content_ini, video_content_ini_values);
+    boost::program_options::notify(video_content_ini_values);
+    EXPECT_EQ(video_content_ini_cfg.llm.output_file, "from-config");
+
+    hermit::Config video_list_ini_cfg;
+    const auto video_list_ini_options{ hermit::command_line::MakeOptionsDescription(video_list_ini_cfg, "videos", "list", "vllm") };
+    boost::program_options::variables_map video_list_ini_values;
+    std::istringstream video_list_ini{ "output-file=unexpected\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(video_list_ini_options, video_list_ini, video_list_ini_values),
+        boost::program_options::unknown_option);
+}
+
 TEST(ParseCommandLine, configures_vllm_omni_video_job_lifecycle)
 {
     CommandLineArgs create{ "Hermit.exe", "videos", "create", "--backend", "vllm", "--model", "Wan-AI/video-model",
         "--request-json", R"({"prompt":"a film","num_frames":80})", "--video-upload", "input_reference=still.png",
-        "--video-upload", "guide_files=guide.mp4", "--api-key", "video-token" };
+        "--video-upload", "guide_files=guide.mp4", "--api-key", "video-token",
+        "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
     hermit::Config create_cfg;
     EXPECT_EQ(hermit::command_line::Parse(create.argc(), create.argv(), create_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(create_cfg.command_mode, hermit::CommandMode::kCreateVllmOmniVideo);
@@ -2944,27 +3275,155 @@ TEST(ParseCommandLine, configures_vllm_omni_video_job_lifecycle)
     EXPECT_EQ(create_cfg.llm.model, "Wan-AI/video-model");
     EXPECT_EQ(create_cfg.backend_connection.port, "8000");
     EXPECT_EQ(create_cfg.backend_connection.api_key, "video-token");
+    EXPECT_EQ(create_cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
     EXPECT_EQ(create_cfg.vllm_omni_video.upload_files,
         (std::vector<std::string>{ "input_reference=still.png", "guide_files=guide.mp4" }));
 
     CommandLineArgs sync{ "Hermit.exe", "videos", "create-sync", "--backend", "vllm", "--request-json",
-        R"({"prompt":"a film"})", "--output-file", "clip.mp4" };
+        R"({"prompt":"a film"})", "--output-file", "clip.mp4", "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
     hermit::Config sync_cfg;
     EXPECT_EQ(hermit::command_line::Parse(sync.argc(), sync.argv(), sync_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(sync_cfg.command_mode, hermit::CommandMode::kCreateSyncVllmOmniVideo);
     EXPECT_EQ(sync_cfg.llm.output_file, "clip.mp4");
+    EXPECT_EQ(sync_cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    CommandLineArgs stream{ "Hermit.exe", "videos", "stream", "--backend", "vllm", "--model", "Qwen/Qwen3-Omni",
+        "--video-stream-events-file", "video-events.json", "--request-json", R"({"modalities":["text"]})",
+        "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
+    hermit::Config stream_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(stream.argc(), stream.argv(), stream_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(stream_cfg.command_mode, hermit::CommandMode::kStreamVllmOmniVideo);
+    EXPECT_EQ(stream_cfg.llm.model, "Qwen/Qwen3-Omni");
+    EXPECT_EQ(stream_cfg.vllm_omni_video.stream_events_file, "video-events.json");
+    EXPECT_EQ(stream_cfg.llm.api_options, R"({"modalities":["text"],"model":"Qwen/Qwen3-Omni"})");
+    EXPECT_EQ(stream_cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    CommandLineArgs stream_output{ "Hermit.exe", "videos", "stream-output", "--backend", "vllm", "--model", "Helios-Distilled",
+        "--request-json", R"({"prompt":"a quiet lake","width":640,"height":384,"fps":16,"num_frames":99})",
+        "--output-file", "streamed.mp4", "--video-output-controls-file", "controls.json",
+        "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
+    hermit::Config stream_output_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(stream_output.argc(), stream_output.argv(), stream_output_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(stream_output_cfg.command_mode, hermit::CommandMode::kStreamVllmOmniVideoOutput);
+    EXPECT_EQ(stream_output_cfg.llm.model, "Helios-Distilled");
+    EXPECT_EQ(stream_output_cfg.llm.output_file, "streamed.mp4");
+    EXPECT_EQ(stream_output_cfg.vllm_omni_video.output_controls_file, "controls.json");
+    EXPECT_EQ(stream_output_cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    CommandLineArgs wrong_controls_scope{ "Hermit.exe", "videos", "stream", "--backend", "vllm",
+        "--video-stream-events-file", "events.json", "--video-output-controls-file", "controls.json" };
+    hermit::Config wrong_controls_scope_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(wrong_controls_scope.argc(), wrong_controls_scope.argv(), wrong_controls_scope_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs stream_output_missing_request{ "Hermit.exe", "videos", "stream-output", "--backend", "vllm" };
+    hermit::Config stream_output_missing_request_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(stream_output_missing_request.argc(), stream_output_missing_request.argv(), stream_output_missing_request_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs download{ "Hermit.exe", "videos", "content", "--backend", "vllm", "--video-id", "video-123",
-        "--video-variant", "lidar", "--output-file", "depth.npz" };
+        "--video-variant", "lidar", "--output-file", "depth.npz", "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
     hermit::Config download_cfg;
     EXPECT_EQ(hermit::command_line::Parse(download.argc(), download.argv(), download_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(download_cfg.command_mode, hermit::CommandMode::kDownloadVllmOmniVideo);
     EXPECT_EQ(download_cfg.vllm_omni_video.content_variant, "lidar");
+    EXPECT_EQ(download_cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    for (const std::string& action : { "list", "show", "delete", "segment", "depth", "bodies" })
+    {
+        hermit::Config scoped_cfg{};
+        const auto scoped_options{ hermit::command_line::MakeOptionsDescription(scoped_cfg, "videos", action, "vllm") };
+        boost::program_options::variables_map scoped_values;
+        std::istringstream scoped_ini{ R"(http-headers={"X-Proxy-Token":"video-token"})" };
+        hermit::command_line::ParseConfigStream(scoped_options, scoped_ini, scoped_values);
+        boost::program_options::notify(scoped_values);
+        EXPECT_EQ(scoped_cfg.http_headers, R"({"X-Proxy-Token":"video-token"})") << action;
+    }
 
     CommandLineArgs missing_video_id{ "Hermit.exe", "videos", "delete", "--backend", "vllm" };
     hermit::Config missing_video_id_cfg;
     EXPECT_EQ(hermit::command_line::Parse(missing_video_id.argc(), missing_video_id.argv(), missing_video_id_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_vllm_omni_video_segmentation)
+{
+    CommandLineArgs args{ "Hermit.exe", "videos", "segment", "--backend", "vllm", "--input-video", "walk.mp4",
+        "--model", "facebook/sam3", "--request-json", R"({"prompt":"person","prompts":["bicycle"],"mask_video":true})",
+        "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kSegmentVllmOmniVideo);
+    EXPECT_EQ(cfg.llm.backend_name, "vllm");
+    EXPECT_EQ(cfg.llm.video_file, "walk.mp4");
+    EXPECT_EQ(cfg.llm.model, "facebook/sam3");
+    EXPECT_EQ(nlohmann::json::parse(cfg.llm.api_options),
+        nlohmann::json::parse(R"({"prompt":"person","prompts":["bicycle"],"mask_video":true,"model":"facebook/sam3"})"));
+    EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    CommandLineArgs missing_input{ "Hermit.exe", "videos", "segment", "--backend", "vllm",
+        "--request-json", R"({"prompt":"person"})" };
+    hermit::Config missing_input_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_input.argc(), missing_input.argv(), missing_input_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs irrelevant_input{ "Hermit.exe", "videos", "list", "--backend", "vllm", "--input-video", "walk.mp4" };
+    hermit::Config irrelevant_input_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(irrelevant_input.argc(), irrelevant_input.argv(), irrelevant_input_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_vllm_omni_video_depth)
+{
+    CommandLineArgs args{ "Hermit.exe", "videos", "depth", "--backend", "vllm", "--input-video", "walk.mp4",
+        "--model", "depth-anything/DA3-LARGE-1.1", "--output-file", "depth-result",
+        "--request-json", R"({"input_size":518,"max_res":-1,"frame_stride":2,"colormap":"inferno","return_depth":true})",
+        "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kEstimateVllmOmniVideoDepth);
+    EXPECT_EQ(cfg.llm.backend_name, "vllm");
+    EXPECT_EQ(cfg.llm.video_file, "walk.mp4");
+    EXPECT_EQ(cfg.llm.model, "depth-anything/DA3-LARGE-1.1");
+    EXPECT_EQ(cfg.llm.output_file, "depth-result");
+    EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    CommandLineArgs missing_input{ "Hermit.exe", "videos", "depth", "--backend", "vllm" };
+    hermit::Config missing_input_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_input.argc(), missing_input.argv(), missing_input_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs output_on_segment{ "Hermit.exe", "videos", "segment", "--backend", "vllm",
+        "--input-video", "walk.mp4", "--output-file", "invalid" };
+    hermit::Config output_on_segment_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(output_on_segment.argc(), output_on_segment.argv(), output_on_segment_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_vllm_omni_video_bodies)
+{
+    CommandLineArgs args{ "Hermit.exe", "videos", "bodies", "--backend", "vllm", "--input-video", "walk.mp4",
+        "--video-frames-file", "frames.json", "--video-intrinsics-file", "intrinsics.json",
+        "--model", "facebook/sam-3d-body-dinov3", "--output-file", "body-result",
+        "--http-headers", R"({"X-Proxy-Token":"video-token"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kEstimateVllmOmniVideoBodies);
+    EXPECT_EQ(cfg.llm.video_file, "walk.mp4");
+    EXPECT_EQ(cfg.vllm_omni_video.frames_file, "frames.json");
+    EXPECT_EQ(cfg.vllm_omni_video.intrinsics_file, "intrinsics.json");
+    EXPECT_EQ(cfg.llm.model, "facebook/sam-3d-body-dinov3");
+    EXPECT_EQ(cfg.llm.output_file, "body-result");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    CommandLineArgs missing_frames{ "Hermit.exe", "videos", "bodies", "--backend", "vllm", "--input-video", "walk.mp4" };
+    hermit::Config missing_frames_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_frames.argc(), missing_frames.argv(), missing_frames_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_image_edit)
@@ -2977,6 +3436,12 @@ TEST(ParseCommandLine, configures_koboldcpp_image_edit)
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kEditKcImage);
     EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
     EXPECT_EQ(cfg.backend_connection.port, "5001");
+
+    CommandLineArgs a1111{ "Hermit.exe", "images", "edit", "--backend", "koboldcpp", "--input-image", "input.png",
+        "--http-path", "/sdapi/v1/img2img", "--request-json", R"({"prompt":"make it blue"})" };
+    hermit::Config a1111_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(a1111.argc(), a1111.argv(), a1111_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(a1111_cfg.llm.api_path, "/sdapi/v1/img2img");
     EXPECT_EQ(cfg.llm.image_file, "input.png");
     EXPECT_EQ(cfg.llm.image_files, (std::vector<std::string>{ "reference.jpg", "extra.webp" }));
     EXPECT_EQ(cfg.llm.image_mask_file, "mask.png");
@@ -2998,6 +3463,66 @@ TEST(ParseCommandLine, configures_koboldcpp_image_edit)
     hermit::Config invalid_method_cfg;
     EXPECT_EQ(hermit::command_line::Parse(invalid_method.argc(), invalid_method.argv(), invalid_method_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_koboldcpp_batch_image_upscale_inputs)
+{
+    CommandLineArgs multiple_images{ "Hermit.exe", "images", "upscale-batch", "--backend", "koboldcpp",
+        "--input-images", "first.png", "second.jpg", "--output-file", "upscaled" };
+    hermit::Config multiple_images_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(multiple_images.argc(), multiple_images.argv(), multiple_images_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(multiple_images_cfg.command_mode, hermit::CommandMode::kUpscaleKcImagesBatch);
+    EXPECT_EQ(multiple_images_cfg.llm.backend_name, "koboldcpp");
+    EXPECT_TRUE(multiple_images_cfg.llm.image_file.empty());
+    EXPECT_EQ(multiple_images_cfg.llm.image_files, (std::vector<std::string>{ "first.png", "second.jpg" }));
+    EXPECT_EQ(multiple_images_cfg.llm.output_file, "upscaled");
+
+    CommandLineArgs mixed_images{ "Hermit.exe", "images", "upscale-batch", "--backend", "koboldcpp",
+        "--input-image", "first.png", "--input-images", "second.jpg" };
+    hermit::Config mixed_images_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(mixed_images.argc(), mixed_images.argv(), mixed_images_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(mixed_images_cfg.llm.image_file, "first.png");
+    EXPECT_EQ(mixed_images_cfg.llm.image_files, (std::vector<std::string>{ "second.jpg" }));
+
+    CommandLineArgs insufficient_images{ "Hermit.exe", "images", "upscale-batch", "--backend", "koboldcpp",
+        "--input-images", "only.png" };
+    hermit::Config insufficient_images_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(insufficient_images.argc(), insufficient_images.argv(), insufficient_images_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs missing_images{ "Hermit.exe", "images", "upscale-batch", "--backend", "koboldcpp" };
+    hermit::Config missing_images_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_images.argc(), missing_images.argv(), missing_images_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs unsupported_action{ "Hermit.exe", "images", "upscale", "--backend", "koboldcpp",
+        "--input-image", "first.png", "--input-images", "second.jpg" };
+    hermit::Config unsupported_action_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported_action.argc(), unsupported_action.argv(), unsupported_action_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs unsupported_backend{ "Hermit.exe", "images", "upscale-batch", "--backend", "vllm",
+        "--input-images", "first.png", "second.png" };
+    hermit::Config unsupported_backend_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported_backend.argc(), unsupported_backend.argv(), unsupported_backend_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    hermit::Config batch_ini_cfg;
+    const auto batch_ini_options{ hermit::command_line::MakeOptionsDescription(batch_ini_cfg, "images", "upscale-batch", "koboldcpp") };
+    boost::program_options::variables_map batch_ini_values;
+    std::istringstream batch_ini{ "input-images=first.png\ninput-images=second.jpg\n" };
+    hermit::command_line::ParseConfigStream(batch_ini_options, batch_ini, batch_ini_values);
+    boost::program_options::notify(batch_ini_values);
+    EXPECT_EQ(batch_ini_cfg.llm.image_files, (std::vector<std::string>{ "first.png", "second.jpg" }));
+
+    hermit::Config single_upscale_ini_cfg;
+    const auto single_upscale_ini_options{ hermit::command_line::MakeOptionsDescription(single_upscale_ini_cfg, "images", "upscale", "koboldcpp") };
+    boost::program_options::variables_map single_upscale_ini_values;
+    std::istringstream single_upscale_ini{ "input-images=second.jpg\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(single_upscale_ini_options, single_upscale_ini,
+        single_upscale_ini_values), boost::program_options::unknown_option);
 }
 
 TEST(ParseCommandLine, configures_tg_health_check)
@@ -3022,6 +3547,19 @@ TEST(ParseCommandLine, configures_ollama_health_check)
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCheckOllamaHealth);
     EXPECT_EQ(cfg.llm.backend_name, "ollama");
     EXPECT_EQ(cfg.backend_connection.port, "11434");
+    CommandLineArgs head_args{ "Hermit.exe", "health", "check", "--backend", "ollama", "--http-method", "HEAD" };
+    hermit::Config head_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(head_args.argc(), head_args.argv(), head_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(head_cfg.llm.api_method, "HEAD");
+    CommandLineArgs invalid_method_args{ "Hermit.exe", "health", "check", "--backend", "ollama", "--http-method", "POST" };
+    hermit::Config invalid_method_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_method_args.argc(), invalid_method_args.argv(), invalid_method_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs unsupported_method_scope{ "Hermit.exe", "health", "check", "--backend", "llama-cpp", "--http-method", "HEAD" };
+    hermit::Config unsupported_method_scope_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported_method_scope.argc(), unsupported_method_scope.argv(), unsupported_method_scope_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
     CommandLineArgs unsupported{ "Hermit.exe", "health", "ready", "--backend", "ollama" };
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
@@ -3144,13 +3682,14 @@ TEST(ParseCommandLine, configures_llama_cpp_infill)
 TEST(ParseCommandLine, configures_llama_cpp_speech)
 {
     CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "llama-cpp",
-        "--request-json", R"({"input":"Hello"})", "--output-file", "hello.wav" };
+        "--request-json", R"({"input":"Hello"})", "--output-file", "hello.wav", "--http-headers", R"({"X-Proxy-Token":"tts"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateLlamaCppSpeech);
     EXPECT_EQ(cfg.llm.backend_name, "llama-cpp");
     EXPECT_EQ(cfg.backend_connection.port, "9931");
     EXPECT_EQ(cfg.llm.output_file, "hello.wav");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"tts"})");
 
     CommandLineArgs unversioned_alias{ "Hermit.exe", "speech", "create", "--backend", "llama-cpp",
         "--http-path", "/audio/speech", "--request-json", R"({"input":"Hello"})" };
@@ -3183,12 +3722,13 @@ TEST(ParseCommandLine, configures_llama_cpp_speech)
         hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs ollama{ "Hermit.exe", "speech", "create", "--backend", "ollama",
-        "--request-json", R"({"model":"tts-model","input":"Hello"})" };
+        "--request-json", R"({"model":"tts-model","input":"Hello"})", "--http-headers", R"({"X-Proxy-Token":"tts"})" };
     hermit::Config ollama_cfg;
     EXPECT_EQ(hermit::command_line::Parse(ollama.argc(), ollama.argv(), ollama_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(ollama_cfg.command_mode, hermit::CommandMode::kCreateOllamaSpeech);
     EXPECT_EQ(ollama_cfg.backend_connection.port, "11434");
+    EXPECT_EQ(ollama_cfg.http_headers, R"({"X-Proxy-Token":"tts"})");
 
     CommandLineArgs ollama_native{ "Hermit.exe", "speech", "create", "--backend", "ollama", "--http-path", "/tts",
         "--request-json", R"({"model":"tts-model","input":"Hello"})" };
@@ -3200,25 +3740,38 @@ TEST(ParseCommandLine, configures_llama_cpp_speech)
 TEST(ParseCommandLine, configures_vllm_omni_speech)
 {
     CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "vllm", "--model", "tts-model",
-        "--request-json", R"({"input":"Hello","voice":"vivian"})", "--output-file", "speech.wav" };
+        "--request-json", R"({"input":"Hello","voice":"vivian"})", "--output-file", "speech.wav",
+        "--http-headers", R"({"X-Proxy-Token":"tts"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateVllmOmniSpeech);
     EXPECT_EQ(cfg.llm.backend_name, "vllm");
     EXPECT_EQ(cfg.llm.model, "tts-model");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"tts"})");
+
+    CommandLineArgs batch_args{ "Hermit.exe", "speech", "batch", "--backend", "vllm",
+        "--request-json", R"({"items":[{"input":"Hello"}]})", "--output-file", "speech",
+        "--http-headers", R"({"X-Proxy-Token":"batch"})" };
+    hermit::Config batch_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(batch_args.argc(), batch_args.argv(), batch_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(batch_cfg.command_mode, hermit::CommandMode::kCreateVllmOmniSpeechBatch);
+    EXPECT_EQ(batch_cfg.http_headers, R"({"X-Proxy-Token":"batch"})");
 
 }
 
 TEST(ParseCommandLine, configures_vllm_omni_audio_generation)
 {
     CommandLineArgs args{ "Hermit.exe", "audio", "generate", "--backend", "vllm", "--model", "stable-audio",
-        "--request-json", R"({"input":"Ocean waves","audio_length":5})", "--output-file", "waves" };
+        "--request-json", R"({"input":"Ocean waves","audio_length":5})", "--output-file", "waves",
+        "--http-headers", R"({"X-Proxy-Token":"audio"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kGenerateVllmOmniAudio);
     EXPECT_EQ(cfg.llm.backend_name, "vllm");
     EXPECT_EQ(cfg.llm.model, "stable-audio");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"audio"})");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
     EXPECT_EQ(cfg.llm.output_file, "waves");
 
@@ -3353,11 +3906,13 @@ TEST(ParseCommandLine, configures_llama_cpp_transcription)
 TEST(ParseCommandLine, configures_vllm_audio_transcription_and_translation)
 {
     CommandLineArgs transcription{ "Hermit.exe", "speech", "transcribe", "--backend", "vllm",
-        "--input-audio", "input.wav", "--model", "asr-model", "--request-json", R"({"language":"en"})" };
+        "--input-audio", "input.wav", "--model", "asr-model", "--request-json", R"({"language":"en"})",
+        "--http-headers", R"({"X-Proxy-Token":"speech"})" };
     hermit::Config transcription_cfg;
     EXPECT_EQ(hermit::command_line::Parse(transcription.argc(), transcription.argv(), transcription_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(transcription_cfg.command_mode, hermit::CommandMode::kTranscribeVllmAudio);
+    EXPECT_EQ(transcription_cfg.http_headers, R"({"X-Proxy-Token":"speech"})");
     EXPECT_EQ(transcription_cfg.llm.backend_name, "vllm");
     EXPECT_EQ(transcription_cfg.backend_connection.port, "8000");
 
@@ -3493,6 +4048,101 @@ TEST(ParseCommandLine, configures_llama_cpp_chat_control)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_vllm_omni_duplex_session)
+{
+    CommandLineArgs args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+        "--request-json", R"({"modalities":["audio","text"]})",
+        "--websocket-send", R"({"type":"input_audio_buffer.append","audio":"AQID"})",
+        R"({"type":"input_audio_buffer.commit"})", "--vllm-omni-duplex-response-count", "2",
+        "--http-headers", R"({"X-Trace":"duplex"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateVllmOmniDuplexSession);
+    EXPECT_EQ(cfg.llm.backend_name, "vllm");
+    EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.llm.model, "minicpm-o");
+    EXPECT_EQ(cfg.vllm_omni_duplex.response_count, 2);
+    EXPECT_EQ(cfg.timeout_request, 600U);
+    ASSERT_EQ(cfg.llm.api_websocket_messages.size(), 2U);
+    EXPECT_EQ(nlohmann::json::parse(cfg.llm.api_websocket_messages.front()).at("type"), "input_audio_buffer.append");
+
+    CommandLineArgs resume_args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm",
+        "--vllm-omni-duplex-session-id", "duplex-session-1", "--vllm-omni-duplex-resume-token", "resume-secret",
+        "--vllm-omni-duplex-last-server-event-seq", "40" };
+    hermit::Config resume_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(resume_args.argc(), resume_args.argv(), resume_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(resume_cfg.vllm_omni_duplex.resume_mode);
+    EXPECT_EQ(resume_cfg.vllm_omni_duplex.resume_session_id, "duplex-session-1");
+    EXPECT_EQ(resume_cfg.vllm_omni_duplex.resume_token, "resume-secret");
+    EXPECT_EQ(resume_cfg.vllm_omni_duplex.last_received_server_event_seq, 40U);
+
+    for (const std::vector<std::string> invalid_args : {
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm",
+            "--vllm-omni-duplex-session-id", "duplex-session-1" },
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm",
+            "--vllm-omni-duplex-session-id", "duplex-session-1", "--vllm-omni-duplex-resume-token", "resume-secret" },
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+            "--request-json", "{}", "--websocket-send", R"({"type":"response.create"})",
+            "--vllm-omni-duplex-session-id", "duplex-session-1", "--vllm-omni-duplex-resume-token", "resume-secret",
+            "--vllm-omni-duplex-last-server-event-seq", "40" },
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm",
+            "--vllm-omni-duplex-session-id", "duplex-session-1", "--vllm-omni-duplex-resume-token", "resume-secret",
+            "--vllm-omni-duplex-last-server-event-seq", "-1" } })
+    {
+        CommandLineArgs invalid{ invalid_args };
+        hermit::Config invalid_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(invalid.argc(), invalid.argv(), invalid_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+
+    for (const std::vector<std::string> invalid_args : {
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+            "--websocket-send", R"({"type":"response.create"})" },
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+            "--request-json", "[]", "--websocket-send", R"({"type":"response.create"})" },
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+            "--request-json", "{}", "--websocket-send", "[]" },
+        std::vector<std::string>{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+            "--request-json", "{}", "--websocket-send", R"({"type":"response.create"})", "--vllm-omni-duplex-response-count", "0" } })
+    {
+        CommandLineArgs invalid{ invalid_args };
+        hermit::Config invalid_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(invalid.argc(), invalid.argv(), invalid_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+    CommandLineArgs unsupported{ "Hermit.exe", "speech", "duplex", "--backend", "ollama", "--model", "model",
+        "--request-json", "{}", "--websocket-send", R"({"type":"response.create"})" };
+    hermit::Config unsupported_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_vllm_omni_openpi_session)
+{
+    CommandLineArgs args{ "Hermit.exe", "robot-policy", "session", "--backend", "vllm", "--api-key", "openpi-token",
+        "--request-json", R"({"requests":[{"observation":{"prompt":"pick up the cup"}},{"endpoint":"reset"}]})",
+        "--http-headers", R"({"X-Trace":"openpi"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kRunVllmOmniOpenPiSession);
+    EXPECT_EQ(cfg.llm.backend_name, "vllm");
+    EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.backend_connection.api_key, "openpi-token");
+    EXPECT_EQ(cfg.timeout_request, 600U);
+
+    for (const std::vector<std::string> invalid_args : {
+        std::vector<std::string>{ "Hermit.exe", "robot-policy", "session", "--backend", "vllm" },
+        std::vector<std::string>{ "Hermit.exe", "robot-policy", "session", "--backend", "vllm", "--request-json", R"({"requests":[]})" },
+        std::vector<std::string>{ "Hermit.exe", "robot-policy", "session", "--backend", "ollama", "--request-json", R"({"requests":[{}]})" } })
+    {
+        CommandLineArgs invalid{ invalid_args };
+        hermit::Config invalid_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(invalid.argc(), invalid.argv(), invalid_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+}
+
 TEST(ParseCommandLine, configures_llama_cpp_stream_sessions)
 {
     CommandLineArgs resume{ "Hermit.exe", "stream-session", "resume", "--backend", "llama-cpp",
@@ -3608,18 +4258,58 @@ TEST(ParseCommandLine, configures_vllm_server_version_and_metrics)
 {
     for (const std::string action : { "version", "load", "metrics", "kv-event-sources", "tokenizer-info", "info", "ping", "is-scaling-elastic-ep", "fault-tolerance-status", "pause", "resume", "is-paused", "weight-info", "world-size", "is-sleeping", "sleep", "wake-up", "release-kv-cache", "reset-prefix-cache", "reset-mm-cache", "reset-encoder-cache", "checkpoint-prepare", "checkpoint-status", "checkpoint-restore", "start-profile", "stop-profile", "init-weight-transfer", "start-weight-update", "start-draft-weight-update", "update-weights", "finish-weight-update", "set-weight-version", "shutdown-weight-transfer", "abort-requests", "collective-rpc" })
     {
-        CommandLineArgs args{ "Hermit.exe", "server", action, "--backend", "vllm" };
+        CommandLineArgs args{ "Hermit.exe", "server", action, "--backend", "vllm", "--http-headers",
+            R"({"X-Proxy-Token":"server"})" };
         hermit::Config cfg;
         EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
         EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kExecuteVllmServerAction);
         EXPECT_EQ(cfg.llm.backend_name, "vllm");
         EXPECT_EQ(cfg.llm.model_action, action);
         EXPECT_EQ(cfg.backend_connection.port, "8000");
+        EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"server"})");
         if (action == "pause") EXPECT_EQ(cfg.vllm.pause_mode, "abort");
         if (action == "world-size") EXPECT_TRUE(cfg.vllm.world_size_include_dp);
         if (action == "sleep") EXPECT_EQ(cfg.vllm.sleep_level, 1);
         if (action.starts_with("checkpoint-")) EXPECT_EQ(cfg.vllm.checkpoint_mode, "wait");
     }
+    CommandLineArgs omni_sleep{ "Hermit.exe", "server", "omni-sleep", "--backend", "vllm", "--request-json",
+        R"({"stage_ids":[0,1],"level":2})", "--http-headers", R"({"X-Proxy-Token":"server"})" };
+    hermit::Config omni_sleep_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(omni_sleep.argc(), omni_sleep.argv(), omni_sleep_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(omni_sleep_cfg.llm.model_action, "omni-sleep");
+    EXPECT_EQ(omni_sleep_cfg.llm.api_options, R"({"stage_ids":[0,1],"level":2})");
+    EXPECT_EQ(omni_sleep_cfg.http_headers, R"({"X-Proxy-Token":"server"})");
+    CommandLineArgs omni_wake_up{ "Hermit.exe", "server", "omni-wake-up", "--backend", "vllm", "--request-json",
+        R"({"stage_ids":[0]})", "--http-headers", R"({"X-Proxy-Token":"server"})" };
+    hermit::Config omni_wake_up_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(omni_wake_up.argc(), omni_wake_up.argv(), omni_wake_up_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    for (const std::string action : { "start", "stop" })
+    {
+        CommandLineArgs process_action{ "Hermit.exe", "server", action, "--executable", "vllm.exe", "--http-headers",
+            R"({"X-Proxy-Token":"server"})" };
+        hermit::Config process_action_cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(process_action.argc(), process_action.argv(), process_action_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << action;
+    }
+    for (const std::string request : { "", "[]", R"({"stage_ids":[]})", R"({"stage_ids":[-1],"level":1})",
+        R"({"stage_ids":[2147483648],"level":1})",
+        R"({"stage_ids":[0],"level":0})", R"({"stage_ids":[0],"level":3})", R"({"stage_ids":[0],"level":1,"extra":true})" })
+    {
+        CommandLineArgs invalid{ "Hermit.exe", "server", "omni-sleep", "--backend", "vllm", "--request-json", request };
+        hermit::Config invalid_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(invalid.argc(), invalid.argv(), invalid_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << request;
+    }
+    CommandLineArgs invalid_wake_up{ "Hermit.exe", "server", "omni-wake-up", "--backend", "vllm", "--request-json",
+        R"({"stage_ids":[0],"level":1})" };
+    hermit::Config invalid_wake_up_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_wake_up.argc(), invalid_wake_up.argv(), invalid_wake_up_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs wrong_scope{ "Hermit.exe", "server", "sleep", "--backend", "vllm", "--request-json", R"({"stage_ids":[0]})" };
+    hermit::Config wrong_scope_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(wrong_scope.argc(), wrong_scope.argv(), wrong_scope_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
     CommandLineArgs checkpoint_abort{ "Hermit.exe", "server", "checkpoint-prepare", "--backend", "vllm", "--vllm-server-checkpoint-mode", "abort" };
     hermit::Config checkpoint_abort_cfg;
     EXPECT_EQ(hermit::command_line::Parse(checkpoint_abort.argc(), checkpoint_abort.argv(), checkpoint_abort_cfg), hermit::command_line::ParseResult::kSuccess);
@@ -3628,16 +4318,38 @@ TEST(ParseCommandLine, configures_vllm_server_version_and_metrics)
     hermit::Config ping_post_cfg;
     EXPECT_EQ(hermit::command_line::Parse(ping_post.argc(), ping_post.argv(), ping_post_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(ping_post_cfg.llm.api_method, "POST");
-    CommandLineArgs sagemaker_invocations{ "Hermit.exe", "server", "invocations", "--backend", "vllm", "--request-json", R"({"prompt":"hello"})" };
+    CommandLineArgs sagemaker_invocations{ "Hermit.exe", "server", "invocations", "--backend", "vllm", "--request-json",
+        R"({"prompt":"hello"})", "--http-headers", R"({"X-Proxy-Token":"server"})" };
     hermit::Config sagemaker_invocations_cfg;
     EXPECT_EQ(hermit::command_line::Parse(sagemaker_invocations.argc(), sagemaker_invocations.argv(), sagemaker_invocations_cfg),
         hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(sagemaker_invocations_cfg.http_headers, R"({"X-Proxy-Token":"server"})");
+    CommandLineArgs run_stage{ "Hermit.exe", "server", "run", "--backend", "vllm", "--request-json",
+        R"({"stage_input":{"prompt_token_ids":[1,2]},"replica_id":1})", "--http-headers", R"({"X-Proxy-Token":"server"})" };
+    hermit::Config run_stage_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(run_stage.argc(), run_stage.argv(), run_stage_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(run_stage_cfg.llm.model_action, "run");
+    EXPECT_EQ(run_stage_cfg.http_headers, R"({"X-Proxy-Token":"server"})");
+    for (const std::string request : { "", "[]", R"({"prompt":"missing stage_input"})",
+        R"({"stage_input":[]})", R"({"stage_input":{},"replica_id":-1})", R"({"stage_input":{},"replica_id":1.5})" })
+    {
+        CommandLineArgs invalid{ "Hermit.exe", "server", "run", "--backend", "vllm", "--request-json", request };
+        hermit::Config invalid_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(invalid.argc(), invalid.argv(), invalid_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << request;
+    }
+    CommandLineArgs missing_run_body{ "Hermit.exe", "server", "run", "--backend", "vllm" };
+    hermit::Config missing_run_body_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_run_body.argc(), missing_run_body.argv(), missing_run_body_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
     CommandLineArgs fault_tolerance_apply{ "Hermit.exe", "server", "fault-tolerance-apply", "--backend", "vllm", "--request-json",
-        R"({"instruction":"retry","request_id":"recovery-1"})" };
+        R"({"instruction":"retry","request_id":"recovery-1"})", "--http-headers", R"({"X-Proxy-Token":"server"})" };
     hermit::Config fault_tolerance_apply_cfg;
     EXPECT_EQ(hermit::command_line::Parse(fault_tolerance_apply.argc(), fault_tolerance_apply.argv(), fault_tolerance_apply_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(fault_tolerance_apply_cfg.llm.model_action, "fault-tolerance-apply");
+    EXPECT_EQ(fault_tolerance_apply_cfg.http_headers, R"({"X-Proxy-Token":"server"})");
     CommandLineArgs missing_fault_tolerance_body{ "Hermit.exe", "server", "fault-tolerance-apply", "--backend", "vllm" };
     hermit::Config missing_fault_tolerance_body_cfg;
     EXPECT_EQ(hermit::command_line::Parse(missing_fault_tolerance_body.argc(), missing_fault_tolerance_body.argv(), missing_fault_tolerance_body_cfg),
@@ -3710,6 +4422,11 @@ TEST(ParseCommandLine, configures_vllm_server_version_and_metrics)
     EXPECT_EQ(hermit::command_line::Parse(abort_token_alias.argc(), abort_token_alias.argv(), abort_token_alias_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(abort_token_alias_cfg.llm.api_path, "/abort_requests");
+    CommandLineArgs abort_token_alias_with_key{ "Hermit.exe", "server", "abort-token-requests", "--backend", "vllm",
+        "--http-path", "/abort_requests", "--api-key", "unused-token", "--vllm-server-abort-request-ids", "generate-tokens-42" };
+    hermit::Config abort_token_alias_with_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(abort_token_alias_with_key.argc(), abort_token_alias_with_key.argv(), abort_token_alias_with_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
     CommandLineArgs abort_token_invalid_path{ "Hermit.exe", "server", "abort-token-requests", "--backend", "vllm",
         "--http-path", "/abort_requests/extra", "--vllm-server-abort-request-ids", "generate-tokens-42" };
     hermit::Config abort_token_invalid_path_cfg;
@@ -3740,6 +4457,25 @@ TEST(ParseCommandLine, configures_vllm_server_version_and_metrics)
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, rejects_api_key_for_vllm_sagemaker_and_elastic_actions)
+{
+    const std::vector<std::vector<std::string>> arguments{
+        { "Hermit.exe", "server", "ping", "--backend", "vllm", "--api-key", "unused-token" },
+        { "Hermit.exe", "server", "invocations", "--backend", "vllm", "--request-json", R"({"prompt":"hello"})",
+            "--api-key", "unused-token" },
+        { "Hermit.exe", "server", "scale-elastic-ep", "--backend", "vllm", "--vllm-server-elastic-ep-options", "{}",
+            "--api-key", "unused-token" },
+        { "Hermit.exe", "server", "is-scaling-elastic-ep", "--backend", "vllm", "--api-key", "unused-token" }
+    };
+    for (const auto& values : arguments)
+    {
+        CommandLineArgs args{ values };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError)
+            << values[2];
+    }
 }
 
 TEST(ParseCommandLine, configures_tg_internal_operations)
@@ -3932,11 +4668,12 @@ TEST(ParseCommandLine, configures_vllm_lora_list_load_and_unload)
 
 TEST(ParseCommandLine, configures_llama_cpp_lora_list_and_set)
 {
-    CommandLineArgs list_args{ "Hermit.exe", "loras", "list", "--backend", "llama-cpp" };
+    CommandLineArgs list_args{ "Hermit.exe", "loras", "list", "--backend", "llama-cpp", "--model", "catalog/model" };
     hermit::Config list_cfg;
     EXPECT_EQ(hermit::command_line::Parse(list_args.argc(), list_args.argv(), list_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(list_cfg.command_mode, hermit::CommandMode::kListLlamaCppLoras);
     EXPECT_EQ(list_cfg.backend_connection.port, "9931");
+    EXPECT_EQ(list_cfg.llm.model, "catalog/model");
 
     CommandLineArgs set_args{ "Hermit.exe", "loras", "set", "--backend", "llama-cpp", "--request-json",
         R"([{"id":0,"scale":0.35}])" };
@@ -3964,10 +4701,37 @@ TEST(ParseCommandLine, configures_koboldcpp_image_lora_list)
     EXPECT_EQ(list_cfg.command_mode, hermit::CommandMode::kListKcImageLoras);
     EXPECT_EQ(list_cfg.backend_connection.port, "5001");
 
+    CommandLineArgs headers_args{ "Hermit.exe", "loras", "list", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Proxy-Token":"secret"})" };
+    hermit::Config headers_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(headers_args.argc(), headers_args.argv(), headers_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(headers_cfg.http_headers, R"({"X-Proxy-Token":"secret"})");
+
     CommandLineArgs wrong_action{ "Hermit.exe", "loras", "load", "--backend", "koboldcpp", "--model-action-json", "{}" };
     hermit::Config wrong_action_cfg;
     EXPECT_EQ(hermit::command_line::Parse(wrong_action.argc(), wrong_action.argv(), wrong_action_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs irrelevant_model{ "Hermit.exe", "loras", "list", "--backend", "koboldcpp", "--model", "catalog/model" };
+    hermit::Config irrelevant_model_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(irrelevant_model.argc(), irrelevant_model.argv(), irrelevant_model_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    hermit::Config list_ini_cfg;
+    const auto list_ini_options{ hermit::command_line::MakeOptionsDescription(list_ini_cfg, "loras", "list", "llama-cpp") };
+    boost::program_options::variables_map list_ini_values;
+    std::istringstream list_ini{ "model=catalog/model\n" };
+    hermit::command_line::ParseConfigStream(list_ini_options, list_ini, list_ini_values);
+    boost::program_options::notify(list_ini_values);
+    EXPECT_EQ(list_ini_cfg.llm.model, "catalog/model");
+
+    hermit::Config kc_list_ini_cfg;
+    const auto kc_list_ini_options{ hermit::command_line::MakeOptionsDescription(kc_list_ini_cfg, "loras", "list", "koboldcpp") };
+    boost::program_options::variables_map kc_list_ini_values;
+    std::istringstream kc_list_ini{ "model=catalog/model\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(kc_list_ini_options, kc_list_ini, kc_list_ini_values),
+        boost::program_options::unknown_option);
 
     CommandLineArgs with_api_key{ "Hermit.exe", "loras", "list", "--backend", "koboldcpp", "--api-key", "unexpected" };
     hermit::Config with_api_key_cfg;
@@ -3986,7 +4750,8 @@ TEST(ParseCommandLine, configures_stable_diffusion_api_actions)
 {
     for (const std::string& action : std::vector<std::string>{ "progress", "interrupt", "skip", "interrogate", "extra-single-image", "extra-batch-images", "png-info", "options", "options-set", "create-embedding", "create-hypernetwork", "train-embedding", "train-hypernetwork", "memory", "scripts", "script-info", "extensions", "cmd-flags", "samplers", "schedulers", "upscalers", "latent-upscale-modes", "stable-diffusion-webui-models", "stable-diffusion-webui-vae", "hypernetworks", "face-restorers", "realesrgan-models", "prompt-styles", "embeddings", "refresh-embeddings", "refresh-checkpoints", "refresh-vae", "unload-checkpoint", "reload-checkpoint", "server-kill", "server-restart", "server-stop" })
     {
-        std::vector<std::string> arguments{ "Hermit.exe", "stable-diffusion-api", action };
+        std::vector<std::string> arguments{ "Hermit.exe", "stable-diffusion-api", action,
+            "--http-headers", R"({"X-Trace":"trace-1"})" };
         if (action == "interrogate")
         {
             arguments.emplace_back("--stable-diffusion-api-options");
@@ -4017,6 +4782,7 @@ TEST(ParseCommandLine, configures_stable_diffusion_api_actions)
         EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess) << action;
         EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kManageSdApi) << action;
         EXPECT_EQ(cfg.stable_diffusion.api_action, action) << action;
+        EXPECT_EQ(cfg.http_headers, R"({"X-Trace":"trace-1"})") << action;
     }
     CommandLineArgs missing_options{ "Hermit.exe", "stable-diffusion-api", "interrogate" };
     hermit::Config cfg;
@@ -4037,10 +4803,11 @@ TEST(ParseCommandLine, configures_generic_stable_diffusion_api_request)
     CommandLineArgs invalid_method{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-api-method", "TRACE" };
     hermit::Config invalid_cfg;
     EXPECT_EQ(hermit::command_line::Parse(invalid_method.argc(), invalid_method.argv(), invalid_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
-    CommandLineArgs routes{ "Hermit.exe", "stable-diffusion-api", "routes" };
+    CommandLineArgs routes{ "Hermit.exe", "stable-diffusion-api", "routes", "--http-headers", R"({"X-Trace":"trace-1"})" };
     hermit::Config routes_cfg;
     EXPECT_EQ(hermit::command_line::Parse(routes.argc(), routes.argv(), routes_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(routes_cfg.stable_diffusion.api_action, "routes");
+    EXPECT_EQ(routes_cfg.http_headers, R"({"X-Trace":"trace-1"})");
     CommandLineArgs invalid_server_action{ "Hermit.exe", "server", "request" };
     hermit::Config server_cfg;
     EXPECT_EQ(hermit::command_line::Parse(invalid_server_action.argc(), invalid_server_action.argv(), server_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
@@ -4154,13 +4921,14 @@ TEST(ParseCommandLine, configures_modern_stable_diffusion_gradio_call)
 {
     CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio-call", "--stable-diffusion-api-gradio-api-name", "predict",
         "--stable-diffusion-api-options", R"(["hello",7])", "--stable-diffusion-api-gradio-session-hash", "shared-session",
-        "--stable-diffusion-api-gradio-path-prefix", "/mounted" };
+        "--stable-diffusion-api-gradio-path-prefix", "/mounted", "--stable-diffusion-api-gradio-output-dir", "saved" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kGradioSdApi);
     EXPECT_EQ(cfg.stable_diffusion.api_action, "gradio-call");
     EXPECT_EQ(cfg.stable_diffusion.api_gradio_api_name, "predict");
     EXPECT_EQ(cfg.stable_diffusion.api_options, R"(["hello",7])");
+    EXPECT_EQ(cfg.stable_diffusion.api_gradio_output_dir, "saved");
 
     CommandLineArgs no_api_name{ "Hermit.exe", "stable-diffusion-api", "gradio-call", "--stable-diffusion-api-options", "[]" };
     hermit::Config invalid_cfg;
@@ -4289,6 +5057,12 @@ TEST(ParseCommandLine, configures_generic_llm_backend_api_request)
     EXPECT_EQ(llama_tool_events_cfg.command_mode, hermit::CommandMode::kStreamLlmApi);
     EXPECT_EQ(llama_tool_events_cfg.llm.api_method, "GET");
     EXPECT_EQ(llama_tool_events_cfg.llm.api_path, "/tools/tasks/events?conv_ids=chat-1");
+    CommandLineArgs stream_json{ "Hermit.exe", "backend-api", "stream", "--backend", "llama-cpp", "--http-method", "POST",
+        "--http-path", "/v1/responses", "--request-json", R"({"model":"local-model","input":"hello"})" };
+    hermit::Config stream_json_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(stream_json.argc(), stream_json.argv(), stream_json_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(stream_json_cfg.llm.api_options, R"({"model":"local-model","input":"hello"})");
     CommandLineArgs llama_server_tools{ "Hermit.exe", "backend-api", "request", "--backend", "llama-cpp",
         "--http-method", "GET", "--http-path", "/tools" };
     hermit::Config llama_server_tools_cfg;
@@ -4373,6 +5147,12 @@ TEST(ParseCommandLine, configures_koboldcpp_mcp)
     EXPECT_EQ(cfg.llm.api_content_type, "application/json");
     EXPECT_EQ(cfg.llm.api_options, request_body);
     EXPECT_EQ(cfg.backend_connection.api_key, "server-password");
+
+    CommandLineArgs custom_content_type{ "Hermit.exe", "backend-api", "mcp", "--backend", "koboldcpp",
+        "--request-json", request_body, "--request-content-type", "text/plain" };
+    hermit::Config custom_content_type_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(custom_content_type.argc(), custom_content_type.argv(), custom_content_type_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs unsupported_backend{ "Hermit.exe", "backend-api", "mcp", "--backend", "vllm", "--request-json", request_body };
     hermit::Config unsupported_cfg;
@@ -4493,9 +5273,54 @@ TEST(ParseCommandLine, configures_backend_api_websocket_messages)
     EXPECT_EQ(hermit::command_line::Parse(body.argc(), body.argv(), body_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_comfyui_user_settings)
+{
+    CommandLineArgs get{ "Hermit.exe", "comfyui", "settings-get", "--comfyui-setting-id", "theme", "--comfyui-user-id", "user_1" };
+    hermit::Config get_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(get.argc(), get.argv(), get_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(get_cfg.cu.api_setting_id, "theme");
+    EXPECT_EQ(get_cfg.cu.api_user_id, "user_1");
+
+    CommandLineArgs set{ "Hermit.exe", "comfyui", "settings-set", "--comfyui-setting-id", "theme", "--comfyui-api-options", R"("dark")" };
+    hermit::Config set_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(set.argc(), set.argv(), set_cfg), hermit::command_line::ParseResult::kSuccess);
+
+    CommandLineArgs invalid_merge{ "Hermit.exe", "comfyui", "settings-set", "--comfyui-api-options", "42" };
+    hermit::Config invalid_merge_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_merge.argc(), invalid_merge.argv(), invalid_merge_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs missing_value{ "Hermit.exe", "comfyui", "settings-set" };
+    hermit::Config missing_value_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_value.argc(), missing_value.argv(), missing_value_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs subgraph{ "Hermit.exe", "comfyui", "subgraph", "--comfyui-subgraph-id", "subgraph-1" };
+    hermit::Config subgraph_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(subgraph.argc(), subgraph.argv(), subgraph_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(subgraph_cfg.cu.api_subgraph_id, "subgraph-1");
+
+    CommandLineArgs missing_subgraph_id{ "Hermit.exe", "comfyui", "subgraph" };
+    hermit::Config missing_subgraph_id_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_subgraph_id.argc(), missing_subgraph_id.argv(), missing_subgraph_id_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs missing_preview_path{ "Hermit.exe", "comfyui", "model-preview", "--comfyui-model-folder", "checkpoints",
+        "--comfyui-model-path-index", "0" };
+    hermit::Config missing_preview_path_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(missing_preview_path.argc(), missing_preview_path.argv(), missing_preview_path_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs negative_preview_index{ "Hermit.exe", "comfyui", "model-preview", "--comfyui-model-folder", "checkpoints",
+        "--comfyui-model-path-index", "-1", "--comfyui-model-file", "model.safetensors" };
+    hermit::Config negative_preview_index_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(negative_preview_index.argc(), negative_preview_index.argv(), negative_preview_index_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
 {
-        for (const std::string& action : std::vector<std::string>{ "request", "queue", "queue-update", "history", "history-item", "history-update", "interrupt", "free", "events", "websocket", "object-info", "models", "models-folder", "embeddings", "extensions", "features", "upload-image", "upload-mask", "asset-upload", "asset-create-from-hash", "asset-list", "asset-get", "asset-content", "asset-update", "asset-delete", "asset-hash-exists", "asset-tags", "asset-tags-refine", "asset-tags-add", "asset-tags-remove", "asset-seed", "asset-seed-status", "asset-seed-cancel", "asset-prune", "asset-export", "asset-export-status", "asset-export-url", "asset-export-download", "view", "view-metadata", "system-stats", "default-workflow", "prompt-status", "workflow-templates", "i18n", "web-ui", "template-file", "users", "user-create", "userdata-list", "userdata-list-v2", "userdata-get", "userdata-put", "userdata-delete", "userdata-move", "jobs", "job", "job-cancel", "jobs-cancel" })
+        for (const std::string& action : std::vector<std::string>{ "request", "queue", "queue-update", "history", "history-item", "history-update", "interrupt", "free", "events", "websocket", "object-info", "models", "models-folder", "models-experimental", "models-experimental-folder", "model-preview", "embeddings", "extensions", "features", "upload-image", "upload-mask", "asset-upload", "asset-create-from-hash", "asset-list", "asset-get", "asset-content", "asset-update", "asset-delete", "asset-hash-exists", "asset-tags", "asset-tags-refine", "asset-tags-add", "asset-tags-remove", "asset-seed", "asset-seed-status", "asset-seed-cancel", "asset-prune", "asset-export", "asset-export-status", "asset-export-url", "asset-export-download", "view", "view-metadata", "system-stats", "default-workflow", "prompt-status", "workflow-templates", "i18n", "web-ui", "template-file", "users", "user-create", "userdata-list", "userdata-list-v2", "userdata-get", "userdata-put", "userdata-delete", "userdata-move", "settings-get", "settings-set", "subgraphs", "subgraph", "node-replacements", "jobs", "job", "job-cancel", "jobs-cancel" })
     {
         std::vector<std::string> arguments{ "Hermit.exe", "comfyui", action };
         if (action == "request")
@@ -4627,6 +5452,16 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
             arguments.emplace_back("--comfyui-api-options");
             arguments.emplace_back(R"({"path":"settings"})");
         }
+        else if (action == "settings-set")
+        {
+            arguments.emplace_back("--comfyui-api-options");
+            arguments.emplace_back(R"({"theme":"dark"})");
+        }
+        else if (action == "subgraph")
+        {
+            arguments.emplace_back("--comfyui-subgraph-id");
+            arguments.emplace_back("subgraph-1");
+        }
         else if (action == "userdata-get" || action == "userdata-delete" || action == "userdata-put" || action == "userdata-move")
         {
             arguments.emplace_back("--comfyui-userdata-path");
@@ -4654,10 +5489,17 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
             arguments.emplace_back("--comfyui-node-class");
             arguments.emplace_back("LoadImage");
         }
-        else if (action == "models-folder")
+        else if (action == "models-folder" || action == "models-experimental-folder" || action == "model-preview")
         {
             arguments.emplace_back("--comfyui-model-folder");
             arguments.emplace_back("checkpoints");
+            if (action == "model-preview")
+            {
+                arguments.emplace_back("--comfyui-model-path-index");
+                arguments.emplace_back("0");
+                arguments.emplace_back("--comfyui-model-file");
+                arguments.emplace_back("nested/model.safetensors");
+            }
         }
         else if (action == "template-file")
         {
@@ -4708,6 +5550,12 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
         }
         if (action == "object-info") EXPECT_EQ(cfg.cu.api_node_class, "LoadImage");
         if (action == "models-folder") EXPECT_EQ(cfg.cu.api_model_folder, "checkpoints");
+        if (action == "models-experimental-folder" || action == "model-preview") EXPECT_EQ(cfg.cu.api_model_folder, "checkpoints");
+        if (action == "model-preview")
+        {
+            EXPECT_EQ(cfg.cu.api_model_path_index, "0");
+            EXPECT_EQ(cfg.cu.api_model_file, "nested/model.safetensors");
+        }
         if (action == "view-metadata") EXPECT_EQ(cfg.cu.api_metadata_folder, "checkpoints");
         if (action == "asset-get" || action == "asset-content" || action == "asset-update" || action == "asset-delete"
             || action == "asset-tags-add" || action == "asset-tags-remove") EXPECT_EQ(cfg.cu.api_asset_id, "01234567-89ab-cdef-0123-456789abcdef");
@@ -4770,6 +5618,19 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
     EXPECT_EQ(request_cfg.http_headers, R"({"X-Client":"test"})");
     EXPECT_TRUE(request_cfg.cu.api_raw_response);
 
+    CommandLineArgs custom_node_request_args{ "Hermit.exe", "comfyui", "request", "--comfyui-api-method", "POST",
+        "--comfyui-api-path", "/example-node/submit", "--comfyui-api-body-file", "custom-node-form.bin",
+        "--comfyui-api-content-type", "multipart/form-data; boundary=node-boundary",
+        "--http-headers", R"({"X-Node-Token":"node-token"})" };
+    hermit::Config custom_node_request_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(custom_node_request_args.argc(), custom_node_request_args.argv(), custom_node_request_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(custom_node_request_cfg.cu.api_method, "POST");
+    EXPECT_EQ(custom_node_request_cfg.cu.api_path, "/example-node/submit");
+    EXPECT_EQ(custom_node_request_cfg.cu.api_body_file, "custom-node-form.bin");
+    EXPECT_EQ(custom_node_request_cfg.cu.api_content_type, "multipart/form-data; boundary=node-boundary");
+    EXPECT_EQ(custom_node_request_cfg.http_headers, R"({"X-Node-Token":"node-token"})");
+
     CommandLineArgs invalid_request_args{ "Hermit.exe", "comfyui", "request", "--comfyui-api-method", "TRACE", "--comfyui-api-path", "/api/assets" };
     hermit::Config invalid_request_cfg;
     EXPECT_EQ(hermit::command_line::Parse(invalid_request_args.argc(), invalid_request_args.argv(), invalid_request_cfg),
@@ -4815,6 +5676,7 @@ TEST(ParseCommandLine, configures_embedding_routes_for_local_llm_backends)
 {
     const std::vector<std::tuple<std::string, std::string, std::string>> backends
     {
+        { "koboldcpp", "5001", "/api/embed" },
         { "lm-studio", "1234", "/v1/embeddings" },
         { "llama-cpp", "9931", "/v1/embeddings" },
         { "vllm", "8000", "/v1/embeddings" },
@@ -4823,13 +5685,15 @@ TEST(ParseCommandLine, configures_embedding_routes_for_local_llm_backends)
 
     for (const auto& [name, port, target] : backends)
     {
-        CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", name, "--model", "embed-model", "--prompt", "text" };
+        CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", name, "--model", "embed-model", "--prompt", "text",
+            "--http-headers", R"({"X-Proxy-Token":"embedding"})" };
         hermit::Config cfg;
         EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess) << name;
         EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateEmbeddings) << name;
         EXPECT_EQ(cfg.llm.backend_name, name) << name;
         EXPECT_EQ(cfg.backend_connection.port, port) << name;
         EXPECT_EQ(cfg.llm.embedding_target, target) << name;
+        EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"embedding"})") << name;
     }
 
     CommandLineArgs override_args{ "Hermit.exe", "embeddings", "create", "--backend", "ollama", "--model", "embed-model", "--embedding-target", "/custom/embed" };
@@ -4910,14 +5774,14 @@ TEST(ParseCommandLine, configures_llama_cpp_tokenize_and_detokenize)
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(kc_encode_cfg.command_mode, hermit::CommandMode::kTokenize);
     EXPECT_EQ(kc_encode_cfg.backend_connection.port, "5001");
-    EXPECT_EQ(kc_encode_cfg.llm.tokenize_target, "/api/extra/Tokenize");
+    EXPECT_EQ(kc_encode_cfg.llm.tokenize_target, "/api/extra/tokencount");
 
     CommandLineArgs kc_decode_args{ "Hermit.exe", "tokenize", "decode", "--backend", "koboldcpp", "--token-ids", "3", "4" };
     hermit::Config kc_decode_cfg;
     EXPECT_EQ(hermit::command_line::Parse(kc_decode_args.argc(), kc_decode_args.argv(), kc_decode_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(kc_decode_cfg.command_mode, hermit::CommandMode::kDetokenize);
-    EXPECT_EQ(kc_decode_cfg.llm.detokenize_target, "/api/extra/Detokenize");
+    EXPECT_EQ(kc_decode_cfg.llm.detokenize_target, "/api/extra/detokenize");
 
     CommandLineArgs vllm_encode_args{ "Hermit.exe", "tokenize", "encode", "--backend", "vllm", "--model", "served-model",
         "--prompt", "hello", "--tokenize-json", R"({"return_token_strs":true})" };
@@ -6227,6 +7091,232 @@ TEST(command_line, reads_config_stream_and_notifies_kebab_case_llm_options)
 
 TEST(command_line, scoped_ini_schema_matches_command_backend_options)
 {
+    hermit::Config ollama_account_cfg{};
+    const auto ollama_account_options{ hermit::command_line::MakeOptionsDescription(
+        ollama_account_cfg, "account", "disconnect", "ollama") };
+    boost::program_options::variables_map ollama_account_values;
+    std::istringstream ollama_account_config{ "ollama-account-encoded-key=encoded-key\n" };
+    hermit::command_line::ParseConfigStream(ollama_account_options, ollama_account_config, ollama_account_values);
+    boost::program_options::notify(ollama_account_values);
+    EXPECT_EQ(ollama_account_cfg.ollama.account_encoded_key, "encoded-key");
+
+    hermit::Config wrong_ollama_account_cfg{};
+    const auto wrong_ollama_account_options{ hermit::command_line::MakeOptionsDescription(
+        wrong_ollama_account_cfg, "account", "signout", "ollama") };
+    boost::program_options::variables_map wrong_ollama_account_values;
+    std::istringstream wrong_ollama_account_config{ "ollama-account-encoded-key=encoded-key\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ollama_account_options,
+        wrong_ollama_account_config, wrong_ollama_account_values), boost::program_options::unknown_option);
+
+    hermit::Config comfy_experimental_folder_cfg{};
+    const auto comfy_experimental_folder_options{ hermit::command_line::MakeOptionsDescription(
+        comfy_experimental_folder_cfg, "comfyui", "models-experimental-folder") };
+    boost::program_options::variables_map comfy_experimental_folder_values;
+    std::istringstream comfy_experimental_folder_config{ "comfyui-model-folder=checkpoints\n" };
+    hermit::command_line::ParseConfigStream(comfy_experimental_folder_options, comfy_experimental_folder_config,
+        comfy_experimental_folder_values);
+    boost::program_options::notify(comfy_experimental_folder_values);
+    EXPECT_EQ(comfy_experimental_folder_cfg.cu.api_model_folder, "checkpoints");
+
+    hermit::Config wrong_comfy_experimental_folder_cfg{};
+    const auto wrong_comfy_experimental_folder_options{ hermit::command_line::MakeOptionsDescription(
+        wrong_comfy_experimental_folder_cfg, "comfyui", "models-experimental") };
+    boost::program_options::variables_map wrong_comfy_experimental_folder_values;
+    std::istringstream wrong_comfy_experimental_folder_config{ "comfyui-model-folder=checkpoints\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_comfy_experimental_folder_options,
+        wrong_comfy_experimental_folder_config, wrong_comfy_experimental_folder_values), boost::program_options::unknown_option);
+
+    hermit::Config comfy_model_preview_cfg{};
+    const auto comfy_model_preview_options{ hermit::command_line::MakeOptionsDescription(comfy_model_preview_cfg, "comfyui", "model-preview") };
+    boost::program_options::variables_map comfy_model_preview_values;
+    std::istringstream comfy_model_preview_config{
+        "comfyui-model-folder=checkpoints\ncomfyui-model-path-index=0\ncomfyui-model-file=nested/model.safetensors\n" };
+    hermit::command_line::ParseConfigStream(comfy_model_preview_options, comfy_model_preview_config, comfy_model_preview_values);
+    boost::program_options::notify(comfy_model_preview_values);
+    EXPECT_EQ(comfy_model_preview_cfg.cu.api_model_folder, "checkpoints");
+    EXPECT_EQ(comfy_model_preview_cfg.cu.api_model_path_index, "0");
+    EXPECT_EQ(comfy_model_preview_cfg.cu.api_model_file, "nested/model.safetensors");
+
+    hermit::Config wrong_comfy_model_preview_cfg{};
+    const auto wrong_comfy_model_preview_options{ hermit::command_line::MakeOptionsDescription(
+        wrong_comfy_model_preview_cfg, "comfyui", "models-experimental-folder") };
+    boost::program_options::variables_map wrong_comfy_model_preview_values;
+    std::istringstream wrong_comfy_model_preview_config{ "comfyui-model-file=model.safetensors\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_comfy_model_preview_options,
+        wrong_comfy_model_preview_config, wrong_comfy_model_preview_values), boost::program_options::unknown_option);
+
+    hermit::Config comfy_subgraph_cfg{};
+    const auto comfy_subgraph_options{ hermit::command_line::MakeOptionsDescription(comfy_subgraph_cfg, "comfyui", "subgraph") };
+    boost::program_options::variables_map comfy_subgraph_values;
+    std::istringstream comfy_subgraph_config{ "comfyui-subgraph-id=subgraph-1\n" };
+    hermit::command_line::ParseConfigStream(comfy_subgraph_options, comfy_subgraph_config, comfy_subgraph_values);
+    boost::program_options::notify(comfy_subgraph_values);
+    EXPECT_EQ(comfy_subgraph_cfg.cu.api_subgraph_id, "subgraph-1");
+
+    hermit::Config wrong_comfy_subgraph_cfg{};
+    const auto wrong_comfy_subgraph_options{ hermit::command_line::MakeOptionsDescription(wrong_comfy_subgraph_cfg, "comfyui", "subgraphs") };
+    boost::program_options::variables_map wrong_comfy_subgraph_values;
+    std::istringstream wrong_comfy_subgraph_config{ "comfyui-subgraph-id=subgraph-1\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_comfy_subgraph_options, wrong_comfy_subgraph_config,
+        wrong_comfy_subgraph_values), boost::program_options::unknown_option);
+
+    hermit::Config koboldcpp_image_cfg{};
+    const auto koboldcpp_image_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_image_cfg, "images", "generate", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_image_values;
+    std::istringstream koboldcpp_image_config{ "api-key=unused-password\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(koboldcpp_image_options, koboldcpp_image_config,
+        koboldcpp_image_values), boost::program_options::unknown_option);
+
+    hermit::Config koboldcpp_music_transcribe_cfg{};
+    const auto koboldcpp_music_transcribe_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_music_transcribe_cfg, "music", "transcribe", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_music_transcribe_values;
+    std::istringstream koboldcpp_music_transcribe_config{ "input-audio=music.wav\n" };
+    hermit::command_line::ParseConfigStream(koboldcpp_music_transcribe_options, koboldcpp_music_transcribe_config,
+        koboldcpp_music_transcribe_values);
+    boost::program_options::notify(koboldcpp_music_transcribe_values);
+    EXPECT_EQ(koboldcpp_music_transcribe_cfg.llm.audio_file, "music.wav");
+
+    hermit::Config vllm_speech_translate_cfg{};
+    const auto vllm_speech_translate_options{ hermit::command_line::MakeOptionsDescription(
+        vllm_speech_translate_cfg, "speech", "translate", "vllm") };
+    boost::program_options::variables_map vllm_speech_translate_values;
+    std::istringstream vllm_speech_translate_config{ R"(http-headers={"X-Proxy-Token":"speech"})" "\n" };
+    hermit::command_line::ParseConfigStream(vllm_speech_translate_options, vllm_speech_translate_config,
+        vllm_speech_translate_values);
+    boost::program_options::notify(vllm_speech_translate_values);
+    EXPECT_EQ(vllm_speech_translate_cfg.http_headers, R"({"X-Proxy-Token":"speech"})");
+
+    for (const auto& [command, action, backend] : std::vector<std::tuple<std::string, std::string, std::string>>{
+        { "speech", "create", "vllm" }, { "speech", "batch", "vllm" }, { "audio", "generate", "vllm" },
+        { "speech", "create", "koboldcpp" }, { "speech", "create", "llama-cpp" }, { "speech", "create", "ollama" },
+        { "responses", "compact", "ollama" },
+        { "embeddings", "create", "text-generation-webui" }, { "embeddings", "create", "koboldcpp" },
+        { "embeddings", "create", "lm-studio" }, { "embeddings", "create", "llama-cpp" },
+        { "embeddings", "create", "vllm" }, { "embeddings", "create", "ollama" } })
+    {
+        hermit::Config speech_cfg{};
+        const auto speech_options{ hermit::command_line::MakeOptionsDescription(speech_cfg, command, action, backend) };
+        boost::program_options::variables_map speech_values;
+        std::istringstream speech_config{ R"(http-headers={"X-Proxy-Token":"speech"})" "\n" };
+        hermit::command_line::ParseConfigStream(speech_options, speech_config, speech_values);
+        boost::program_options::notify(speech_values);
+        EXPECT_EQ(speech_cfg.http_headers, R"({"X-Proxy-Token":"speech"})") << command << ' ' << action << ' ' << backend;
+    }
+
+    hermit::Config wrong_koboldcpp_speech_cfg{};
+    const auto wrong_koboldcpp_speech_options{ hermit::command_line::MakeOptionsDescription(
+        wrong_koboldcpp_speech_cfg, "speech", "speakers", "koboldcpp") };
+    boost::program_options::variables_map wrong_koboldcpp_speech_values;
+    std::istringstream wrong_koboldcpp_speech_config{ R"(http-headers={"X-Proxy-Token":"speech"})" "\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_koboldcpp_speech_options,
+        wrong_koboldcpp_speech_config, wrong_koboldcpp_speech_values), boost::program_options::unknown_option);
+
+    hermit::Config wrong_koboldcpp_music_cfg{};
+    const auto wrong_koboldcpp_music_options{ hermit::command_line::MakeOptionsDescription(
+        wrong_koboldcpp_music_cfg, "music", "prepare", "koboldcpp") };
+    boost::program_options::variables_map wrong_koboldcpp_music_values;
+    std::istringstream wrong_koboldcpp_music_config{ "input-audio=music.wav\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_koboldcpp_music_options, wrong_koboldcpp_music_config,
+        wrong_koboldcpp_music_values), boost::program_options::unknown_option);
+
+    hermit::Config koboldcpp_image_models_cfg{};
+    const auto koboldcpp_image_models_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_image_models_cfg, "images", "models", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_image_models_values;
+    std::istringstream koboldcpp_image_models_config{ R"(http-headers={"X-Proxy-Token":"image-models"})" "\n" };
+    hermit::command_line::ParseConfigStream(koboldcpp_image_models_options, koboldcpp_image_models_config,
+        koboldcpp_image_models_values);
+    boost::program_options::notify(koboldcpp_image_models_values);
+    EXPECT_EQ(koboldcpp_image_models_cfg.http_headers, R"({"X-Proxy-Token":"image-models"})");
+
+    for (const auto& [action, path] : std::vector<std::pair<std::string, std::string>>{
+        { "interrogate", "/sdapi/v1/interrogate" }, { "progress", "/sdapi/v1/progress" },
+        { "cached-result", "/sdapi/v1/get_last.json" }, { "upscale-batch", "/sdapi/v1/extra-batch-images" },
+        { "models", "/sdapi/v1/sd-models" }, { "options", "/sdapi/v1/options" },
+        { "latent-upscale-modes", "/sdapi/v1/latent-upscale-modes" }, { "samplers", "/sdapi/v1/samplers" },
+        { "schedulers", "/sdapi/v1/schedulers" }, { "upscalers", "/sdapi/v1/upscalers" }
+    })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "images", action, "koboldcpp") };
+        boost::program_options::variables_map values;
+        std::istringstream config_stream{ "http-path=" + path + "\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, config_stream, values),
+            boost::program_options::unknown_option) << action;
+    }
+
+    hermit::Config koboldcpp_image_loras_cfg{};
+    const auto koboldcpp_image_loras_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_image_loras_cfg, "loras", "list", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_image_loras_values;
+    std::istringstream koboldcpp_image_loras_config{ R"(http-headers={"X-Proxy-Token":"image-loras"})" "\n" };
+    hermit::command_line::ParseConfigStream(koboldcpp_image_loras_options, koboldcpp_image_loras_config,
+        koboldcpp_image_loras_values);
+    boost::program_options::notify(koboldcpp_image_loras_values);
+    EXPECT_EQ(koboldcpp_image_loras_cfg.http_headers, R"({"X-Proxy-Token":"image-loras"})");
+
+    hermit::Config koboldcpp_mcp_cfg{};
+    const auto koboldcpp_mcp_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_mcp_cfg, "backend-api", "mcp", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_mcp_values;
+    std::istringstream koboldcpp_mcp_config{ "request-content-type=text/plain\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(koboldcpp_mcp_options, koboldcpp_mcp_config,
+        koboldcpp_mcp_values), boost::program_options::unknown_option);
+
+    hermit::Config koboldcpp_public_models_cfg{};
+    const auto koboldcpp_public_models_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_public_models_cfg, "models", "openai-list", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_public_models_values;
+    std::istringstream koboldcpp_public_models_config{ "api-key=unused-password\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(koboldcpp_public_models_options, koboldcpp_public_models_config,
+        koboldcpp_public_models_values), boost::program_options::unknown_option);
+
+    hermit::Config koboldcpp_model_list_cfg{};
+    const auto koboldcpp_model_list_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_model_list_cfg, "models", "list", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_model_list_values;
+    std::istringstream koboldcpp_model_list_config{ "backend=koboldcpp\napi-key=server-password\n" };
+    hermit::command_line::ParseConfigStream(koboldcpp_model_list_options, koboldcpp_model_list_config,
+        koboldcpp_model_list_values);
+    boost::program_options::notify(koboldcpp_model_list_values);
+    EXPECT_EQ(hermit::command_line::internal::ConfigureModelsCommand("list", koboldcpp_model_list_cfg,
+        koboldcpp_model_list_values), hermit::command_line::ParseResult::kProgramOptionsError);
+
+    hermit::Config koboldcpp_custom_model_list_cfg{};
+    const auto koboldcpp_custom_model_list_options{ hermit::command_line::MakeOptionsDescription(
+        koboldcpp_custom_model_list_cfg, "models", "list", "koboldcpp") };
+    boost::program_options::variables_map koboldcpp_custom_model_list_values;
+    std::istringstream koboldcpp_custom_model_list_config{
+        "backend=koboldcpp\napi-key=server-password\nmodels-target=/api/v1/model\n" };
+    hermit::command_line::ParseConfigStream(koboldcpp_custom_model_list_options, koboldcpp_custom_model_list_config,
+        koboldcpp_custom_model_list_values);
+    boost::program_options::notify(koboldcpp_custom_model_list_values);
+    EXPECT_EQ(hermit::command_line::internal::ConfigureModelsCommand("list", koboldcpp_custom_model_list_cfg,
+        koboldcpp_custom_model_list_values), hermit::command_line::ParseResult::kSuccess);
+
+    CommandLineArgs wrong_comfy_model_cli{ "Hermit.exe", "comfyui", "models-experimental",
+        "--comfyui-model-folder", "checkpoints" };
+    hermit::Config wrong_comfy_model_cli_cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(wrong_comfy_model_cli.argc(), wrong_comfy_model_cli.argv(), wrong_comfy_model_cli_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    hermit::Config ollama_health_cfg{};
+    const auto ollama_health_options{ hermit::command_line::MakeOptionsDescription(ollama_health_cfg, "health", "check", "ollama") };
+    boost::program_options::variables_map ollama_health_values;
+    std::istringstream ollama_health_config{ "http-method=HEAD\n" };
+    hermit::command_line::ParseConfigStream(ollama_health_options, ollama_health_config, ollama_health_values);
+    boost::program_options::notify(ollama_health_values);
+    EXPECT_EQ(ollama_health_cfg.llm.api_method, "HEAD");
+
+    hermit::Config wrong_ollama_health_cfg{};
+    const auto wrong_ollama_health_options{ hermit::command_line::MakeOptionsDescription(wrong_ollama_health_cfg, "health", "check", "llama-cpp") };
+    boost::program_options::variables_map wrong_ollama_health_values;
+    std::istringstream wrong_ollama_health_config{ "http-method=HEAD\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ollama_health_options, wrong_ollama_health_config, wrong_ollama_health_values),
+        boost::program_options::unknown_option);
+
     hermit::Config textgen_cfg{};
     const auto textgen_options{ hermit::command_line::MakeOptionsDescription(textgen_cfg, "generate", {}, "text-generation-webui") };
     boost::program_options::variables_map textgen_values;
@@ -6272,6 +7362,71 @@ TEST(command_line, scoped_ini_schema_matches_command_backend_options)
     std::istringstream wrong_ollama_config{ "input-video=clip.mp4\n" };
     EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ollama_options, wrong_ollama_config, wrong_ollama_values),
         boost::program_options::unknown_option);
+
+    hermit::Config vllm_image_edit_cfg{};
+    const auto vllm_image_edit_options{ hermit::command_line::MakeOptionsDescription(
+        vllm_image_edit_cfg, "images", "edit", "vllm") };
+    boost::program_options::variables_map vllm_image_edit_values;
+    std::istringstream vllm_image_edit_config{ R"(http-headers={"X-Proxy-Token":"proxy-token"})" };
+    hermit::command_line::ParseConfigStream(vllm_image_edit_options, vllm_image_edit_config, vllm_image_edit_values);
+    boost::program_options::notify(vllm_image_edit_values);
+    EXPECT_EQ(vllm_image_edit_cfg.http_headers, R"({"X-Proxy-Token":"proxy-token"})");
+
+    for (const std::string& action : { "generate", "segment" })
+    {
+        hermit::Config vllm_image_cfg{};
+        const auto vllm_image_options{ hermit::command_line::MakeOptionsDescription(
+            vllm_image_cfg, "images", action, "vllm") };
+        boost::program_options::variables_map vllm_image_values;
+        std::istringstream vllm_image_config{ R"(http-headers={"X-Proxy-Token":"proxy-token"})" };
+        hermit::command_line::ParseConfigStream(vllm_image_options, vllm_image_config, vllm_image_values);
+        boost::program_options::notify(vllm_image_values);
+        EXPECT_EQ(vllm_image_cfg.http_headers, R"({"X-Proxy-Token":"proxy-token"})") << action;
+    }
+
+    hermit::Config wrong_vllm_image_models_cfg{};
+    const auto wrong_vllm_image_models_options{ hermit::command_line::MakeOptionsDescription(
+        wrong_vllm_image_models_cfg, "images", "models", "vllm") };
+    boost::program_options::variables_map wrong_vllm_image_models_values;
+    std::istringstream wrong_vllm_image_models_config{ R"(http-headers={"X-Proxy-Token":"proxy-token"})" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_vllm_image_models_options,
+        wrong_vllm_image_models_config, wrong_vllm_image_models_values), boost::program_options::unknown_option);
+
+    for (const std::string& action : { "version", "invocations", "run", "fault-tolerance-apply", "omni-sleep", "omni-wake-up" })
+    {
+        hermit::Config server_cfg{};
+        const auto server_options{ hermit::command_line::MakeOptionsDescription(server_cfg, "server", action, "vllm") };
+        boost::program_options::variables_map server_values;
+        std::istringstream server_config{ R"(http-headers={"X-Proxy-Token":"server"})" "\n" };
+        hermit::command_line::ParseConfigStream(server_options, server_config, server_values);
+        boost::program_options::notify(server_values);
+        EXPECT_EQ(server_cfg.http_headers, R"({"X-Proxy-Token":"server"})") << action;
+    }
+
+    for (const std::string& action : { "request", "stream", "mcp" })
+    {
+        hermit::Config backend_api_cfg{};
+        const auto backend_api_options{ hermit::command_line::MakeOptionsDescription(backend_api_cfg, "backend-api", action,
+            "koboldcpp") };
+        boost::program_options::variables_map backend_api_values;
+        std::istringstream backend_api_config{ R"(request-json={"input":"hello"})" "\n" };
+        hermit::command_line::ParseConfigStream(backend_api_options, backend_api_config, backend_api_values);
+        boost::program_options::notify(backend_api_values);
+        EXPECT_EQ(backend_api_cfg.llm.api_options, R"({"input":"hello"})") << action;
+    }
+
+    hermit::Config tg_image_cfg{};
+    const auto tg_image_options{ hermit::command_line::MakeOptionsDescription(
+        tg_image_cfg, "images", "generate", "text-generation-webui") };
+    boost::program_options::variables_map tg_image_values;
+    std::istringstream tg_image_config{ "http-path=/custom/images\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(tg_image_options, tg_image_config, tg_image_values),
+        boost::program_options::unknown_option);
+
+    std::istringstream tg_image_output_config{ "output-file=image.png\n" };
+    boost::program_options::variables_map tg_image_output_values;
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(
+        tg_image_options, tg_image_output_config, tg_image_output_values), boost::program_options::unknown_option);
 }
 
 TEST(command_line, rejects_dotted_option_names)
@@ -7063,6 +8218,7 @@ TEST(string_utils, encoding_and_escaping)
     EXPECT_EQ(encoded, "aGVsbG8=");
     EXPECT_EQ(hermit::string_utils::Base64Decode(encoded), "hello");
     EXPECT_TRUE(hermit::string_utils::IsBase64(encoded, 4));
+    EXPECT_TRUE(hermit::string_utils::IsBase64("AQIDBA==", 4));
     EXPECT_TRUE(hermit::string_utils::IsBase64(encoded, encoded.size()));
     EXPECT_FALSE(hermit::string_utils::IsBase64(encoded, encoded.size() + 1));
     EXPECT_FALSE(hermit::string_utils::IsBase64("aGVsbG8!", 4));

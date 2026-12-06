@@ -450,6 +450,7 @@ namespace hermit
                     << "  Hermit slot-cache <save|restore|erase> --backend llama-cpp --llama-cpp-slot-id <id> [--llama-cpp-slot-cache-file <name>] [options]\n"
                     << "  Hermit server metrics --backend llama-cpp [--model <model-id>] [options]\n"
                     << "  Hermit server properties --backend llama-cpp [--model <model-id>] [options]\n"
+                    << "  Hermit server properties --backend koboldcpp [options]\n"
                     << "  Hermit models list --backend <lm-studio|llama-cpp|vllm|ollama|text-generation-webui|koboldcpp> [options]\n"
                     << "  Hermit models <load|unload> --backend llama-cpp --model <model> [options]\n"
                     << "  Hermit models download --backend llama-cpp --model-action-json <json> [options]\n"
@@ -461,10 +462,15 @@ namespace hermit
                     << "  Hermit models version --backend ollama [options]\n"
                     << "  Hermit models ollama-version --backend koboldcpp [options]\n"
                     << "  Hermit models admin-list --backend koboldcpp --api-key <admin-password> [options]\n"
-                    << "  Hermit admin-state <check|save|load|clear> --backend koboldcpp --api-key <admin-password> [--request-json '{\"slot\":0}'] [options]\n"
-                    << "  Hermit shared-story <status|get|set> --backend koboldcpp [--request-json <JSON>] [options]\n"
-                    << "  Hermit server-saves <list|load|save> --backend koboldcpp [--request-json <JSON>] [options]\n"
+                    << "  Hermit admin-state <check|clear> --backend koboldcpp --api-key <admin-password> [options]\n"
+                    << "  Hermit admin-state <save|load> --backend koboldcpp --api-key <admin-password> --request-json '{\"slot\":0}' [options]\n"
+                    << "  Hermit shared-story get --backend koboldcpp [options]\n"
+                    << "  Hermit shared-story status --backend koboldcpp [--request-json <JSON>] [options]\n"
+                    << "  Hermit shared-story set --backend koboldcpp --request-json <JSON> [options]\n"
+                    << "  Hermit server-saves list --backend koboldcpp [options]\n"
+                    << "  Hermit server-saves <load|save> --backend koboldcpp --request-json <JSON> [options]\n"
                     << "  Hermit models recommendations --backend ollama [options]\n"
+                    << "  Hermit usage show --backend text-generation-webui [--text-generation-webui-usage-start-date <YYYY-MM-DD>] [--text-generation-webui-usage-end-date <YYYY-MM-DD>] [options]\n"
                     << "  Hermit usage show --backend ollama [--ollama-usage-range <24h|7d|30d>] [--ollama-usage-scope <self|team>] [--ollama-usage-group-by model] [options]\n"
                     << "  Hermit balance show --backend ollama [options]\n"
                     << "  Hermit cloud status --backend ollama [options]\n"
@@ -501,14 +507,16 @@ namespace hermit
                     << "  Hermit voices delete --backend vllm --voice-name <name> [options]\n"
                     << "  Hermit music prepare --backend koboldcpp --request-json <json> [options]\n"
                     << "  Hermit music generate --backend koboldcpp (--request-json <json>|--request-body-file <plan.json>) [options]\n"
-                    << "  Hermit music transcribe --backend koboldcpp --input-audio <audio-file> [--request-json <json>] [options]\n"
-                    << "  Hermit speech transcribe --backend koboldcpp --input-audio <wav|mp3|flac> [--request-json <json>] [options]\n"
+                    << "  Hermit music transcribe --backend koboldcpp [--input-audio <audio-file>] [--request-json <json>] [options]\n"
+                    << "  Hermit speech transcribe --backend koboldcpp [--input-audio <wav|mp3|flac>] [--request-json <json>] [options]\n"
                     << "  Hermit speech transcribe --backend llama-cpp --request-body-file <multipart-body> --request-content-type <multipart-content-type> [options]\n"
                     << "  Hermit speech transcribe --backend text-generation-webui --input-audio <audio-file> [--model <whisper-model>] [--request-json <json>] [options]\n"
                     << "  Hermit speech transcribe --backend vllm --input-audio <audio-file> --model <model> [--request-json <json>] [options]\n"
                     << "  Hermit speech translate --backend vllm --input-audio <audio-file> --model <model> [--request-json <json>] [options]\n"
                     << "  Hermit speech transcribe|translate --backend ollama --input-audio <audio-file> --model <model> [--request-json <json>] [options]\n"
                     << "  Hermit speech realtime-transcribe --backend <llama-cpp|vllm> --input-audio <pcm16-mono> [--llama-cpp-realtime-sample-rate <rate>] [options]\n"
+                    << "  Hermit speech duplex --backend vllm --model <id> --request-json <session-config> --websocket-send <JSON event>... [options]\n"
+                    << "  Hermit robot-policy session --backend vllm --request-json <session-script> [options]\n"
                     << "  Hermit chat-control reasoning-end --backend llama-cpp --request-json <json> [--model <id>] [options]\n"
                     << "  Hermit stream-session <resume|lookup|cancel> --backend llama-cpp [options]\n"
                     << "  Hermit apply-template create --backend llama-cpp --request-json <json> [options]\n"
@@ -532,6 +540,11 @@ namespace hermit
                 << "  Hermit images segment --backend vllm --input-image <file> [--request-json <json>] [options]\n"
                     << "  Hermit videos create --backend vllm --request-json <json> [--video-upload <field=path> ...] [options]\n"
                     << "  Hermit videos create-sync --backend vllm --request-json <json> --output-file <file> [--video-upload <field=path> ...] [options]\n"
+                    << "  Hermit videos stream --backend vllm --video-stream-events-file <json> [--request-json <session-config>] [--model <id>] [options]\n"
+                    << "  Hermit videos stream-output --backend vllm --request-json <session-start> --output-file <file> [--model <id>] [options]\n"
+                    << "  Hermit videos segment --backend vllm --input-video <file> [--request-json <json>] [--model <id>] [options]\n"
+                    << "  Hermit videos depth --backend vllm --input-video <file> [--request-json <json>] [--model <id>] [--output-file <base>] [options]\n"
+                    << "  Hermit videos bodies --backend vllm --input-video <file> [--request-json <json>] [--video-frames-file <json>] [--video-intrinsics-file <json>] [--model <id>] [--output-file <base>] [options]\n"
                     << "  Hermit videos list --backend vllm [options]\n"
                     << "  Hermit videos show --backend vllm --video-id <id> [options]\n"
                     << "  Hermit videos content --backend vllm --video-id <id> [--video-variant <video|lidar>] --output-file <file> [options]\n"
@@ -541,6 +554,8 @@ namespace hermit
                     << "  Hermit images cached-result --backend koboldcpp --request-json <json> [options]\n"
                     << "  Hermit images samplers --backend koboldcpp [options]\n"
                     << "  Hermit images models --backend koboldcpp [options]\n"
+                    << "  Hermit images options --backend koboldcpp [options]\n"
+                    << "  Hermit images latent-upscale-modes --backend koboldcpp [options]\n"
                     << "  Hermit images schedulers --backend koboldcpp [options]\n"
                     << "  Hermit images upscalers --backend koboldcpp [options]\n"
                     << "  Hermit images upscale --backend koboldcpp --input-image <file> [--request-json <json>] [--output-file <file>] [options]\n"
@@ -549,7 +564,7 @@ namespace hermit
                     << "  Hermit health check --backend llama-cpp [options]\n"
                     << "  Hermit health check --backend ollama [options]\n"
                     << "  Hermit health <check|ready> --backend vllm [--vllm-server-health-timeout-seconds <seconds>] [options]\n"
-                    << "  Hermit server <version|load|metrics|tokenizer-info|info|ping|invocations|scale-elastic-ep|is-scaling-elastic-ep|fault-tolerance-apply|fault-tolerance-status|pause|resume|is-paused|weight-info|world-size|is-sleeping|sleep|wake-up|release-kv-cache|reset-prefix-cache|reset-mm-cache|reset-encoder-cache|checkpoint-prepare|checkpoint-status|checkpoint-restore|start-profile|stop-profile|init-weight-transfer|start-weight-update|update-weights|finish-weight-update|set-weight-version|shutdown-weight-transfer|abort-requests|abort-token-requests|collective-rpc> --backend vllm [options]\n"
+                    << "  Hermit server <version|load|metrics|tokenizer-info|info|ping|invocations|scale-elastic-ep|is-scaling-elastic-ep|fault-tolerance-apply|fault-tolerance-status|pause|resume|is-paused|weight-info|world-size|is-sleeping|sleep|wake-up|omni-sleep|omni-wake-up|release-kv-cache|reset-prefix-cache|reset-mm-cache|reset-encoder-cache|checkpoint-prepare|checkpoint-status|checkpoint-restore|start-profile|stop-profile|init-weight-transfer|start-weight-update|update-weights|finish-weight-update|set-weight-version|shutdown-weight-transfer|abort-requests|abort-token-requests|collective-rpc> --backend vllm [options]\n"
                     << "  Hermit generation stop --backend text-generation-webui [options]\n"
                     << "  Hermit generation stream --backend koboldcpp --request-json <json> [options]\n"
                     << "  Hermit generation <check|abort|logprobs> --backend koboldcpp [--request-json '{\"genkey\":\"...\"}'] [options]\n"
@@ -567,7 +582,7 @@ namespace hermit
                     << "  Hermit backend-api handshake --backend <text-generation-webui|koboldcpp|style-bert-vits2|lm-studio|llama-cpp|vllm|ollama> --http-path <path> [options]\n"
                     << "  Hermit backend-api websocket --backend <text-generation-webui|koboldcpp|style-bert-vits2|lm-studio|llama-cpp|vllm|ollama> --http-path <path> --websocket-receive-count <n> [--websocket-send <JSON event> ...] [--websocket-send-binary-file <file> ...]\n"
                     << "  Hermit comfyui websocket --comfyui-api-path <path> --comfyui-api-websocket-receive-count <n> [--comfyui-api-websocket-send <JSON frame> ...] [--comfyui-api-websocket-send-binary-file <file> ...] [options]\n"
-                    << "  Hermit comfyui <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|embeddings|extensions|features|upload-image|upload-mask|asset-upload|asset-create-from-hash|asset-list|asset-get|asset-content|asset-update|asset-delete|asset-hash-exists|asset-tags|asset-tags-refine|asset-tags-add|asset-tags-remove|asset-seed|asset-seed-status|asset-seed-cancel|asset-prune|asset-export|asset-export-status|asset-export-url|asset-export-download|view|view-metadata|system-stats|default-workflow|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|jobs|job|job-cancel|jobs-cancel> [options]\n"
+                    << "  Hermit comfyui <queue|queue-update|history|history-item|history-update|interrupt|free|events|object-info|models|models-folder|models-experimental|models-experimental-folder|model-preview|embeddings|extensions|features|upload-image|upload-mask|asset-upload|asset-create-from-hash|asset-list|asset-get|asset-content|asset-update|asset-delete|asset-hash-exists|asset-tags|asset-tags-refine|asset-tags-add|asset-tags-remove|asset-seed|asset-seed-status|asset-seed-cancel|asset-prune|asset-export|asset-export-status|asset-export-url|asset-export-download|view|view-metadata|system-stats|default-workflow|users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|settings-get|settings-set|subgraphs|subgraph|node-replacements|jobs|job|job-cancel|jobs-cancel> [options]\n"
                     << "  Hermit stable-diffusion-api <request|stream|websocket|gradio|gradio-call|routes|pending-tasks|internal-progress|quicksettings-hint|ping|profile-startup|sysinfo|sysinfo-download|progress|interrogate|interrupt|skip|extra-single-image|extra-batch-images|png-info|options|options-set|create-embedding|create-hypernetwork|train-embedding|train-hypernetwork|cmd-flags|samplers|schedulers|upscalers|latent-upscale-modes|stable-diffusion-webui-models|stable-diffusion-webui-vae|hypernetworks|face-restorers|realesrgan-models|prompt-styles|embeddings|memory|scripts|script-info|extensions|refresh-embeddings|refresh-checkpoints|refresh-vae|unload-checkpoint|reload-checkpoint|server-kill|server-restart|server-stop> [options]\n"
                     << "  Hermit models <create|copy|delete|pull|push> --backend ollama --model-action-json <json> [options]\n"
                     << "  Hermit models info --backend text-generation-webui [options]\n"
@@ -831,8 +846,21 @@ namespace hermit
             else if (action_iterator != vm.end() && (command == "usage" || command == "balance"
                 || command == "cloud" || command == "account" || command == "blobs" || command == "web"))
             {
-                const ParseResult result{ internal::ConfigureOllamaServiceCommand(command,
-                    action_iterator->second.as<std::string>(), cfg, vm) };
+                ParseResult result{ ParseResult::kSuccess };
+                const auto backend_iterator{ vm.find("backend") };
+                if (command == "usage" && action_iterator->second.as<std::string>() == "show"
+                    && backend_iterator != vm.end()
+                    && backend_iterator->second.as<std::string>() == "text-generation-webui")
+                {
+                    cfg.llm.backend_name = "text-generation-webui";
+                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
+                    cfg.command_mode = CommandMode::kGetTgBillingUsage;
+                }
+                else
+                {
+                    result = internal::ConfigureOllamaServiceCommand(command,
+                        action_iterator->second.as<std::string>(), cfg, vm);
+                }
                 if (result != ParseResult::kSuccess) return result;
             }
             else if (command == "editor" && action_iterator != vm.end())
@@ -1192,11 +1220,25 @@ namespace hermit
                     || !cfg.llm.image_file.empty() || !cfg.llm.video_file.empty() };
                 const bool has_invalid_generate_input{ (cfg.llm.api_options.empty() && cfg.llm.api_body_file.empty())
                     || (!cfg.llm.api_options.empty() && !cfg.llm.api_body_file.empty()) || !cfg.llm.audio_file.empty() };
+                bool has_native_json_audio{};
+                if (action == "transcribe" && !cfg.llm.api_options.empty())
+                {
+                    try
+                    {
+                        const nlohmann::json request = nlohmann::json::parse(cfg.llm.api_options);
+                        has_native_json_audio = request.is_object() && request.contains("audio_data")
+                            && request.at("audio_data").is_string() && !request.at("audio_data").get_ref<const std::string&>().empty();
+                    }
+                    catch (const nlohmann::json::exception&)
+                    {
+                        has_native_json_audio = false;
+                    }
+                }
                 const bool has_invalid_action_input{ action == "prepare"
                     ? cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.audio_file.empty()
                     : action == "generate"
                         ? has_invalid_generate_input
-                        : cfg.llm.audio_file.empty() || !cfg.llm.api_body_file.empty() };
+                        : (cfg.llm.audio_file.empty() != has_native_json_audio) || !cfg.llm.api_body_file.empty() };
                 if (has_invalid_route || has_invalid_body || has_invalid_action_input)
                 {
                     boost::nowide::cerr << "music は action に対応する JSON options または audio file が必要で、固定 endpoint 以外を指定できません。\n";
@@ -1272,7 +1314,7 @@ namespace hermit
                 const bool tg_backend{ backend_name == "text-generation-webui" };
                 const bool vllm_backend{ backend_name == "vllm" };
                 const bool ollama_backend{ backend_name == "ollama" };
-                if ((action != "create" && action != "batch" && action != "stream" && action != "speakers" && action != "transcribe" && action != "translate" && action != "realtime-transcribe")
+                if ((action != "create" && action != "batch" && action != "stream" && action != "speakers" && action != "transcribe" && action != "translate" && action != "realtime-transcribe" && action != "duplex")
                     || backend_option == vm.end()
                     || (action == "create" && !llama_cpp_backend && !kc_backend && !ollama_backend && !vllm_backend)
                     || (action == "batch" && !vllm_backend)
@@ -1280,10 +1322,65 @@ namespace hermit
                     || (action == "speakers" && !kc_backend)
                     || (action == "transcribe" && !llama_cpp_backend && !kc_backend && !tg_backend && !vllm_backend && !ollama_backend)
                     || (action == "translate" && !vllm_backend && !ollama_backend)
-                    || (action == "realtime-transcribe" && !llama_cpp_backend && !vllm_backend))
+                    || (action == "realtime-transcribe" && !llama_cpp_backend && !vllm_backend)
+                    || (action == "duplex" && !vllm_backend))
                 {
-                    boost::nowide::cerr << "speech create は --backend llama-cpp|koboldcpp|ollama|vllm、batch|stream は vllm、speakers は koboldcpp、transcribe は llama-cpp|koboldcpp|vllm|ollama、translate は vllm|ollama、realtime-transcribe は llama-cpp|vllm が必要です。\n";
+                    boost::nowide::cerr << "speech create は --backend llama-cpp|koboldcpp|ollama|vllm、batch|stream|duplex は vllm、speakers は koboldcpp、transcribe は llama-cpp|koboldcpp|vllm|ollama、translate は vllm|ollama、realtime-transcribe は llama-cpp|vllm が必要です。\n";
                     return ParseResult::kProgramOptionsError;
+                }
+                if (action == "duplex")
+                {
+                    const auto timeout_option{ vm.find("network-request-timeout") };
+                    const auto session_id_option{ vm.find("vllm-omni-duplex-session-id") };
+                    const auto resume_token_option{ vm.find("vllm-omni-duplex-resume-token") };
+                    const auto last_event_sequence_option{ vm.find("vllm-omni-duplex-last-server-event-seq") };
+                    const bool has_resume_option{ session_id_option != vm.end() || resume_token_option != vm.end()
+                        || last_event_sequence_option != vm.end() };
+                    const bool resume_mode{ session_id_option != vm.end() && resume_token_option != vm.end()
+                        && last_event_sequence_option != vm.end() };
+                    bool valid_session_config{};
+                    if (!cfg.llm.api_options.empty())
+                    {
+                        try
+                        {
+                            valid_session_config = nlohmann::json::parse(cfg.llm.api_options).is_object();
+                        }
+                        catch (const nlohmann::json::parse_error&)
+                        {
+                        }
+                    }
+                    bool valid_events{ resume_mode || !cfg.llm.api_websocket_messages.empty() };
+                    for (const std::string& message : cfg.llm.api_websocket_messages)
+                    {
+                        try
+                        {
+                            const nlohmann::json event = nlohmann::json::parse(message);
+                            valid_events = valid_events && event.is_object() && event.contains("type")
+                                && event.at("type").is_string() && !event.at("type").get_ref<const std::string&>().empty();
+                        }
+                        catch (const nlohmann::json::parse_error&)
+                        {
+                            valid_events = false;
+                        }
+                    }
+                    const bool valid_new_session{ !resume_mode && !has_resume_option && !cfg.llm.model.empty()
+                        && !cfg.llm.api_options.empty() && valid_session_config && !cfg.llm.api_websocket_messages.empty() };
+                    const bool valid_resume_session{ resume_mode && cfg.llm.model.empty() && cfg.llm.api_options.empty()
+                        && cfg.llm.api_websocket_messages.empty() && !cfg.vllm_omni_duplex.resume_session_id.empty()
+                        && !cfg.vllm_omni_duplex.resume_token.empty() };
+                    if ((!valid_new_session && !valid_resume_session) || !valid_events
+                        || !cfg.llm.api_websocket_binary_files.empty() || cfg.vllm_omni_duplex.response_count <= 0
+                        || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || !cfg.llm.audio_file.empty() || !cfg.llm.image_file.empty() || !cfg.llm.video_file.empty())
+                    {
+                        boost::nowide::cerr << "speech duplex は新規 session の --model、object の --request-json、1つ以上の --websocket-send、または再接続の --vllm-omni-duplex-session-id、--vllm-omni-duplex-resume-token、--vllm-omni-duplex-last-server-event-seq が必要です。binary/media/body-file input は指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    cfg.vllm_omni_duplex.resume_mode = resume_mode;
+                    cfg.llm.backend_name = "vllm";
+                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+                    if (timeout_option != vm.end() && timeout_option->second.defaulted()) cfg.timeout_request = 600;
+                    cfg.command_mode = CommandMode::kCreateVllmOmniDuplexSession;
                 }
                 if (action == "stream")
                 {
@@ -1368,13 +1465,36 @@ namespace hermit
                     boost::nowide::cerr << "Text Generation Web UI speech transcribe には --input-audio が必要です。multipart body は自動生成し、--http-path は /v1/audio/transcriptions のみ指定できます。\n";
                     return ParseResult::kProgramOptionsError;
                 }
-                if (kc_backend && action == "transcribe"
-                    && (cfg.llm.audio_file.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
-                        || (cfg.llm.api_path != "/" && cfg.llm.api_path != "/api/extra/transcribe"
-                            && cfg.llm.api_path != "/v1/audio/transcriptions" && cfg.llm.api_path != "/audio/transcriptions")))
+                if (kc_backend && action == "transcribe")
                 {
-                    boost::nowide::cerr << "KoboldCpp speech transcribe には --input-audio が必要です。multipart body は自動生成し、--http-path は /api/extra/transcribe、/v1/audio/transcriptions、または /audio/transcriptions を指定できます。\n";
-                    return ParseResult::kProgramOptionsError;
+                    const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/transcriptions"
+                        || cfg.llm.api_path == "/audio/transcriptions" };
+                    bool has_native_json_audio{};
+                    bool contains_json_audio{};
+                    if (!cfg.llm.api_options.empty())
+                    {
+                        try
+                        {
+                            const nlohmann::json request = nlohmann::json::parse(cfg.llm.api_options);
+                            contains_json_audio = request.is_object() && request.contains("audio_data");
+                            has_native_json_audio = contains_json_audio && request.at("audio_data").is_string()
+                                && !request.at("audio_data").get_ref<const std::string&>().empty();
+                        }
+                        catch (const nlohmann::json::exception&)
+                        {
+                            has_native_json_audio = false;
+                        }
+                    }
+                    const bool input_valid{ cfg.llm.audio_file.empty() ? has_native_json_audio
+                        : !contains_json_audio };
+                    if (!input_valid || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                        || (cfg.llm.api_path != "/" && cfg.llm.api_path != "/api/extra/transcribe"
+                            && cfg.llm.api_path != "/v1/audio/transcriptions" && cfg.llm.api_path != "/audio/transcriptions")
+                        || (openai_compatible && cfg.llm.audio_file.empty()))
+                    {
+                        boost::nowide::cerr << "KoboldCpp speech transcribe は native endpoint では --input-audio または --request-json の audio_data の一方を指定し、OpenAI 互換 endpoint では --input-audio を指定してください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
                 }
                 if (ollama_backend && (action == "transcribe" || action == "translate"))
                 {
@@ -1412,7 +1532,8 @@ namespace hermit
                 }
                 cfg.llm.backend_name = backend_name;
                 cfg.backend_connection.port = vm.at("backend-port").defaulted() ? tg_backend ? "5000" : kc_backend ? "5001" : vllm_backend ? "8000" : ollama_backend ? "11434" : "9931" : cfg.backend_connection.port;
-                cfg.command_mode = action == "batch" ? CommandMode::kCreateVllmOmniSpeechBatch
+                cfg.command_mode = action == "duplex" ? CommandMode::kCreateVllmOmniDuplexSession
+                    : action == "batch" ? CommandMode::kCreateVllmOmniSpeechBatch
                     : action == "stream" ? CommandMode::kCreateVllmOmniSpeechStream
                     : action == "speakers" ? CommandMode::kListKcSpeakers
                     : action == "create" && vllm_backend ? CommandMode::kCreateVllmOmniSpeech
@@ -1717,15 +1838,56 @@ namespace hermit
                 cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kCreateTgModerations;
             }
+            else if (command == "robot-policy" && action_iterator != vm.end())
+            {
+                const std::string action{ action_iterator->second.as<std::string>() };
+                const auto backend_option{ vm.find("backend") };
+                const auto timeout_option{ vm.find("network-request-timeout") };
+                if (action != "session" || backend_option == vm.end() || backend_option->second.as<std::string>() != "vllm")
+                {
+                    boost::nowide::cerr << "robot-policy session は --backend vllm が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                bool valid_script{};
+                if (!cfg.llm.api_options.empty())
+                {
+                    try
+                    {
+                        const nlohmann::json script = nlohmann::json::parse(cfg.llm.api_options);
+                        valid_script = script.is_object() && script.contains("requests") && script.at("requests").is_array()
+                            && !script.at("requests").empty();
+                        if (valid_script)
+                        {
+                            for (const nlohmann::json& request : script.at("requests"))
+                                valid_script = valid_script && request.is_object();
+                        }
+                    }
+                    catch (const nlohmann::json::parse_error&)
+                    {
+                    }
+                }
+                if (!valid_script || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                    || !cfg.llm.audio_file.empty() || !cfg.llm.image_file.empty() || !cfg.llm.video_file.empty())
+                {
+                    boost::nowide::cerr << "robot-policy session には non-empty requests 配列を含む object の --request-json が必要です。raw body/media input は指定できません。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                cfg.llm.backend_name = "vllm";
+                cfg.llm.api_method = "GET";
+                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+                if (timeout_option != vm.end() && timeout_option->second.defaulted()) cfg.timeout_request = 600;
+                cfg.command_mode = CommandMode::kRunVllmOmniOpenPiSession;
+            }
             else if (command == "images" && action_iterator != vm.end())
             {
                 const std::string action{ action_iterator->second.as<std::string>() };
                 const auto backend_option{ vm.find("backend") };
                 if ((action != "generate" && action != "edit" && action != "segment" && action != "interrogate" && action != "progress" && action != "cached-result"
+                    && action != "options" && action != "latent-upscale-modes"
                     && action != "models" && action != "samplers" && action != "schedulers" && action != "upscalers" && action != "upscale" && action != "upscale-batch")
                     || backend_option == vm.end())
                 {
-                    boost::nowide::cerr << "images <generate|edit|segment|interrogate|progress|cached-result|models|samplers|schedulers|upscalers|upscale|upscale-batch> は対応する --backend が必要です。\n";
+                    boost::nowide::cerr << "images <generate|edit|segment|interrogate|progress|cached-result|options|latent-upscale-modes|models|samplers|schedulers|upscalers|upscale|upscale-batch> は対応する --backend が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "generate" || action == "edit") && cfg.llm.api_options.empty())
@@ -1743,9 +1905,9 @@ namespace hermit
                 else if (action == "generate" && backend == "koboldcpp")
                 {
                     if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/images/generations"
-                        && cfg.llm.api_path != "/images/generations")
+                        && cfg.llm.api_path != "/images/generations" && cfg.llm.api_path != "/sdapi/v1/txt2img")
                     {
-                        boost::nowide::cerr << "images generate --backend koboldcpp の --http-path は /v1/images/generations または /images/generations です。\n";
+                        boost::nowide::cerr << "images generate --backend koboldcpp の --http-path は /v1/images/generations、/images/generations、または /sdapi/v1/txt2img です。\n";
                         return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.backend_name = "koboldcpp";
@@ -1813,9 +1975,9 @@ namespace hermit
                 else if (action == "edit" && backend == "koboldcpp")
                 {
                     if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/images/edits"
-                        && cfg.llm.api_path != "/images/edits")
+                        && cfg.llm.api_path != "/images/edits" && cfg.llm.api_path != "/sdapi/v1/img2img")
                     {
-                        boost::nowide::cerr << "images edit --backend koboldcpp の --http-path は /v1/images/edits または /images/edits です。\n";
+                        boost::nowide::cerr << "images edit --backend koboldcpp の --http-path は /v1/images/edits、/images/edits、または /sdapi/v1/img2img です。\n";
                         return ParseResult::kProgramOptionsError;
                     }
                     if (cfg.llm.image_file.empty() && cfg.llm.image_files.empty())
@@ -1834,11 +1996,6 @@ namespace hermit
                 }
                 else if (action == "interrogate" && backend == "koboldcpp")
                 {
-                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/interrogate")
-                    {
-                        boost::nowide::cerr << "images interrogate --backend koboldcpp の --http-path は /sdapi/v1/interrogate のみです。\n";
-                        return ParseResult::kProgramOptionsError;
-                    }
                     if (cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty())
                     {
                         boost::nowide::cerr << "images interrogate には --input-image を1つ指定してください。追加画像と mask は指定できません。\n";
@@ -1855,11 +2012,6 @@ namespace hermit
                 }
                 else if (action == "progress" && backend == "koboldcpp")
                 {
-                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/progress")
-                    {
-                        boost::nowide::cerr << "images progress --backend koboldcpp の --http-path は /sdapi/v1/progress のみです。\n";
-                        return ParseResult::kProgramOptionsError;
-                    }
                     if (!cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty())
                     {
                         boost::nowide::cerr << "images progress は画像ファイルを受け取りません。\n";
@@ -1876,11 +2028,6 @@ namespace hermit
                 }
                 else if (action == "cached-result" && backend == "koboldcpp")
                 {
-                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/get_last.json")
-                    {
-                        boost::nowide::cerr << "images cached-result --backend koboldcpp の --http-path は /sdapi/v1/get_last.json のみです。\n";
-                        return ParseResult::kProgramOptionsError;
-                    }
                     if (cfg.llm.api_options.empty() || !cfg.llm.image_file.empty() || !cfg.llm.image_files.empty()
                         || !cfg.llm.image_mask_file.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
                     {
@@ -1915,11 +2062,6 @@ namespace hermit
                 }
                 else if (action == "upscale-batch" && backend == "koboldcpp")
                 {
-                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != "/sdapi/v1/extra-batch-images")
-                    {
-                        boost::nowide::cerr << "images upscale-batch --backend koboldcpp の --http-path は /sdapi/v1/extra-batch-images のみです。\n";
-                        return ParseResult::kProgramOptionsError;
-                    }
                     if ((cfg.llm.image_file.empty() && cfg.llm.image_files.size() < 2U)
                         || (!cfg.llm.image_file.empty() && cfg.llm.image_files.empty()) || !cfg.llm.image_mask_file.empty())
                     {
@@ -1935,15 +2077,9 @@ namespace hermit
                     cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
                     cfg.command_mode = CommandMode::kUpscaleKcImagesBatch;
                 }
-                else if ((action == "models" || action == "samplers" || action == "schedulers" || action == "upscalers") && backend == "koboldcpp")
+                else if ((action == "models" || action == "options" || action == "latent-upscale-modes" || action == "samplers"
+                    || action == "schedulers" || action == "upscalers") && backend == "koboldcpp")
                 {
-                    const std::string target{ action == "models" ? "/sdapi/v1/sd-models" : action == "samplers" ? "/sdapi/v1/samplers"
-                        : action == "schedulers" ? "/sdapi/v1/schedulers" : "/sdapi/v1/upscalers" };
-                    if (cfg.llm.api_path != "/" && cfg.llm.api_path != target)
-                    {
-                        boost::nowide::cerr << "images " << action << " --backend koboldcpp は固定 endpoint のみです。\n";
-                        return ParseResult::kProgramOptionsError;
-                    }
                     if (!cfg.llm.image_file.empty() || !cfg.llm.image_files.empty() || !cfg.llm.image_mask_file.empty()
                         || !cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
                     {
@@ -1953,6 +2089,8 @@ namespace hermit
                     cfg.llm.backend_name = "koboldcpp";
                     cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
                     cfg.command_mode = action == "models" ? CommandMode::kListKcImageModels
+                        : action == "options" ? CommandMode::kGetKcImageOptions
+                        : action == "latent-upscale-modes" ? CommandMode::kListKcImageLatentUpscaleModes
                         : action == "samplers" ? CommandMode::kListKcImageSamplers
                         : action == "schedulers" ? CommandMode::kListKcImageSchedulers : CommandMode::kListKcImageUpscalers;
                 }
@@ -1967,13 +2105,16 @@ namespace hermit
                 const std::string action{ action_iterator->second.as<std::string>() };
                 const auto backend_option{ vm.find("backend") };
                 if (backend_option == vm.end() || backend_option->second.as<std::string>() != "vllm"
-                    || (action != "create" && action != "create-sync" && action != "list"
+                    || (action != "create" && action != "create-sync" && action != "segment" && action != "depth" && action != "bodies" && action != "stream" && action != "stream-output" && action != "list"
                         && action != "show" && action != "content" && action != "delete"))
                 {
-                    boost::nowide::cerr << "videos <create|create-sync|list|show|content|delete> は --backend vllm が必要です。\n";
+                    boost::nowide::cerr << "videos <create|create-sync|stream|stream-output|segment|depth|bodies|list|show|content|delete> は --backend vllm が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 const bool create_action{ action == "create" || action == "create-sync" };
+                const bool video_input_action{ action == "segment" || action == "depth" || action == "bodies" };
+                const bool stream_action{ action == "stream" };
+                const bool stream_output_action{ action == "stream-output" };
                 if (create_action)
                 {
                     if (cfg.llm.api_options.empty())
@@ -1981,13 +2122,55 @@ namespace hermit
                         boost::nowide::cerr << "videos create|create-sync には --request-json が必要です。\n";
                         return ParseResult::kProgramOptionsError;
                     }
+                    if (!cfg.llm.video_file.empty())
+                    {
+                        boost::nowide::cerr << "videos create|create-sync は --input-video を受け取りません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                else if (video_input_action)
+                {
+                    if (cfg.llm.video_file.empty())
+                    {
+                        boost::nowide::cerr << "videos segment|depth|bodies には --input-video が必要です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                else if (stream_action)
+                {
+                    if (cfg.vllm_omni_video.stream_events_file.empty())
+                    {
+                        boost::nowide::cerr << "videos stream には --video-stream-events-file が必要です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.video_file.empty() || !cfg.vllm_omni_video.upload_files.empty())
+                    {
+                        boost::nowide::cerr << "videos stream は --input-video と --video-upload を受け取りません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                else if (stream_output_action)
+                {
+                    if (cfg.llm.api_options.empty())
+                    {
+                        boost::nowide::cerr << "videos stream-output には --request-json が必要です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!cfg.llm.video_file.empty() || !cfg.vllm_omni_video.upload_files.empty())
+                    {
+                        boost::nowide::cerr << "videos stream-output は --input-video と --video-upload を受け取りません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                else if (!cfg.llm.api_options.empty() || !cfg.vllm_omni_video.upload_files.empty() || !cfg.llm.video_file.empty())
+                {
+                    boost::nowide::cerr << "videos list/show/content/delete は request body や video input を受け取りません。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (create_action || stream_action || stream_output_action || (video_input_action && action != "bodies"))
+                {
                     const ParseResult model_result{ ApplyModelOption(cfg, vm, "videos") };
                     if (model_result != ParseResult::kSuccess) return model_result;
-                }
-                else if (!cfg.llm.api_options.empty() || !cfg.vllm_omni_video.upload_files.empty())
-                {
-                    boost::nowide::cerr << "videos list/show/content/delete は generation request fields を受け取りません。\n";
-                    return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "show" || action == "content" || action == "delete")
                     && cfg.vllm_omni_video.video_id.empty())
@@ -2005,6 +2188,11 @@ namespace hermit
                 cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
                 cfg.command_mode = action == "create" ? CommandMode::kCreateVllmOmniVideo
                     : action == "create-sync" ? CommandMode::kCreateSyncVllmOmniVideo
+                    : action == "stream" ? CommandMode::kStreamVllmOmniVideo
+                    : action == "stream-output" ? CommandMode::kStreamVllmOmniVideoOutput
+                    : action == "segment" ? CommandMode::kSegmentVllmOmniVideo
+                    : action == "depth" ? CommandMode::kEstimateVllmOmniVideoDepth
+                    : action == "bodies" ? CommandMode::kEstimateVllmOmniVideoBodies
                     : action == "list" ? CommandMode::kListVllmOmniVideos
                     : action == "show" ? CommandMode::kGetVllmOmniVideo
                     : action == "content" ? CommandMode::kDownloadVllmOmniVideo : CommandMode::kDeleteVllmOmniVideo;
@@ -2037,6 +2225,11 @@ namespace hermit
                 else if (action == "check" && backend_option != vm.end()
                     && backend_option->second.as<std::string>() == "ollama")
                 {
+                    if (cfg.llm.api_method != "GET" && cfg.llm.api_method != "HEAD")
+                    {
+                        boost::nowide::cerr << "health check --backend ollama の --http-method は GET または HEAD です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
                     cfg.llm.backend_name = "ollama";
                     cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
                     cfg.command_mode = CommandMode::kCheckOllamaHealth;
@@ -2191,8 +2384,7 @@ namespace hermit
                 }
                 if (action == "mcp")
                 {
-                    if (cfg.llm.backend_name != "koboldcpp" || cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty()
-                        || (!cfg.llm.api_content_type.empty() && cfg.llm.api_content_type.rfind("application/json", 0) != 0))
+                    if (cfg.llm.backend_name != "koboldcpp" || cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty())
                     {
                         boost::nowide::cerr << "backend-api mcp は --backend koboldcpp と JSON の --request-json が必要です。method/path は POST /mcp 固定です。\n";
                         return ParseResult::kProgramOptionsError;
@@ -2261,6 +2453,7 @@ namespace hermit
                 if (action != "request" && action != "queue" && action != "queue-update" && action != "history" && action != "history-item"
                     && action != "history-update" && action != "interrupt" && action != "free" && action != "events"
                     && action != "object-info" && action != "models" && action != "models-folder"
+                    && action != "models-experimental" && action != "models-experimental-folder" && action != "model-preview"
                     && action != "embeddings" && action != "extensions" && action != "features"
                     && action != "upload-image" && action != "upload-mask" && action != "asset-upload" && action != "asset-create-from-hash" && action != "asset-list"
                     && action != "asset-get" && action != "asset-content" && action != "asset-update" && action != "asset-delete"
@@ -2275,6 +2468,8 @@ namespace hermit
                     && action != "users" && action != "user-create"
                     && action != "userdata-list" && action != "userdata-list-v2" && action != "userdata-get"
                     && action != "userdata-put" && action != "userdata-delete" && action != "userdata-move"
+                    && action != "settings-get" && action != "settings-set"
+                    && action != "subgraphs" && action != "subgraph" && action != "node-replacements"
                     && action != "jobs" && action != "job" && action != "job-cancel" && action != "jobs-cancel"
                     && action != "websocket")
                 {
@@ -2372,6 +2567,60 @@ namespace hermit
                 if (action == "userdata-list" && cfg.cu.api_options.empty())
                 {
                     boost::nowide::cerr << "comfyui userdata-list には --comfyui-api-options dir が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if ((action == "models-folder" || action == "models-experimental-folder" || action == "model-preview")
+                    && cfg.cu.api_model_folder.empty())
+                {
+                    boost::nowide::cerr << "comfyui " << action << " には --comfyui-model-folder が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "model-preview" && (cfg.cu.api_model_file.empty() || cfg.cu.api_model_path_index.empty()
+                    || !std::all_of(cfg.cu.api_model_path_index.begin(), cfg.cu.api_model_path_index.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })))
+                {
+                    boost::nowide::cerr << "comfyui model-preview には非負の --comfyui-model-path-index と --comfyui-model-file が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "settings-get" && !cfg.cu.api_options.empty())
+                {
+                    boost::nowide::cerr << "comfyui settings-get は --comfyui-api-options を受け取りません。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "settings-set" && cfg.cu.api_options.empty())
+                {
+                    boost::nowide::cerr << "comfyui settings-set には --comfyui-api-options が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "settings-set")
+                {
+                    try
+                    {
+                        const nlohmann::json settings_value = nlohmann::json::parse(cfg.cu.api_options);
+                        if (cfg.cu.api_setting_id.empty() && !settings_value.is_object())
+                        {
+                            boost::nowide::cerr << "comfyui settings-set は ID なしの場合 JSON object が必要です。\n";
+                            return ParseResult::kProgramOptionsError;
+                        }
+                    }
+                    catch (const nlohmann::json::exception&)
+                    {
+                        boost::nowide::cerr << "comfyui settings-set の --comfyui-api-options は有効な JSON が必要です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                if (action != "settings-get" && action != "settings-set" && !cfg.cu.api_setting_id.empty())
+                {
+                    boost::nowide::cerr << "--comfyui-setting-id は settings-get/settings-set 専用です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "subgraph" && cfg.cu.api_subgraph_id.empty())
+                {
+                    boost::nowide::cerr << "comfyui subgraph には --comfyui-subgraph-id が必要です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action != "subgraph" && !cfg.cu.api_subgraph_id.empty())
+                {
+                    boost::nowide::cerr << "--comfyui-subgraph-id は subgraph 専用です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 if ((action == "userdata-get" || action == "userdata-put" || action == "userdata-delete" || action == "userdata-move")
@@ -2511,7 +2760,7 @@ namespace hermit
                 if (action == "encode")
                 {
                     if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/tokenize";
-                    if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/api/extra/Tokenize";
+                    if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/api/extra/tokencount";
                     if (cfg.llm.backend_name == "vllm" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/tokenize";
                     cfg.command_mode = CommandMode::kTokenize;
                 }
@@ -2523,7 +2772,7 @@ namespace hermit
                         return ParseResult::kProgramOptionsError;
                     }
                     if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/detokenize";
-                    if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/api/extra/Detokenize";
+                    if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/api/extra/detokenize";
                     if (cfg.llm.backend_name == "vllm" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/detokenize";
                     cfg.command_mode = CommandMode::kDetokenize;
                 }

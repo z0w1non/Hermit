@@ -375,35 +375,49 @@ namespace hermit::llm
         if (!executor) throw std::invalid_argument{ "KoboldCpp transcription HTTP executor is required" };
         const nlohmann::json options = nlohmann::json::parse(
             cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
-        bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file") };
+        const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/transcriptions"
+            || cfg.llm.api_path == "/audio/transcriptions" };
+        const bool has_audio_file{ !cfg.llm.audio_file.empty() };
+        const bool has_json_audio{ options.is_object() && options.contains("audio_data") };
+        bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file")
+            && !(has_audio_file && has_json_audio) && (has_audio_file || has_json_audio)
+            && (!openai_compatible || (has_audio_file && !has_json_audio)) };
         if (options.is_object())
         {
             for (const auto& [field_name, field_value] : options.items())
             {
-                if ((field_name != "language" && field_name != "prompt") || !field_value.is_string())
+                const bool string_field{ (field_name == "language" || field_name == "prompt") && field_value.is_string() };
+                const bool native_string_field{ !openai_compatible && (field_name == "langcode") && field_value.is_string() };
+                const bool audio_data_field{ !openai_compatible && field_name == "audio_data"
+                    && field_value.is_string() && !field_value.get_ref<const std::string&>().empty() };
+                const bool suppress_field{ !openai_compatible && field_name == "suppress_non_speech" && field_value.is_boolean() };
+                if (!string_field && !native_string_field && !audio_data_field && !suppress_field)
                     valid_fields = false;
             }
         }
         if (!valid_fields)
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp multipart transcription options accept only string language and prompt fields" });
+                "KoboldCpp transcription requires either --input-audio or native JSON audio_data; native JSON accepts language/langcode/prompt strings and suppress_non_speech boolean" });
         }
-        std::string extension{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg).extension().string() };
-        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character)
+        if (has_audio_file)
         {
-            return static_cast<char>(std::tolower(character));
-        });
-        if (extension != ".wav" && extension != ".mp3" && extension != ".flac")
-        {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp transcription supports WAV, MP3, or FLAC audio files" });
+            std::string extension{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg).extension().string() };
+            std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character)
+            {
+                return static_cast<char>(std::tolower(character));
+            });
+            if (extension != ".wav" && extension != ".mp3" && extension != ".flac")
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp transcription supports WAV, MP3, or FLAC audio files" });
+            }
         }
-        const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/transcriptions"
-            || cfg.llm.api_path == "/audio/transcriptions" };
         const std::string_view target{ openai_compatible ? std::string_view{ cfg.llm.api_path }
             : "/api/extra/transcribe" };
-        const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, target, {}, false) };
+        const public_api::HttpRequestData request{ has_json_audio
+            ? BuildApiRequestData(cfg, reader, "POST", target, "application/json", false)
+            : BuildAudioRequestData(cfg, reader, target, {}, false) };
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -421,27 +435,36 @@ namespace hermit::llm
         if (!executor) throw std::invalid_argument{ "KoboldCpp music transcription HTTP executor is required" };
         const nlohmann::json options = nlohmann::json::parse(
             cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
-        bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file") };
+        const bool has_audio_file{ !cfg.llm.audio_file.empty() };
+        const bool has_json_audio{ options.is_object() && options.contains("audio_data") };
+        bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file")
+            && !(has_audio_file && has_json_audio) && (has_audio_file || has_json_audio) };
         if (options.is_object())
         {
             for (const auto& [field_name, field_value] : options.items())
             {
                 const bool string_field{ (field_name == "language" || field_name == "langcode" || field_name == "prompt")
                     && field_value.is_string() };
+                const bool audio_data_field{ field_name == "audio_data" && field_value.is_string()
+                    && !field_value.get_ref<const std::string&>().empty() };
                 const bool boolean_field{ field_name == "suppress_non_speech" && field_value.is_boolean() };
-                if (!string_field && !boolean_field) valid_fields = false;
+                if (!string_field && !audio_data_field && !boolean_field) valid_fields = false;
             }
         }
         if (!valid_fields)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp music transcription options accept language/langcode/prompt strings and suppress_non_speech boolean" });
+                "KoboldCpp music transcription requires either --input-audio or JSON audio_data; options accept language/langcode/prompt strings and suppress_non_speech boolean" });
 
-        const std::filesystem::path audio_path{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg) };
-        if (AudioMimeType(audio_path) == "application/octet-stream")
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp music transcription requires a recognized audio file extension" });
-        const public_api::HttpRequestData request{ BuildAudioRequestData(
-            cfg, reader, "/api/extra/music/transcribe", {}, false) };
+        if (has_audio_file)
+        {
+            const std::filesystem::path audio_path{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg) };
+            if (AudioMimeType(audio_path) == "application/octet-stream")
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp music transcription requires a recognized audio file extension" });
+        }
+        const public_api::HttpRequestData request{ has_json_audio
+            ? BuildApiRequestData(cfg, reader, "POST", "/api/extra/music/transcribe", "application/json", false)
+            : BuildAudioRequestData(cfg, reader, "/api/extra/music/transcribe", {}, false) };
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -780,6 +803,7 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         public_api::HttpResponseData response;
         if (body.value("stream_format", std::string{}) == "audio")
         {
@@ -1047,6 +1071,7 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, "/v1/audio/speech", body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
 
         public_api::HttpResponseData response;
         if (stream_format == "audio" || sse_stream)
@@ -1164,6 +1189,7 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, "/v1/audio/generate", body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
 
         public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
@@ -1247,6 +1273,7 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, "/v1/audio/speech/batch", body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -1399,6 +1426,7 @@ namespace hermit::llm
             body.dump(), std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         std::string normalized_content_type{ response.content_type };

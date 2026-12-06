@@ -11,6 +11,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "llm.hpp"
+#include "llm_http_api_internal.hpp"
 #include "public_http_adapter.hpp"
 
 namespace hermit::llm
@@ -31,6 +32,7 @@ namespace hermit::llm
             && cfg.llm.embedding_target == "/v1/embeddings" };
         const bool ollama_compatible_embeddings{ (cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
             && cfg.llm.embedding_target == "/api/embed" };
+        const bool ollama_native_embeddings{ cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embed" };
         const bool kc_native_embeddings{ cfg.llm.backend_name == "koboldcpp"
             && cfg.llm.embedding_target == "/api/extra/embeddings" };
         const bool ollama_legacy_embeddings{ cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embeddings" };
@@ -109,7 +111,7 @@ namespace hermit::llm
                 || (extra_options.contains("input") && !has_input_override)
                 || (extra_options.contains("content") && !has_input_override)
                 || (has_input_override && !llama_cpp_native_embedding && !llama_cpp_embeddings
-                    && !llama_cpp_openai_embeddings && !openai_compatible_embeddings)
+                    && !llama_cpp_openai_embeddings && !openai_compatible_embeddings && !ollama_native_embeddings)
                 || (has_input_override && kc_native_embeddings)
                 || (has_input_override && (!cfg.llm.embedding_inputs.empty() || !cfg.llm.prompt.empty()
                     || !cfg.llm.embedding_token_ids.empty()))
@@ -125,6 +127,29 @@ namespace hermit::llm
                 if (llama_cpp_native_embedding)
                 {
                     body[input_key] = extra_options.at(input_key);
+                }
+                else if (ollama_native_embeddings)
+                {
+                    const nlohmann::json& embedding_input{ extra_options.at(input_key) };
+                    const auto is_valid_item{ [](const nlohmann::json& item)
+                    {
+                        if (item.is_string()) return true;
+                        if (!item.is_object() || item.empty()) return false;
+                        const auto fields{ item.items() };
+                        return std::all_of(fields.begin(), fields.end(), [](const auto& field)
+                        {
+                            return (field.key() == "text" || field.key() == "image" || field.key() == "audio")
+                                && field.value().is_string();
+                        });
+                    } };
+                    const bool valid_multimodal_input{ embedding_input.is_string() || (embedding_input.is_array()
+                        && !embedding_input.empty() && std::all_of(embedding_input.begin(), embedding_input.end(), is_valid_item)) };
+                    if (!valid_multimodal_input)
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "Ollama native embedding input must be a string or a non-empty array of strings and text/image/audio objects" });
+                    }
+                    body[input_key] = embedding_input;
                 }
                 else
                 {
@@ -174,8 +199,10 @@ namespace hermit::llm
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
         if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
 
-        const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+        public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
             cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.embedding_target, body.dump(), std::move(options)) };
+        request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (lmstudio_rest_v0)

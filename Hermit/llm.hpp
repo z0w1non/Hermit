@@ -15,6 +15,19 @@ namespace hermit
 {
     namespace llm
     {
+        struct VllmOmniVideoDepthResult
+        {
+            std::string video_data;
+            std::string depth_data;
+            nlohmann::json metadata;
+        };
+
+        struct VllmOmniVideoBodiesResult
+        {
+            std::string vertices_data;
+            nlohmann::json metadata;
+        };
+
         void ReadParagraphsFile(Config& cfg);
         std::string ListModels(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ListVllmLoras(const Config&, const public_api::HttpExecutor&);
@@ -28,6 +41,7 @@ namespace hermit
         std::string ListOpenaiModels(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetOpenaiModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetKcInfo(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string GetKcProperties(const Config&, const public_api::HttpExecutor&);
         std::string ListKcAdminOptions(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ReloadKcConfig(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ManageKcAdminState(const Config& cfg, const public_api::HttpExecutor& executor);
@@ -115,15 +129,22 @@ namespace hermit
         std::string GetVllmOmniVideo(const Config&, const public_api::HttpExecutor&);
         public_api::HttpResponseData DownloadVllmOmniVideo(const Config&, const public_api::HttpExecutor&);
         std::string DeleteVllmOmniVideo(const Config&, const public_api::HttpExecutor&);
+        std::string SegmentVllmOmniVideo(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
+        VllmOmniVideoDepthResult EstimateVllmOmniVideoDepth(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
+        VllmOmniVideoBodiesResult EstimateVllmOmniVideoBodies(const Config&, const public_api::HttpExecutor&,
+            const filesystem::FileReader&);
         public_api::HttpResponseData EditKcImage(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         std::string InterrogateKcImage(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         std::string GetKcImageProgress(const Config&, const public_api::HttpExecutor&);
         std::string GetKcImageResult(const Config&, const public_api::HttpExecutor&);
+        std::string GetKcImageOptions(const Config&, const public_api::HttpExecutor&);
         std::string ListKcImageModels(const Config&, const public_api::HttpExecutor&);
         std::string ListKcImageLoras(const Config&, const public_api::HttpExecutor&);
         std::string ListKcImageUpscalers(const Config&, const public_api::HttpExecutor&);
+        std::string ListKcImageLatentUpscaleModes(const Config&, const public_api::HttpExecutor&);
         std::string ListKcImageSamplers(const Config&, const public_api::HttpExecutor&);
         std::string ListKcImageSchedulers(const Config&, const public_api::HttpExecutor&);
         std::vector<public_api::HttpResponseData> UpscaleKcImagesBatch(const Config&, const public_api::HttpExecutor&,
@@ -132,6 +153,7 @@ namespace hermit
             const filesystem::FileReader&);
         std::string CheckTgHealth(const Config&, const public_api::HttpExecutor&);
         std::string GetTgModelInfo(const Config&, const public_api::HttpExecutor&);
+        std::string GetTgBillingUsage(const Config&, const public_api::HttpExecutor&);
         std::string ManageTgModel(const Config&, const public_api::HttpExecutor&);
         std::string StopTgGeneration(const Config&, const public_api::HttpExecutor&);
         std::string GetTgLogits(const Config&, const public_api::HttpExecutor&);
@@ -156,6 +178,10 @@ namespace hermit
         std::string CreateVllmOmniSpeechBatch(const Config&, const public_api::HttpExecutor&);
         std::vector<std::string> CreateVllmOmniSpeechStream(const Config&, const public_api::WebsocketSessionExecutor&,
             const filesystem::FileReader&);
+        void StreamVllmOmniVideo(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        void StreamVllmOmniVideoOutput(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&, const filesystem::FileWriter&, const public_api::HttpStreamHandler&);
         public_api::HttpResponseData CreateKcTts(const Config&, const public_api::HttpExecutor&);
         std::string ListKcSpeakers(const Config&, const public_api::HttpExecutor&);
         std::string ListVllmOmniVoices(const Config&, const public_api::HttpExecutor&);
@@ -188,6 +214,10 @@ namespace hermit
         void TranscribeLlamaCppRealtime(const Config&, const public_api::WebsocketSessionExecutor&,
             const filesystem::FileReader&, const public_api::HttpStreamHandler&);
         void TranscribeVllmRealtime(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        void RunVllmOmniDuplexSession(const Config&, const public_api::WebsocketSessionExecutor&,
+            const filesystem::FileReader&, const public_api::HttpStreamHandler&);
+        void RunVllmOmniOpenPiSession(const Config&, const public_api::WebsocketFrameSessionExecutor&,
             const filesystem::FileReader&, const public_api::HttpStreamHandler&);
         std::string ControlLlamaCppChatCompletion(const Config&, const public_api::HttpExecutor&);
         public_api::HttpStreamResponseData ResumeLlamaCppStream(const Config&, const public_api::HttpStreamExecutor&,

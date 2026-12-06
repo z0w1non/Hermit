@@ -399,6 +399,16 @@ namespace hermit
                         "KoboldCpp abort response must contain string success and done fields set to true or false" });
                 }
             }
+            else if (action == "logprobs")
+            {
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                if (!response_json.is_object() || (response_json.contains("logprobs")
+                    && !response_json.at("logprobs").is_null() && !response_json.at("logprobs").is_object()))
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "KoboldCpp last_logprobs response must be an object with an optional nullable logprobs object" });
+                }
+            }
             return response.body;
         }
     } // namespace llm

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('build', 'test', 'test-affected', 'check-cli-option-inventory', 'toolchain-info', 'clean')]
+    [ValidateSet('build', 'test', 'test-affected', 'check-cli-option-inventory', 'check-runtime-dispatch', 'toolchain-info', 'clean')]
     [string]$Target = 'build',
     [string[]]$TestTargets = @(),
     [string]$TestFilter = '*',

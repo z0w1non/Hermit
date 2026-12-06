@@ -5,11 +5,13 @@
 #include <iostream>
 #include <random>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include <boost/exception/diagnostic_information.hpp>
 #include <boost/nowide/args.hpp>
+#include <boost/nowide/fstream.hpp>
 #include <boost/nowide/iostream.hpp>
 
 #include "builtin.hpp"
@@ -293,6 +295,7 @@ namespace hermit
             command_line::AfterParse(cfg);
 
             if (cfg.command_mode == CommandMode::kListModels || cfg.command_mode == CommandMode::kGetOpenAiModel
+                || cfg.command_mode == CommandMode::kListOpenAiModels
                 || cfg.command_mode == CommandMode::kListRunningModels
                 || cfg.command_mode == CommandMode::kGetOllamaVersion || cfg.command_mode == CommandMode::kGetOllamaUsage
                 || cfg.command_mode == CommandMode::kGetOllamaBalance || cfg.command_mode == CommandMode::kSearchOllamaWeb
@@ -328,11 +331,14 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCreateLlamaCppCompletion
                 || cfg.command_mode == CommandMode::kCreateLlamaCppInfill
                 || cfg.command_mode == CommandMode::kCreateLlamaCppSpeech
+                || cfg.command_mode == CommandMode::kCreateLlamaCppTranscription
                 || cfg.command_mode == CommandMode::kCreateOllamaSpeech
                 || cfg.command_mode == CommandMode::kCreateVllmOmniSpeech
                 || cfg.command_mode == CommandMode::kGenerateVllmOmniAudio
                 || cfg.command_mode == CommandMode::kCreateVllmOmniSpeechBatch
                 || cfg.command_mode == CommandMode::kCreateVllmOmniSpeechStream
+                || cfg.command_mode == CommandMode::kCreateVllmOmniDuplexSession
+                || cfg.command_mode == CommandMode::kRunVllmOmniOpenPiSession
                 || cfg.command_mode == CommandMode::kCreateKcTts
                 || cfg.command_mode == CommandMode::kCreateKcImageGeneration
                 || cfg.command_mode == CommandMode::kCreateVllmOmniImageGeneration
@@ -340,6 +346,11 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kEditVllmOmniImage
                 || cfg.command_mode == CommandMode::kCreateVllmOmniVideo
                 || cfg.command_mode == CommandMode::kCreateSyncVllmOmniVideo
+                || cfg.command_mode == CommandMode::kStreamVllmOmniVideo
+                || cfg.command_mode == CommandMode::kStreamVllmOmniVideoOutput
+                || cfg.command_mode == CommandMode::kSegmentVllmOmniVideo
+                || cfg.command_mode == CommandMode::kEstimateVllmOmniVideoDepth
+                || cfg.command_mode == CommandMode::kEstimateVllmOmniVideoBodies
                 || cfg.command_mode == CommandMode::kListVllmOmniVideos
                 || cfg.command_mode == CommandMode::kGetVllmOmniVideo
                 || cfg.command_mode == CommandMode::kDownloadVllmOmniVideo
@@ -348,14 +359,23 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kInterrogateKcImage
                 || cfg.command_mode == CommandMode::kGetKcImageProgress
                 || cfg.command_mode == CommandMode::kGetKcImageResult
+                || cfg.command_mode == CommandMode::kGetKcImageOptions
+                || cfg.command_mode == CommandMode::kListKcImageLatentUpscaleModes
                 || cfg.command_mode == CommandMode::kListKcImageModels
                 || cfg.command_mode == CommandMode::kListKcImageUpscalers
                 || cfg.command_mode == CommandMode::kListKcImageSamplers
                 || cfg.command_mode == CommandMode::kListKcImageSchedulers
                 || cfg.command_mode == CommandMode::kUpscaleKcImage
+                || cfg.command_mode == CommandMode::kUpscaleKcImagesBatch
                 || cfg.command_mode == CommandMode::kPrepareKcMusic
                 || cfg.command_mode == CommandMode::kGenerateKcMusic
                 || cfg.command_mode == CommandMode::kTranscribeKcMusic
+                || cfg.command_mode == CommandMode::kTranscribeVllmAudio
+                || cfg.command_mode == CommandMode::kTranslateVllmAudio
+                || cfg.command_mode == CommandMode::kTranscribeTgAudio
+                || cfg.command_mode == CommandMode::kTranscribeKcAudio
+                || cfg.command_mode == CommandMode::kTranscribeOllamaAudio
+                || cfg.command_mode == CommandMode::kTranslateOllamaAudio
                 || cfg.command_mode == CommandMode::kPredictLlamaCppVertexAi
                 || cfg.command_mode == CommandMode::kTranscribeLlamaCppRealtime
                 || cfg.command_mode == CommandMode::kTranscribeVllmRealtime
@@ -366,6 +386,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kResumeLlamaCppStream
                 || cfg.command_mode == CommandMode::kLookupLlamaCppStreams
                 || cfg.command_mode == CommandMode::kCancelLlamaCppStream
+                || cfg.command_mode == CommandMode::kCreateLlamaCppChatControl
                 || cfg.command_mode == CommandMode::kCreateVllmBatchChat
                 || cfg.command_mode == CommandMode::kCreateVllmRerank
                 || cfg.command_mode == CommandMode::kCreateLlamaCppRerank
@@ -379,13 +400,16 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCreateVllmCohereChat
                 || cfg.command_mode == CommandMode::kCreateVllmCohereEmbed
                 || cfg.command_mode == CommandMode::kCreateTgModerations
+                || cfg.command_mode == CommandMode::kCreateTgImageGeneration
                 || cfg.command_mode == CommandMode::kCheckTgHealth
                 || cfg.command_mode == CommandMode::kCheckVllmHealth
                 || cfg.command_mode == CommandMode::kCheckLlamaCppHealth
                 || cfg.command_mode == CommandMode::kCheckOllamaHealth
                 || cfg.command_mode == CommandMode::kExecuteVllmServerAction
                 || cfg.command_mode == CommandMode::kGetTgModelInfo
+                || cfg.command_mode == CommandMode::kGetTgBillingUsage
                 || cfg.command_mode == CommandMode::kGetKcInfo
+                || cfg.command_mode == CommandMode::kGetKcProperties
                 || cfg.command_mode == CommandMode::kListKcAdminOptions
                 || cfg.command_mode == CommandMode::kReloadKcConfig
                 || cfg.command_mode == CommandMode::kManageKcAdminState
@@ -750,14 +774,90 @@ namespace hermit
                     }
                     return 0;
                 }
-                if (cfg.command_mode == CommandMode::kCreateVllmOmniVideo
-                    || cfg.command_mode == CommandMode::kCreateSyncVllmOmniVideo)
+                if (cfg.command_mode == CommandMode::kSegmentVllmOmniVideo)
                 {
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
                     {
                         return filesystem::ReadFileToString(path, mode);
                     } };
-                    if (cfg.command_mode == CommandMode::kCreateVllmOmniVideo)
+                    const std::string response{ llm::SegmentVllmOmniVideo(cfg, executor, reader) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kEstimateVllmOmniVideoDepth)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    llm::VllmOmniVideoDepthResult result{ llm::EstimateVllmOmniVideoDepth(cfg, executor, reader) };
+                    const std::string video_path{ filesystem::ComplementExtension(cfg.llm.output_file, ".mp4") };
+                    filesystem::WriteFile(cfg, result.video_data, video_path, std::ios::binary);
+                    result.metadata["video_file"] = video_path;
+                    if (!result.depth_data.empty())
+                    {
+                        const std::string depth_path{ filesystem::ComplementExtension(cfg.llm.output_file, ".npz") };
+                        filesystem::WriteFile(cfg, result.depth_data, depth_path, std::ios::binary);
+                        result.metadata["depth_file"] = depth_path;
+                    }
+                    boost::nowide::cout << result.metadata.dump() << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kEstimateVllmOmniVideoBodies)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    llm::VllmOmniVideoBodiesResult result{ llm::EstimateVllmOmniVideoBodies(cfg, executor, reader) };
+                    if (!result.vertices_data.empty())
+                    {
+                        const std::string output_path{ filesystem::ComplementExtension(cfg.llm.output_file, ".npz") };
+                        filesystem::WriteFile(cfg, result.vertices_data, output_path, std::ios::binary);
+                        result.metadata["vertices_file"] = output_path;
+                    }
+                    boost::nowide::cout << result.metadata.dump() << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kCreateVllmOmniVideo
+                    || cfg.command_mode == CommandMode::kCreateSyncVllmOmniVideo
+                    || cfg.command_mode == CommandMode::kStreamVllmOmniVideo
+                    || cfg.command_mode == CommandMode::kStreamVllmOmniVideoOutput)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    if (cfg.command_mode == CommandMode::kStreamVllmOmniVideo)
+                    {
+                        const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
+                        const public_api::HttpStreamHandler writer{ [](std::string_view event)
+                        {
+                            boost::nowide::cout << event << '\n' << std::flush;
+                            return static_cast<bool>(boost::nowide::cout);
+                        } };
+                        llm::StreamVllmOmniVideo(cfg, websocket_executor, reader, writer);
+                    }
+                    else if (cfg.command_mode == CommandMode::kStreamVllmOmniVideoOutput)
+                    {
+                        const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
+                        const filesystem::FileWriter file_writer{ [](const std::filesystem::path& path, const char* data,
+                            std::size_t size, std::ios_base::openmode mode)
+                        {
+                            filesystem::CreateParentDirectories(path);
+                            boost::nowide::ofstream file{ path, mode };
+                            if (!file) throw std::runtime_error{ "could not open the video output file" };
+                            file.write(data, static_cast<std::streamsize>(size));
+                            if (!file) throw std::runtime_error{ "could not write the video output file" };
+                        } };
+                        const public_api::HttpStreamHandler event_writer{ [](std::string_view event)
+                        {
+                            boost::nowide::cout << event << '\n' << std::flush;
+                            return static_cast<bool>(boost::nowide::cout);
+                        } };
+                        llm::StreamVllmOmniVideoOutput(cfg, websocket_executor, reader, file_writer, event_writer);
+                    }
+                    else if (cfg.command_mode == CommandMode::kCreateVllmOmniVideo)
                     {
                         const std::string response{ llm::CreateVllmOmniVideo(cfg, executor, reader) };
                         if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
@@ -838,6 +938,18 @@ namespace hermit
                 if (cfg.command_mode == CommandMode::kGetKcImageResult)
                 {
                     const std::string response{ llm::GetKcImageResult(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kGetKcImageOptions)
+                {
+                    const std::string response{ llm::GetKcImageOptions(cfg, executor) };
+                    boost::nowide::cout << response << '\n' << std::flush;
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kListKcImageLatentUpscaleModes)
+                {
+                    const std::string response{ llm::ListKcImageLatentUpscaleModes(cfg, executor) };
                     boost::nowide::cout << response << '\n' << std::flush;
                     return 0;
                 }
@@ -939,6 +1051,38 @@ namespace hermit
                     }
                     boost::nowide::cout << results.dump(2) << '\n' << std::flush;
                     return failed == 0U ? 0 : 1;
+                }
+                if (cfg.command_mode == CommandMode::kRunVllmOmniOpenPiSession)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
+                    {
+                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                        boost::nowide::cout.flush();
+                        return static_cast<bool>(boost::nowide::cout);
+                    } };
+                    const public_api::WebsocketFrameSessionExecutor websocket_executor{ public_api::MakeWebsocketFrameSessionExecutor() };
+                    llm::RunVllmOmniOpenPiSession(cfg, websocket_executor, reader, writer);
+                    return 0;
+                }
+                if (cfg.command_mode == CommandMode::kCreateVllmOmniDuplexSession)
+                {
+                    const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                    {
+                        return filesystem::ReadFileToString(path, mode);
+                    } };
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
+                    {
+                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                        boost::nowide::cout.flush();
+                        return static_cast<bool>(boost::nowide::cout);
+                    } };
+                    const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
+                    llm::RunVllmOmniDuplexSession(cfg, websocket_executor, reader, writer);
+                    return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateVllmOmniSpeechStream)
                 {
@@ -1214,7 +1358,9 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kCheckOllamaHealth ? llm::CheckOllamaHealth(cfg, executor)
                     : cfg.command_mode == CommandMode::kExecuteVllmServerAction ? llm::ExecuteVllmServerAction(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetTgModelInfo ? llm::GetTgModelInfo(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetTgBillingUsage ? llm::GetTgBillingUsage(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetKcInfo ? llm::GetKcInfo(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetKcProperties ? llm::GetKcProperties(cfg, executor)
                     : cfg.command_mode == CommandMode::kListKcAdminOptions ? llm::ListKcAdminOptions(cfg, executor)
                     : cfg.command_mode == CommandMode::kReloadKcConfig ? llm::ReloadKcConfig(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageKcAdminState ? llm::ManageKcAdminState(cfg, executor)

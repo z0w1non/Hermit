@@ -236,10 +236,26 @@ namespace hermit::public_api
 
     WebsocketSessionExecutor MakeWebsocketSessionExecutor()
     {
-        return [](const HttpRequestData& request, const WebsocketMessageSource& source,
+        const WebsocketFrameSessionExecutor executor{ MakeWebsocketFrameSessionExecutor() };
+        return [executor](const HttpRequestData& request, const WebsocketMessageSource& source,
             const WebsocketMessageHandler& handler)
         {
-            if (!source || !handler) throw std::invalid_argument{ "WebSocket session source and handler are required" };
+            if (!source) throw std::invalid_argument{ "WebSocket session source is required" };
+            const WebsocketFrameSource frame_source{ [&source](WebsocketMessage& message)
+            {
+                message.binary = false;
+                return source(message.data);
+            } };
+            executor(request, frame_source, handler);
+        };
+    }
+
+    WebsocketFrameSessionExecutor MakeWebsocketFrameSessionExecutor()
+    {
+        return [](const HttpRequestData& request, const WebsocketFrameSource& source,
+            const WebsocketMessageHandler& handler)
+        {
+            if (!source || !handler) throw std::invalid_argument{ "WebSocket frame session source and handler are required" };
             WinHttpWebsocketConnection connection{ request };
             std::atomic_bool stop{};
             std::exception_ptr source_error;
@@ -250,13 +266,17 @@ namespace hermit::public_api
                 {
                     while (!stop.load())
                     {
-                        std::string message;
+                        WebsocketMessage message;
                         WebsocketMessageSourceResult result;
                         {
                             const std::lock_guard lock{ callback_mutex };
                             result = source(message);
                         }
-                        if (result == WebsocketMessageSourceResult::kMessage) connection.SendText(message);
+                        if (result == WebsocketMessageSourceResult::kMessage)
+                        {
+                            if (message.binary) connection.SendBinary(message.data);
+                            else connection.SendText(message.data);
+                        }
                         else if (result == WebsocketMessageSourceResult::kDone) break;
                         else std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
                     }

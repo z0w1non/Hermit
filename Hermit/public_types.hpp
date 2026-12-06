@@ -72,6 +72,9 @@ namespace hermit::public_api
     using WebsocketMessageSource = std::function<WebsocketMessageSourceResult(std::string&)>;
     using WebsocketSessionExecutor = std::function<void(const HttpRequestData&, const WebsocketMessageSource&,
         const WebsocketMessageHandler&)>;
+    using WebsocketFrameSource = std::function<WebsocketMessageSourceResult(WebsocketMessage&)>;
+    using WebsocketFrameSessionExecutor = std::function<void(const HttpRequestData&, const WebsocketFrameSource&,
+        const WebsocketMessageHandler&)>;
     using HttpStreamHandler = std::function<bool(std::string_view)>;
     struct HttpStreamResponseData
     {

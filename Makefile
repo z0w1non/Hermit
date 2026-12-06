@@ -1,4 +1,4 @@
-.PHONY: all configure build ensure-build configure-tests ensure-tests test test-affected test-all check-cli-option-inventory clean
+.PHONY: all configure build ensure-build configure-tests ensure-tests test test-affected test-all check-cli-option-inventory check-runtime-dispatch clean
 
 BUILD_DIR ?= build-network
 TEST_BUILD_DIR ?= $(BUILD_DIR)
@@ -83,6 +83,9 @@ test-all: test
 
 check-cli-option-inventory:
 	"$(CMAKE)" -P scripts/check_cli_option_inventory.cmake
+
+check-runtime-dispatch:
+	"$(CMAKE)" -P scripts/check_runtime_dispatch_coverage.cmake
 
 test-affected: ensure-tests
 	$(if $(strip $(TEST_TARGETS)),,$(error Set TEST_TARGETS to the affected hermit_test_* target names))

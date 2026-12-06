@@ -870,6 +870,7 @@ namespace hermit
                 Config request_config{};
                 request_config.timeout_connect = cfg.timeout_connect;
                 request_config.timeout_request = cfg.timeout_request;
+                request_config.http_headers = cfg.http_headers;
                 request_config.stable_diffusion.host = cfg.stable_diffusion.host;
                 request_config.stable_diffusion.port = cfg.stable_diffusion.port;
                 request_config.stable_diffusion.api_method = method;
@@ -890,6 +891,96 @@ namespace hermit
                 if (!http_stream_executor || cfg.stable_diffusion.api_gradio_api_name.empty()
                     || cfg.stable_diffusion.api_gradio_api_name.starts_with('/'))
                     throw std::invalid_argument{ "stable-diffusion-api gradio-call requires an unprefixed API name and HTTP stream executor" };
+                const auto to_utf8{ [](const std::u8string& value)
+                {
+                    return std::string{ reinterpret_cast<const char*>(value.data()), value.size() };
+                } };
+                std::vector<std::filesystem::path> local_file_paths{};
+                const auto collect_local_files{ [&](auto&& self, nlohmann::json& value) -> void
+                {
+                    if (value.is_object())
+                    {
+                        const auto path_iterator{ value.find("path") };
+                        if (path_iterator != value.end() && path_iterator->is_string()
+                            && value.find("url") == value.end())
+                        {
+                            const std::string& path_text{ path_iterator->get_ref<const std::string&>() };
+                            if (path_text.find("://") == std::string::npos)
+                            {
+                                local_file_paths.push_back(filesystem::StringToPathByConfig(path_text, cfg));
+                                return;
+                            }
+                        }
+                        for (auto iterator{ value.begin() }; iterator != value.end(); ++iterator) self(self, iterator.value());
+                    }
+                    else if (value.is_array())
+                    {
+                        for (auto& item : value) self(self, item);
+                    }
+                } };
+                collect_local_files(collect_local_files, inputs);
+                if (!local_file_paths.empty())
+                {
+                    if (!file_reader) throw std::invalid_argument{ "Gradio local file inputs require a file reader" };
+                    const std::string boundary{ "HermitGradioUpload" + MakeGradioSessionHash({}) };
+                    std::string multipart_body{};
+                    for (const std::filesystem::path& path : local_file_paths)
+                    {
+                        const std::string original_name{ to_utf8(path.filename().u8string()) };
+                        if (original_name.empty() || std::any_of(original_name.begin(), original_name.end(), [](unsigned char character)
+                            { return character < 0x20 || character == 0x7f; }))
+                        {
+                            throw std::invalid_argument{ "Gradio upload filename is empty or contains control characters" };
+                        }
+                        std::string escaped_filename{};
+                        for (const char character : original_name)
+                        {
+                            if (character == '"' || character == '\\') escaped_filename.push_back('\\');
+                            escaped_filename.push_back(character);
+                        }
+                        multipart_body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"files\"; filename=\""
+                            + escaped_filename + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+                        multipart_body += file_reader(path, std::ios::binary);
+                        multipart_body += "\r\n";
+                    }
+                    multipart_body += "--" + boundary + "--\r\n";
+                    const public_api::HttpRequestData upload_request{ make_request("POST", path_prefix + "/gradio_api/upload",
+                        std::move(multipart_body), "multipart/form-data; boundary=" + boundary) };
+                    const public_api::HttpResponseData upload_response{ http_executor(upload_request) };
+                    public_api::EnsureSuccess(upload_response);
+                    const nlohmann::json uploaded_paths = nlohmann::json::parse(upload_response.body);
+                    if (!uploaded_paths.is_array() || uploaded_paths.size() != local_file_paths.size()
+                        || std::any_of(uploaded_paths.begin(), uploaded_paths.end(), [](const nlohmann::json& value)
+                            { return !value.is_string() || value.get_ref<const std::string&>().empty(); }))
+                    {
+                        throw std::invalid_argument{ "Gradio upload response must contain one non-empty path per uploaded file" };
+                    }
+                    std::size_t uploaded_index{};
+                    const auto replace_local_files{ [&](auto&& self, nlohmann::json& value) -> void
+                    {
+                        if (value.is_object())
+                        {
+                            const auto path_iterator{ value.find("path") };
+                            if (path_iterator != value.end() && path_iterator->is_string() && value.find("url") == value.end())
+                            {
+                                const std::string& path_text{ path_iterator->get_ref<const std::string&>() };
+                                if (path_text.find("://") == std::string::npos)
+                                {
+                                    value["path"] = uploaded_paths.at(uploaded_index++);
+                                    return;
+                                }
+                            }
+                            for (auto iterator{ value.begin() }; iterator != value.end(); ++iterator) self(self, iterator.value());
+                        }
+                        else if (value.is_array())
+                        {
+                            for (auto& item : value) self(self, item);
+                        }
+                    } };
+                    replace_local_files(replace_local_files, inputs);
+                    if (uploaded_index != uploaded_paths.size())
+                        throw std::invalid_argument{ "Gradio local file input upload mapping is inconsistent" };
+                }
                 nlohmann::json request_body{ { "data", inputs } };
                 if (!cfg.stable_diffusion.api_gradio_session_hash.empty())
                     request_body["session_hash"] = MakeGradioSessionHash(cfg.stable_diffusion.api_gradio_session_hash);
@@ -905,6 +996,70 @@ namespace hermit
                 const std::string event_id{ submission.at("event_id").get<std::string>() };
                 const std::string encoded_event_id{ EncodeGradioFilePath(event_id) };
                 const public_api::HttpRequestData result_request{ make_request("GET", call_path + "/" + encoded_event_id, {}, {}) };
+                const auto save_modern_file_outputs{ [&](nlohmann::json& output_data)
+                {
+                    if (cfg.stable_diffusion.api_gradio_output_dir.empty()) return;
+                    if (!binary_storage) throw std::invalid_argument{ "stable-diffusion-api gradio output directory requires binary storage" };
+                    std::size_t output_index{};
+                    const auto save_files{ [&](auto&& self, nlohmann::json& value) -> void
+                    {
+                        if (value.is_array())
+                        {
+                            for (auto& item : value) self(self, item);
+                            return;
+                        }
+                        if (!value.is_object()) return;
+                        const auto meta{ value.find("meta") };
+                        if (meta != value.end() && meta->is_object() && meta->value("_type", std::string{}) == "gradio.FileData")
+                        {
+                            if (!value.contains("path") || !value.at("path").is_string()
+                                || !value.contains("url") || !value.at("url").is_string())
+                                throw std::invalid_argument{ "Modern Gradio FileData output must contain path and url strings" };
+                            const std::string& server_path{ value.at("path").get_ref<const std::string&>() };
+                            const std::string& file_url{ value.at("url").get_ref<const std::string&>() };
+                            std::string_view file_url_path{ file_url };
+                            if (file_url_path.starts_with("https://") || file_url_path.starts_with("http://"))
+                            {
+                                const std::size_t authority_end{ file_url_path.find('/', file_url_path.find("://") + 3) };
+                                if (authority_end == std::string_view::npos)
+                                    throw std::invalid_argument{ "Modern Gradio FileData URL must contain a file route" };
+                                file_url_path.remove_prefix(authority_end);
+                            }
+                            const std::string standard_route{ path_prefix + "/gradio_api/file=" };
+                            const std::string short_route{ path_prefix + "/file=" };
+                            const bool is_known_route{ file_url_path.starts_with(standard_route) || file_url_path.starts_with(short_route)
+                                || file_url_path.starts_with("/c/file=") };
+                            if (server_path.empty() || !is_known_route || file_url_path.find_first_of("?#\\\\") != std::string_view::npos)
+                                throw std::invalid_argument{ "Modern Gradio FileData output must use a recognized Gradio file URL" };
+                            const std::string_view route_prefix{ file_url_path.substr(0, file_url_path.find("file=") + 5) };
+                            const public_api::HttpRequestData file_request{ make_request("GET",
+                                std::string{ route_prefix } + EncodeGradioFilePath(server_path), {}, {}) };
+                            const public_api::HttpResponseData file_response{ http_executor(file_request) };
+                            public_api::EnsureSuccess(file_response);
+                            std::string extension{ "bin" };
+                            if (value.contains("orig_name") && value.at("orig_name").is_string())
+                            {
+                                const std::string& name{ value.at("orig_name").get_ref<const std::string&>() };
+                                const std::size_t dot{ name.find_last_of('.') };
+                                if (dot != std::string::npos && dot + 1 < name.size())
+                                {
+                                    const std::string_view candidate{ name.data() + dot + 1, name.size() - dot - 1 };
+                                    if (candidate.size() <= 10 && std::all_of(candidate.begin(), candidate.end(), [](unsigned char character)
+                                        { return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                                            || (character >= '0' && character <= '9'); }))
+                                        extension = candidate;
+                                }
+                            }
+                            const std::string relative_path{ cfg.stable_diffusion.api_gradio_output_dir + "/gradio-output-"
+                                + std::to_string(output_index++) + "." + extension };
+                            binary_storage(relative_path, file_response.body);
+                            value = relative_path;
+                            return;
+                        }
+                        for (auto iterator{ value.begin() }; iterator != value.end(); ++iterator) self(self, iterator.value());
+                    } };
+                    save_files(save_files, output_data);
+                } };
                 std::string line_buffer;
                 std::string event_name;
                 std::string event_data;
@@ -923,7 +1078,11 @@ namespace hermit
                     {
                         nlohmann::json data = nlohmann::json::parse(event_data);
                         if (!data.is_array()) throw std::invalid_argument{ "Gradio SSE event data must be a JSON array" };
-                        if (event_name == "complete") final_data = std::move(data);
+                        if (event_name == "complete")
+                        {
+                            save_modern_file_outputs(data);
+                            final_data = std::move(data);
+                        }
                     }
                     else throw std::invalid_argument{ "Gradio SSE stream contained an unsupported event type" };
                     event_name.clear();

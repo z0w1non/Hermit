@@ -114,6 +114,8 @@ namespace hermit
     {
         bool openai_compatible{};
         std::string admin_api_key;
+        std::string billing_start_date;
+        std::string billing_end_date;
         TgCommonParameters common{};
         TgCompletionsParameters completions{};
         TgChatCompletionsParameters chat_completions{};

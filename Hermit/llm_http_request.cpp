@@ -117,7 +117,7 @@ namespace hermit::llm::internal
         }
         if (!cfg.llm.api_options.empty() && !cfg.llm.api_body_file.empty())
         {
-            throw std::invalid_argument{ "backend-api accepts either --llm.api-options or --llm.api-body-file, not both" };
+            throw std::invalid_argument{ "backend-api accepts either --request-json or --request-body-file, not both" };
         }
         std::string body;
         if (!cfg.llm.api_body_file.empty())

@@ -172,7 +172,7 @@ namespace hermit
                     else if (c == '=')
                     {
                         ++padding_count;
-                        if (padding_count > 2 || i + padding_count < str.size())
+                        if (padding_count > 2 || i < str.size() - 2U)
                         {
                             return false;
                         }

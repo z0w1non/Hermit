@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include <boost/url.hpp>
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
@@ -16,6 +18,33 @@ namespace hermit
 {
     namespace llm
     {
+        std::string GetTgBillingUsage(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            boost::urls::url target{ "/v1/billing/usage" };
+            if (!cfg.tg.billing_start_date.empty()) target.params().set("start_date", cfg.tg.billing_start_date);
+            if (!cfg.tg.billing_end_date.empty()) target.params().set("end_date", cfg.tg.billing_end_date);
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
+                cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kGet;
+
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            if (!response_json.is_object() || !response_json.contains("total_usage")
+                || !response_json.at("total_usage").is_number()
+                || !std::isfinite(response_json.at("total_usage").get<double>())
+                || response_json.at("total_usage").get<double>() < 0.0)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Text Generation Web UI billing usage response must contain a non-negative numeric total_usage" });
+            }
+            return response.body;
+        }
+
         std::string CreateTgModerations(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);

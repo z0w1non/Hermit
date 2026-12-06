@@ -715,10 +715,11 @@ namespace hermit
             std::string multipart_content_type;
             nlohmann::json body = nlohmann::json::object();
             const bool generic_request{ cfg.cu.api_action == "request" };
+            const bool settings_set{ cfg.cu.api_action == "settings-set" };
             if (!generic_request && !cfg.cu.api_options.empty())
             {
                 body = nlohmann::json::parse(cfg.cu.api_options);
-                if (!body.is_object())
+                if (!settings_set && !body.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "--comfyui-api-options must be a JSON object" });
@@ -818,6 +819,42 @@ namespace hermit
                         "comfyui user-create requires --comfyui-api-options username as a non-empty string" });
                 }
                 target = "/users";
+            }
+            else if (cfg.cu.api_action == "settings-get" || settings_set)
+            {
+                boost::urls::url url{};
+                url.set_path("/");
+                url.segments().push_back("settings");
+                if (!cfg.cu.api_setting_id.empty()) url.segments().push_back(cfg.cu.api_setting_id);
+                target = url.encoded_path();
+                if (cfg.cu.api_action == "settings-get")
+                {
+                    if (!cfg.cu.api_options.empty())
+                        throw std::invalid_argument{ "comfyui settings-get does not accept --comfyui-api-options" };
+                    method = public_api::HttpMethod::kGet;
+                }
+                else
+                {
+                    if (cfg.cu.api_setting_id.empty() && !body.is_object())
+                        throw std::invalid_argument{ "comfyui settings-set without --comfyui-setting-id requires a JSON object" };
+                    method = public_api::HttpMethod::kPost;
+                }
+            }
+            else if (cfg.cu.api_action == "subgraphs" || cfg.cu.api_action == "subgraph" || cfg.cu.api_action == "node-replacements")
+            {
+                if (!cfg.cu.api_options.empty())
+                    throw std::invalid_argument{ "ComfyUI catalog operations do not accept --comfyui-api-options" };
+                boost::urls::url url{};
+                url.set_path("/");
+                if (cfg.cu.api_action == "subgraphs") url.segments().push_back("global_subgraphs");
+                else if (cfg.cu.api_action == "node-replacements") url.segments().push_back("node_replacements");
+                else
+                {
+                    url.segments().push_back("global_subgraphs");
+                    url.segments().push_back(cfg.cu.api_subgraph_id);
+                }
+                target = url.encoded_path();
+                method = public_api::HttpMethod::kGet;
             }
             else if (cfg.cu.api_action == "userdata-list" || cfg.cu.api_action == "userdata-list-v2")
             {
@@ -1503,6 +1540,49 @@ namespace hermit
                 method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
+            else if (cfg.cu.api_action == "models-experimental" || cfg.cu.api_action == "models-experimental-folder"
+                || cfg.cu.api_action == "model-preview")
+            {
+                if (!cfg.cu.api_options.empty()) throw std::invalid_argument{ "ComfyUI experimental model operations do not accept --comfyui-api-options" };
+                boost::urls::url url{};
+                url.set_path("/experiment/models");
+                if (cfg.cu.api_action == "models-experimental") target = url.encoded_path();
+                else
+                {
+                    if (cfg.cu.api_model_folder.empty()) throw std::invalid_argument{ "ComfyUI experimental model operation requires --comfyui-model-folder" };
+                    const std::string_view folder{ cfg.cu.api_model_folder };
+                    if (folder == "." || folder == ".." || folder.find('/') != std::string_view::npos
+                        || folder.find('\\') != std::string_view::npos
+                        || std::any_of(folder.begin(), folder.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+                        throw std::invalid_argument{ "ComfyUI experimental model folder must be a single safe path segment" };
+                    if (cfg.cu.api_action == "models-experimental-folder") url.segments().push_back(cfg.cu.api_model_folder);
+                    else
+                    {
+                        if (cfg.cu.api_model_file.empty() || cfg.cu.api_model_path_index.empty()
+                            || !std::all_of(cfg.cu.api_model_path_index.begin(), cfg.cu.api_model_path_index.end(), [](unsigned char c) { return std::isdigit(c); }))
+                            throw std::invalid_argument{ "ComfyUI model-preview requires a non-negative --comfyui-model-path-index and --comfyui-model-file" };
+                        const std::string_view file{ cfg.cu.api_model_file };
+                        if (file.front() == '/' || file.back() == '/' || file.find('\\') != std::string_view::npos
+                            || std::any_of(file.begin(), file.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+                            throw std::invalid_argument{ "ComfyUI model preview path must be relative and slash-separated" };
+                        url.set_path("/experiment/models/preview");
+                        url.segments().push_back(cfg.cu.api_model_folder);
+                        url.segments().push_back(cfg.cu.api_model_path_index);
+                        std::size_t start{};
+                        while (start < file.size())
+                        {
+                            const std::size_t end{ file.find('/', start) };
+                            const std::string_view segment{ file.substr(start, end == std::string_view::npos ? file.size() - start : end - start) };
+                            if (segment.empty() || segment == "." || segment == "..") throw std::invalid_argument{ "ComfyUI model preview path contains an unsafe segment" };
+                            url.segments().push_back(segment);
+                            if (end == std::string_view::npos) break;
+                            start = end + 1;
+                        }
+                    }
+                    target = url.encoded_path();
+                }
+                method = public_api::HttpMethod::kGet;
+            }
             else if (cfg.cu.api_action == "models" || cfg.cu.api_action == "models-folder"
                 || cfg.cu.api_action == "embeddings" || cfg.cu.api_action == "extensions" || cfg.cu.api_action == "features")
             {
@@ -1656,6 +1736,7 @@ namespace hermit
                 request.headers.emplace("comfy-user", cfg.cu.api_user_id);
             }
             if (cfg.cu.api_action == "userdata-put") request.content_type = "application/octet-stream";
+            if (settings_set) request.content_type = "application/json";
             if (cfg.cu.api_action == "asset-upload") request.content_type = multipart_content_type;
             const public_api::HttpResponseData response{ executor(request) };
             if (cfg.cu.api_action == "asset-hash-exists")
@@ -1672,6 +1753,85 @@ namespace hermit
                 return R"({"exists":true})";
             }
             public_api::EnsureSuccess(response);
+            if (cfg.cu.api_action == "model-preview")
+            {
+                if (response.status_code != 200 || response.content_type != "image/webp" || response.body.size() < 12
+                    || response.body.compare(0, 4, "RIFF") != 0 || response.body.compare(8, 4, "WEBP") != 0)
+                    throw std::runtime_error{ "ComfyUI model preview must return a WebP image" };
+                return response.body;
+            }
+            if (cfg.cu.api_action == "models-experimental" || cfg.cu.api_action == "models-experimental-folder")
+            {
+                if (response.status_code != 200) throw std::runtime_error{ "ComfyUI experimental model listing must return HTTP 200" };
+                const nlohmann::json result = nlohmann::json::parse(response.body);
+                if (!result.is_array()) throw std::runtime_error{ "ComfyUI experimental model listing must return an array" };
+                for (const auto& entry : result)
+                {
+                    if (!entry.is_object() || !entry.contains("name") || !entry.at("name").is_string())
+                        throw std::runtime_error{ "ComfyUI experimental model listing contains an invalid entry" };
+                    if (cfg.cu.api_action == "models-experimental")
+                    {
+                        if (!entry.contains("folders") || !entry.at("folders").is_array() || !entry.contains("extensions") || !entry.at("extensions").is_array())
+                            throw std::runtime_error{ "ComfyUI experimental model folder catalog contains an invalid entry" };
+                        for (const auto& value : entry.at("folders")) if (!value.is_string()) throw std::runtime_error{ "Invalid ComfyUI model folder name" };
+                        for (const auto& value : entry.at("extensions")) if (!value.is_string()) throw std::runtime_error{ "Invalid ComfyUI model extension" };
+                    }
+                    else if (!entry.contains("pathIndex") || !entry.at("pathIndex").is_number_integer()
+                        || !entry.contains("modified") || !entry.at("modified").is_number()
+                        || !entry.contains("created") || !entry.at("created").is_number()
+                        || !entry.contains("size") || !entry.at("size").is_number())
+                        throw std::runtime_error{ "ComfyUI experimental model file entry is invalid" };
+                }
+            }
+            if (cfg.cu.api_action == "settings-get")
+            {
+                if (response.status_code != 200) throw std::runtime_error{ "ComfyUI settings GET must return HTTP 200" };
+                const nlohmann::json value = nlohmann::json::parse(response.body);
+                if (cfg.cu.api_setting_id.empty() && !value.is_object())
+                    throw std::runtime_error{ "ComfyUI settings GET must return a JSON object" };
+            }
+            if (settings_set && (response.status_code != 200 || !response.body.empty()))
+                throw std::runtime_error{ "ComfyUI settings POST must return an empty HTTP 200 response" };
+            if (cfg.cu.api_action == "subgraphs" || cfg.cu.api_action == "node-replacements")
+            {
+                if (response.status_code != 200) throw std::runtime_error{ "ComfyUI catalog GET must return HTTP 200" };
+                const nlohmann::json result = nlohmann::json::parse(response.body);
+                if (!result.is_object()) throw std::runtime_error{ "ComfyUI catalog GET must return a JSON object" };
+                if (cfg.cu.api_action == "subgraphs")
+                {
+                    for (const auto& [subgraph_id, entry] : result.items())
+                    {
+                        if (subgraph_id.empty() || !entry.is_object() || !entry.contains("source") || !entry.at("source").is_string()
+                            || !entry.contains("name") || !entry.at("name").is_string()
+                            || !entry.contains("info") || !entry.at("info").is_object() || entry.contains("path") || entry.contains("data"))
+                            throw std::runtime_error{ "ComfyUI global subgraph list contains an invalid entry" };
+                    }
+                }
+                else
+                {
+                    for (const auto& [old_node_id, replacements] : result.items())
+                    {
+                        if (old_node_id.empty() || !replacements.is_array())
+                            throw std::runtime_error{ "ComfyUI node replacement list contains an invalid entry" };
+                        for (const nlohmann::json& replacement : replacements)
+                        {
+                            if (!replacement.is_object() || !replacement.contains("new_node_id")
+                                || !replacement.at("new_node_id").is_string() || replacement.at("new_node_id").get<std::string>().empty())
+                                throw std::runtime_error{ "ComfyUI node replacement contains an invalid mapping" };
+                        }
+                    }
+                }
+            }
+            if (cfg.cu.api_action == "subgraph")
+            {
+                if (response.status_code != 200) throw std::runtime_error{ "ComfyUI subgraph GET must return HTTP 200" };
+                const nlohmann::json result = nlohmann::json::parse(response.body);
+                if (!result.is_null() && (!result.is_object() || !result.contains("source") || !result.at("source").is_string()
+                    || !result.contains("name") || !result.at("name").is_string() || !result.contains("info")
+                    || !result.at("info").is_object() || !result.contains("data") || !result.at("data").is_string()
+                    || result.contains("path")))
+                    throw std::runtime_error{ "ComfyUI global subgraph detail response is invalid" };
+            }
             if (cfg.cu.api_action == "asset-content" && response.status_code != 200)
                 throw std::runtime_error{ "ComfyUI asset content returned an invalid success status" };
             if (cfg.cu.api_action == "asset-delete" && (response.status_code != 204 || !response.body.empty()))
@@ -1698,7 +1858,7 @@ namespace hermit
 
         bool ApiReturnsBinary(const CuParameters& parameters)
         {
-            return parameters.api_action == "view" || parameters.api_action == "userdata-get" || parameters.api_action == "asset-content"
+            return parameters.api_action == "view" || parameters.api_action == "userdata-get" || parameters.api_action == "asset-content" || parameters.api_action == "model-preview"
                 || parameters.api_action == "asset-export-download"
                 || (parameters.api_action == "request" && parameters.api_raw_response);
         }

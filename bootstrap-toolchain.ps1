@@ -47,8 +47,17 @@ $packages = @('make', 'mingw-w64-ucrt-x86_64-cmake', 'mingw-w64-ucrt-x86_64-gcc'
 $packages += 'mingw-w64-ucrt-x86_64-gtest'
 $packageList = $packages -join ' '
 # pacman keeps upstream package signature verification enabled.
-$installedPackageOutput = @(& $bash -lc "pacman -Q $packageList" 2>$null)
-$packagesInstalled = ($LASTEXITCODE -eq 0)
+$installedPackageOutput = @(& $bash -lc "pacman -Q $packageList" 2>&1)
+$packageQueryExitCode = $LASTEXITCODE
+$packagesInstalled = ($packageQueryExitCode -eq 0)
+if (-not $packagesInstalled) {
+    $packageNotFoundMessages = @($installedPackageOutput | Where-Object { $_ -match "^error: package '.+' was not found$" })
+    $packageQueryErrors = @($installedPackageOutput | Where-Object { $_ -notmatch "^error: package '.+' was not found$" })
+    if ($packageQueryExitCode -ne 1 -or $packageNotFoundMessages.Count -eq 0 -or $packageQueryErrors.Count -gt 0) {
+        $details = ($installedPackageOutput -join [Environment]::NewLine).Trim()
+        throw "MSYS2 package query failed ($packageQueryExitCode): $details"
+    }
+}
 if (-not $packagesInstalled) {
     & $bash -lc 'pacman -Syu --noconfirm'
     if ($LASTEXITCODE -ne 0) { throw 'MSYS2 system update failed; rerun the bootstrap to complete pending updates.' }

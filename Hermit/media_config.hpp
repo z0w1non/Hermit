@@ -37,7 +37,7 @@ namespace hermit
     struct CuParameters
     {
         std::string host, port, prompt_target, upload_image_target;
-        std::string api_action, api_options, api_prefix, api_method, api_path, api_body_file, api_content_type, api_prompt_id, api_asset_id, api_asset_hash, api_task_id, api_export_name, api_node_class, api_model_folder, api_metadata_folder, api_user_id, api_websocket_token, userdata_path, userdata_destination, api_template_path, client_id;
+        std::string api_action, api_options, api_prefix, api_method, api_path, api_body_file, api_content_type, api_prompt_id, api_asset_id, api_asset_hash, api_task_id, api_export_name, api_node_class, api_model_folder, api_model_file, api_model_path_index, api_metadata_folder, api_user_id, api_setting_id, api_subgraph_id, api_websocket_token, userdata_path, userdata_destination, api_template_path, client_id;
         int event_count{};
         int api_websocket_receive_count{};
         std::vector<std::string> api_websocket_messages;

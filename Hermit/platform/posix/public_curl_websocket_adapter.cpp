@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <new>
@@ -183,7 +184,8 @@ namespace hermit::public_api
             }
 
             bool Receive(WebsocketMessage& message,
-                const std::optional<std::chrono::steady_clock::time_point>& deadline)
+                const std::optional<std::chrono::steady_clock::time_point>& deadline,
+                const std::function<void()>& on_wait = {})
             {
                 std::array<char, 64 * 1024> buffer{};
                 std::string payload;
@@ -195,7 +197,7 @@ namespace hermit::public_api
                     const CURLcode result{ curl_ws_recv(handle_.get(), buffer.data(), buffer.size(), &received, &metadata) };
                     if (result == CURLE_AGAIN)
                     {
-                        WaitSocket(POLLIN, deadline);
+                        WaitSocket(POLLIN, deadline, on_wait);
                         continue;
                     }
                     if (result == CURLE_GOT_NOTHING) return false;
@@ -257,7 +259,8 @@ namespace hermit::public_api
             }
 
         private:
-            void WaitSocket(short events, const std::optional<std::chrono::steady_clock::time_point>& deadline)
+            void WaitSocket(short events, const std::optional<std::chrono::steady_clock::time_point>& deadline,
+                const std::function<void()>& on_wait = {})
             {
                 for (;;)
                 {
@@ -281,6 +284,7 @@ namespace hermit::public_api
                     {
                         if (deadline && std::chrono::steady_clock::now() >= *deadline)
                             throw std::runtime_error{ "WebSocket request timed out" };
+                        if (on_wait) on_wait();
                         continue;
                     }
                     if (errno == EINTR) continue;
@@ -356,28 +360,46 @@ namespace hermit::public_api
 
     WebsocketSessionExecutor MakeWebsocketSessionExecutor()
     {
-        return [](const HttpRequestData& request, const WebsocketMessageSource& source,
+        const WebsocketFrameSessionExecutor executor{ MakeWebsocketFrameSessionExecutor() };
+        return [executor](const HttpRequestData& request, const WebsocketMessageSource& source,
             const WebsocketMessageHandler& handler)
         {
-            if (!source || !handler) throw std::invalid_argument{ "WebSocket session source and handler are required" };
+            if (!source) throw std::invalid_argument{ "WebSocket session source is required" };
+            const WebsocketFrameSource frame_source{ [&source](WebsocketMessage& message)
+            {
+                message.binary = false;
+                return source(message.data);
+            } };
+            executor(request, frame_source, handler);
+        };
+    }
+
+    WebsocketFrameSessionExecutor MakeWebsocketFrameSessionExecutor()
+    {
+        return [](const HttpRequestData& request, const WebsocketFrameSource& source,
+            const WebsocketMessageHandler& handler)
+        {
+            if (!source || !handler) throw std::invalid_argument{ "WebSocket frame session source and handler are required" };
             CurlWebsocketConnection connection{ request };
             bool source_done{};
+            const auto pump_source{ [&]
+            {
+                if (source_done) return;
+                WebsocketMessage outgoing;
+                const WebsocketMessageSourceResult result{ source(outgoing) };
+                if (result == WebsocketMessageSourceResult::kMessage)
+                {
+                    if (outgoing.binary) connection.SendBinary(outgoing.data);
+                    else connection.SendText(outgoing.data);
+                }
+                else if (result == WebsocketMessageSourceResult::kDone) source_done = true;
+            } };
             for (;;)
             {
-                if (!source_done)
-                {
-                    std::string outgoing;
-                    const WebsocketMessageSourceResult result{ source(outgoing) };
-                    if (result == WebsocketMessageSourceResult::kMessage)
-                    {
-                        connection.SendText(outgoing);
-                        continue;
-                    }
-                    source_done = result == WebsocketMessageSourceResult::kDone;
-                }
+                pump_source();
 
                 WebsocketMessage incoming;
-                if (!connection.Receive(incoming, MakeDeadline(request.options.request_timeout))) break;
+                if (!connection.Receive(incoming, MakeDeadline(request.options.request_timeout), pump_source)) break;
                 if (!handler(incoming)) break;
             }
             connection.Close();

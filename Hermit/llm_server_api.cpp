@@ -4,9 +4,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "nlohmann/json.hpp"
 
@@ -43,6 +45,8 @@ namespace hermit
                     return "/sleep?level=" + std::to_string(cfg.vllm.sleep_level) + "&mode=" + cfg.vllm.sleep_mode
                         + "&reset_connector=" + (cfg.vllm.sleep_reset_connector ? "true" : "false");
                 }
+                if (action == "omni-sleep") return "/v1/omni/sleep";
+                if (action == "omni-wake-up") return "/v1/omni/wakeup";
                 if (action == "release-kv-cache")
                 {
                     return std::string{ "/release_kv_cache_memory?reset_connector=" }
@@ -77,6 +81,7 @@ namespace hermit
                     std::pair{ std::string_view{ "checkpoint-restore" }, std::string_view{ "/checkpoint/restore" } },
                     std::pair{ std::string_view{ "ping" }, std::string_view{ "/ping" } },
                     std::pair{ std::string_view{ "invocations" }, std::string_view{ "/invocations" } },
+                    std::pair{ std::string_view{ "run" }, std::string_view{ "/v1/run" } },
                     std::pair{ std::string_view{ "scale-elastic-ep" }, std::string_view{ "/scale_elastic_ep" } },
                     std::pair{ std::string_view{ "is-scaling-elastic-ep" }, std::string_view{ "/is_scaling_elastic_ep" } },
                     std::pair{ std::string_view{ "fault-tolerance-apply" }, std::string_view{ "/v1/fault_tolerance/apply" } },
@@ -141,6 +146,111 @@ namespace hermit
                 }
             }
 
+            bool IsJsonInteger(const nlohmann::json& value)
+            {
+                return value.is_number_integer() || value.is_number_unsigned();
+            }
+
+            std::vector<std::int64_t> GetVllmOmniStageIds(const Config& cfg)
+            {
+                const nlohmann::json request_body = nlohmann::json::parse(cfg.llm.api_options);
+                const std::size_t expected_size{ cfg.llm.model_action == "omni-sleep" ? 2U : 1U };
+                if (!request_body.is_object() || request_body.size() != expected_size || !request_body.contains("stage_ids")
+                    || !request_body.at("stage_ids").is_array() || request_body.at("stage_ids").empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni control request must contain stage_ids and only the fields supported by the selected action" });
+                }
+                if (cfg.llm.model_action == "omni-sleep"
+                    && (!request_body.contains("level") || !IsJsonInteger(request_body.at("level"))
+                        || (request_body.at("level") != 1 && request_body.at("level") != 2)))
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni sleep level must be integer 1 or 2" });
+                }
+                std::vector<std::int64_t> stage_ids;
+                for (const nlohmann::json& value : request_body.at("stage_ids"))
+                {
+                    if (value.is_number_unsigned())
+                    {
+                        const std::uint64_t stage_id{ value.get<std::uint64_t>() };
+                        if (stage_id > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                        {
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                "vLLM-Omni stage IDs must be non-negative 32-bit integers" });
+                        }
+                        stage_ids.push_back(static_cast<std::int64_t>(stage_id));
+                    }
+                    else if (value.is_number_integer() && value.get<std::int64_t>() >= 0
+                        && value.get<std::int64_t>() <= std::numeric_limits<int>::max())
+                    {
+                        stage_ids.push_back(value.get<std::int64_t>());
+                    }
+                    else
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni stage IDs must be non-negative 32-bit integers" });
+                    }
+                }
+                return stage_ids;
+            }
+
+            void ValidateVllmOmniAcks(const Config& cfg, const std::string& response_body,
+                const std::vector<std::int64_t>& requested_stage_ids)
+            {
+                const nlohmann::json response_json = nlohmann::json::parse(response_body);
+                if (!response_json.is_array() || response_json.empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni control response must be a non-empty array of ACK objects" });
+                }
+                std::vector<std::int64_t> acknowledged_stage_ids;
+                for (const nlohmann::json& ack : response_json)
+                {
+                    if (!ack.is_object() || !ack.contains("task_id") || !ack.at("task_id").is_string()
+                        || ack.at("task_id").get_ref<const std::string&>().empty() || !ack.contains("status")
+                        || ack.at("status") != "SUCCESS" || !ack.contains("stage_id") || !IsJsonInteger(ack.at("stage_id"))
+                        || !ack.contains("rank") || !IsJsonInteger(ack.at("rank")) || !ack.contains("freed_bytes")
+                        || !IsJsonInteger(ack.at("freed_bytes")) || !ack.contains("metadata") || !ack.at("metadata").is_object())
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni ACK must contain task_id, SUCCESS status, integer stage_id/rank/freed_bytes, and metadata object" });
+                    }
+                    const auto is_nonnegative_int64{ [](const nlohmann::json& value)
+                    {
+                        if (value.is_number_unsigned())
+                            return value.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+                        return value.is_number_integer() && value.get<std::int64_t>() >= 0;
+                    } };
+                    if (!is_nonnegative_int64(ack.at("stage_id")) || !is_nonnegative_int64(ack.at("rank"))
+                        || !is_nonnegative_int64(ack.at("freed_bytes")))
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni ACK stage_id, rank, and freed_bytes must be non-negative signed integers" });
+                    }
+                    const std::int64_t stage_id{ ack.at("stage_id").get<std::int64_t>() };
+                    if (std::find(requested_stage_ids.begin(), requested_stage_ids.end(), stage_id) == requested_stage_ids.end())
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni ACK stage_id must be requested" });
+                    }
+                    acknowledged_stage_ids.push_back(stage_id);
+                }
+                for (const std::int64_t requested_stage_id : requested_stage_ids)
+                {
+                    if (std::find(acknowledged_stage_ids.begin(), acknowledged_stage_ids.end(), requested_stage_id) == acknowledged_stage_ids.end())
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni ACK response must include each requested stage" });
+                    }
+                }
+                if (cfg.llm.model_action != "omni-sleep" && cfg.llm.model_action != "omni-wake-up")
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni ACK validation requires an Omni sleep or wake-up action" });
+                }
+            }
+
         }
 
         std::string CheckVllmHealth(const Config& cfg, const public_api::HttpExecutor& executor)
@@ -202,14 +312,29 @@ namespace hermit
 
         std::string CheckOllamaHealth(const Config& cfg, const public_api::HttpExecutor& executor)
         {
+            const bool use_head{ cfg.llm.api_method == "HEAD" };
+            if (!cfg.llm.api_method.empty() && cfg.llm.api_method != "GET" && !use_head)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama health check HTTP method must be GET or HEAD" });
+            }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/", {}, std::move(options)) };
-            request.method = public_api::HttpMethod::kGet;
+            request.method = use_head ? public_api::HttpMethod::kHead : public_api::HttpMethod::kGet;
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
+            if (use_head)
+            {
+                if (!response.body.empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "Ollama HEAD health response must have an empty body" });
+                }
+                return {};
+            }
             if (response.body != "Ollama is running")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -235,6 +360,23 @@ namespace hermit
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM fault-tolerance apply response must use HTTP 202 Accepted" });
+            }
+            if (cfg.llm.model_action == "run")
+            {
+                try
+                {
+                    const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                    if (!response_json.is_object())
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM-Omni /v1/run response must be a JSON object" });
+                    }
+                }
+                catch (const nlohmann::json::exception&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni /v1/run response must be a JSON object" });
+                }
             }
 
             if (cfg.llm.model_action == "version")
@@ -536,6 +678,24 @@ namespace hermit
 
         std::string ExecuteVllmServerAction(const Config& cfg, const public_api::HttpExecutor& executor)
         {
+            const bool is_vllm_omni_control{ cfg.llm.model_action == "omni-sleep" || cfg.llm.model_action == "omni-wake-up" };
+            const std::vector<std::int64_t> omni_stage_ids{ is_vllm_omni_control ? GetVllmOmniStageIds(cfg) : std::vector<std::int64_t>{} };
+            if (cfg.llm.model_action == "run")
+            {
+                const nlohmann::json run_options = nlohmann::json::parse(cfg.llm.api_options);
+                const bool valid_replica_id{ !run_options.is_object() || !run_options.contains("replica_id")
+                    || (run_options.at("replica_id").is_number_unsigned()
+                        && run_options.at("replica_id").get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                    || (run_options.at("replica_id").is_number_integer() && !run_options.at("replica_id").is_number_unsigned()
+                        && run_options.at("replica_id").get<std::int64_t>() >= 0
+                        && run_options.at("replica_id").get<std::int64_t>() <= std::numeric_limits<int>::max()) };
+                if (!run_options.is_object() || !run_options.contains("stage_input")
+                    || !run_options.at("stage_input").is_object() || !valid_replica_id)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni /v1/run requires an object stage_input and an optional non-negative integer replica_id" });
+                }
+            }
             const bool is_weight_transfer_action{ cfg.llm.model_action == "init-weight-transfer" || cfg.llm.model_action == "start-weight-update"
                 || cfg.llm.model_action == "start-draft-weight-update"
                 || cfg.llm.model_action == "update-weights" || cfg.llm.model_action == "finish-weight-update"
@@ -750,14 +910,14 @@ namespace hermit
                 || cfg.llm.model_action == "reset-prefix-cache" || cfg.llm.model_action == "reset-mm-cache"
                 || cfg.llm.model_action == "reset-encoder-cache"
                 || cfg.llm.model_action == "checkpoint-prepare" || cfg.llm.model_action == "checkpoint-restore"
-                || cfg.llm.model_action == "invocations" || cfg.llm.model_action == "scale-elastic-ep"
+                || cfg.llm.model_action == "invocations" || cfg.llm.model_action == "run" || cfg.llm.model_action == "scale-elastic-ep"
                 || cfg.llm.model_action == "is-scaling-elastic-ep"
                 || cfg.llm.model_action == "fault-tolerance-apply"
                 || cfg.llm.model_action == "weight-checker"
                 || cfg.llm.model_action == "start-profile" || cfg.llm.model_action == "stop-profile"
                 || is_weight_transfer_action
                 || cfg.llm.model_action == "abort-requests" || cfg.llm.model_action == "abort-token-requests"
-                || cfg.llm.model_action == "collective-rpc" };
+                || cfg.llm.model_action == "collective-rpc" || is_vllm_omni_control };
             request.method = is_control_action ? public_api::HttpMethod::kPost : public_api::HttpMethod::kGet;
             if (cfg.llm.model_action == "ping")
                 request.method = cfg.llm.api_method == "POST" ? public_api::HttpMethod::kPost : public_api::HttpMethod::kGet;
@@ -783,11 +943,20 @@ namespace hermit
                 request.body = collective_rpc_options.dump();
                 request.headers.emplace("Content-Type", "application/json");
             }
+            else if (is_vllm_omni_control)
+            {
+                request.body = nlohmann::json::parse(cfg.llm.api_options).dump();
+                request.headers.emplace("Content-Type", "application/json");
+            }
             else if (cfg.llm.model_action == "invocations")
             {
                 request.body = invocation_options.dump();
                 request.headers.emplace("Content-Type", "application/json");
-                ApplyApiHeaders(cfg, request);
+            }
+            else if (cfg.llm.model_action == "run")
+            {
+                request.body = cfg.llm.api_options;
+                request.headers.emplace("Content-Type", "application/json");
             }
             else if (cfg.llm.model_action == "fault-tolerance-apply")
             {
@@ -804,8 +973,10 @@ namespace hermit
                 request.body = weight_checker_options.dump();
                 request.headers.emplace("Content-Type", "application/json");
             }
+            ApplyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             ValidateVllmServerActionResponse(cfg, response, fault_tolerance_options, weight_transfer_options, weight_checker_action);
+            if (is_vllm_omni_control) ValidateVllmOmniAcks(cfg, response.body, omni_stage_ids);
             return response.body;
         }
 

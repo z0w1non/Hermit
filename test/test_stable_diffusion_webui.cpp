@@ -177,6 +177,167 @@ TEST(sd, calls_modern_gradio_api_and_consumes_sse_result)
     EXPECT_EQ(output, (std::vector<std::string>{ R"(["done",42])" }));
 }
 
+TEST(sd, uploads_local_files_for_modern_gradio_calls_and_forwards_headers)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.api_action = "gradio-call";
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_path_prefix = "/mounted";
+    cfg.stable_diffusion.api_options = R"([{"file":{"path":"input.png"},"files":[{"path":"second.wav"}],"url":{"path":"https://example.test/image.png"}}])";
+    cfg.http_headers = R"({"Cookie":"session=123"})";
+    int http_calls{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        ++http_calls;
+        EXPECT_EQ(request.headers.at("Cookie"), "session=123");
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        if (request.target == "/mounted/gradio_api/upload")
+        {
+            EXPECT_TRUE(request.content_type.starts_with("multipart/form-data; boundary="));
+            EXPECT_NE(request.body.find("name=\"files\"; filename=\"input.png\""), std::string::npos);
+            EXPECT_NE(request.body.find("name=\"files\"; filename=\"second.wav\""), std::string::npos);
+            EXPECT_NE(request.body.find("PNGDATA"), std::string::npos);
+            EXPECT_NE(request.body.find("AUDIODATA"), std::string::npos);
+            response.body = R"(["/tmp/gradio/uploaded.png","/tmp/gradio/uploaded.wav"])";
+        }
+        else
+        {
+            EXPECT_EQ(request.target, "/mounted/call/predict");
+            EXPECT_EQ(request.content_type, "application/json");
+            const nlohmann::json body = nlohmann::json::parse(request.body);
+            EXPECT_EQ(body.at("data"), nlohmann::json::array({ nlohmann::json::object({
+                { "file", nlohmann::json{ { "path", "/tmp/gradio/uploaded.png" } } },
+                { "files", nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/uploaded.wav" } } }) },
+                { "url", nlohmann::json{ { "path", "https://example.test/image.png" } } }
+            }) }));
+            response.body = R"({"event_id":"event-123"})";
+        }
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
+    {
+        ADD_FAILURE() << "Modern Gradio call must use HTTP and SSE";
+    } };
+    const hermit::public_api::HttpStreamExecutor stream_executor{ [&](const hermit::public_api::HttpRequestData& request,
+        const hermit::public_api::HttpStreamHandler& stream_handler)
+    {
+        EXPECT_EQ(request.headers.at("Cookie"), "session=123");
+        EXPECT_EQ(request.target, "/mounted/call/predict/event-123");
+        EXPECT_TRUE(stream_handler("event: complete\ndata: [\"done\"]\n\n"));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage& message)
+    {
+        EXPECT_EQ(message.data, R"(["done"])");
+        EXPECT_FALSE(message.binary);
+        return true;
+    } };
+    const hermit::filesystem::FileReader file_reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        const std::string filename{ path.filename().string() };
+        if (filename == "input.png") return std::string{ "PNGDATA" };
+        EXPECT_EQ(filename, "second.wav");
+        return std::string{ "AUDIODATA" };
+    } };
+    EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, stream_executor, handler, file_reader, {}));
+    EXPECT_EQ(http_calls, 2);
+}
+
+TEST(sd, saves_modern_gradio_file_outputs)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.api_action = "gradio-call";
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_output_dir = "saved";
+    cfg.stable_diffusion.api_options = "[]";
+    int http_calls{};
+    std::vector<std::pair<std::string, std::string>> saved_files{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        ++http_calls;
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        if (request.method == hermit::public_api::HttpMethod::kPost)
+        {
+            EXPECT_EQ(request.target, "/call/predict");
+            response.body = R"({"event_id":"event-123"})";
+        }
+        else
+        {
+            EXPECT_EQ(request.target, "/c/file=/tmp/gradio/result.png");
+            response.body = "PNGDATA";
+        }
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&)
+    {
+        FAIL() << "Modern Gradio call must use HTTP and SSE";
+    } };
+    const hermit::public_api::HttpStreamExecutor stream_executor{ [](const auto&,
+        const hermit::public_api::HttpStreamHandler& stream_handler)
+    {
+        EXPECT_TRUE(stream_handler(R"(event: complete
+data: [{"path":"/tmp/gradio/result.png","url":"https://gradio.example.test/c/file=/tmp/gradio/result.png","orig_name":"result.png","meta":{"_type":"gradio.FileData"}}]
+
+)"));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage& message)
+    {
+        EXPECT_EQ(message.data, R"(["saved/gradio-output-0.png"])");
+        return true;
+    } };
+    const hermit::public_api::BinaryStorage storage{ [&](std::string_view path, std::string_view bytes)
+    {
+        saved_files.emplace_back(path, bytes);
+    } };
+    EXPECT_NO_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, stream_executor, handler, {}, storage));
+    EXPECT_EQ(http_calls, 2);
+    ASSERT_EQ(saved_files.size(), 1);
+    EXPECT_EQ(saved_files.front().first, "saved/gradio-output-0.png");
+    EXPECT_EQ(saved_files.front().second, "PNGDATA");
+}
+
+TEST(sd, rejects_invalid_modern_gradio_upload_response)
+{
+    hermit::Config cfg{};
+    cfg.stable_diffusion.api_action = "gradio-call";
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_options = R"([{"path":"input.png"}])";
+    int http_calls{};
+    const hermit::public_api::HttpExecutor http_executor{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        ++http_calls;
+        EXPECT_EQ(request.target, "/gradio_api/upload");
+        hermit::public_api::HttpResponseData response;
+        response.status_code = 200;
+        response.body = "[]";
+        return response;
+    } };
+    const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [](const auto&, const auto&, const auto&) {} };
+    const hermit::public_api::HttpStreamExecutor stream_executor{ [](const auto&, const auto&)
+    {
+        ADD_FAILURE() << "Invalid upload response must prevent the Gradio call";
+        return hermit::public_api::HttpStreamResponseData{};
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const auto&)
+    {
+        ADD_FAILURE() << "Invalid upload response must not emit a result";
+        return true;
+    } };
+    const hermit::filesystem::FileReader file_reader{ [](const auto&, auto)
+    {
+        return std::string{ "PNGDATA" };
+    } };
+    EXPECT_THROW(hermit::sd::CallGradioApi(cfg, http_executor, websocket_executor, stream_executor, handler, file_reader, {}),
+        std::invalid_argument);
+    EXPECT_EQ(http_calls, 1);
+}
+
 TEST(sd, rejects_modern_gradio_sse_without_complete_event)
 {
     hermit::Config cfg{};
