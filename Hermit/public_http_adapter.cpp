@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -88,6 +89,47 @@ namespace hermit::public_api
         }
         request.options = std::move(options);
         return request;
+    }
+
+    void AddHttpHeaders(std::string_view headers_json, HttpRequestData& request)
+    {
+        if (headers_json.empty()) return;
+        const nlohmann::json headers = nlohmann::json::parse(headers_json);
+        if (!headers.is_object()) throw std::invalid_argument{ "HTTP headers must be a JSON object" };
+        const std::string token_characters{ "!#$%&'*+-.^_`|~" };
+        for (const auto& [name, value] : headers.items())
+        {
+            const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&token_characters](unsigned char character)
+            {
+                return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                    || (character >= '0' && character <= '9') || token_characters.find(static_cast<char>(character)) != std::string::npos;
+            }) };
+            std::string normalized_name{ name };
+            std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
+            {
+                return static_cast<char>(std::tolower(character));
+            });
+            if (!valid_name || !value.is_string() || normalized_name == "host" || normalized_name == "content-length"
+                || normalized_name == "transfer-encoding" || normalized_name == "connection" || normalized_name == "content-type")
+            {
+                throw std::invalid_argument{ "HTTP headers contain a reserved or non-string field" };
+            }
+            const std::string header_value{ value.get<std::string>() };
+            if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
+                { return (character < 0x20 && character != '\t') || character == 0x7f; }))
+            {
+                throw std::invalid_argument{ "HTTP header contains an invalid control character" };
+            }
+            request.headers.emplace(name, header_value);
+        }
+    }
+
+    void AddHttpHeaders(std::string_view headers_json, Tcp::Request& request)
+    {
+        HttpRequestData parsed_headers;
+        AddHttpHeaders(headers_json, parsed_headers);
+        for (const auto& [name, value] : parsed_headers.headers)
+            request.set(name, value);
     }
 
     HttpRequest MakeHttpRequest(Tcp::RequestExecutor executor)

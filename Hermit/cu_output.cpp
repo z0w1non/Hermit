@@ -39,8 +39,8 @@ namespace hermit
                 });
         }
 
-        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
-            const Tcp::RequestExecutor& executor, const public_api::BinaryStorage& storage)
+        static void WriteGeneratedFilesImpl(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
+            const public_api::HttpExecutor& executor, const public_api::BinaryStorage& storage)
         {
             for (const GeneratedFileInfo& file_info : target_files)
             {
@@ -71,23 +71,42 @@ namespace hermit
                     ("subfolder", file_info.subfolder)
                     ("type", file_info.type);
 
-                const Tcp::Request request{ Tcp::MakeGetJsonRequest(cfg.cu.host, target.encoded_target()) };
-                const Tcp::Response view_response{ executor(cfg.cu.host, cfg.cu.port, request) };
-                Tcp::EnsureSuccess(view_response);
+                public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.cu.host, cfg.cu.port,
+                    target.encoded_target(), {}) };
+                request.method = public_api::HttpMethod::kGet;
+                AddComfyApiHeaders(cfg, request);
+                const public_api::HttpResponseData view_response{ executor(request) };
+                public_api::EnsureSuccess(view_response);
 
-                storage(relative_file_path.string(), view_response.body());
+                storage(relative_file_path.string(), view_response.body);
             }
+        }
+
+        void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
+            const Tcp::RequestExecutor& executor, const public_api::BinaryStorage& storage)
+        {
+            const public_api::HttpExecutor raw_http_executor{ public_api::MakeHttpExecutor(executor) };
+            const public_api::HttpExecutor http_executor{ [&cfg, &raw_http_executor](const public_api::HttpRequestData& original)
+            {
+                public_api::HttpRequestData request{ original };
+                AddComfyApiHeaders(cfg, request);
+                return raw_http_executor(request);
+            } };
+            WriteGeneratedFilesImpl(cfg, target_files, http_executor, storage);
         }
 
         void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files, const public_api::HttpExecutor& executor)
         {
-            WriteGeneratedFiles(cfg, target_files, public_api::MakeTcpExecutor(executor));
+            WriteGeneratedFilesImpl(cfg, target_files, executor, [&cfg](std::string_view path, std::string_view data)
+            {
+                filesystem::WriteFile(cfg, data, path, std::ios::binary);
+            });
         }
 
         void WriteGeneratedFiles(const Config& cfg, const std::vector<GeneratedFileInfo>& target_files,
             const public_api::HttpExecutor& executor, const public_api::BinaryStorage& storage)
         {
-            WriteGeneratedFiles(cfg, target_files, public_api::MakeTcpExecutor(executor), storage);
+            WriteGeneratedFilesImpl(cfg, target_files, executor, storage);
         }
     } // namespace cu
 } // namespace hermit

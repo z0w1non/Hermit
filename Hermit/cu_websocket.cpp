@@ -21,6 +21,38 @@ namespace hermit
 {
     namespace cu
     {
+        namespace
+        {
+            void ValidateComfyWebsocketHeaders(const Config& cfg)
+            {
+                if (cfg.http_headers.empty()) return;
+                const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
+                if (!headers.is_object()) throw std::invalid_argument{ "comfyui websocket headers must be a JSON object" };
+                constexpr std::string_view kReservedHeaders[]{ "upgrade", "sec-websocket-key", "sec-websocket-version",
+                    "sec-websocket-accept", "sec-websocket-protocol", "sec-websocket-extensions" };
+                for (const auto& item : headers.items())
+                {
+                    std::string normalized_name{ item.key() };
+                    std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
+                    {
+                        return static_cast<char>(std::tolower(character));
+                    });
+                    if (std::find(std::begin(kReservedHeaders), std::end(kReservedHeaders), normalized_name) != std::end(kReservedHeaders))
+                        throw std::invalid_argument{ "comfyui websocket contains a reserved handshake header" };
+                }
+            }
+
+            void AddComfyUserHeader(const Config& cfg, public_api::HttpRequestData& request)
+            {
+                if (cfg.cu.api_user_id.empty()) return;
+                if (!std::all_of(cfg.cu.api_user_id.begin(), cfg.cu.api_user_id.end(), [](unsigned char character)
+                    { return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                        || (character >= '0' && character <= '9') || character == '-' || character == '_'; }))
+                    throw std::invalid_argument{ "comfyui websocket user ID contains invalid characters" };
+                request.headers.emplace("comfy-user", cfg.cu.api_user_id);
+            }
+        }
+
         std::string MakeWebsocketTarget(const CuParameters& cfg)
         {
             boost::urls::url url{};
@@ -67,6 +99,9 @@ namespace hermit
             request.method = public_api::HttpMethod::kGet;
             request.options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             request.options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            AddComfyUserHeader(cfg, request);
+            ValidateComfyWebsocketHeaders(cfg);
+            AddComfyApiHeaders(cfg, request);
 
             std::size_t event_count{};
             const public_api::WebsocketMessageSource source{ [](std::string&)
@@ -138,44 +173,9 @@ namespace hermit
             request.method = public_api::HttpMethod::kGet;
             request.options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             request.options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.cu.api_user_id.empty())
-            {
-                if (!std::all_of(cfg.cu.api_user_id.begin(), cfg.cu.api_user_id.end(), [](unsigned char character)
-                    { return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                        || (character >= '0' && character <= '9') || character == '-' || character == '_'; }))
-                    throw std::invalid_argument{ "comfyui websocket user ID contains invalid characters" };
-                request.headers.emplace("comfy-user", cfg.cu.api_user_id);
-            }
-            if (!cfg.http_headers.empty())
-            {
-                const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
-                if (!headers.is_object()) throw std::invalid_argument{ "comfyui websocket headers must be a JSON object" };
-                constexpr std::string_view kTokenCharacters{ "!#$%&'*+-.^_`|~" };
-                constexpr std::string_view kReservedHeaders[]{ "host", "connection", "content-length", "transfer-encoding",
-                    "upgrade", "content-type", "sec-websocket-key", "sec-websocket-version", "sec-websocket-accept",
-                    "sec-websocket-protocol", "sec-websocket-extensions", "comfy-user" };
-                for (const auto& [name, value] : headers.items())
-                {
-                    const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&kTokenCharacters](unsigned char character)
-                    {
-                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                            || (character >= '0' && character <= '9') || kTokenCharacters.find(static_cast<char>(character)) != std::string_view::npos;
-                    }) };
-                    std::string normalized_name{ name };
-                    std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
-                    {
-                        return static_cast<char>(std::tolower(character));
-                    });
-                    if (!valid_name || !value.is_string()
-                        || std::find(std::begin(kReservedHeaders), std::end(kReservedHeaders), normalized_name) != std::end(kReservedHeaders))
-                        throw std::invalid_argument{ "comfyui websocket contains a reserved or non-string header" };
-                    const std::string header_value{ value.get<std::string>() };
-                    if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
-                        { return (character < 0x20 && character != '\t') || character == 0x7f; }))
-                        throw std::invalid_argument{ "comfyui websocket header contains an invalid control character" };
-                    request.headers.emplace(name, header_value);
-                }
-            }
+            AddComfyUserHeader(cfg, request);
+            ValidateComfyWebsocketHeaders(cfg);
+            AddComfyApiHeaders(cfg, request);
             auto outgoing_messages{ public_api::MakeWebsocketTextFrames(cfg.cu.api_websocket_messages) };
             for (const std::string& file : cfg.cu.api_websocket_binary_files)
             {

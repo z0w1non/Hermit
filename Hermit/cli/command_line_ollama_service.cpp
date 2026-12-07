@@ -7,6 +7,7 @@
 
 #include "command_line_ollama_service_internal.hpp"
 #include "config.hpp"
+#include "http.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -163,6 +164,11 @@ namespace hermit::command_line::internal
                 if (cfg.ollama.web_url.empty())
                 {
                     boost::nowide::cerr << "web fetch requires a URL and does not accept search options.\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (!IsAbsoluteHttpUrl(cfg.ollama.web_url))
+                {
+                    boost::nowide::cerr << "web fetch URL must be an absolute HTTP or HTTPS URL.\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.command_mode = CommandMode::kFetchOllamaWeb;

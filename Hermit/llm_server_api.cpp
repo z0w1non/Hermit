@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -109,41 +110,23 @@ namespace hermit
 
             void ApplyApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
             {
-                if (cfg.http_headers.empty()) return;
-                const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
-                if (!headers.is_object())
+                try
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LLM API headers must be a JSON object" });
+                    public_api::AddHttpHeaders(cfg.http_headers, request);
                 }
-                const std::string token_characters{ "!#$%&'*+-.^_`|~" };
-                for (const auto& [name, value] : headers.items())
+                catch (const std::invalid_argument& error)
                 {
-                    const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&](unsigned char character)
-                    {
-                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                            || (character >= '0' && character <= '9') || token_characters.find(static_cast<char>(character)) != std::string::npos;
-                    }) };
-                    std::string normalized_name{ name };
-                    std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
-                    {
-                        return static_cast<char>(std::tolower(character));
-                    });
-                    if (!valid_name || !value.is_string() || normalized_name == "host" || normalized_name == "content-length"
-                        || normalized_name == "transfer-encoding" || normalized_name == "connection" || normalized_name == "content-type")
-                    {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LLM API headers contain a reserved or non-string header" });
-                    }
-                    const std::string header_value{ value.get<std::string>() };
-                    if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
-                        { return (character < 0x20 && character != '\t') || character == 0x7f; }))
-                    {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LLM API header contains an invalid control character" });
-                    }
-                    request.headers.emplace(name, header_value);
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
                 }
+            }
+
+            bool IsVllmApiKeyProtectedRoute(std::string_view target)
+            {
+                constexpr std::array<std::string_view, 4> kGuardedPrefixes{ "/v1", "/v2", "/inference", "/cohere" };
+                return std::any_of(kGuardedPrefixes.begin(), kGuardedPrefixes.end(), [target](std::string_view prefix)
+                {
+                    return target.starts_with(prefix);
+                });
             }
 
             bool IsJsonInteger(const nlohmann::json& value)
@@ -281,12 +264,36 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
             ApplyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
+            if (cfg.llm.model_action == "ready" && response.status_code == 503)
+            {
+                std::string description{ "vLLM generation readiness probe returned HTTP 503" };
+                try
+                {
+                    const nlohmann::json body = nlohmann::json::parse(response.body);
+                    if (body.is_object())
+                    {
+                        if (body.contains("reason") && body.at("reason").is_string())
+                            description += " (" + body.at("reason").get<std::string>() + ")";
+                        if (body.contains("message") && body.at("message").is_string())
+                            description += ": " + body.at("message").get<std::string>();
+                        else if (body.contains("error") && body.at("error").is_string())
+                            description += ": " + body.at("error").get<std::string>();
+                    }
+                }
+                catch (const nlohmann::json::exception&)
+                {
+                    // Keep the HTTP failure even when a frontend returns a non-JSON body.
+                }
+                hermit::ThrowException(HttpStatusException{}
+                    << error_info::http::response::Status{ response.status_code }
+                    << error_info::http::response::Reason{ std::to_string(response.status_code) }
+                    << error_info::Description{ std::move(description) });
+            }
             public_api::EnsureSuccess(response);
             return response.body;
         }
@@ -900,10 +907,8 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const bool is_unauthenticated_route{ cfg.llm.model_action == "ping" || cfg.llm.model_action == "invocations"
-                || cfg.llm.model_action == "scale-elastic-ep" || cfg.llm.model_action == "is-scaling-elastic-ep"
-                || (cfg.llm.model_action == "abort-token-requests" && target == "/abort_requests") };
-            if (!is_unauthenticated_route && !cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            if (IsVllmApiKeyProtectedRoute(target) && !cfg.backend_connection.api_key.empty())
+                options.authorization = "Bearer " + cfg.backend_connection.api_key;
             if (cfg.llm.model_action == "wake-up")
                 for (const std::string& tag : cfg.vllm.wake_up_tags) target += (target.find('?') == std::string::npos ? "?tags=" : "&tags=") + tag;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(

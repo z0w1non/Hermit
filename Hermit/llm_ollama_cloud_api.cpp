@@ -13,6 +13,7 @@
 #include "errors.hpp"
 #include "llm.hpp"
 #include "llm_http_api_internal.hpp"
+#include "http.hpp"
 #include "public_http_adapter.hpp"
 
 namespace hermit::llm
@@ -139,17 +140,20 @@ namespace hermit::llm
             return response.is_object() && response.contains("results") && response.at("results").is_array()
                 && std::all_of(response.at("results").begin(), response.at("results").end(), [](const nlohmann::json& result)
                 {
-                    return result.is_object() && result.contains("title") && result.at("title").is_string()
-                        && result.contains("url") && result.at("url").is_string()
-                        && result.contains("content") && result.at("content").is_string();
+                    return result.is_object()
+                        && (!result.contains("title") || result.at("title").is_string())
+                        && (!result.contains("url") || result.at("url").is_string())
+                        && (!result.contains("content") || result.at("content").is_string());
                 });
         }
 
         bool ValidateOllamaWebFetchResponse(const nlohmann::json& response)
         {
-            return response.is_object() && response.contains("title") && response.at("title").is_string()
-                && response.contains("content") && response.at("content").is_string()
-                && response.contains("links") && response.at("links").is_array()
+            if (!response.is_object()
+                || (response.contains("title") && !response.at("title").is_string())
+                || (response.contains("content") && !response.at("content").is_string())) return false;
+            if (!response.contains("links")) return true;
+            return response.at("links").is_array()
                 && std::all_of(response.at("links").begin(), response.at("links").end(), [](const nlohmann::json& link)
                 {
                     return link.is_string();
@@ -307,13 +311,15 @@ namespace hermit::llm
         target.params().set("range", cfg.ollama.usage_range);
         target.params().set("scope", cfg.ollama.usage_scope);
         if (!cfg.ollama.usage_group_by.empty()) target.params().set("group_by", cfg.ollama.usage_group_by);
-        const public_api::HttpRequestData request{ MakeOllamaCloudGetRequest(cfg, target.encoded_target()) };
+        public_api::HttpRequestData request{ MakeOllamaCloudGetRequest(cfg, target.encoded_target()) };
+        internal::AddApiHeaders(cfg, request);
         return ExecuteOllamaCloudGet(cfg, executor, request, "usage");
     }
 
     std::string GetOllamaBalance(const Config& cfg, const public_api::HttpExecutor& executor)
     {
-        const public_api::HttpRequestData request{ MakeOllamaCloudGetRequest(cfg, "/api/balance") };
+        public_api::HttpRequestData request{ MakeOllamaCloudGetRequest(cfg, "/api/balance") };
+        internal::AddApiHeaders(cfg, request);
         return ExecuteOllamaCloudGet(cfg, executor, request, "balance");
     }
 
@@ -356,6 +362,9 @@ namespace hermit::llm
         if (cfg.ollama.web_url.empty())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "Ollama web fetch requires --ollama-web-url" });
+        if (!hermit::IsAbsoluteHttpUrl(cfg.ollama.web_url))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "Ollama web fetch URL must be an absolute HTTP or HTTPS URL" });
         nlohmann::json body{ { "url", cfg.ollama.web_url } };
         return ExecuteOllamaWebPost(cfg, executor, "/api/web_fetch", body, ValidateOllamaWebFetchResponse, "web fetch");
     }

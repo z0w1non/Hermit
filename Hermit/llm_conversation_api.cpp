@@ -785,6 +785,105 @@ namespace hermit
                 }
             }
 
+            struct OpenAiResponsesSseState
+            {
+                std::string event_buffer;
+                bool saw_terminal_event{};
+                bool saw_error_event{};
+                bool consumer_cancelled{};
+            };
+
+            void ValidateOpenAiResponsesSseEvent(OpenAiResponsesSseState& state, const std::string_view event)
+            {
+                std::string event_name;
+                std::string data;
+                std::size_t line_start{};
+                while (line_start <= event.size())
+                {
+                    const std::size_t line_end{ event.find('\n', line_start) };
+                    const std::size_t line_size{ (line_end == std::string_view::npos ? event.size() : line_end) - line_start };
+                    std::string_view line{ event.substr(line_start, line_size) };
+                    if (line.ends_with('\r')) line.remove_suffix(1);
+                    if (!line.empty() && !line.starts_with(':'))
+                    {
+                        const std::size_t separator{ line.find(':') };
+                        const std::string_view field{ line.substr(0, separator) };
+                        std::string_view value{ separator == std::string_view::npos
+                            ? std::string_view{} : line.substr(separator + 1) };
+                        if (value.starts_with(' ')) value.remove_prefix(1);
+                        if (field == "event") event_name.assign(value);
+                        else if (field == "data")
+                        {
+                            if (!data.empty()) data.push_back('\n');
+                            data.append(value);
+                        }
+                    }
+                    if (line_end == std::string_view::npos) break;
+                    line_start = line_end + 1;
+                }
+                if (event_name.empty() && data.empty()) return;
+                if (data.empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "OpenAI Responses SSE event requires a JSON data field" });
+                }
+                nlohmann::json payload;
+                try
+                {
+                    payload = nlohmann::json::parse(data);
+                }
+                catch (const nlohmann::json::exception&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "OpenAI Responses SSE data must contain valid JSON" });
+                }
+                if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
+                    || payload.at("type").get_ref<const std::string&>().empty())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "OpenAI Responses SSE data must contain a non-empty string type" });
+                }
+                const std::string& type{ payload.at("type").get_ref<const std::string&>() };
+                if (!event_name.empty() && event_name != type)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "OpenAI Responses SSE event name must match its JSON type" });
+                }
+                if (state.saw_terminal_event)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "OpenAI Responses SSE stream emitted an event after its terminal event" });
+                }
+                if (type == "response.completed" || type == "response.failed" || type == "response.incomplete"
+                    || type == "error")
+                {
+                    state.saw_terminal_event = true;
+                    state.saw_error_event = type == "response.failed" || type == "error";
+                }
+            }
+
+            void ConsumeOpenAiResponsesSseEvents(OpenAiResponsesSseState& state, const bool flush)
+            {
+                for (;;)
+                {
+                    const std::size_t lf_end{ state.event_buffer.find("\n\n") };
+                    const std::size_t crlf_end{ state.event_buffer.find("\r\n\r\n") };
+                    if (lf_end == std::string::npos && crlf_end == std::string::npos) break;
+                    const bool crlf{ crlf_end != std::string::npos
+                        && (lf_end == std::string::npos || crlf_end <= lf_end) };
+                    const std::size_t event_end{ crlf ? crlf_end : lf_end };
+                    ValidateOpenAiResponsesSseEvent(state,
+                        std::string_view{ state.event_buffer }.substr(0, event_end));
+                    state.event_buffer.erase(0, event_end + (crlf ? 4U : 2U));
+                }
+                if (flush && !state.event_buffer.empty())
+                {
+                    // SSE dispatches an event only after its blank-line terminator.
+                    // An unterminated trailing frame is discarded at end of stream.
+                    state.event_buffer.clear();
+                }
+            }
+
             void AddAnthropicMessagesHeaders(const Config& cfg, public_api::HttpRequestData& request)
             {
                 internal::AddApiHeaders(cfg, request);
@@ -1140,6 +1239,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1291,12 +1391,32 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
             request.content_type = "application/json";
             internal::AddApiHeaders(cfg, request);
-            const public_api::HttpStreamResponseData response{ executor(request, handler) };
+            OpenAiResponsesSseState stream_state;
+            const public_api::HttpStreamHandler validating_handler{ [&stream_state, &handler](const std::string_view chunk)
+            {
+                stream_state.event_buffer.append(chunk);
+                ConsumeOpenAiResponsesSseEvents(stream_state, false);
+                const bool keep_streaming{ handler(chunk) };
+                if (!keep_streaming) stream_state.consumer_cancelled = true;
+                return keep_streaming;
+            } };
+            const public_api::HttpStreamResponseData response{ executor(request, validating_handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
             if (response.content_type.find("text/event-stream") == std::string::npos)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI Responses streaming API did not return text/event-stream" });
+            }
+            ConsumeOpenAiResponsesSseEvents(stream_state, true);
+            if (!stream_state.consumer_cancelled && !stream_state.saw_terminal_event)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI Responses SSE stream ended without a terminal event" });
+            }
+            if (stream_state.saw_error_event)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI Responses stream reported a failed, incomplete, or error event" });
             }
             return response;
         }
@@ -1584,6 +1704,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/v1/messages/count_tokens", body.dump(), std::move(options)) };
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);

@@ -951,7 +951,16 @@ namespace hermit::llm
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp image progress HTTP executor is required" };
         const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+        bool has_unknown_option{};
+        if (options.is_object())
+        {
+            for (auto option = options.begin(); option != options.end(); ++option)
+            {
+                if (option.key() != "genkey" && option.key() != "skip_current_image") has_unknown_option = true;
+            }
+        }
         if (!options.is_object() || options.size() > 2U
+            || has_unknown_option
             || (options.contains("genkey") && (!options.at("genkey").is_string()
                 || options.at("genkey").get_ref<const std::string&>().empty()))
             || (options.contains("skip_current_image") && !options.at("skip_current_image").is_boolean()))

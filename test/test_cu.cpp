@@ -598,12 +598,14 @@ TEST(cu, lists_asset_tags_with_validated_filters_and_response)
     hermit::Config cfg;
     cfg.cu.api_action = "asset-tags";
     cfg.cu.api_options = R"({"prefix":" model type ","limit":25,"offset":50,"order":"name_asc","include_zero":false})";
+    cfg.http_headers = R"({"X-Proxy-Token":"asset-api"})";
     const std::string response{ R"({"tags":[{"name":"model_type:checkpoints","count":12},{"name":"model_type:loras","count":3}],"total":2,"has_more":false})" };
     const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.target, "/api/tags?include_zero=false&limit=25&offset=50&order=name_asc&prefix=model+type");
         EXPECT_TRUE(request.body.empty());
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "asset-api");
         return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
     } };
     EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
@@ -777,6 +779,7 @@ TEST(cu, uploads_images_and_masks_through_multipart_api)
         cfg.cu.upload_file = "images/input.png";
         cfg.cu.api_action = test_case.action;
         cfg.cu.api_options = test_case.options;
+        cfg.http_headers = R"({"X-Proxy-Token":"comfyui"})";
         cfg.timeout_connect = 3;
         cfg.timeout_request = 9;
         bool file_read{};
@@ -798,6 +801,7 @@ TEST(cu, uploads_images_and_masks_through_multipart_api)
             EXPECT_EQ(request.target, test_case.target);
             EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
             EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 9 });
+            EXPECT_EQ(request.headers.at("X-Proxy-Token"), "comfyui");
             EXPECT_THAT(request.content_type, testing::StartsWith("multipart/form-data; boundary="));
             EXPECT_THAT(request.body, testing::HasSubstr("name=\"image\"; filename=\"input.png\""));
             EXPECT_THAT(request.body, testing::HasSubstr(image_data));
@@ -863,6 +867,34 @@ TEST(cu, generated_file_info_is_received_from_history)
     EXPECT_EQ(files.front().type, "output");
     ASSERT_EQ(targets.size(), 1);
     EXPECT_THAT(targets.front(), testing::HasSubstr("/history/prompt-1"));
+}
+
+TEST(cu, forwards_proxy_headers_to_history_and_generated_output)
+{
+    hermit::Config cfg;
+    cfg.cu.host = "localhost";
+    cfg.cu.port = "8188";
+    cfg.cu.output_directory = "generated";
+    cfg.http_headers = R"({"X-Proxy-Token":"comfyui"})";
+    int request_count{};
+    const hermit::public_api::HttpExecutor executor{ [&request_count](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "comfyui");
+        ++request_count;
+        if (request.target.starts_with("/history/"))
+            return hermit::public_api::HttpResponseData{ 200,
+                R"({"prompt-1":{"outputs":{"node":{"images":[{"filename":"image.png","type":"output"}]}}}})",
+                "application/json" };
+        EXPECT_THAT(request.target, testing::HasSubstr("filename=image.png"));
+        return hermit::public_api::HttpResponseData{ 200, "image-bytes", "image/png", true };
+    } };
+    const hermit::cu::WaitFunction wait{ [](std::chrono::milliseconds) {} };
+    const auto files{ hermit::cu::ReceiveGeneratedFileInfo(cfg, "prompt-1", executor, wait) };
+    std::string stored;
+    const hermit::public_api::BinaryStorage storage{ [&stored](std::string_view, std::string_view data) { stored = data; } };
+    hermit::cu::WriteGeneratedFiles(cfg, files, executor, storage);
+    EXPECT_EQ(request_count, 2);
+    EXPECT_EQ(stored, "image-bytes");
 }
 
 TEST(cu, generated_files_use_injected_storage_and_preserve_subdirectories)
@@ -1848,6 +1880,16 @@ TEST(cu, forwards_text_and_binary_websocket_events)
     const nlohmann::json binary_event = nlohmann::json::parse(output[1]);
     EXPECT_EQ(binary_event.at("type"), "binary");
     EXPECT_EQ(binary_event.at("data"), "YWJj");
+
+    cfg.http_headers = R"({"Sec-WebSocket-Key":"override"})";
+    bool executor_called{};
+    const hermit::public_api::WebsocketSessionExecutor unused_executor{ [&executor_called](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::WebsocketMessageSource&, const hermit::public_api::WebsocketMessageHandler&)
+    {
+        executor_called = true;
+    } };
+    EXPECT_THROW(hermit::cu::ReceiveEvents(cfg, unused_executor, writer), std::invalid_argument);
+    EXPECT_FALSE(executor_called);
 }
 
 TEST(cu, routes_event_receive_through_shared_session_executor)
@@ -1856,6 +1898,7 @@ TEST(cu, routes_event_receive_through_shared_session_executor)
     cfg.cu.host = "https://comfy.example.test";
     cfg.cu.port = "9443";
     cfg.cu.event_count = 2;
+    cfg.http_headers = R"({"X-Proxy-Token":"events"})";
     cfg.timeout_connect = 5;
     cfg.timeout_request = 10;
     std::vector<std::string> output;
@@ -1870,6 +1913,7 @@ TEST(cu, routes_event_receive_through_shared_session_executor)
         EXPECT_TRUE(request.secure_transport);
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 5 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 10 });
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "events");
         std::string outgoing_message;
         EXPECT_EQ(source(outgoing_message), hermit::public_api::WebsocketMessageSourceResult::kWait);
         EXPECT_TRUE(outgoing_message.empty());

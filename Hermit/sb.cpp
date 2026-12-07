@@ -12,7 +12,6 @@
 #include "filesystem.hpp"
 #include "generation.hpp"
 #include "http.hpp"
-#include "log.hpp"
 #include "public_http_adapter.hpp"
 #include "tcp.hpp"
 
@@ -219,6 +218,7 @@ namespace hermit
                 {
                     request.content_type = "application/json";
                 }
+                public_api::AddHttpHeaders(cfg.http_headers, request);
                 const public_api::HttpResponseData response{ executor(request) };
                 public_api::EnsureSuccess(response);
                 return response;
@@ -285,18 +285,7 @@ namespace hermit
 
         std::string SendRequest(const Config& cfg, std::string_view text, const Tcp::RequestExecutor& executor)
         {
-            const std::string_view host{ cfg.sb.host };
-            const std::string_view port{ cfg.sb.port };
-
-            const std::string target{ MakeRequestUrl(cfg.sb.target, cfg.sb, text) };
-
-            HERMIT_LOG(info) << "Send target\n```\n" << target.c_str() << "\n```";
-            Tcp::Request request{ Tcp::MakeGetJsonRequest(host, target) };
-            request.prepare_payload();
-            const Tcp::Response response{ executor(host, port, request) };
-            Tcp::EnsureSuccess(response);
-            ValidateWavResponse(response[boost::beast::http::field::content_type], response.body(), cfg.sb.target);
-            return response.body();
+            return SendRequest(cfg, text, public_api::MakeHttpExecutor(executor));
         }
 
         std::string SendRequest(const Config& cfg, std::string_view text, const public_api::HttpExecutor& executor)
@@ -305,7 +294,8 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             const std::string target{ MakeRequestUrl(cfg.sb.target, cfg.sb, text) };
-            const auto request{ public_api::MakeHttpRequestData(cfg.sb.host, cfg.sb.port, target, {}, std::move(options)) };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.sb.host, cfg.sb.port, target, {}, std::move(options)) };
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             ValidateWavResponse(response.content_type, response.body, cfg.sb.target);
@@ -321,6 +311,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.sb.host, cfg.sb.port, target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             ValidateWavResponse(response.content_type, response.body, cfg.sb.target);
@@ -390,11 +381,7 @@ namespace hermit
 
         std::string GetAudio(const Config& cfg, std::string_view path, const Tcp::RequestExecutor& executor)
         {
-            const std::string target{ MakeQueryUrl(cfg.sb.audio_target, "path", path) };
-            const Tcp::Response response{ executor(cfg.sb.host, cfg.sb.port, Tcp::MakeGetJsonRequest(cfg.sb.host, target)) };
-            Tcp::EnsureSuccess(response);
-            ValidateWavResponse(response[boost::beast::http::field::content_type], response.body(), cfg.sb.audio_target);
-            return response.body();
+            return GetAudio(cfg, path, public_api::MakeHttpExecutor(executor));
         }
 
         std::string GetAudio(const Config& cfg, std::string_view path, const public_api::HttpExecutor& executor)

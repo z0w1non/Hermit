@@ -55,7 +55,7 @@ namespace hermit::llm
         public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        if (!is_vllm && !cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
         const std::string target{ cfg.llm.tokenize_target.empty()
             ? is_kc ? "/api/extra/tokencount" : is_vllm ? "/tokenize" : cfg.llm.tokenize_target
             : cfg.llm.tokenize_target };
@@ -117,7 +117,7 @@ namespace hermit::llm
         public_api::HttpTransportOptions options;
         options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
         options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-        if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+        if (!is_vllm && !cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
         const std::string target{ cfg.llm.detokenize_target.empty()
             ? is_kc ? "/api/extra/detokenize" : is_vllm ? "/detokenize" : cfg.llm.detokenize_target
             : cfg.llm.detokenize_target };

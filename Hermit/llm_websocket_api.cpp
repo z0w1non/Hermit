@@ -676,8 +676,7 @@ namespace hermit::llm
         std::string text{ cfg.llm.prompt };
         if (text.empty() && !cfg.llm.prompt_file.empty())
         {
-            const std::filesystem::path prompt_path{ filesystem::StringToPathByConfig(cfg.llm.prompt_file, cfg) };
-            text = filesystem::ReadFileToString(prompt_path, std::ios::binary, reader);
+            text = filesystem::ReadTextFileToString(cfg.llm.prompt_file, cfg, reader);
         }
         if (text.empty())
         {

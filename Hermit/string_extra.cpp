@@ -357,6 +357,7 @@ namespace hermit
 
         Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
         if (!cfg.backend_connection.api_key.empty()) request.set(boost::beast::http::field::authorization, "Bearer " + cfg.backend_connection.api_key);
+        public_api::AddHttpHeaders(cfg.http_headers, request);
         request.prepare_payload();
 
         const Tcp::Response response{ transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request) };
@@ -373,6 +374,7 @@ namespace hermit
         const std::string body{ cfg.llm.backend->GetRequestForTokenCount(prompt).dump() };
         Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, body) };
         if (!cfg.backend_connection.api_key.empty()) request.set(boost::beast::http::field::authorization, "Bearer " + cfg.backend_connection.api_key);
+        public_api::AddHttpHeaders(cfg.http_headers, request);
         request.prepare_payload();
         const Tcp::Response response{ executor(host, port, request) };
         Tcp::EnsureSuccess(response);
@@ -390,6 +392,7 @@ namespace hermit
             cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.token_count_target, body, std::move(options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        public_api::AddHttpHeaders(cfg.http_headers, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         return cfg.llm.backend->ParseResponseForTokenCount(response.body);

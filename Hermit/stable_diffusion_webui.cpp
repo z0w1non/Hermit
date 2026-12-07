@@ -254,6 +254,7 @@ namespace hermit
 
             const std::string target{ StableDiffusionModeToTarget(cfg.stable_diffusion.mode, cfg) };
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             request.prepare_payload();
 
             const Tcp::Response response{ executor(host, port, request) };
@@ -274,6 +275,8 @@ namespace hermit
             return decoded_image;
         }
 
+        static std::map<std::string, std::string> ParseApiHeaders(std::string_view configured_headers);
+
         std::string SendRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const public_api::HttpExecutor& executor)
         {
             return SendRequest(cfg, prompt, negative_prompt, executor, [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -290,8 +293,9 @@ namespace hermit
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            const public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.stable_diffusion.host, cfg.stable_diffusion.port, StableDiffusionModeToTarget(cfg.stable_diffusion.mode, cfg), json.dump(), std::move(options)) };
+            request.headers = ParseApiHeaders(cfg.http_headers);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -301,7 +305,6 @@ namespace hermit
         }
 
         static std::string NormalizeGradioPathPrefix(std::string_view configured_path_prefix);
-        static std::map<std::string, std::string> ParseApiHeaders(std::string_view configured_headers);
 
         std::string ManageApi(const Config& cfg, const public_api::HttpExecutor& executor)
         {

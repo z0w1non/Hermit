@@ -130,39 +130,40 @@ namespace hermit
                 return true;
             }
 
-            void AddComfyApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
+        }
+
+        void AddComfyApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
+        {
+            if (cfg.http_headers.empty()) return;
+            const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
+            if (!headers.is_object()) throw std::invalid_argument{ "comfyui request headers must be a JSON object" };
+            const std::string token_characters{ "!#$%&'*+-.^_`|~" };
+            for (const auto& [name, value] : headers.items())
             {
-                if (cfg.http_headers.empty()) return;
-                const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
-                if (!headers.is_object()) throw std::invalid_argument{ "comfyui request headers must be a JSON object" };
-                const std::string token_characters{ "!#$%&'*+-.^_`|~" };
-                for (const auto& [name, value] : headers.items())
+                const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&](unsigned char character)
                 {
-                    const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&](unsigned char character)
-                    {
-                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                            || (character >= '0' && character <= '9')
-                            || token_characters.find(static_cast<char>(character)) != std::string::npos;
-                    }) };
-                    std::string normalized_name{ name };
-                    std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
-                    {
-                        return static_cast<char>(std::tolower(character));
-                    });
-                    if (!valid_name || !value.is_string() || normalized_name == "host" || normalized_name == "content-length"
-                        || normalized_name == "transfer-encoding" || normalized_name == "connection"
-                        || normalized_name == "content-type" || normalized_name == "comfy-user")
-                    {
-                        throw std::invalid_argument{ "comfyui request contains a reserved or non-string header" };
-                    }
-                    const std::string header_value{ value.get<std::string>() };
-                    if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
-                        { return (character < 0x20 && character != '\t') || character == 0x7f; }))
-                    {
-                        throw std::invalid_argument{ "comfyui request header contains an invalid control character" };
-                    }
-                    request.headers.emplace(name, header_value);
+                    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                        || (character >= '0' && character <= '9')
+                        || token_characters.find(static_cast<char>(character)) != std::string::npos;
+                }) };
+                std::string normalized_name{ name };
+                std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
+                {
+                    return static_cast<char>(std::tolower(character));
+                });
+                if (!valid_name || !value.is_string() || normalized_name == "host" || normalized_name == "content-length"
+                    || normalized_name == "transfer-encoding" || normalized_name == "connection"
+                    || normalized_name == "content-type" || normalized_name == "comfy-user")
+                {
+                    throw std::invalid_argument{ "comfyui request contains a reserved or non-string header" };
                 }
+                const std::string header_value{ value.get<std::string>() };
+                if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
+                    { return (character < 0x20 && character != '\t') || character == 0x7f; }))
+                {
+                    throw std::invalid_argument{ "comfyui request header contains an invalid control character" };
+                }
+                request.headers.emplace(name, header_value);
             }
         }
 
@@ -626,21 +627,14 @@ namespace hermit
             const std::string_view port{ cfg.cu.port };
             const std::string_view target{ cfg.cu.upload_image_target };
 
-            const std::string image_data{ filesystem::ReadBinaryFileToString(image_path, cfg) };
-            const std::string filename{ std::filesystem::path{ image_path }.filename().string() };
-            const std::string boundary{ GenerateBoundary() };
-
-            const std::string body{ MakeImageBody(image_data, filename, boundary, overwrite) };
-            const std::string content_type{ MakeImageContentType(boundary) };
-
-            Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, body) };
-            request.set(boost::beast::http::field::content_type, content_type);
-            request.prepare_payload();
-
-            const Tcp::Response response{ executor(host, port, request) };
-            Tcp::EnsureSuccess(response);
-            nlohmann::json response_json = nlohmann::json::parse(response.body());
-
+            const public_api::HttpExecutor http_executor{ public_api::MakeHttpExecutor(executor) };
+            const nlohmann::json fields{ { "overwrite", overwrite } };
+            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+            {
+                return filesystem::ReadFileToString(path, mode);
+            } };
+            const nlohmann::json response_json = nlohmann::json::parse(
+                UploadFile(cfg, image_path, target, fields, http_executor, reader));
             return response_json.at("name").get<std::string>();
         }
 
@@ -670,6 +664,7 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.cu.host, cfg.cu.port, target, body, std::move(options)) };
             request.content_type = MakeImageContentType(boundary);
+            AddComfyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return response.body;
@@ -1725,7 +1720,7 @@ namespace hermit
                     : cfg.cu.api_action == "userdata-put" || cfg.cu.api_action == "asset-upload" ? std::move(raw_body) : body.dump(), std::move(options)) };
             request.method = method;
             if (generic_request) request.content_type = cfg.cu.api_content_type;
-            if (generic_request || cfg.cu.api_action.starts_with("asset-export")) AddComfyApiHeaders(cfg, request);
+            AddComfyApiHeaders(cfg, request);
             if (!cfg.cu.api_user_id.empty())
             {
                 if (!IsSafeComfyUserId(cfg.cu.api_user_id))

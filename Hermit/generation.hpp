@@ -79,6 +79,7 @@ namespace hermit
         std::string MakeImageBody(std::string_view, std::string_view, std::string_view, bool);
         std::string MakeImageBody(std::string_view, std::string_view, std::string_view, const nlohmann::json&);
         std::string MakeImageContentType(std::string_view);
+        void AddComfyApiHeaders(const Config&, public_api::HttpRequestData&);
         std::string UploadImage(const Config&, std::string_view, bool overwrite = true);
         std::string UploadImage(const Config&, std::string_view, bool, const Tcp::RequestExecutor&);
         std::string UploadImage(const Config&, std::string_view, bool, const public_api::HttpExecutor&);

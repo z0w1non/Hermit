@@ -223,6 +223,7 @@ namespace hermit
             {
                 request.set(boost::beast::http::field::authorization, ("Bearer ") + cfg.backend_connection.api_key);
             }
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             request.prepare_payload();
 
             const Tcp::Response response{ executor(host, port, request) };
@@ -305,6 +306,7 @@ namespace hermit
             {
                 request.set(boost::beast::http::field::authorization, ("Bearer ") + cfg.backend_connection.api_key);
             }
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             request.prepare_payload();
 
             const Tcp::Response response{ executor(host, port, request) };
@@ -359,7 +361,9 @@ namespace hermit
                     break;
                 }
 
-                const int remaining_tokens{ cfg.llm.backend->GetTruncationLength() - current_tokens };
+                const int truncation_length{ cfg.llm.backend->GetTruncationLength() };
+                const int remaining_tokens{ truncation_length > 0
+                    ? truncation_length - current_tokens : cfg.llm.backend->GetMaxTokens() };
                 if (remaining_tokens <= 0)
                 {
                     HERMIT_LOG(warning) << "Context window full. Cannot generate more tokens";

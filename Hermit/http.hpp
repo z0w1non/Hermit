@@ -1,13 +1,28 @@
 #ifndef HERMIT_HTTP_HPP
 #define HERMIT_HTTP_HPP
 
+#include <algorithm>
 #include <array>
 #include <charconv>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <boost/url.hpp>
 
 namespace hermit
 {
+    inline bool IsAbsoluteHttpUrl(std::string_view value)
+    {
+        const auto parsed{ boost::urls::parse_uri(value) };
+        if (!parsed || !parsed->has_authority() || parsed->host().empty()) return false;
+        std::string scheme{ parsed->scheme() };
+        std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char character)
+        {
+            return static_cast<char>(character >= 'A' && character <= 'Z' ? character + ('a' - 'A') : character);
+        });
+        return scheme == "http" || scheme == "https";
+    }
+
     struct UrlParamsSetter
     {
         UrlParamsSetter(boost::urls::url& url) : url{ url } {}

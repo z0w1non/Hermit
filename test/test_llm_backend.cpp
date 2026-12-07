@@ -307,6 +307,7 @@ TEST(llm_backend_parameters, lists_vllm_omni_builtin_and_uploaded_voices)
     cfg.backend_connection.host = "vllm-host";
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "secret";
+    cfg.http_headers = R"({"X-Proxy-Token":"vllm-voice"})";
     const std::string json{ R"({"voices":["default"],"uploaded_voices":[{"name":"custom","consent":"yes","created_at":1738660000,"file_size":123,"mime_type":"audio/wav","ref_text":"hello"}]})" };
     const hermit::public_api::HttpExecutor executor{ [&json](const hermit::public_api::HttpRequestData& request)
     {
@@ -315,6 +316,7 @@ TEST(llm_backend_parameters, lists_vllm_omni_builtin_and_uploaded_voices)
         EXPECT_EQ(request.port, "8000");
         EXPECT_EQ(request.target, "/v1/audio/voices");
         EXPECT_EQ(request.options.authorization, "Bearer secret");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "vllm-voice");
         EXPECT_TRUE(request.body.empty());
         return hermit::public_api::HttpResponseData{ 200, json, "application/json" };
     } };
@@ -337,6 +339,7 @@ TEST(llm_backend_parameters, uploads_vllm_omni_voice_with_registry_guard)
     cfg.backend_connection.host = "vllm-host";
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "secret";
+    cfg.http_headers = R"({"X-Proxy-Token":"vllm-voice"})";
     cfg.vllm_omni_voice.name = "custom_voice";
     cfg.vllm_omni_voice.consent_record_id = "consent-1";
     cfg.vllm_omni_voice.reference_text = "hello";
@@ -349,6 +352,7 @@ TEST(llm_backend_parameters, uploads_vllm_omni_voice_with_registry_guard)
     {
         ++requests;
         EXPECT_EQ(request.options.authorization, "Bearer secret");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "vllm-voice");
         if (requests == 1)
         {
             EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
@@ -383,12 +387,14 @@ TEST(llm_backend_parameters, deletes_only_existing_vllm_omni_uploaded_voice)
     hermit::Config cfg;
     cfg.backend_connection.host = "vllm-host";
     cfg.backend_connection.port = "8000";
+    cfg.http_headers = R"({"X-Proxy-Token":"vllm-voice"})";
     cfg.vllm_omni_voice.name = "custom_voice";
     const std::string registry{ R"({"voices":["default","custom_voice"],"uploaded_voices":[{"name":"custom_voice","consent":"yes","created_at":1738660000,"file_size":5,"mime_type":"audio/wav"}]})" };
     int requests{};
     const hermit::public_api::HttpExecutor executor{ [&requests, &registry](const hermit::public_api::HttpRequestData& request)
     {
         ++requests;
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "vllm-voice");
         if (requests == 1)
         {
             EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
@@ -597,6 +603,7 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
     cfg.backend_connection.host = "kobold-host";
     cfg.backend_connection.port = "5001";
     cfg.backend_connection.api_key = "kobold-password";
+    cfg.http_headers = R"({"X-Proxy-Token":"music-api"})";
     cfg.timeout_connect = 2;
     cfg.timeout_request = 7;
 
@@ -609,6 +616,7 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
         EXPECT_EQ(request.target, "/api/extra/music/prepare");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer kobold-password");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "music-api");
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 7 });
         EXPECT_EQ(nlohmann::json::parse(request.body).at("caption"), "calm piano");
@@ -627,6 +635,7 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
             EXPECT_EQ(request.target, "/api/extra/music/generate");
             EXPECT_EQ(request.content_type, "application/json");
             EXPECT_EQ(request.options.authorization, "Bearer kobold-password");
+            EXPECT_EQ(request.headers.at("X-Proxy-Token"), "music-api");
             EXPECT_EQ(nlohmann::json::parse(request.body).at("plan"), "generated-plan");
             const std::string content_type{ format_body.first == "mp3" ? "audio/mpeg" : "audio/wav" };
             return hermit::public_api::HttpResponseData{ 200, "audio-data", content_type, true };
@@ -651,6 +660,7 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
         EXPECT_EQ(request.target, "/api/extra/music/transcribe");
         EXPECT_TRUE(request.content_type.starts_with("multipart/form-data; boundary="));
         EXPECT_EQ(request.options.authorization, "Bearer kobold-password");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "music-api");
         EXPECT_NE(request.body.find("name=\"file\"; filename=\"track.wav\""), std::string::npos);
         EXPECT_NE(request.body.find("name=\"language\"\r\n\r\nen\r\n"), std::string::npos);
         EXPECT_NE(request.body.find("name=\"prompt\"\r\n\r\nrecognize notes\r\n"), std::string::npos);
@@ -669,6 +679,7 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
         EXPECT_EQ(request.target, "/api/extra/music/transcribe");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer kobold-password");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "music-api");
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("audio_data"), "data:audio/wav;base64,d2F2LWRhdGE=");
         EXPECT_EQ(body.at("langcode"), "en");
@@ -889,6 +900,7 @@ TEST(llm_backend_parameters, gets_ollama_cloud_status_and_validates_source)
     hermit::Config cfg;
     cfg.backend_connection.host = "ollama-host";
     cfg.backend_connection.port = "11434";
+    cfg.http_headers = R"({"X-Proxy-Token":"cloud-status"})";
     const std::string response_body{ R"({"cloud":{"disabled":true,"source":"env"}})" };
     const hermit::public_api::HttpExecutor executor{ [&response_body](const hermit::public_api::HttpRequestData& request)
     {
@@ -896,6 +908,7 @@ TEST(llm_backend_parameters, gets_ollama_cloud_status_and_validates_source)
         EXPECT_EQ(request.target, "/api/status");
         EXPECT_TRUE(request.body.empty());
         EXPECT_FALSE(request.options.authorization.has_value());
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "cloud-status");
         return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::GetOllamaCloudStatus(cfg, executor), response_body);
@@ -1025,6 +1038,7 @@ TEST(llm_backend_parameters, lists_ollama_model_recommendations_and_validates_me
     cfg.backend_connection.host = "ollama-host";
     cfg.backend_connection.port = "11434";
     cfg.backend_connection.api_key = "local-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"recommendations"})";
     const std::string response_body{ R"({"recommendations":[{"model":"qwen3:8b","description":"General assistant","context_length":32768,"max_output_tokens":8192,"vram_bytes":8589934592,"required_plan":"pro","thinking":{"values":[false,true,"high"],"default":true}}],"mappings":{"codex":{"model":"qwen3-coder:30b","required_plan":"pro"}}})" };
     const hermit::public_api::HttpExecutor executor{ [&response_body](const hermit::public_api::HttpRequestData& request)
     {
@@ -1032,6 +1046,7 @@ TEST(llm_backend_parameters, lists_ollama_model_recommendations_and_validates_me
         EXPECT_EQ(request.target, "/api/experimental/model-recommendations");
         EXPECT_TRUE(request.body.empty());
         EXPECT_EQ(request.options.authorization.value_or(std::string{}), "Bearer local-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "recommendations");
         return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::ListOllamaModelRecommendations(cfg, executor), response_body);
@@ -1067,6 +1082,7 @@ TEST(llm_backend_parameters, gets_ollama_cloud_usage_and_validates_grouped_bucke
     cfg.ollama.usage_range = "24h";
     cfg.ollama.usage_scope = "team";
     cfg.ollama.usage_group_by = "model";
+    cfg.http_headers = R"({"X-Proxy-Token":"cloud-usage"})";
     const std::string response_body{ R"({"range":"24h","scope":"team","granularity":"hour","group_by":"model","from":"2026-11-30T02:00:00Z","until":"2026-12-01T02:30:00Z","totals":{"request_count":2,"usage_usd":0.02,"input_tokens":100,"cached_input_tokens":10,"output_tokens":20,"groups":[{"model":"qwen3","request_count":2,"usage_usd":0.02}]},"buckets":[{"from":"2026-12-01T02:00:00Z","until":"2026-12-01T02:30:00Z","partial":true,"request_count":2,"usage_usd":0.02,"input_tokens":100,"cached_input_tokens":10,"output_tokens":20,"groups":[{"model":"qwen3","request_count":2,"usage_usd":0.02}]}]})" };
     const hermit::public_api::HttpExecutor executor{ [&response_body](const hermit::public_api::HttpRequestData& request)
     {
@@ -1076,6 +1092,7 @@ TEST(llm_backend_parameters, gets_ollama_cloud_usage_and_validates_grouped_bucke
         EXPECT_TRUE(request.secure_transport);
         EXPECT_EQ(request.options.authorization, "Bearer ollama-cloud-token");
         EXPECT_EQ(request.target, "/api/usage?range=24h&scope=team&group_by=model");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "cloud-usage");
         return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::GetOllamaUsage(cfg, executor), response_body);
@@ -1145,6 +1162,7 @@ TEST(llm_backend_parameters, gets_ollama_cloud_balance_for_current_and_legacy_pl
     cfg.backend_connection.host = "https://ollama.com";
     cfg.backend_connection.port = "443";
     cfg.backend_connection.api_key = "ollama-cloud-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"cloud-balance"})";
     const std::string current_balance{ R"({"included":{"balance_usd":72.5,"allowance_usd":100,"period":{"from":"2026-11-15T09:30:00Z","until":"2026-12-15T09:30:00Z"}},"purchased":{"balance_usd":25}})" };
     const hermit::public_api::HttpExecutor executor{ [&current_balance](const hermit::public_api::HttpRequestData& request)
     {
@@ -1152,6 +1170,7 @@ TEST(llm_backend_parameters, gets_ollama_cloud_balance_for_current_and_legacy_pl
         EXPECT_EQ(request.target, "/api/balance");
         EXPECT_TRUE(request.secure_transport);
         EXPECT_EQ(request.options.authorization, "Bearer ollama-cloud-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "cloud-balance");
         return hermit::public_api::HttpResponseData{ 200, current_balance, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::GetOllamaBalance(cfg, executor), current_balance);
@@ -1211,6 +1230,11 @@ TEST(llm_backend_parameters, searches_and_fetches_ollama_hosted_web_content)
         return hermit::public_api::HttpResponseData{ 200, R"({"results":[{"title":3}]})", "application/json" };
     } };
     EXPECT_THROW(hermit::llm::SearchOllamaWeb(cfg, invalid_search_executor), std::exception);
+    const hermit::public_api::HttpExecutor sparse_search_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"results":[{"content":"partial result"}]})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::SearchOllamaWeb(cfg, sparse_search_executor), R"({"results":[{"content":"partial result"}]})");
     cfg.ollama.web_max_results = 11;
     EXPECT_THROW(hermit::llm::SearchOllamaWeb(cfg, search_executor), std::exception);
     cfg.ollama.web_max_results = 2;
@@ -1231,6 +1255,17 @@ TEST(llm_backend_parameters, searches_and_fetches_ollama_hosted_web_content)
         return hermit::public_api::HttpResponseData{ 200, fetch_response, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::FetchOllamaWeb(cfg, fetch_executor), fetch_response);
+    for (const std::string& url : { "not-a-url", "ftp://example.com", "https:///missing-host", "//example.com" })
+    {
+        cfg.ollama.web_url = url;
+        const hermit::public_api::HttpExecutor unexpected_executor{ [](const hermit::public_api::HttpRequestData&)
+        {
+            ADD_FAILURE() << "Invalid Ollama web URL reached the HTTP executor";
+            return hermit::public_api::HttpResponseData{ 200, R"({"content":"unexpected"})", "application/json" };
+        } };
+        EXPECT_THROW(hermit::llm::FetchOllamaWeb(cfg, unexpected_executor), hermit::CommandLineException) << url;
+    }
+    cfg.ollama.web_url = "https://ollama.com";
     cfg.ollama.web_target = "local";
     cfg.backend_connection.api_key.clear();
     cfg.backend_connection.host = "localhost";
@@ -1248,6 +1283,11 @@ TEST(llm_backend_parameters, searches_and_fetches_ollama_hosted_web_content)
         return hermit::public_api::HttpResponseData{ 200, R"({"title":"Ollama","content":"site","links":[1]})", "application/json" };
     } };
     EXPECT_THROW(hermit::llm::FetchOllamaWeb(cfg, invalid_fetch_executor), std::exception);
+    const hermit::public_api::HttpExecutor sparse_fetch_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"content":"Readable body"})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::FetchOllamaWeb(cfg, sparse_fetch_executor), R"({"content":"Readable body"})");
 }
 
 TEST(llm_backend_parameters, shows_ollama_model_with_verbose_option)
@@ -1256,12 +1296,12 @@ TEST(llm_backend_parameters, shows_ollama_model_with_verbose_option)
     cfg.llm.backend_name = "ollama";
     cfg.llm.model = "gemma4";
     cfg.http_headers = R"({"X-Proxy-Token":"ollama-model"})";
-    cfg.ollama.model_info_target = "/api/show";
+    cfg.ollama.model_info_target = "/proxy/ollama/show";
     cfg.ollama.model_info_options = R"({"verbose":true})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-        EXPECT_EQ(request.target, "/api/show");
+        EXPECT_EQ(request.target, "/proxy/ollama/show");
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "ollama-model");
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("model"), "gemma4");
@@ -1278,7 +1318,7 @@ TEST(llm_backend_parameters, shows_ollama_model_with_verbose_option)
     {
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-        EXPECT_EQ(request.target, "/api/show");
+        EXPECT_EQ(request.target, "/proxy/ollama/show");
         EXPECT_EQ(body.at("model"), "gemma4");
         EXPECT_TRUE(body.at("all_manifests"));
         return hermit::public_api::HttpResponseData{ 200, manifests_response, "application/json" };
@@ -1398,6 +1438,20 @@ TEST(llm_backend_parameters, routes_ollama_model_lifecycle_actions_with_exact_me
             return hermit::public_api::HttpResponseData{ 200, "{\"status\":\"success\"}" };
         } };
         EXPECT_EQ(hermit::llm::ManageOllamaModel(cfg, executor), "{\"status\":\"success\"}") << action.action;
+    }
+
+    for (const std::string& action : { "pull", "push" })
+    {
+        hermit::Config cfg;
+        cfg.llm.model_action = action;
+        cfg.llm.model_action_options = R"({"model":"library/model","stream":false})";
+        cfg.ollama.model_action_target = "/proxy/ollama/" + action;
+        const hermit::public_api::HttpExecutor executor{ [&action](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.target, "/proxy/ollama/" + action);
+            return hermit::public_api::HttpResponseData{ 200, R"({"status":"success"})" };
+        } };
+        EXPECT_EQ(hermit::llm::ManageOllamaModel(cfg, executor), R"({"status":"success"})") << action;
     }
 }
 
@@ -1670,6 +1724,7 @@ TEST(llm_backend_parameters, gets_llama_cpp_slots_and_validates_slot_state)
     cfg.backend_connection.host = "llama-host";
     cfg.backend_connection.port = "8080";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"llama-api"})";
     cfg.timeout_connect = 2;
     cfg.timeout_request = 5;
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
@@ -1678,6 +1733,7 @@ TEST(llm_backend_parameters, gets_llama_cpp_slots_and_validates_slot_state)
         EXPECT_EQ(request.target, "/slots");
         EXPECT_EQ(request.body, "");
         EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-api");
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 5 });
         return hermit::public_api::HttpResponseData{ 200,
@@ -1723,6 +1779,7 @@ TEST(llm_backend_parameters, saves_restores_and_erases_llama_cpp_slot_prompt_cac
     cfg.backend_connection.host = "llama-host";
     cfg.backend_connection.port = "8080";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"llama-api"})";
     cfg.llm.model = "router-model";
     cfg.llama_cpp.slot_id = 2;
     cfg.llama_cpp.slot_cache_file = "prompt-cache.bin";
@@ -1741,6 +1798,7 @@ TEST(llm_backend_parameters, saves_restores_and_erases_llama_cpp_slot_prompt_cac
             EXPECT_EQ(request.target, "/slots/2?action=" + action);
             EXPECT_EQ(request.content_type, "application/json");
             EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+            EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-api");
             const nlohmann::json sent = nlohmann::json::parse(request.body);
             EXPECT_EQ(sent.at("model"), "router-model");
             if (action == "save" || action == "restore") EXPECT_EQ(sent.at("filename"), "prompt-cache.bin");
@@ -2111,6 +2169,7 @@ TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart
     cfg.backend_connection.port = "8080";
     cfg.llm.api_path = "/tts";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"llama-tts"})";
     cfg.llm.model = "tts-model";
     cfg.llm.api_options = R"({"prompt":"Hello","lang":"en","raw_prompt":false,"speaker_ref_b64":"base64","speaker_ref_text":"Hello","top_k":4,"top_p":0.9,"temperature":0.7,"repeat_penalty":1.05,"seed":42,"speed":1.1,"loudness":-14.0,"cfg_scale":1.0,"flow_steps":12,"n_predict":128,"response_format":"pcm16"})";
     const std::string pcm16_data{ "\x01\x02\x03\x04", 4 };
@@ -2122,6 +2181,7 @@ TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart
         EXPECT_EQ(request.target, "/tts");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-tts");
         const nlohmann::json options = nlohmann::json::parse(request.body);
         EXPECT_EQ(options.at("prompt"), "Hello");
         EXPECT_EQ(options.at("model"), "tts-model");
@@ -2154,6 +2214,7 @@ TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart
         const hermit::public_api::HttpStreamHandler& handler)
     {
         EXPECT_EQ(request.target, "/tts");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-tts");
         EXPECT_TRUE(nlohmann::json::parse(request.body).at("stream").get<bool>());
         EXPECT_TRUE(handler("WAVE"));
         return hermit::public_api::HttpStreamResponseData{ 200, "audio/wav" };
@@ -2173,10 +2234,13 @@ TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart
     const hermit::public_api::HttpExecutor multipart_executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.target, "/tts");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-tts");
         EXPECT_EQ(request.content_type, "multipart/form-data; boundary=HermitBoundary");
         EXPECT_TRUE(request.body.find("name=\"speaker_ref\"") != std::string::npos);
         return hermit::public_api::HttpResponseData{ 200, "WAVE", "audio/wav", true };
     } };
+    EXPECT_THROW(hermit::llm::CreateLlamaCppTts(cfg, multipart_executor, {}, reader), hermit::CommandLineException);
+    cfg.llm.model.clear();
     EXPECT_EQ(hermit::llm::CreateLlamaCppTts(cfg, multipart_executor, {}, reader).content_type, "audio/wav");
 }
 
@@ -2775,6 +2839,21 @@ TEST(llm_backend_parameters, streams_vllm_omni_speech_over_text_input_websocket)
     ASSERT_EQ(segments.size(), 1U);
     EXPECT_EQ(segments.front(), audio);
 
+    cfg.llm.prompt.clear();
+    cfg.llm.prompt_file = "speech-prompt";
+    const std::string file_prompt{ std::string(4095U, 'a') + "音声" };
+    const hermit::filesystem::FileReader prompt_reader{ [&file_prompt](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        EXPECT_EQ(path, std::filesystem::path{ "speech-prompt.txt" });
+        return file_prompt;
+    } };
+    const std::vector<std::string> file_prompt_segments{
+        hermit::llm::CreateVllmOmniSpeechStream(cfg, executor, prompt_reader) };
+    ASSERT_EQ(file_prompt_segments.size(), 1U);
+    EXPECT_EQ(file_prompt_segments.front(), audio);
+
+    cfg.llm.prompt = std::string(4095U, 'a') + "音声";
+    cfg.llm.prompt_file.clear();
     cfg.llm.api_options = R"({"split_granularity":"sentence","response_format":"pcm","stream_audio":true})";
     const auto split_segments{ hermit::llm::CreateVllmOmniSpeechStream(cfg, executor, reader) };
     ASSERT_EQ(split_segments.size(), 1U);
@@ -3621,6 +3700,7 @@ TEST(llm_backend_parameters, counts_llama_cpp_openai_response_input_tokens)
     cfg.backend_connection.port = "9931";
     cfg.llm.backend_name = "llama-cpp";
     cfg.backend_connection.api_key = "local-key";
+    cfg.http_headers = R"({"X-Proxy-Token":"response-count"})";
     cfg.llm.api_options = R"({"model":"local-model","input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}]})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -3630,6 +3710,7 @@ TEST(llm_backend_parameters, counts_llama_cpp_openai_response_input_tokens)
         EXPECT_EQ(request.target, "/v1/responses/input_tokens");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer local-key");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "response-count");
         const nlohmann::json sent = nlohmann::json::parse(request.body);
         EXPECT_EQ(sent.at("model"), "local-model");
         return hermit::public_api::HttpResponseData{ 200,
@@ -3645,11 +3726,13 @@ TEST(llm_backend_parameters, counts_llama_cpp_chat_completion_input_tokens)
     cfg.backend_connection.host = "llama-host";
     cfg.backend_connection.port = "9931";
     cfg.llm.backend_name = "llama-cpp";
+    cfg.http_headers = R"({"X-Proxy-Token":"chat-count"})";
     cfg.llm.api_options = R"({"model":"local-model","messages":[{"role":"user","content":"hello"}]})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.target, "/v1/chat/completions/input_tokens");
         EXPECT_EQ(request.content_type, "application/json");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "chat-count");
         const nlohmann::json sent = nlohmann::json::parse(request.body);
         EXPECT_EQ(sent.at("model"), "local-model");
         EXPECT_EQ(sent.at("messages").at(0).at("content"), "hello");
@@ -3714,7 +3797,7 @@ TEST(llm_backend_parameters, sends_ollama_openai_responses_tool_request)
     cfg.backend_connection.host = "ollama-host";
     cfg.backend_connection.port = "11434";
     cfg.llm.backend_name = "ollama";
-    cfg.llm.api_options = R"({"model":"qwen3:8b","input":"weather in Tokyo","tools":[{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}],"stream":false})";
+    cfg.llm.api_options = R"({"model":"qwen3:8b","input":"weather in Tokyo","tools":[{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}],"truncation":"disabled","stream":false})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.host, "ollama-host");
@@ -3723,6 +3806,7 @@ TEST(llm_backend_parameters, sends_ollama_openai_responses_tool_request)
         EXPECT_FALSE(request.options.authorization.has_value());
         const nlohmann::json sent = nlohmann::json::parse(request.body);
         EXPECT_EQ(sent.at("tools").at(0).at("name"), "get_weather");
+        EXPECT_EQ(sent.at("truncation"), "disabled");
         return hermit::public_api::HttpResponseData{ 200,
             R"({"id":"resp-ollama-1","object":"response","status":"completed","output":[{"type":"function_call","name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"}]})",
             "application/json" };
@@ -4178,7 +4262,7 @@ TEST(llm_backend_parameters, streams_ollama_responses_sse_chunks)
 {
     hermit::Config cfg;
     cfg.llm.backend_name = "ollama";
-    cfg.llm.api_options = R"({"model":"qwen3","input":"hello","stream":true})";
+    cfg.llm.api_options = R"({"model":"qwen3","input":"hello","truncation":"disabled","stream":true})";
     std::string received;
     const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
     {
@@ -4191,8 +4275,9 @@ TEST(llm_backend_parameters, streams_ollama_responses_sse_chunks)
         EXPECT_EQ(request.target, "/v1/responses");
         const nlohmann::json sent = nlohmann::json::parse(request.body);
         EXPECT_TRUE(sent.at("stream").get<bool>());
-        EXPECT_TRUE(handler("event: response.created\ndata: {}\n\n"));
-        EXPECT_TRUE(handler("event: response.completed\ndata: {}\n\n"));
+        EXPECT_EQ(sent.at("truncation"), "disabled");
+        EXPECT_TRUE(handler("event: response.created\ndata: {\"type\":\"response.created\"}\n\n"));
+        EXPECT_TRUE(handler("event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n"));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
     } };
     const hermit::public_api::HttpStreamHandler writer{ [&received](std::string_view chunk)
@@ -4261,6 +4346,101 @@ TEST(llm_backend_parameters, streams_lmstudio_responses_as_received_sse_chunks)
     EXPECT_EQ(chunk_count, 2);
     EXPECT_NE(received.find("response.created"), std::string::npos);
     EXPECT_NE(received.find("response.completed"), std::string::npos);
+}
+
+TEST(llm_backend_parameters, validates_openai_responses_sse_event_contract_and_terminal_state)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"model":"m","input":"hello","stream":true})";
+    const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "streaming Responses must use the stream executor";
+        return hermit::public_api::HttpResponseData{ 200, "{}" };
+    } };
+    for (const std::string backend : { "ollama", "lm-studio", "llama-cpp", "koboldcpp" })
+    {
+        cfg.llm.backend_name = backend;
+        std::string forwarded;
+        const hermit::public_api::HttpStreamExecutor stream_executor{ [](const hermit::public_api::HttpRequestData&,
+            const hermit::public_api::HttpStreamHandler& validator)
+        {
+            const std::string events{ "event: response.created\r\ndata: {\"type\":\"response.created\"}\r\n\r\n"
+                "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n"
+                "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n" };
+            for (std::size_t offset{}; offset < events.size();)
+            {
+                const std::size_t count{ std::min(std::size_t{ 7U }, events.size() - offset) };
+                EXPECT_TRUE(validator(std::string_view{ events }.substr(offset, count)));
+                offset += count;
+            }
+            return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream; charset=utf-8" };
+        } };
+        const hermit::public_api::HttpStreamHandler writer{ [&forwarded](const std::string_view chunk)
+        {
+            forwarded.append(chunk);
+            return true;
+        } };
+        EXPECT_TRUE(hermit::llm::CreateOpenAiResponse(cfg, unused_executor, stream_executor, writer).empty()) << backend;
+        EXPECT_NE(forwarded.find("response.completed"), std::string::npos) << backend;
+    }
+
+    cfg.llm.backend_name = "lm-studio";
+    for (const std::string invalid_stream : {
+        R"(event: response.created
+data: {
+
+)",
+        R"(event: response.created
+data: {}
+
+)",
+        R"(event: response.created
+data: {"type":"response.in_progress"}
+
+)",
+        R"(event: response.completed
+data: {"type":"response.completed"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"late"}
+
+)",
+        "event: response.completed\ndata: {\"type\":\"response.completed\"}",
+        R"(event: response.created
+data: {"type":"response.created"}
+
+)" })
+    {
+        const hermit::public_api::HttpStreamExecutor invalid_executor{ [&invalid_stream](const hermit::public_api::HttpRequestData&,
+            const hermit::public_api::HttpStreamHandler& validator)
+        {
+            EXPECT_TRUE(validator(invalid_stream));
+            return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+        } };
+        const hermit::public_api::HttpStreamHandler discard{ [](const std::string_view) { return true; } };
+        EXPECT_THROW(hermit::llm::CreateOpenAiResponse(cfg, unused_executor, invalid_executor, discard),
+            hermit::CommandLineException) << invalid_stream;
+    }
+
+    const std::string incomplete_event{ "event: response.incomplete\ndata: {\"type\":\"response.incomplete\"}\n\n" };
+    const hermit::public_api::HttpStreamExecutor incomplete_executor{ [&incomplete_event](
+        const hermit::public_api::HttpRequestData&, const hermit::public_api::HttpStreamHandler& validator)
+    {
+        EXPECT_TRUE(validator(incomplete_event));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::HttpStreamHandler discard{ [](const std::string_view) { return true; } };
+    EXPECT_TRUE(hermit::llm::CreateOpenAiResponse(cfg, unused_executor, incomplete_executor, discard).empty());
+
+    const std::string error_event{ "event: error\ndata: {\"type\":\"error\",\"message\":\"failed\"}\n\n" };
+    const hermit::public_api::HttpStreamExecutor error_executor{ [&error_event](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler& validator)
+    {
+        EXPECT_TRUE(validator(error_event));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_THROW(hermit::llm::CreateOpenAiResponse(cfg, unused_executor, error_executor, discard),
+        hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, sends_lmstudio_decisions_request_and_validates_answers)
@@ -4998,6 +5178,7 @@ TEST(llm_backend_parameters, counts_anthropic_message_tokens_for_vllm_and_llama_
     cfg.backend_connection.host = "vbackend-host";
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"messages-count"})";
     cfg.llm.api_options = R"({"model":"test-model","messages":[{"role":"user","content":"hello"}]})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -5007,6 +5188,7 @@ TEST(llm_backend_parameters, counts_anthropic_message_tokens_for_vllm_and_llama_
         EXPECT_EQ(request.target, "/v1/messages/count_tokens");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "messages-count");
         return hermit::public_api::HttpResponseData{ 200,
             R"({"input_tokens":17,"context_management":{"original_input_tokens":17}})", "application/json" };
     } };
@@ -5018,6 +5200,7 @@ TEST(llm_backend_parameters, counts_anthropic_message_tokens_for_vllm_and_llama_
     cfg.backend_connection.host = "llama-host";
     cfg.backend_connection.port = "8080";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"messages-count"})";
     const hermit::public_api::HttpExecutor llama_executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
@@ -5025,6 +5208,7 @@ TEST(llm_backend_parameters, counts_anthropic_message_tokens_for_vllm_and_llama_
         EXPECT_EQ(request.port, "8080");
         EXPECT_EQ(request.target, "/v1/messages/count_tokens");
         EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "messages-count");
         return hermit::public_api::HttpResponseData{ 200, R"({"input_tokens":23})", "application/json" };
     } };
     const nlohmann::json llama_response = nlohmann::json::parse(hermit::llm::CountAnthropicMessageTokens(cfg, llama_executor));
@@ -5062,6 +5246,7 @@ TEST(llm_backend_parameters, predicts_llama_cpp_vertex_ai_instances_and_validate
     cfg.llm.api_method = "POST";
     cfg.llm.api_path = "/custom-predict";
     cfg.backend_connection.api_key = "vertex-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"vertex-ai"})";
     cfg.llm.api_content_type = "application/json; charset=utf-8";
     cfg.llm.api_options = R"({"instances":[{"@requestFormat":"chatCompletions","messages":[{"role":"user","content":"first"}]},{"@requestFormat":"chatCompletions","messages":[{"role":"user","content":"second"}]}],"parameters":{"temperature":0.2}})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
@@ -5072,6 +5257,7 @@ TEST(llm_backend_parameters, predicts_llama_cpp_vertex_ai_instances_and_validate
         EXPECT_EQ(request.target, "/custom-predict");
         EXPECT_EQ(request.content_type, "application/json; charset=utf-8");
         EXPECT_EQ(request.options.authorization, "Bearer vertex-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "vertex-ai");
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("instances").size(), 2);
         EXPECT_EQ(body.at("parameters").at("temperature"), 0.2);
@@ -5125,6 +5311,7 @@ TEST(llm_backend_parameters, streams_llama_cpp_vertex_ai_prediction)
     cfg.llm.api_path = "/predict";
     cfg.llm.api_content_type = "application/json";
     cfg.llm.api_options = R"({"instances":[{"@requestFormat":"responses","input":"hello","stream":true}]})";
+    cfg.http_headers = R"({"X-Proxy-Token":"vertex-ai"})";
     std::string streamed;
     const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
     {
@@ -5136,6 +5323,7 @@ TEST(llm_backend_parameters, streams_llama_cpp_vertex_ai_prediction)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/predict");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "vertex-ai");
         EXPECT_EQ(nlohmann::json::parse(request.body).at("instances").at(0).at("@requestFormat"), "responses");
         handler("data: {\"type\":\"response.completed\"}\n\n");
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
@@ -5314,6 +5502,7 @@ TEST(llm_backend_parameters, sends_vllm_batched_chat_and_checks_choice_count)
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
     cfg.http_headers = R"({"X-Proxy-Token":"task-api"})";
+    cfg.llm.model = "cli-batch-model";
     cfg.llm.api_options = R"({"model":"test-model","messages":[[{"role":"user","content":"one"}],[{"role":"user","content":"two"}]],"max_tokens":12})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -5322,7 +5511,9 @@ TEST(llm_backend_parameters, sends_vllm_batched_chat_and_checks_choice_count)
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "task-api");
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
-        EXPECT_EQ(nlohmann::json::parse(request.body).at("messages").size(), 2U);
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("model"), "cli-batch-model");
+        EXPECT_EQ(body.at("messages").size(), 2U);
         return hermit::public_api::HttpResponseData{ 200,
             R"({"choices":[{"index":0,"message":{"role":"assistant","content":"first"}},{"index":1,"message":{"role":"assistant","content":"second"}}]})",
             "application/json" };
@@ -5387,6 +5578,7 @@ TEST(llm_backend_parameters, sends_vllm_rerank_request_and_validates_results)
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
     cfg.http_headers = R"({"X-Proxy-Token":"task-api"})";
+    cfg.llm.model = "cli-rerank-model";
     cfg.llm.api_options = R"({"model":"BAAI/bge-reranker-base","query":"capital of France","documents":["Brasilia is the capital of Brazil.","Paris is the capital of France."],"top_n":1,"return_documents":false})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -5397,6 +5589,7 @@ TEST(llm_backend_parameters, sends_vllm_rerank_request_and_validates_results)
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
         const nlohmann::json request_json = nlohmann::json::parse(request.body);
         EXPECT_EQ(request_json.at("query"), "capital of France");
+        EXPECT_EQ(request_json.at("model"), "cli-rerank-model");
         EXPECT_EQ(request_json.at("documents").size(), 2U);
         EXPECT_EQ(request_json.at("top_n"), 1);
         return hermit::public_api::HttpResponseData{ 200,
@@ -5409,6 +5602,7 @@ TEST(llm_backend_parameters, sends_vllm_rerank_request_and_validates_results)
         EXPECT_NE(hermit::llm::CreateVllmRerank(cfg, executor).find("relevance_score"), std::string::npos);
     }
 
+    cfg.llm.model.clear();
     cfg.llm.api_options = R"({"query":"query","documents":["document"]})";
     cfg.llm.api_path.clear();
     const hermit::public_api::HttpExecutor with_document{ [](const hermit::public_api::HttpRequestData&)
@@ -5462,6 +5656,7 @@ TEST(llm_backend_parameters, sends_llama_cpp_rerank_requests_and_accepts_tei_and
     cfg.backend_connection.api_key = "router-token";
     cfg.timeout_connect = 2;
     cfg.timeout_request = 7;
+    cfg.llm.model = "cli-llama-rerank-model";
     const std::vector<std::string> paths{ "/reranking", "/rerank", "/v1/rerank", "/v1/reranking" };
     for (const std::string& path : paths)
     {
@@ -5477,6 +5672,7 @@ TEST(llm_backend_parameters, sends_llama_cpp_rerank_requests_and_accepts_tei_and
             EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
             EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 7 });
             const nlohmann::json body = nlohmann::json::parse(request.body);
+            EXPECT_EQ(body.at("model"), "cli-llama-rerank-model");
             EXPECT_EQ(body.at("documents").size(), 2U);
             EXPECT_EQ(body.at("query").at("image"), "data:image/png;base64,abc");
             return hermit::public_api::HttpResponseData{ 200,
@@ -5535,6 +5731,7 @@ TEST(llm_backend_parameters, sends_vllm_pooling_request_and_preserves_nested_out
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
     cfg.http_headers = R"({"X-Proxy-Token":"task-api"})";
+    cfg.llm.model = "cli-pooling-model";
     cfg.llm.api_options = R"({"model":"intfloat/e5-small","input":["first text","second text"],"task":"token_embed"})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -5544,6 +5741,7 @@ TEST(llm_backend_parameters, sends_vllm_pooling_request_and_preserves_nested_out
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "task-api");
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
         const nlohmann::json request_json = nlohmann::json::parse(request.body);
+        EXPECT_EQ(request_json.at("model"), "cli-pooling-model");
         EXPECT_EQ(request_json.at("task"), "token_embed");
         return hermit::public_api::HttpResponseData{ 200,
             R"({"data":[{"index":0,"data":[[0.1,0.2],[0.3,0.4]]},{"index":1,"data":[[0.5,0.6]]}]})",
@@ -5585,6 +5783,7 @@ TEST(llm_backend_parameters, sends_vllm_classification_request_and_validates_pro
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
     cfg.http_headers = R"({"X-Proxy-Token":"task-api"})";
+    cfg.llm.model = "cli-classify-model";
     cfg.llm.api_options = R"({"model":"jason9693/Qwen2.5-1.5B-apeach","input":["loved it","hated it"],"user":"review-import","truncate_prompt_tokens":-1})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -5594,6 +5793,7 @@ TEST(llm_backend_parameters, sends_vllm_classification_request_and_validates_pro
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "task-api");
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
         const nlohmann::json request_json = nlohmann::json::parse(request.body);
+        EXPECT_EQ(request_json.at("model"), "cli-classify-model");
         EXPECT_EQ(request_json.at("input").size(), 2U);
         EXPECT_EQ(request_json.at("user"), "review-import");
         return hermit::public_api::HttpResponseData{ 200,
@@ -5641,6 +5841,7 @@ TEST(llm_backend_parameters, sends_vllm_score_to_both_aliases_and_validates_scor
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
     cfg.http_headers = R"({"X-Proxy-Token":"task-api"})";
+    cfg.llm.model = "cli-score-model";
     cfg.llm.api_options = R"({"model":"BAAI/bge-reranker-v2-m3","queries":"capital of France","documents":["Brasilia","Paris"],"max_tokens_per_doc":128})";
     for (const std::string target : { "/score", "/v1/score" })
     {
@@ -5653,6 +5854,7 @@ TEST(llm_backend_parameters, sends_vllm_score_to_both_aliases_and_validates_scor
             EXPECT_EQ(request.headers.at("X-Proxy-Token"), "task-api");
             EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
             const nlohmann::json request_json = nlohmann::json::parse(request.body);
+            EXPECT_EQ(request_json.at("model"), "cli-score-model");
             EXPECT_EQ(request_json.at("queries"), "capital of France");
             EXPECT_EQ(request_json.at("documents").size(), 2U);
             return hermit::public_api::HttpResponseData{ 200,
@@ -5698,6 +5900,7 @@ TEST(llm_backend_parameters, sends_vllm_generative_score_and_validates_results)
     cfg.backend_connection.port = "8000";
     cfg.backend_connection.api_key = "vllm-token";
     cfg.http_headers = R"({"X-Proxy-Token":"task-api"})";
+    cfg.llm.model = "cli-generative-score-model";
     cfg.llm.api_options = R"({"model":"Qwen/Qwen3-0.6B","query":"capital of France?","items":["Paris","London"],"label_token_ids":[9454,2753],"item_first":false,"apply_softmax":true})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -5707,6 +5910,7 @@ TEST(llm_backend_parameters, sends_vllm_generative_score_and_validates_results)
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "task-api");
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
         const nlohmann::json request_json = nlohmann::json::parse(request.body);
+        EXPECT_EQ(request_json.at("model"), "cli-generative-score-model");
         EXPECT_EQ(request_json.at("label_token_ids").size(), 2U);
         return hermit::public_api::HttpResponseData{ 200,
             R"({"id":"generative-scoring-1","object":"list","model":"Qwen/Qwen3-0.6B","data":[{"index":0,"object":"score","score":0.95},{"index":1,"object":"score","score":0.08}],"usage":{"total_tokens":8}})",
@@ -6122,10 +6326,12 @@ TEST(llm_backend_parameters, sends_vllm_cohere_chat_and_validates_response_envel
     cfg.backend_connection.api_key = "vllm-token";
     cfg.timeout_connect = 3;
     cfg.timeout_request = 11;
+    cfg.llm.model = "override-model";
     cfg.http_headers = R"({"x-client-name":"Hermit"})";
     cfg.llm.api_options = R"({"model":"command-a","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"documents":["reference"],"stream":false})";
     const std::string response_body{ R"({"id":"chat-1","finish_reason":"COMPLETE","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]},"usage":{"billed_units":{"input_tokens":1,"output_tokens":1}},"logprobs":[]})" };
-    const hermit::public_api::HttpExecutor executor{ [&response_body](const hermit::public_api::HttpRequestData& request)
+    std::string expected_model{ "override-model" };
+    const hermit::public_api::HttpExecutor executor{ [&response_body, &expected_model](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.host, "vbackend-host");
@@ -6138,11 +6344,14 @@ TEST(llm_backend_parameters, sends_vllm_cohere_chat_and_validates_response_envel
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 11 });
         const nlohmann::json sent = nlohmann::json::parse(request.body);
-        EXPECT_EQ(sent.at("model"), "command-a");
+        EXPECT_EQ(sent.at("model"), expected_model);
         EXPECT_TRUE(sent.at("messages").is_array());
         EXPECT_EQ(sent.at("documents").size(), 1U);
         return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
     } };
+    EXPECT_EQ(hermit::llm::CreateVllmCohereChat(cfg, executor), response_body);
+    cfg.llm.model.clear();
+    expected_model = "command-a";
     EXPECT_EQ(hermit::llm::CreateVllmCohereChat(cfg, executor), response_body);
 
     for (const std::string options : { "[]", "{}", R"({"model":"m","messages":[]})",
@@ -6211,6 +6420,16 @@ TEST(llm_backend_parameters, streams_vllm_cohere_chat_events_and_validates_lifec
     } };
     EXPECT_TRUE(hermit::llm::StreamVllmCohereChat(cfg, executor, [](std::string_view) { return true; }).empty());
     EXPECT_EQ(forwarded, body);
+
+    cfg.llm.api_options = "[]";
+    const hermit::public_api::HttpStreamExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler&)
+    {
+        ADD_FAILURE() << "non-object Cohere streaming request must fail before transport";
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_THROW(hermit::llm::StreamVllmCohereChat(cfg, unused_executor, [](std::string_view) { return true; }),
+        hermit::CommandLineException);
 
     for (const std::string invalid_body : {
         "data: {\"type\":\"content-delta\"}\n\n",
@@ -6781,7 +7000,7 @@ TEST(llm_backend_parameters, checks_vllm_liveness_and_generation_readiness)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.target, "/health");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_EQ(request.headers.count("X-Proxy-Token"), 1U);
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "health");
         return hermit::public_api::HttpResponseData{ 200, "" };
@@ -6793,6 +7012,7 @@ TEST(llm_backend_parameters, checks_vllm_liveness_and_generation_readiness)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.target, "/health_generate");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_EQ(request.headers.count("X-Proxy-Token"), 1U);
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "health");
         return hermit::public_api::HttpResponseData{ 200, R"({"status":"ok"})" };
@@ -6818,9 +7038,51 @@ TEST(llm_backend_parameters, checks_vllm_liveness_and_generation_readiness)
     const hermit::public_api::HttpExecutor not_ready_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 503,
-            R"({"status":"not_ready","reason":"sleeping"})" };
+            R"({"status":"not_ready","reason":"sleeping","message":"engine rank 1 is paused"})" };
     } };
-    EXPECT_THROW(hermit::llm::CheckVllmHealth(cfg, not_ready_executor), hermit::HttpStatusException);
+    try
+    {
+        hermit::llm::CheckVllmHealth(cfg, not_ready_executor);
+        FAIL() << "Readiness failure should preserve the HTTP status";
+    }
+    catch (const hermit::HttpStatusException& error)
+    {
+        const int* status = boost::get_error_info<hermit::error_info::http::response::Status>(error);
+        ASSERT_NE(status, nullptr);
+        EXPECT_EQ(*status, 503);
+        const std::string* description = boost::get_error_info<hermit::error_info::Description>(error);
+        ASSERT_NE(description, nullptr);
+        EXPECT_THAT(*description, testing::HasSubstr("sleeping"));
+        EXPECT_THAT(*description, testing::HasSubstr("engine rank 1 is paused"));
+    }
+
+    const hermit::public_api::HttpExecutor scaling_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_FALSE(request.options.authorization.has_value());
+        return hermit::public_api::HttpResponseData{ 503, R"({"error":"elastic scaling is active"})" };
+    } };
+    try
+    {
+        hermit::llm::CheckVllmHealth(cfg, scaling_executor);
+        FAIL() << "Scaling failure should preserve the HTTP status";
+    }
+    catch (const hermit::HttpStatusException& error)
+    {
+        const std::string* description = boost::get_error_info<hermit::error_info::Description>(error);
+        ASSERT_NE(description, nullptr);
+        EXPECT_THAT(*description, testing::HasSubstr("elastic scaling is active"));
+    }
+
+    cfg.http_headers = R"({"Host":"attacker.example"})";
+    bool invalid_headers_reached_executor{};
+    const hermit::public_api::HttpExecutor invalid_headers_executor{ [&invalid_headers_reached_executor](
+        const hermit::public_api::HttpRequestData&)
+    {
+        invalid_headers_reached_executor = true;
+        return hermit::public_api::HttpResponseData{ 200, "" };
+    } };
+    EXPECT_THROW(hermit::llm::CheckVllmHealth(cfg, invalid_headers_executor), hermit::CommandLineException);
+    EXPECT_FALSE(invalid_headers_reached_executor);
 }
 
 TEST(llm_backend_parameters, checks_llama_cpp_health_without_authentication)
@@ -6919,6 +7181,7 @@ TEST(llm_backend_parameters, gets_llama_cpp_prometheus_metrics)
     cfg.backend_connection.port = "8080";
     cfg.llm.model = "catalog/model + test";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"llama-api"})";
     const std::string metrics_body{
         "# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed.\n"
         "# TYPE llamacpp:prompt_tokens_total counter\n"
@@ -6933,6 +7196,7 @@ TEST(llm_backend_parameters, gets_llama_cpp_prometheus_metrics)
         expected_url.params().set("model", cfg.llm.model);
         EXPECT_EQ(request.target, expected_url.encoded_target());
         EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-api");
         return hermit::public_api::HttpResponseData{ 200, metrics_body, "text/plain; version=0.0.4" };
     } };
     EXPECT_EQ(hermit::llm::GetLlamaCppMetrics(cfg, metrics_executor), metrics_body);
@@ -6966,6 +7230,7 @@ TEST(llm_backend_parameters, gets_llama_cpp_server_properties)
     cfg.backend_connection.port = "8080";
     cfg.llm.model = "catalog/model + test";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"llama-api"})";
     const std::string properties_body{
         R"({"default_generation_settings":{"params":{"temperature":0.7}},"total_slots":2,)"
         R"("model_path":"models/model.gguf","chat_template":"template",)"
@@ -6977,6 +7242,7 @@ TEST(llm_backend_parameters, gets_llama_cpp_server_properties)
         expected_url.params().set("model", cfg.llm.model);
         EXPECT_EQ(request.target, expected_url.encoded_target());
         EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-api");
         return hermit::public_api::HttpResponseData{ 200, properties_body, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::GetLlamaCppProperties(cfg, executor), properties_body);
@@ -7068,6 +7334,7 @@ TEST(llm_backend_parameters, creates_llama_cpp_native_completion_and_streams_sse
 
     cfg.llm.api_options = R"({"prompt":"stream this","stream":true,"n_predict":3})";
     cfg.llm.api_path = "/completions";
+    cfg.llama_cpp.conversation_id = "conversation-1";
     std::string streamed;
     const hermit::public_api::HttpStreamHandler handler{ [&streamed](std::string_view chunk)
     {
@@ -7079,6 +7346,7 @@ TEST(llm_backend_parameters, creates_llama_cpp_native_completion_and_streams_sse
     {
         EXPECT_EQ(request.target, "/completions");
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-generation");
+        EXPECT_EQ(request.headers.at("X-Conversation-Id"), "conversation-1");
         EXPECT_TRUE(nlohmann::json::parse(request.body).at("stream").get<bool>());
         EXPECT_TRUE(stream_handler("data: {\"content\":\"hello\"}\n\n"));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream; charset=utf-8" };
@@ -7155,6 +7423,7 @@ TEST(llm_backend_parameters, applies_llama_cpp_chat_template_without_generation)
     cfg.backend_connection.host = "llama-host";
     cfg.backend_connection.port = "8080";
     cfg.backend_connection.api_key = "llama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"llama-api"})";
     cfg.llm.api_options = R"({"model":"test-model","messages":[{"role":"user","content":"hello"}]})";
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -7162,6 +7431,7 @@ TEST(llm_backend_parameters, applies_llama_cpp_chat_template_without_generation)
         EXPECT_EQ(request.target, "/apply-template");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer llama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-api");
         const nlohmann::json sent = nlohmann::json::parse(request.body);
         EXPECT_EQ(sent.at("model"), "test-model");
         EXPECT_EQ(sent.at("messages").at(0).at("content"), "hello");
@@ -7272,7 +7542,7 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.target, "/version");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         return hermit::public_api::HttpResponseData{ 200, R"({"version":"0.12.0"})" };
     } };
     EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, version_executor), R"({"version":"0.12.0"})");
@@ -7543,7 +7813,7 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/reset_mm_cache");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_TRUE(request.body.empty());
         return hermit::public_api::HttpResponseData{ 200, "" };
     } };
@@ -7554,7 +7824,7 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/reset_encoder_cache");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_TRUE(request.body.empty());
         return hermit::public_api::HttpResponseData{ 200, "" };
     } };
@@ -7566,7 +7836,7 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/checkpoint/prepare?mode=abort");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_TRUE(request.body.empty());
         return hermit::public_api::HttpResponseData{ 200, R"({"state":"PREPARING"})" };
     } };
@@ -7889,6 +8159,26 @@ TEST(llm_backend_parameters, forwards_style_bert_vits2_openapi_and_extension_rou
 
     const hermit::public_api::HttpResponseData response{ hermit::llm::MakeApiRequest(cfg, executor) };
     EXPECT_EQ(response.body, schema);
+
+    const std::vector<std::pair<std::string, std::string>> docs_routes{
+        { "/docs", "<!doctype html><title>Swagger UI</title>" },
+        { "/redoc", "<!doctype html><title>ReDoc</title>" }
+    };
+    for (const auto& [path, html] : docs_routes)
+    {
+        cfg.llm.api_path = path;
+        const hermit::public_api::HttpExecutor docs_executor{ [&path, &html](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, path);
+            EXPECT_TRUE(request.body.empty());
+            return hermit::public_api::HttpResponseData{ 200, html, "text/html; charset=utf-8" };
+        } };
+        const hermit::public_api::HttpResponseData docs_response{ hermit::llm::MakeApiRequest(cfg, docs_executor) };
+        EXPECT_EQ(docs_response.body, html) << path;
+        EXPECT_EQ(docs_response.content_type, "text/html; charset=utf-8") << path;
+        EXPECT_FALSE(docs_response.is_binary) << path;
+    }
 }
 
 TEST(llm_backend_parameters, forwards_style_bert_vits2_editor_api_routes_generically)
@@ -8213,7 +8503,9 @@ TEST(llm_backend_parameters, forwards_ollama_status_account_experimental_legacy_
         else if (cfg.llm.api_method == "DELETE") EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kDelete);
         if (cfg.llm.api_options.empty()) EXPECT_TRUE(request.body.empty());
         else EXPECT_EQ(nlohmann::json::parse(request.body), nlohmann::json::parse(cfg.llm.api_options));
-            return hermit::public_api::HttpResponseData{ 200, R"({"ok":true})", "application/json" };
+        if (request.method == hermit::public_api::HttpMethod::kHead)
+            return hermit::public_api::HttpResponseData{ 200, "", "application/json" };
+        return hermit::public_api::HttpResponseData{ 200, R"({"ok":true})", "application/json" };
     } };
     const auto check_route = [&cfg, &executor](std::string_view method, std::string_view path, std::string_view body)
     {
@@ -8228,6 +8520,7 @@ TEST(llm_backend_parameters, forwards_ollama_status_account_experimental_legacy_
 
     check_route("GET", "/", "");
     check_route("HEAD", "/", "");
+    check_route("HEAD", "/api/version", "");
     check_route("GET", "/api/status", "");
     check_route("HEAD", "/api/tags", "");
     check_route("GET", "/api/balance", "");
@@ -8450,6 +8743,16 @@ TEST(llm_backend_parameters, forwards_llama_cpp_internal_server_tool_routes_gene
     EXPECT_EQ(stream_response.content_type, "text/event-stream");
     EXPECT_NE(streamed_result.find("hello"), std::string::npos);
     EXPECT_NE(streamed_result.find("\"done\":true"), std::string::npos);
+
+    cfg.llm.api_options = R"({"tool":"exec_shell_command","params":{"command":"false"},"stream":true})";
+    const hermit::public_api::HttpStreamExecutor error_stream_executor{ [](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler& handler)
+    {
+        EXPECT_TRUE(handler("data: {\"done\":true,\"error\":\"exit status 1\"}\n\n"));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::StreamApiRequest(cfg, error_stream_executor, writer));
+
 }
 
 TEST(llm_backend_parameters, forwards_textgen_api_options_preflight_route)
@@ -9792,6 +10095,157 @@ TEST(llm_backend_parameters, edits_koboldcpp_images_with_openai_multipart_contra
     EXPECT_THROW(hermit::llm::EditKcImage(cfg, executor, absent_reader), std::invalid_argument);
 }
 
+TEST(llm_backend_parameters, interrogates_koboldcpp_images)
+{
+    hermit::Config cfg;
+    cfg.backend_connection.host = "kobold-host";
+    cfg.backend_connection.port = "5001";
+    cfg.http_headers = R"({"X-Proxy-Token":"image-proxy"})";
+    cfg.llm.image_file = "input.png";
+    cfg.timeout_connect = 2;
+    cfg.timeout_request = 7;
+    std::vector<std::string> read_paths;
+    const hermit::filesystem::FileReader reader{ [&read_paths](const std::filesystem::path& path, std::ios_base::openmode mode)
+    {
+        EXPECT_EQ(mode, std::ios::binary);
+        read_paths.push_back(path.filename().string());
+        return std::string{ "image-bytes" };
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/sdapi/v1/interrogate");
+        EXPECT_EQ(request.host, "kobold-host");
+        EXPECT_EQ(request.port, "5001");
+        EXPECT_FALSE(request.options.authorization.has_value());
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 7 });
+        EXPECT_EQ(request.content_type, "application/json");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "image-proxy");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("image"), "aW1hZ2UtYnl0ZXM=");
+        EXPECT_EQ(body.at("model"), "clip");
+        return hermit::public_api::HttpResponseData{ 200, R"({"caption":"A small blue square."})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::InterrogateKcImage(cfg, executor, reader), "A small blue square.");
+    EXPECT_EQ(read_paths, (std::vector<std::string>{ "input.png" }));
+
+    cfg.llm.api_options = R"({"model":"deepdanbooru"})";
+    const hermit::public_api::HttpExecutor null_caption_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(nlohmann::json::parse(request.body).at("model"), "deepdanbooru");
+        return hermit::public_api::HttpResponseData{ 200, R"({"caption":null})", "application/json" };
+    } };
+    EXPECT_TRUE(hermit::llm::InterrogateKcImage(cfg, null_caption_executor, reader).empty());
+
+    for (const std::string& response_body : { "{}", R"({"caption":1})" })
+    {
+        const hermit::public_api::HttpExecutor invalid_response_executor{ [&response_body](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
+        } };
+        EXPECT_THROW(hermit::llm::InterrogateKcImage(cfg, invalid_response_executor, reader), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"model":"unknown"})";
+    const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "invalid interrogation model must be rejected before transport";
+        return hermit::public_api::HttpResponseData{ 200, "{}" };
+    } };
+    EXPECT_THROW(hermit::llm::InterrogateKcImage(cfg, unused_executor, reader), hermit::CommandLineException);
+    cfg.llm.api_options = "{}";
+    cfg.llm.image_files = { "second.png" };
+    EXPECT_THROW(hermit::llm::InterrogateKcImage(cfg, unused_executor, reader), hermit::CommandLineException);
+    cfg.llm.image_files.clear();
+    const hermit::filesystem::FileReader empty_reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{};
+    } };
+    EXPECT_THROW(hermit::llm::InterrogateKcImage(cfg, unused_executor, empty_reader), hermit::CommandLineException);
+    EXPECT_THROW(hermit::llm::InterrogateKcImage(cfg, {}, reader), std::invalid_argument);
+}
+
+TEST(llm_backend_parameters, upscales_single_koboldcpp_images)
+{
+    hermit::Config cfg;
+    cfg.backend_connection.host = "kobold-host";
+    cfg.backend_connection.port = "5001";
+    cfg.http_headers = R"({"X-Proxy-Token":"upscale-proxy"})";
+    cfg.llm.image_file = "input.png";
+    cfg.llm.api_options = R"({"upscaler_1":"Lanczos","upscaling_resize":2})";
+    cfg.timeout_connect = 3;
+    cfg.timeout_request = 8;
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
+    {
+        EXPECT_EQ(mode, std::ios::binary);
+        EXPECT_EQ(path.filename(), "input.png");
+        return std::string{ "source-image" };
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/sdapi/v1/upscale");
+        EXPECT_EQ(request.host, "kobold-host");
+        EXPECT_EQ(request.port, "5001");
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 8 });
+        EXPECT_EQ(request.content_type, "application/json");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "upscale-proxy");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("image"), "c291cmNlLWltYWdl");
+        EXPECT_EQ(body.at("upscaler_1"), "Lanczos");
+        EXPECT_EQ(body.at("upscaling_resize"), 2);
+        EXPECT_EQ(body.at("show_extras_results"), true);
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"image":"iVBORw0KGgo=","html_info":"upscaled"})", "application/json" };
+    } };
+    const hermit::public_api::HttpResponseData png{ hermit::llm::UpscaleKcImage(cfg, executor, reader) };
+    EXPECT_EQ(png.content_type, "image/png");
+    EXPECT_TRUE(png.is_binary);
+    const std::string expected_png{ "\x89PNG\r\n\x1a\n", 8 };
+    EXPECT_EQ(png.body, expected_png);
+
+    cfg.llm.api_path = "/sdapi/v1/extra-single-image";
+    const hermit::public_api::HttpExecutor alias_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/sdapi/v1/extra-single-image");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"image":"/9j/","html_info":"upscaled"})", "application/json" };
+    } };
+    const hermit::public_api::HttpResponseData jpeg{ hermit::llm::UpscaleKcImage(cfg, alias_executor, reader) };
+    EXPECT_EQ(jpeg.content_type, "image/jpeg");
+    EXPECT_TRUE(jpeg.is_binary);
+    const std::string expected_jpeg{ "\xff\xd8\xff", 3 };
+    EXPECT_EQ(jpeg.body, expected_jpeg);
+
+    for (const std::string& response_body : { "{}", R"({"image":"not-base64","html_info":"x"})",
+        R"({"image":"eHl6","html_info":"x"})", R"({"image":"iVBORw0KGgo=","html_info":false})" })
+    {
+        const hermit::public_api::HttpExecutor invalid_response_executor{ [&response_body](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
+        } };
+        EXPECT_THROW(hermit::llm::UpscaleKcImage(cfg, invalid_response_executor, reader), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"upscaler_1":"Lanczos","upscaling_resize":0})";
+    const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "invalid upscale options must be rejected before transport";
+        return hermit::public_api::HttpResponseData{ 200, "{}" };
+    } };
+    EXPECT_THROW(hermit::llm::UpscaleKcImage(cfg, unused_executor, reader), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"upscaler_1":"Lanczos","upscaling_resize":2})";
+    cfg.llm.image_files = { "second.png" };
+    EXPECT_THROW(hermit::llm::UpscaleKcImage(cfg, unused_executor, reader), hermit::CommandLineException);
+    cfg.llm.image_files.clear();
+    const hermit::filesystem::FileReader empty_reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{};
+    } };
+    EXPECT_THROW(hermit::llm::UpscaleKcImage(cfg, unused_executor, empty_reader), hermit::CommandLineException);
+    EXPECT_THROW(hermit::llm::UpscaleKcImage(cfg, {}, reader), std::invalid_argument);
+}
+
 TEST(llm_backend_parameters, upscales_koboldcpp_images_in_a_batch)
 {
     hermit::Config cfg;
@@ -9990,6 +10444,7 @@ TEST(llm_backend_parameters, gets_textgen_openai_model_detail)
     cfg.backend_connection.port = "5000";
     cfg.llm.model = "publisher/model";
     cfg.backend_connection.api_key = "test-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"model-detail"})";
     cfg.timeout_connect = 3;
     cfg.timeout_request = 8;
     const std::string body{ R"({"id":"publisher/model","object":"model","created":0,"owned_by":"user"})" };
@@ -10000,6 +10455,7 @@ TEST(llm_backend_parameters, gets_textgen_openai_model_detail)
         EXPECT_EQ(request.host, "textgen-host");
         EXPECT_EQ(request.port, "5000");
         EXPECT_EQ(request.options.authorization, "Bearer test-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "model-detail");
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 8 });
         return hermit::public_api::HttpResponseData{ 200, body, "application/json" };
@@ -10158,6 +10614,7 @@ TEST(llm_backend_parameters, lists_and_gets_ollama_openai_compatible_models)
     cfg.backend_connection.host = "ollama-host";
     cfg.backend_connection.port = "11434";
     cfg.backend_connection.api_key = "ollama-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"model-detail"})";
     const std::string list_body{ R"({"object":"list","data":[{"id":"publisher/model","object":"model","created":1730000000,"owned_by":"library"}]})" };
     const hermit::public_api::HttpExecutor list_executor{ [&list_body](const hermit::public_api::HttpRequestData& request)
     {
@@ -10182,6 +10639,7 @@ TEST(llm_backend_parameters, lists_and_gets_ollama_openai_compatible_models)
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_EQ(request.target, "/v1/models/publisher%2Fmodel");
         EXPECT_EQ(request.options.authorization, "Bearer ollama-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "model-detail");
         return hermit::public_api::HttpResponseData{ 200, detail_body, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::GetOpenaiModel(cfg, detail_executor), detail_body);
@@ -10191,6 +10649,34 @@ TEST(llm_backend_parameters, lists_and_gets_ollama_openai_compatible_models)
         return hermit::public_api::HttpResponseData{ 200, R"({"id":"other","object":"model","created":0,"owned_by":"library"})" };
     } };
     EXPECT_THROW(hermit::llm::GetOpenaiModel(cfg, invalid_detail_executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, merges_typed_ollama_openai_generation_fields)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "ollama";
+    cfg.backend_connection.host = "ollama-host";
+    cfg.backend_connection.port = "11434";
+    cfg.llm.chat_completions_target = "/v1/chat/completions";
+    cfg.llm.api_options = R"({"response_format":{"type":"json_object"},"reasoning_effort":"high"})";
+    cfg.tg.openai_compatible = true;
+    cfg.tg.common.model = "llama3.2";
+    cfg.tg.common.max_tokens = 64;
+    const nlohmann::json messages = nlohmann::json::array({ { { "role", "user" }, { "content", "return JSON" } } });
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/v1/chat/completions");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("model"), "llama3.2");
+        EXPECT_EQ(body.at("max_tokens"), 64);
+        EXPECT_EQ(body.at("response_format").at("type"), "json_object");
+        EXPECT_EQ(body.at("reasoning_effort"), "high");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"choices":[{"message":{"content":"{\"ok\":true}"}}]})", "application/json" };
+    } };
+
+    EXPECT_EQ(hermit::llm::SendChatCompletionsRequest(cfg, cfg.tg, messages, executor), "{\"ok\":true}");
 }
 
 TEST(llm_backend_parameters, sends_lmstudio_legacy_rest_v0_chat_completions_contract)
@@ -10375,6 +10861,58 @@ TEST(llm_backend_parameters, lists_llama_cpp_openai_models_and_validates_model_i
         } };
         EXPECT_THROW(hermit::llm::ListModels(cfg, invalid_executor), hermit::CommandLineException);
     }
+}
+
+TEST(llm_backend_parameters, lists_vllm_models_and_validates_openai_response)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.backend_connection.host = "vllm-host";
+    cfg.backend_connection.port = "8000";
+    cfg.llm.models_target = "/v1/models";
+    cfg.backend_connection.api_key = "vllm-token";
+    cfg.http_headers = R"({"X-Proxy-Token":"models"})";
+    const std::string body{ R"({"object":"list","data":[{"id":"model-a","object":"model","owned_by":"vllm"}]})" };
+    const hermit::public_api::HttpExecutor executor{ [&body](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.host, "vllm-host");
+        EXPECT_EQ(request.port, "8000");
+        EXPECT_EQ(request.target, "/v1/models");
+        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "models");
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 200, body, "application/json", false };
+    } };
+    EXPECT_EQ(hermit::llm::ListModels(cfg, executor), body);
+
+    cfg.llm.models_target = "/v1/models?filter=ready";
+    const hermit::public_api::HttpExecutor query_executor{ [&body](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/v1/models?filter=ready");
+        return hermit::public_api::HttpResponseData{ 200, body, "application/json", false };
+    } };
+    EXPECT_EQ(hermit::llm::ListModels(cfg, query_executor), body);
+
+    for (const std::string& invalid_body : std::vector<std::string>{ "{}", R"({"object":"model","data":[]})",
+        R"({"object":"list","data":{}})", R"({"object":"list","data":[{}]})",
+        R"({"object":"list","data":[{"id":42}]})" })
+    {
+        const hermit::public_api::HttpExecutor invalid_executor{ [&invalid_body](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, invalid_body, "application/json", false };
+        } };
+        EXPECT_THROW(hermit::llm::ListModels(cfg, invalid_executor), hermit::CommandLineException) << invalid_body;
+    }
+
+    cfg.llm.models_target = "/custom/models";
+    const std::string custom_body{ "backend-specific response" };
+    const hermit::public_api::HttpExecutor custom_executor{ [&custom_body](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/custom/models");
+        return hermit::public_api::HttpResponseData{ 200, custom_body, "text/plain", false };
+    } };
+    EXPECT_EQ(hermit::llm::ListModels(cfg, custom_executor), custom_body);
 }
 
 TEST(llm_backend_parameters, validates_llama_cpp_router_model_sse_envelopes_and_preserves_chunks)
@@ -11024,6 +11562,9 @@ TEST(llm_backend_parameters, sends_and_receives_backend_api_websocket_events_thr
     cfg.llm.api_method = "GET";
     cfg.llm.api_path = "/v1/realtime";
     cfg.backend_connection.api_key = "token";
+    cfg.http_headers = R"({"X-Proxy-Token":"websocket"})";
+    cfg.timeout_connect = 2;
+    cfg.timeout_request = 6;
     cfg.llm.api_websocket_receive_count = 2;
     cfg.llm.api_websocket_messages = { R"({"type":"session.update","model":"asr"})" };
     cfg.llm.api_websocket_binary_files = { "pcm.bin" };
@@ -11033,6 +11574,9 @@ TEST(llm_backend_parameters, sends_and_receives_backend_api_websocket_events_thr
     {
         EXPECT_EQ(request.target, "/v1/realtime");
         EXPECT_EQ(request.options.authorization, "Bearer token");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "websocket");
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 6 });
         ASSERT_EQ(outgoing.size(), 2U);
         EXPECT_EQ(nlohmann::json::parse(outgoing.front().data).at("type"), "session.update");
         EXPECT_FALSE(outgoing.front().binary);
@@ -11056,6 +11600,9 @@ TEST(llm_backend_parameters, sends_and_receives_backend_api_websocket_events_thr
     EXPECT_TRUE(handled);
 
     cfg.llm.api_websocket_messages = { "[]" };
+    EXPECT_THROW(hermit::llm::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    cfg.llm.api_websocket_messages = { R"({"type":"valid"})" };
+    cfg.http_headers = R"({"Upgrade":"websocket"})";
     EXPECT_THROW(hermit::llm::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
 }
 
@@ -11361,6 +11908,73 @@ TEST(llm_backend_parameters, gets_koboldcpp_cached_image_result_and_validates_co
         return hermit::public_api::HttpResponseData{ 404, "", "" };
     } };
     EXPECT_THROW(hermit::llm::GetKcImageResult(cfg, missing_result_executor), hermit::HttpStatusException);
+}
+
+TEST(llm_backend_parameters, gets_koboldcpp_image_progress_and_validates_contract)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "koboldcpp";
+    cfg.backend_connection.host = "kobold-host";
+    cfg.backend_connection.port = "5001";
+    cfg.http_headers = R"({"X-Proxy-Token":"progress-proxy"})";
+    cfg.timeout_connect = 2;
+    cfg.timeout_request = 7;
+    cfg.llm.api_options = R"({"genkey":"generation-123","skip_current_image":false})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.host, "kobold-host");
+        EXPECT_EQ(request.port, "5001");
+        EXPECT_EQ(request.target, "/sdapi/v1/progress?genkey=generation-123&skip_current_image=false");
+        EXPECT_TRUE(request.body.empty());
+        EXPECT_FALSE(request.options.authorization.has_value());
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "progress-proxy");
+        EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
+        EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 7 });
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"progress":0.25,"eta_relative":3.5,"state":{"skipped":false},"current_image":null,"textinfo":"sampling","future_field":true})",
+            "application/json" };
+    } };
+    const nlohmann::json response = nlohmann::json::parse(hermit::llm::GetKcImageProgress(cfg, executor));
+    EXPECT_EQ(response.at("progress"), 0.25);
+    EXPECT_EQ(response.at("eta_relative"), 3.5);
+    EXPECT_FALSE(response.at("state").at("skipped").get<bool>());
+    EXPECT_TRUE(response.at("current_image").is_null());
+    EXPECT_EQ(response.at("textinfo"), "sampling");
+    EXPECT_TRUE(response.at("future_field").get<bool>());
+
+    cfg.llm.api_options.clear();
+    const hermit::public_api::HttpExecutor default_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/sdapi/v1/progress");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"progress":0,"eta_relative":0,"state":{},"current_image":"aW1hZ2U=","textinfo":null})",
+            "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::GetKcImageProgress(cfg, default_executor));
+
+    for (const std::string& invalid_options : {
+        R"([])", R"({"genkey":""})", R"({"genkey":1})", R"({"skip_current_image":"false"})",
+        R"({"extra":true})", R"({"genkey":"x","skip_current_image":false,"extra":true})" })
+    {
+        cfg.llm.api_options = invalid_options;
+        EXPECT_THROW(hermit::llm::GetKcImageProgress(cfg, executor), hermit::CommandLineException);
+    }
+    cfg.llm.api_options.clear();
+
+    for (const std::string& invalid_response : {
+        R"([])", R"({"eta_relative":0,"state":{}})", R"({"progress":1.1,"eta_relative":0,"state":{}})",
+        R"({"progress":0,"eta_relative":-1,"state":{}})", R"({"progress":0,"eta_relative":0,"state":[]})",
+        R"({"progress":0,"eta_relative":0,"state":{},"current_image":false})",
+        R"({"progress":0,"eta_relative":0,"state":{},"textinfo":1})" })
+    {
+        const hermit::public_api::HttpExecutor malformed_executor{ [&invalid_response](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::llm::GetKcImageProgress(cfg, malformed_executor), hermit::CommandLineException);
+    }
+    EXPECT_THROW(hermit::llm::GetKcImageProgress(cfg, {}), std::invalid_argument);
 }
 
 TEST(llm_backend_parameters, forwards_koboldcpp_xtts_settings_and_legacy_voice_routes)
@@ -12510,6 +13124,7 @@ TEST(llm_backend_parameters, streams_textgen_openai_completions_route)
     cfg.llm.api_options = R"({"model":"loaded","prompt":"hello","stream":true,"stream_options":{"include_usage":true}})";
     cfg.llm.api_content_type = "application/json";
     cfg.backend_connection.api_key = "api-key";
+    cfg.http_headers = R"({"X-Proxy-Token":"generate"})";
     std::string received;
     const std::vector<std::string> chunks{
         "data: {\"id\":\"cmpl-1\",\"object\":\"text_completion\",\"created\":1,\"model\":\"loaded\",\"choices\":[{\"text\":\"hello\",\"index\":0,\"finish_reason\":null}]}\n\n",
@@ -12528,6 +13143,8 @@ TEST(llm_backend_parameters, streams_textgen_openai_completions_route)
         EXPECT_EQ(body.at("stream"), true);
         EXPECT_EQ(body.at("stream_options").at("include_usage"), true);
         EXPECT_EQ(request.options.authorization, "Bearer api-key");
+        EXPECT_EQ(request.headers.count("X-Proxy-Token"), 1U);
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "generate");
         for (const std::string& chunk : chunks) EXPECT_TRUE(handler(chunk));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
     } };
@@ -13336,7 +13953,7 @@ TEST(llm_backend_parameters, tokenizes_and_detokenizes_with_vllm_contracts)
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/tokenize");
         EXPECT_EQ(request.content_type, "application/json");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "token-proxy");
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 9 });
@@ -13400,6 +14017,7 @@ TEST(llm_backend_parameters, tokenizes_and_detokenizes_with_vllm_contracts)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/detokenize");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "token-proxy");
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("model"), "served-model");
@@ -13424,6 +14042,7 @@ TEST(llm_backend_parameters, converts_koboldcpp_json_schema_to_grammar)
     cfg.backend_connection.host = "kobold-host";
     cfg.backend_connection.port = "5001";
     cfg.backend_connection.api_key = "password";
+    cfg.http_headers = R"({"X-Proxy-Token":"grammar"})";
     cfg.kc.json_to_grammar_options = R"({"schema":{"type":"object","properties":{"answer":{"type":"string"}}}})";
     cfg.timeout_connect = 3;
     cfg.timeout_request = 8;
@@ -13433,6 +14052,7 @@ TEST(llm_backend_parameters, converts_koboldcpp_json_schema_to_grammar)
         EXPECT_EQ(request.target, "/api/extra/json_to_grammar");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer password");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "grammar");
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 8 });
         EXPECT_EQ(nlohmann::json::parse(request.body).at("schema").at("type"), "object");
@@ -13978,6 +14598,7 @@ TEST(llm_backend_parameters, sends_tg_token_count_to_internal_route_with_api_aut
     cfg.backend_connection.port = "5000";
     cfg.llm.token_count_target = "/v1/internal/token-count";
     cfg.backend_connection.api_key = "api-key";
+    cfg.http_headers = R"({"X-Proxy-Token":"token-count"})";
     cfg.timeout_connect = 2;
     cfg.timeout_request = 9;
 
@@ -13987,6 +14608,8 @@ TEST(llm_backend_parameters, sends_tg_token_count_to_internal_route_with_api_aut
         EXPECT_EQ(request.target, "/v1/internal/token-count");
         EXPECT_EQ(request.content_type, "application/json");
         EXPECT_EQ(request.options.authorization, "Bearer api-key");
+        EXPECT_EQ(request.headers.count("X-Proxy-Token"), 1U);
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "token-count");
         EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
         EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 9 });
         EXPECT_EQ(nlohmann::json::parse(request.body).at("text"), "hello");
@@ -14009,6 +14632,7 @@ TEST(llm_backend_parameters, sends_tg_token_count_to_internal_route_with_api_aut
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/internal/token-count");
         EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer api-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "token-count");
         EXPECT_EQ(nlohmann::json::parse(request.body()).at("text"), "world");
         hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
         response.body() = R"({"length":7})";
@@ -14076,9 +14700,11 @@ TEST(llm_backend_parameters, rejects_non_success_status_from_injected_executors)
 {
     hermit::Config cfg;
     hermit::TgParameters parameters;
+    cfg.http_headers = R"({"X-Proxy-Token":"generate"})";
     const nlohmann::json messages = nlohmann::json::array() ;
-    const hermit::Tcp::RequestExecutor tcp_executor{ [](std::string_view, std::string_view, const hermit::Tcp::Request&)
+    const hermit::Tcp::RequestExecutor tcp_executor{ [](std::string_view, std::string_view, const hermit::Tcp::Request& request)
     {
+        EXPECT_EQ(request["X-Proxy-Token"], "generate");
         return hermit::Tcp::Response{ boost::beast::http::status::internal_server_error, 0 };
     } };
     const hermit::public_api::HttpExecutor http_executor{ [](const hermit::public_api::HttpRequestData&)
@@ -14265,7 +14891,7 @@ TEST(llm_backend_parameters, routes_vllm_weight_checker_actions)
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/weight_checker");
         EXPECT_EQ(request.headers.at("Content-Type"), "application/json");
-        EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
         EXPECT_EQ(nlohmann::json::parse(request.body), (nlohmann::json{ { "action", "checksum" } }));
         return hermit::public_api::HttpResponseData{ 200, nlohmann::json{ { "checksums", { { "tensor", digest } } } }.dump() };
     } };
@@ -14543,6 +15169,51 @@ TEST(llm_backend_parameters, lists_koboldcpp_empty_latent_upscale_modes)
     } };
     EXPECT_THROW(hermit::llm::ListKcImageLatentUpscaleModes(cfg, nonempty_executor), hermit::CommandLineException);
     EXPECT_THROW(hermit::llm::ListKcImageLatentUpscaleModes(cfg, {}), std::invalid_argument);
+}
+
+TEST(llm_backend_parameters, lists_koboldcpp_image_upscalers_with_schema_validation)
+{
+    hermit::Config cfg;
+    cfg.backend_connection.host = "kobold-host";
+    cfg.backend_connection.port = "5001";
+    cfg.backend_connection.api_key = "server-password";
+    cfg.http_headers = R"({"X-Proxy-Token":"upscaler-token"})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/sdapi/v1/upscalers");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "upscaler-token");
+        EXPECT_FALSE(request.options.authorization.has_value());
+        return hermit::public_api::HttpResponseData{ 200,
+            R"([{"name":"ESRGAN","model_name":"4xESRGAN","model_path":"models/4xESRGAN.pth","model_url":null,"scale":4,"vendor_extension":true},{"name":"Lanczos","model_name":null,"model_path":null,"model_url":null,"scale":null}])",
+            "application/json" };
+    } };
+    const nlohmann::json response = nlohmann::json::parse(hermit::llm::ListKcImageUpscalers(cfg, executor));
+    ASSERT_EQ(response.size(), 2U);
+    EXPECT_EQ(response[0].at("model_name"), "4xESRGAN");
+    EXPECT_EQ(response[0].at("scale"), 4);
+    EXPECT_TRUE(response[0].at("vendor_extension").get<bool>());
+    EXPECT_TRUE(response[1].at("model_url").is_null());
+
+    for (const std::string malformed_response : {
+        "{}", "[{}]", R"([{"name":""}])", R"([{"name":1}])",
+        R"([{"name":"ESRGAN","model_name":1}])", R"([{"name":"ESRGAN","model_path":false}])",
+        R"([{"name":"ESRGAN","model_url":[]}])", R"([{"name":"ESRGAN","scale":"4"}])" })
+    {
+        const hermit::public_api::HttpExecutor invalid_executor{ [&malformed_response](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, malformed_response, "application/json" };
+        } };
+        EXPECT_THROW(hermit::llm::ListKcImageUpscalers(cfg, invalid_executor), hermit::CommandLineException)
+            << malformed_response;
+    }
+
+    const hermit::public_api::HttpExecutor failure_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 503, "unavailable", "text/plain" };
+    } };
+    EXPECT_THROW(hermit::llm::ListKcImageUpscalers(cfg, failure_executor), hermit::HttpStatusException);
+    EXPECT_THROW(hermit::llm::ListKcImageUpscalers(cfg, {}), std::invalid_argument);
 }
 
 TEST(llm_backend_parameters, lists_koboldcpp_image_models_with_schema_validation)

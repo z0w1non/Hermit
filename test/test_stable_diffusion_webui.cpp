@@ -977,6 +977,40 @@ TEST(sd, injects_request_executor)
     EXPECT_EQ(hermit::sd::SendRequest(cfg, "prompt", "negative", executor), "mock_image");
 }
 
+TEST(sd, forwards_proxy_headers_to_image_generation)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.host = "image-host";
+    cfg.stable_diffusion.port = "7860";
+    cfg.stable_diffusion.txt2img.target = "/sdapi/v1/txt2img";
+    cfg.http_headers = R"({"X-Proxy-Token":"image-generation"})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.host, "image-host");
+        EXPECT_EQ(request.target, "/sdapi/v1/txt2img");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "image-generation");
+        return hermit::public_api::HttpResponseData{ 200, R"({"images":["bW9ja19pbWFnZQ=="]})" };
+    } };
+
+    EXPECT_EQ(hermit::sd::SendRequest(cfg, "prompt", "negative", executor), "mock_image");
+
+    const hermit::Tcp::RequestExecutor tcp_executor{ [](std::string_view host, std::string_view port,
+        const hermit::Tcp::Request& request)
+    {
+        EXPECT_EQ(host, "image-host");
+        EXPECT_EQ(port, "7860");
+        EXPECT_EQ(request.target(), "/sdapi/v1/txt2img");
+        EXPECT_EQ(request["X-Proxy-Token"], "image-generation");
+        hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
+        response.body() = R"({"images":["bW9ja19pbWFnZQ=="]})";
+        response.prepare_payload();
+        return response;
+    } };
+    EXPECT_EQ(hermit::sd::SendRequest(cfg, "prompt", "negative", tcp_executor), "mock_image");
+}
+
 TEST(sd, injects_image_reader_into_request_executor)
 {
     hermit::Config cfg;
@@ -1290,6 +1324,31 @@ TEST(sd, invokes_runtime_discovered_routes_and_generic_methods)
         {
             return hermit::public_api::HttpResponseData{ 200, "" };
         }), std::invalid_argument);
+    }
+}
+
+TEST(sd, forwards_fastapi_documentation_routes_generically)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.api_method = "GET";
+    const std::vector<std::pair<std::string, std::string>> routes{
+        { "/docs", "<!doctype html><title>Swagger UI</title>" },
+        { "/redoc", "<!doctype html><title>ReDoc</title>" }
+    };
+    for (const auto& [path, body] : routes)
+    {
+        cfg.stable_diffusion.api_path = path;
+        const hermit::public_api::HttpExecutor executor{ [&path, &body](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, path);
+            EXPECT_TRUE(request.body.empty());
+            return hermit::public_api::HttpResponseData{ 200, body, "text/html; charset=utf-8" };
+        } };
+        const hermit::public_api::HttpResponseData response{ hermit::sd::MakeApiRequest(cfg, executor) };
+        EXPECT_EQ(response.body, body) << path;
+        EXPECT_EQ(response.content_type, "text/html; charset=utf-8") << path;
+        EXPECT_FALSE(response.is_binary) << path;
     }
 }
 

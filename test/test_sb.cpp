@@ -32,14 +32,44 @@ TEST(sb, request_url_includes_optional_parameters)
     parameters.model_name = "model";
     parameters.speaker_name = "speaker";
     parameters.encoding = "utf-8";
+    parameters.sdp_ratio = 0.35;
+    parameters.noise = 0.45;
+    parameters.noisew = 0.55;
+    parameters.length = 1.25;
+    parameters.language = "JP";
+    parameters.auto_split = false;
+    parameters.split_interval = 0.75;
     parameters.assist_text = "assist";
+    parameters.assist_text_weight = 0.65;
     parameters.style = "calm";
+    parameters.style_weight = 0.85;
+    parameters.reference_audio_path = "reference.wav";
     const std::string url{ hermit::sb::MakeRequestUrl("/voice", parameters, "hello world") };
     EXPECT_THAT(url, testing::HasSubstr("model_name=model"));
     EXPECT_THAT(url, testing::HasSubstr("speaker_name=speaker"));
     EXPECT_THAT(url, testing::HasSubstr("encoding=utf-8"));
+    EXPECT_THAT(url, testing::HasSubstr("sdp_ratio=0.35"));
+    EXPECT_THAT(url, testing::HasSubstr("noise=0.45"));
+    EXPECT_THAT(url, testing::HasSubstr("noisew=0.55"));
+    EXPECT_THAT(url, testing::HasSubstr("length=1.25"));
+    EXPECT_THAT(url, testing::HasSubstr("language=JP"));
+    EXPECT_THAT(url, testing::HasSubstr("auto_split=false"));
+    EXPECT_THAT(url, testing::HasSubstr("split_interval=0.75"));
     EXPECT_THAT(url, testing::HasSubstr("assist_text=assist"));
+    EXPECT_THAT(url, testing::HasSubstr("assist_text_weight=0.65"));
     EXPECT_THAT(url, testing::HasSubstr("style=calm"));
+    EXPECT_THAT(url, testing::HasSubstr("style_weight=0.85"));
+    EXPECT_THAT(url, testing::HasSubstr("reference_audio_path=reference.wav"));
+}
+
+TEST(sb, omits_associated_voice_parameters_when_parent_values_are_empty)
+{
+    const std::string url{ hermit::sb::MakeRequestUrl("/voice", hermit::SbParameters{}, "hello") };
+    EXPECT_THAT(url, testing::Not(testing::HasSubstr("assist_text=")));
+    EXPECT_THAT(url, testing::Not(testing::HasSubstr("assist_text_weight=")));
+    EXPECT_THAT(url, testing::Not(testing::HasSubstr("style=")));
+    EXPECT_THAT(url, testing::Not(testing::HasSubstr("style_weight=")));
+    EXPECT_THAT(url, testing::Not(testing::HasSubstr("reference_audio_path=")));
 }
 
 TEST(sb, request_url_uses_ids_when_names_are_empty)
@@ -60,11 +90,13 @@ TEST(sb, injects_request_executor)
     cfg.sb.host = "localhost";
     cfg.sb.port = "5000";
     cfg.sb.target = "/voice";
+    cfg.http_headers = R"({"X-Proxy-Token":"style-bert-vits2"})";
     const hermit::Tcp::RequestExecutor executor = [](std::string_view host, std::string_view port, const hermit::Tcp::Request& request)
     {
         EXPECT_EQ(host, "localhost");
         EXPECT_EQ(port, "5000");
         EXPECT_THAT(std::string{ request.target() }, testing::HasSubstr("text=hello"));
+        EXPECT_EQ(request["X-Proxy-Token"], "style-bert-vits2");
         hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
         response.body() = MakeWavResponseBody();
         response.set(boost::beast::http::field::content_type, "audio/wav");
@@ -122,6 +154,35 @@ TEST(sb, injects_read_only_model_status_and_phoneme_requests)
     EXPECT_THAT(requests[2].target, testing::HasSubstr("/g2p?text="));
     EXPECT_THAT(requests[2].target, testing::Not(testing::HasSubstr("こんにちは 世界")));
     EXPECT_EQ(requests[2].body, "");
+}
+
+TEST(sb, forwards_proxy_headers_to_typed_fastapi_operations)
+{
+    hermit::Config cfg;
+    cfg.http_headers = R"({"X-Proxy-Token":"style-bert-vits2"})";
+    cfg.sb.target = "/voice";
+    std::vector<hermit::public_api::HttpRequestData> requests;
+    const std::string model_info{ R"({"0":{"config_path":"config.json","model_path":"model.pth","device":"cpu","spk2id":{},"id2spk":{},"style2id":{}}})" };
+    const std::string status{ R"({"devices":[],"cpu_percent":0,"memory_total":0,"memory_available":0,"memory_used":0,"memory_percent":0,"gpu":[]})" };
+    const hermit::public_api::HttpExecutor executor{ [&requests, &model_info, &status](const hermit::public_api::HttpRequestData& request)
+    {
+        requests.push_back(request);
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "style-bert-vits2");
+        if (request.target == "/models/info" || request.target == "/models/refresh")
+            return hermit::public_api::HttpResponseData{ 200, model_info };
+        if (request.target == "/status") return hermit::public_api::HttpResponseData{ 200, status };
+        if (request.target.starts_with("/g2p?")) return hermit::public_api::HttpResponseData{ 200, "[]" };
+        return hermit::public_api::HttpResponseData{ 200, MakeWavResponseBody(), "audio/wav", true };
+    } };
+
+    EXPECT_EQ(hermit::sb::SendRequest(cfg, "hello", executor), MakeWavResponseBody());
+    EXPECT_EQ(hermit::sb::SendPostRequest(cfg, "hello", executor), MakeWavResponseBody());
+    EXPECT_TRUE(hermit::sb::GetModelsInfo(cfg, executor).contains("0"));
+    EXPECT_TRUE(hermit::sb::RefreshModels(cfg, executor).contains("0"));
+    EXPECT_TRUE(hermit::sb::GetStatus(cfg, executor).contains("gpu"));
+    EXPECT_TRUE(hermit::sb::GetPhonemes(cfg, "hello", executor).empty());
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "audio.wav", executor), MakeWavResponseBody());
+    EXPECT_EQ(requests.size(), 7U);
 }
 
 TEST(sb, rejects_malformed_g2p_response_entries)

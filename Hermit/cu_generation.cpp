@@ -28,7 +28,7 @@ namespace hermit
                 });
         }
 
-        static void SendRequestImpl(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
+        static void SendRequestImpl(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor,
             const public_api::BinaryStorage* storage)
         {
             const std::string_view host{ cfg.cu.host };
@@ -42,14 +42,17 @@ namespace hermit
             const std::string request_body{ json.dump() };
             HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
 
-            Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
-            request.prepare_payload();
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(host, port, target, request_body, options) };
+            request.method = public_api::HttpMethod::kPost;
+            AddComfyApiHeaders(cfg, request);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            HERMIT_LOG(info) << "Response: " << response.body;
 
-            const Tcp::Response response{ executor(host, port, request) };
-            Tcp::EnsureSuccess(response);
-            HERMIT_LOG(info) << "Response: " << response.body();
-
-            nlohmann::json response_json = nlohmann::json::parse(response.body());
+            nlohmann::json response_json = nlohmann::json::parse(response.body);
             const std::string prompt_id{ response_json.at("prompt_id").get<std::string>() };
             HERMIT_LOG(info) << "Queued successfully. Prompt ID: " << prompt_id;
 
@@ -68,24 +71,24 @@ namespace hermit
 
         void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor)
         {
-            SendRequestImpl(cfg, prompt, executor, nullptr);
+            SendRequestImpl(cfg, prompt, public_api::MakeHttpExecutor(executor), nullptr);
         }
 
         void SendRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor,
             const public_api::BinaryStorage& storage)
         {
-            SendRequestImpl(cfg, prompt, executor, &storage);
+            SendRequestImpl(cfg, prompt, public_api::MakeHttpExecutor(executor), &storage);
         }
 
         void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor)
         {
-            SendRequest(cfg, prompt, public_api::MakeTcpExecutor(executor));
+            SendRequestImpl(cfg, prompt, executor, nullptr);
         }
 
         void SendRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor,
             const public_api::BinaryStorage& storage)
         {
-            SendRequest(cfg, prompt, public_api::MakeTcpExecutor(executor), storage);
+            SendRequestImpl(cfg, prompt, executor, &storage);
         }
 
         void SendRequest(const Config& cfg, std::string_view prompt, const public_api::BinaryStorage& storage)
@@ -117,7 +120,8 @@ namespace hermit
                 [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); });
         }
 
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const Tcp::RequestExecutor& executor, const WaitFunction& wait)
+        static std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfoImpl(const Config& cfg, std::string_view prompt_id,
+            const public_api::HttpExecutor& executor, const WaitFunction& wait)
         {
             std::vector<GeneratedFileInfo> target_files;
 
@@ -129,11 +133,16 @@ namespace hermit
             {
                 wait(std::chrono::milliseconds{ 1000 });
 
-                const Tcp::Request request{ Tcp::MakeGetJsonRequest(cfg.cu.host, url.encoded_path()) };
-                const Tcp::Response history_response{ executor(cfg.cu.host, cfg.cu.port, request) };
-                Tcp::EnsureSuccess(history_response);
+                public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.cu.host, cfg.cu.port,
+                    url.encoded_path(), {}) };
+                request.method = public_api::HttpMethod::kGet;
+                request.options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+                request.options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+                AddComfyApiHeaders(cfg, request);
+                const public_api::HttpResponseData history_response{ executor(request) };
+                public_api::EnsureSuccess(history_response);
 
-                nlohmann::json history_json = nlohmann::json::parse(history_response.body());
+                nlohmann::json history_json = nlohmann::json::parse(history_response.body);
 
                 if (!history_json.is_object())
                 {
@@ -208,9 +217,29 @@ namespace hermit
             return target_files;
         }
 
-        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const public_api::HttpExecutor& executor, const WaitFunction& wait)
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id,
+            const Tcp::RequestExecutor& executor, const WaitFunction& wait)
         {
-            return ReceiveGeneratedFileInfo(cfg, prompt_id, public_api::MakeTcpExecutor(executor), wait);
+            const public_api::HttpExecutor raw_http_executor{ public_api::MakeHttpExecutor(executor) };
+            const public_api::HttpExecutor http_executor{ [&cfg, &raw_http_executor](const public_api::HttpRequestData& original)
+            {
+                public_api::HttpRequestData request{ original };
+                AddComfyApiHeaders(cfg, request);
+                return raw_http_executor(request);
+            } };
+            return ReceiveGeneratedFileInfoImpl(cfg, prompt_id, http_executor, wait);
+        }
+
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id,
+            const public_api::HttpExecutor& executor, const WaitFunction& wait)
+        {
+            const public_api::HttpExecutor with_headers{ [&cfg, &executor](const public_api::HttpRequestData& original)
+            {
+                public_api::HttpRequestData request{ original };
+                AddComfyApiHeaders(cfg, request);
+                return executor(request);
+            } };
+            return ReceiveGeneratedFileInfoImpl(cfg, prompt_id, with_headers, wait);
         }
 
         std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config& cfg, std::string_view prompt_id, const public_api::HttpExecutor& executor)

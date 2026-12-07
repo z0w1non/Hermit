@@ -1494,6 +1494,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
             cfg.backend_connection.port, "/v1/audio/voices", {}, std::move(transport_options)) };
         request.method = public_api::HttpMethod::kGet;
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -1600,6 +1601,7 @@ namespace hermit::llm
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "multipart/form-data; boundary=" + boundary;
         request.body = std::move(body);
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -1626,6 +1628,7 @@ namespace hermit::llm
         public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
             cfg.backend_connection.port, "/v1/audio/voices/" + cfg.vllm_omni_voice.name, {}, VllmVoiceTransportOptions(cfg)) };
         request.method = public_api::HttpMethod::kDelete;
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
@@ -1653,6 +1656,7 @@ namespace hermit::llm
             "/api/extra/music/prepare", body.dump(), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type) || !nlohmann::json::parse(response.body).is_object())
@@ -1693,6 +1697,7 @@ namespace hermit::llm
             "/api/extra/music/generate", body.dump(), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
+        internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         std::string content_type{ response.content_type };
@@ -1716,11 +1721,11 @@ namespace hermit::llm
         const bool is_multipart{ !cfg.llm.api_body_file.empty() };
         if (is_multipart)
         {
-            if (!cfg.llm.api_options.empty() || cfg.llm.api_content_type.empty()
+            if (!cfg.llm.api_options.empty() || !cfg.llm.model.empty() || cfg.llm.api_content_type.empty()
                 || !cfg.llm.api_content_type.starts_with("multipart/form-data;") || !reader)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp native TTS multipart requests require --request-body-file and a multipart/form-data content type with boundary" });
+                    "llama.cpp native TTS multipart requests require --request-body-file and multipart/form-data content type with boundary, and cannot use --request-json or --model" });
             }
             const std::filesystem::path body_path{ filesystem::StringToPathByConfig(cfg.llm.api_body_file, cfg) };
             body = filesystem::ReadFileToString(body_path, std::ios::binary, reader);
@@ -1793,6 +1798,7 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, "/tts", std::move(body), std::move(transport_options)) };
         request.method = public_api::HttpMethod::kPost;
         request.content_type = content_type;
+        internal::AddApiHeaders(cfg, request);
 
         public_api::HttpResponseData response;
         if ((is_multipart && stream_executor)

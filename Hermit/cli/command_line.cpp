@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -77,6 +79,27 @@ namespace hermit
             {
                 return backend_name == "text-generation-webui" || backend_name == "koboldcpp" || backend_name == "lm-studio"
                     || backend_name == "llama-cpp" || backend_name == "vllm" || backend_name == "ollama";
+            }
+
+            bool IsIsoCalendarDate(std::string_view value)
+            {
+                if (value.size() != 10 || value[4] != '-' || value[7] != '-') return false;
+                int year{};
+                unsigned int month{};
+                unsigned int day{};
+                for (std::size_t index{}; index < value.size(); ++index)
+                {
+                    if (index == 4 || index == 7) continue;
+                    const char character{ value[index] };
+                    if (character < '0' || character > '9') return false;
+                    const unsigned int digit{ static_cast<unsigned int>(character - '0') };
+                    if (index < 4) year = year * 10 + static_cast<int>(digit);
+                    else if (index < 7) month = month * 10 + digit;
+                    else day = day * 10 + digit;
+                }
+                if (year < 1) return false;
+                return std::chrono::year_month_day{ std::chrono::year{ year }, std::chrono::month{ month },
+                    std::chrono::day{ day } }.ok();
             }
 
             std::string GetOpenAiCompatibleTextPort(std::string_view backend_name)
@@ -496,11 +519,13 @@ namespace hermit
                     << "  Hermit systemone create --backend <lm-studio|ollama|vllm> --request-json <json> [--model <id>] [options]\n"
                     << "  Hermit completion create --backend llama-cpp --request-json <json> [--http-path </completion|/completions>] [options]\n"
                     << "  Hermit infill complete --backend llama-cpp --request-json <json> [options]\n"
-                    << "  Hermit speech create --backend llama-cpp|ollama|vllm --request-json <json> [options]\n"
+                    << "  Hermit speech create --backend llama-cpp --request-json <json> [--model <id>] [options]\n"
+                    << "  Hermit speech create --backend llama-cpp [--http-path /tts] --request-body-file <multipart-body> --request-content-type <type> [options]\n"
+                    << "  Hermit speech create --backend ollama|vllm --request-json <json> [--model <id>] [options]\n"
                     << "  Hermit audio generate --backend vllm --request-json <json> [--model <id>] [--output-file <path>] [options]\n"
                     << "  Hermit speech batch --backend vllm --request-json <json> [--model <id>] [--output-file <path>] [options]\n"
                     << "  Hermit speech create --backend koboldcpp --request-json <json> [options]\n"
-                    << "  Hermit speech stream --backend vllm (--prompt <text>|--prompt-file <file>) [options]\n"
+                    << "  Hermit speech stream --backend vllm (--prompt <text>|--prompt-file <file>) [--model <id>] [options]\n"
                     << "  Hermit speech speakers --backend koboldcpp [options]\n"
                     << "  Hermit voices list --backend vllm [options]\n"
                     << "  Hermit voices upload --backend vllm --input-audio <file> --voice-name <name> --consent-record-id <id> [--voice-reference-text <text>] [--voice-description <text>] [--replace-voice] [options]\n"
@@ -514,7 +539,8 @@ namespace hermit
                     << "  Hermit speech transcribe --backend vllm --input-audio <audio-file> --model <model> [--request-json <json>] [options]\n"
                     << "  Hermit speech translate --backend vllm --input-audio <audio-file> --model <model> [--request-json <json>] [options]\n"
                     << "  Hermit speech transcribe|translate --backend ollama --input-audio <audio-file> --model <model> [--request-json <json>] [options]\n"
-                    << "  Hermit speech realtime-transcribe --backend <llama-cpp|vllm> --input-audio <pcm16-mono> [--llama-cpp-realtime-sample-rate <rate>] [options]\n"
+                    << "  Hermit speech realtime-transcribe --backend llama-cpp --input-audio <pcm16-mono> [--llama-cpp-realtime-sample-rate <rate>] [options]\n"
+                    << "  Hermit speech realtime-transcribe --backend vllm --input-audio <pcm16-mono> --model <id> [options]\n"
                     << "  Hermit speech duplex --backend vllm --model <id> --request-json <session-config> --websocket-send <JSON event>... [options]\n"
                     << "  Hermit robot-policy session --backend vllm --request-json <session-script> [options]\n"
                     << "  Hermit chat-control reasoning-end --backend llama-cpp --request-json <json> [--model <id>] [options]\n"
@@ -709,8 +735,55 @@ namespace hermit
                     const auto option{ vm.find(option_name) };
                     return option != vm.end() && !option->second.defaulted();
                 };
+                if (cfg.llm.mode == LlmMode::kChatCompletions
+                    && (is_explicit_option("generation-prefix") || is_explicit_option("generation-suffix")))
+                {
+                    boost::nowide::cerr << "--generation-prefix と --generation-suffix は --generation-mode completions でのみ使えます。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (cfg.llm.mode == LlmMode::kCompletions && is_explicit_option("chat-file"))
+                {
+                    boost::nowide::cerr << "--chat-file は --generation-mode chat-completions でのみ使えます。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
                 if (backend == "koboldcpp")
                 {
+                    if (cfg.kc.common.max_context_length < 1)
+                    {
+                        boost::nowide::cerr << "--koboldcpp-max-context-length は1以上で指定してください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (!std::isfinite(cfg.kc.common.dynatemp_range) || cfg.kc.common.dynatemp_range < -5.0
+                        || cfg.kc.common.dynatemp_range > 5.0)
+                    {
+                        boost::nowide::cerr << "--koboldcpp-dynamic-temperature-range は有限値で -5 から 5 の範囲で指定してください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.kc.common.dry_penalty_last_n < 0)
+                    {
+                        boost::nowide::cerr << "--koboldcpp-dry-penalty-last-n は0以上で指定してください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    const auto& sampler_order{ cfg.kc.common.sampler_order };
+                    if (!sampler_order.empty())
+                    {
+                        std::vector<bool> seen(sampler_order.size());
+                        if (sampler_order.size() < 6
+                            || std::any_of(sampler_order.begin(), sampler_order.end(), [&seen](int sampler)
+                                {
+                                    if (sampler < 0 || static_cast<std::size_t>(sampler) >= seen.size()
+                                        || seen[static_cast<std::size_t>(sampler)])
+                                    {
+                                        return true;
+                                    }
+                                    seen[static_cast<std::size_t>(sampler)] = true;
+                                    return false;
+                                }))
+                        {
+                            boost::nowide::cerr << "--koboldcpp-sampler-order は6個以上の要素からなる0始まりの連続整数の順列で指定してください。\n";
+                            return ParseResult::kProgramOptionsError;
+                        }
+                    }
                     if (cfg.llm.mode == LlmMode::kChatCompletions)
                     {
                         if (is_explicit_option("koboldcpp-memory") || is_explicit_option("koboldcpp-replace-instruct-placeholders"))
@@ -751,6 +824,62 @@ namespace hermit
                     if (cfg.tg.common.stream && is_explicit_option("text-generation-webui-response-count"))
                     {
                         boost::nowide::cerr << "--text-generation-webui-response-count は Text Generation Web UI streaming と併用できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                }
+                else if (backend == "stable-diffusion-webui")
+                {
+                    static constexpr std::array txt2img_only_options{
+                        "stable-diffusion-webui-txt2img-target",
+                        "stable-diffusion-webui-enable-high-resolution",
+                        "stable-diffusion-webui-first-pass-image",
+                        "stable-diffusion-webui-first-phase-width",
+                        "stable-diffusion-webui-first-phase-height",
+                        "stable-diffusion-webui-high-resolution-scale",
+                        "stable-diffusion-webui-high-resolution-upscaler",
+                        "stable-diffusion-webui-high-resolution-second-pass-steps",
+                        "stable-diffusion-webui-high-resolution-resize-width",
+                        "stable-diffusion-webui-high-resolution-resize-height",
+                        "stable-diffusion-webui-high-resolution-checkpoint-name"
+                    };
+                    static constexpr std::array img2img_only_options{
+                        "stable-diffusion-webui-img2img-target",
+                        "stable-diffusion-webui-initial-images",
+                        "stable-diffusion-webui-img2img-seed-resize-from-height",
+                        "stable-diffusion-webui-img2img-seed-resize-from-width",
+                        "stable-diffusion-webui-resize-mode",
+                        "stable-diffusion-webui-image-guidance-scale",
+                        "stable-diffusion-webui-mask",
+                        "stable-diffusion-webui-mask-blur-x",
+                        "stable-diffusion-webui-mask-blur-y",
+                        "stable-diffusion-webui-mask-blur",
+                        "stable-diffusion-webui-mask-round",
+                        "stable-diffusion-webui-inpainting-fill",
+                        "stable-diffusion-webui-inpaint-full-resolution",
+                        "stable-diffusion-webui-inpaint-full-resolution-padding",
+                        "stable-diffusion-webui-inpainting-mask-invert",
+                        "stable-diffusion-webui-initial-noise-multiplier",
+                        "stable-diffusion-webui-latent-mask"
+                    };
+                    std::string_view unsupported_option;
+                    if (cfg.stable_diffusion.mode == StableDiffusionMode::kTxt2img)
+                    {
+                        for (const char* option : img2img_only_options)
+                        {
+                            if (is_explicit_option(option)) { unsupported_option = option; break; }
+                        }
+                    }
+                    else
+                    {
+                        for (const char* option : txt2img_only_options)
+                        {
+                            if (is_explicit_option(option)) { unsupported_option = option; break; }
+                        }
+                    }
+                    if (!unsupported_option.empty())
+                    {
+                        boost::nowide::cerr << "--" << unsupported_option << " は Stable Diffusion WebUI の --stable-diffusion-webui-mode "
+                            << (cfg.stable_diffusion.mode == StableDiffusionMode::kTxt2img ? "img2img" : "txt2img") << " でのみ使用できます。\n";
                         return ParseResult::kProgramOptionsError;
                     }
                 }
@@ -845,6 +974,18 @@ namespace hermit
                             }
                             if (cfg.llm.token_count_target.empty()) cfg.llm.token_count_target = cfg.llm.completions_target;
                             if (vm.at("backend-port").defaulted()) cfg.backend_connection.port = "11434";
+                            if (!cfg.llm.api_options.empty())
+                            {
+                                const std::string_view expected_target{ cfg.llm.mode == LlmMode::kChatCompletions
+                                    ? "/v1/chat/completions" : "/v1/completions" };
+                                const std::string_view selected_target{ cfg.llm.mode == LlmMode::kChatCompletions
+                                    ? cfg.llm.chat_completions_target : cfg.llm.completions_target };
+                                if (!cfg.tg.openai_compatible || selected_target != expected_target)
+                                {
+                                    boost::nowide::cerr << "generate の --request-json は Ollama の選択中 OpenAI-compatible completions/chat-completions target でのみ使えます。\n";
+                                    return ParseResult::kProgramOptionsError;
+                                }
+                            }
                         }
                     }
 
@@ -904,6 +1045,12 @@ namespace hermit
                 {
                     cfg.llm.backend_name = "text-generation-webui";
                     cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
+                    if ((!cfg.tg.billing_start_date.empty() && !IsIsoCalendarDate(cfg.tg.billing_start_date))
+                        || (!cfg.tg.billing_end_date.empty() && !IsIsoCalendarDate(cfg.tg.billing_end_date)))
+                    {
+                        boost::nowide::cerr << "Text Generation Web UI billing dates must be valid calendar dates in YYYY-MM-DD format.\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
                     cfg.command_mode = CommandMode::kGetTgBillingUsage;
                 }
                 else
@@ -1480,6 +1627,11 @@ namespace hermit
                 if (action == "create" && vllm_backend && (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()))
                 {
                     boost::nowide::cerr << "vLLM speech create は --request-json を使用し、--http-path は /v1/audio/speech 固定です。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if (action == "create" && llama_cpp_backend && !cfg.llm.api_body_file.empty() && !cfg.llm.model.empty())
+                {
+                    boost::nowide::cerr << "llama.cpp speech create の --model は JSON request body に適用され、--request-body-file と併用できません。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 if (action == "create" && ((!cfg.llm.api_options.empty() && !cfg.llm.api_body_file.empty())
@@ -2087,10 +2239,25 @@ namespace hermit
                 }
                 else if (action == "cached-result" && backend == "koboldcpp")
                 {
-                    if (cfg.llm.api_options.empty() || !cfg.llm.image_file.empty() || !cfg.llm.image_files.empty()
+                    bool valid_cached_result_request{};
+                    if (!cfg.llm.api_options.empty())
+                    {
+                        try
+                        {
+                            const nlohmann::json request = nlohmann::json::parse(cfg.llm.api_options);
+                            valid_cached_result_request = request.is_object() && request.size() == 1U
+                                && request.contains("genkey") && request.at("genkey").is_string()
+                                && !request.at("genkey").get_ref<const std::string&>().empty();
+                        }
+                        catch (const nlohmann::json::exception&)
+                        {
+                            valid_cached_result_request = false;
+                        }
+                    }
+                    if (!valid_cached_result_request || !cfg.llm.image_file.empty() || !cfg.llm.image_files.empty()
                         || !cfg.llm.image_mask_file.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
                     {
-                        boost::nowide::cerr << "images cached-result には --request-json {\"genkey\":\"...\"} が必要です。image input と HTTP body override は指定できません。\n";
+                        boost::nowide::cerr << "images cached-result には --request-json {\"genkey\":\"...\"}（genkey のみを含む object、空でない string）が必要です。image input と HTTP body override は指定できません。\n";
                         return ParseResult::kProgramOptionsError;
                     }
                     cfg.llm.backend_name = "koboldcpp";
@@ -2363,11 +2530,39 @@ namespace hermit
                     boost::nowide::cerr << "generation <stream|check|abort|logprobs> は --backend koboldcpp が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
-                if ((action == "stream" && cfg.llm.api_options.empty())
-                    || ((action == "check" || action == "logprobs") && !cfg.llm.api_options.empty()
-                        && cfg.llm.api_options.find("genkey") == std::string::npos))
+                bool valid_request_body{};
+                if (!cfg.llm.api_options.empty())
                 {
-                    boost::nowide::cerr << "generation stream は --request-json が必要で、check/logprobs の POST には genkey が必要です。\n";
+                    try
+                    {
+                        const nlohmann::json request = nlohmann::json::parse(cfg.llm.api_options);
+                        if (action == "stream")
+                        {
+                            valid_request_body = request.is_object() && request.contains("prompt")
+                                && request.at("prompt").is_string();
+                        }
+                        else if (action == "check" || action == "logprobs")
+                        {
+                            valid_request_body = request.is_object() && request.contains("genkey")
+                                && request.at("genkey").is_string() && !request.at("genkey").get_ref<const std::string&>().empty();
+                        }
+                        else if (action == "abort")
+                        {
+                            valid_request_body = request.is_object() && (!request.contains("genkey")
+                                || (request.at("genkey").is_string()
+                                    && !request.at("genkey").get_ref<const std::string&>().empty()));
+                        }
+                    }
+                    catch (const nlohmann::json::exception&)
+                    {
+                        valid_request_body = false;
+                    }
+                }
+                if (((action == "stream" || action == "check" || action == "abort" || action == "logprobs")
+                        && !cfg.llm.api_options.empty() && !valid_request_body)
+                    || (action == "stream" && cfg.llm.api_options.empty()))
+                {
+                    boost::nowide::cerr << "generation stream には prompt を含む object の --request-json が必要です。check/logprobs には空でない string genkey、abort には省略可能な空でない string genkey を含む JSON object を指定してください。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "koboldcpp";

@@ -44,35 +44,7 @@ namespace hermit::llm::internal
 
     void AddApiHeaders(const Config& cfg, public_api::HttpRequestData& request)
     {
-        if (cfg.http_headers.empty()) return;
-        const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
-        if (!headers.is_object()) throw std::invalid_argument{ "backend-api headers must be a JSON object" };
-        const std::string token_characters{ "!#$%&'*+-.^_`|~" };
-        for (const auto& [name, value] : headers.items())
-        {
-            const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&](unsigned char character)
-            {
-                return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                    || (character >= '0' && character <= '9') || token_characters.find(static_cast<char>(character)) != std::string::npos;
-            }) };
-            std::string normalized_name{ name };
-            std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
-            {
-                return static_cast<char>(std::tolower(character));
-            });
-            if (!valid_name || !value.is_string() || normalized_name == "host" || normalized_name == "content-length"
-                || normalized_name == "transfer-encoding" || normalized_name == "connection" || normalized_name == "content-type")
-            {
-                throw std::invalid_argument{ "backend-api contains a reserved or non-string header" };
-            }
-            const std::string header_value{ value.get<std::string>() };
-            if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
-                    { return (character < 0x20 && character != '\t') || character == 0x7f; }))
-            {
-                throw std::invalid_argument{ "backend-api header contains an invalid control character" };
-            }
-            request.headers.emplace(name, header_value);
-        }
+        public_api::AddHttpHeaders(cfg.http_headers, request);
     }
 
     public_api::HttpRequestData BuildApiRequestData(const Config& cfg, const filesystem::FileReader& reader,

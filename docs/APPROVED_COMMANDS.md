@@ -6,6 +6,8 @@ Codex、OS、sandbox の実行制御はこの一覧で解除されません。�
 
 Windows launcher の権限要求、loopback test/smoke の初回実行手順、拒否時の扱いは [`TESTING.md`](TESTING.md) を正本とします。この一覧は command prefix と用途・対象範囲だけを管理し、platform controls を解除しません。
 
+Windows の各 launcher は、platform が提供する昇格実行経路を最初から選び、MSYS2 起動と workspace 内生成物書き込みを実行できる状態で開始します。選択した test/smoke が loopback を使う場合は、`127.0.0.1` bind/connect も同じ初回 invocation に適用します。権限付き再実行を前提にした permission-limited invocation は行いません。
+
 単発許可はこの一覧へ登録しません。恒久許可の追加・変更・取消は、ユーザーが該当する command prefix と用途・範囲を明示した場合に行います。阻害や単発承認の履歴は保存しません。作業中の課題に関する検証阻害は、必要な事実と影響だけを `ISSUES.md` または専門資料へ記録します。
 
 ## 現在の恒久許可

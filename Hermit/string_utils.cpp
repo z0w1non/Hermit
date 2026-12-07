@@ -98,8 +98,14 @@ namespace hermit
 
         std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg)
         {
+            const int truncation_length{ cfg.llm.backend->GetTruncationLength() };
+            if (truncation_length <= 0)
+            {
+                return std::string{ prompt };
+            }
+
             std::string result;
-            int remaining_tokens{ cfg.llm.backend->GetTruncationLength() - cfg.llm.backend->GetMaxTokens() };
+            int remaining_tokens{ truncation_length - cfg.llm.backend->GetMaxTokens() };
             TruncatePrompt(prompt, cfg, false, result, remaining_tokens);
             return result;
         }
@@ -107,8 +113,14 @@ namespace hermit
         std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg,
             const std::function<int(std::string_view)>& token_counter)
         {
+            const int truncation_length{ cfg.llm.backend->GetTruncationLength() };
+            if (truncation_length <= 0)
+            {
+                return std::string{ prompt };
+            }
+
             std::string result;
-            int remaining_tokens{ cfg.llm.backend->GetTruncationLength() - cfg.llm.backend->GetMaxTokens() };
+            int remaining_tokens{ truncation_length - cfg.llm.backend->GetMaxTokens() };
             const TokenCountString truncated{ TruncateByTokens(prompt, remaining_tokens, cfg, false, token_counter) };
             result += truncated.str;
             return result;

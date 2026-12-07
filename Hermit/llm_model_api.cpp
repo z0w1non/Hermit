@@ -577,6 +577,22 @@ namespace hermit
                         "llama.cpp OpenAI-compatible model list response must contain a list with string model IDs" });
                 }
             }
+            else if (cfg.llm.backend_name == "vllm"
+                && cfg.llm.models_target.starts_with("/v1/models")
+                && (cfg.llm.models_target.size() == 10 || cfg.llm.models_target[10] == '?'))
+            {
+                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
+                    || !response_json.contains("data") || !response_json.at("data").is_array()
+                    || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
+                    {
+                        return model.is_object() && model.contains("id") && model.at("id").is_string();
+                    }))
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM OpenAI-compatible model list response must contain a list with string model IDs" });
+                }
+            }
             return response.body;
         }
 
@@ -829,6 +845,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_path(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json model = nlohmann::json::parse(response.body);
@@ -1162,6 +1179,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/status", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1188,6 +1206,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, "/api/experimental/model-recommendations", {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1544,6 +1563,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1584,6 +1604,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), body.dump(), std::move(options)) };
+            internal::AddApiHeaders(cfg, request);
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
@@ -1628,6 +1649,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, metrics_url.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (response.body.empty() || response.body.find("# TYPE llamacpp:") == std::string::npos
@@ -1651,6 +1673,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, properties_url.encoded_target(), {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
@@ -1683,6 +1706,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 cfg.backend_connection.host, cfg.backend_connection.port, "/apply-template", cfg.llm.api_options, std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
