@@ -38,7 +38,7 @@ namespace hermit
         kGetTgModelInfo, kManageTgModel, kStopTgGeneration, kGetTgLogits, kCreateTgChatPrompt, kGetTgBillingUsage, kGetKcInfo,
         kListKcAdminOptions, kReloadKcConfig, kManageKcAdminState, kManageKcServerFeature,
         kListTgLoras, kManageTgLoras, kListVllmLoras, kManageVllmLora, kListLlamaCppLoras, kSetLlamaCppLoras, kListKcImageLoras,
-        kCheckVllmHealth, kCheckLlamaCppHealth, kCheckOllamaHealth, kGetLlamaCppSlots,
+        kCheckVllmHealth, kCheckLlamaCppHealth, kCheckOllamaHealth, kCheckKcHealth, kGetLlamaCppSlots,
         kGetLlamaCppMetrics, kGetLlamaCppProperties, kGetKcProperties, kManageLlamaCppSlot, kCreateLlamaCppApplyTemplate, kExecuteVllmServerAction,
         kManageComfyuiApi, kManageSdApi, kRequestSdApi, kStreamSdApi, kWebsocketSdApi, kGradioSdApi, kRequestLlmApi, kCallKcMcp, kStreamLlmApi, kLlmApiWebSocketHandshake,
         kLlmApiWebSocket,

@@ -1,6 +1,7 @@
 #ifndef HERMIT_TG_KC_CONFIG_HPP
 #define HERMIT_TG_KC_CONFIG_HPP
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -212,6 +213,31 @@ namespace hermit
         std::vector<std::string> images;
     };
 
+    struct OllamaGenerationOptions
+    {
+        std::optional<int> num_ctx;
+        std::optional<int> num_batch;
+        std::optional<int> num_gpu;
+        std::optional<int> main_gpu;
+        std::optional<bool> use_mmap;
+        std::optional<int> num_thread;
+        std::optional<int> num_keep;
+        std::optional<int> draft_num_predict;
+        std::optional<int> top_k;
+        std::optional<double> min_p;
+        std::optional<double> typical_p;
+        std::optional<int> repeat_last_n;
+        std::optional<double> repeat_penalty;
+        bool HasValues() const
+        {
+            return num_ctx.has_value() || num_batch.has_value() || num_gpu.has_value()
+                || main_gpu.has_value() || use_mmap.has_value() || num_thread.has_value()
+                || num_keep.has_value() || draft_num_predict.has_value()
+                || top_k.has_value() || min_p.has_value() || typical_p.has_value() || repeat_last_n.has_value()
+                || repeat_penalty.has_value();
+        }
+    };
+
     struct KcParameters
         : LlmBackendParameters
     {
@@ -223,6 +249,7 @@ namespace hermit
         KcCommonParameters common{};
         KcCompletionsParameters completions{};
         KcChatCompletionsParameters chat_completions{};
+        OllamaGenerationOptions ollama_generation{};
 
         nlohmann::json GetRequestForCompletions(std::string_view prompt, int max_tokens) const override;
         std::string ParseResponseForCompletions(const std::string& response) const override;

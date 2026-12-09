@@ -32,7 +32,7 @@ namespace hermit
         Tcp(Tcp&&) = default; Tcp& operator=(Tcp&&) = default;
         void Connect(std::string_view host, std::string_view port);
         void Close() noexcept;
-        Response PerformRequest(const Request& request);
+        Response PerformRequest(const Request& request, bool ensure_success = true);
         StreamResponse StreamRequest(const Request& request, const StreamHandler& handler);
         template<typename Rep, typename Period> Tcp& expires_after(std::chrono::duration<Rep, Period> timeout)
         {

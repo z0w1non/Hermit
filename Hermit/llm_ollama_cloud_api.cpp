@@ -11,10 +11,10 @@
 
 #include "config.hpp"
 #include "errors.hpp"
-#include "llm.hpp"
+#include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "http.hpp"
-#include "public_http_adapter.hpp"
+#include "public_http_api.hpp"
 
 namespace hermit::llm
 {
@@ -208,7 +208,8 @@ namespace hermit::llm
         std::string ExecuteOllamaAccountRequest(const Config& cfg, const public_api::HttpExecutor& executor,
             std::string_view target, bool validate_user)
         {
-            const public_api::HttpRequestData request{ MakeOllamaLocalAccountRequest(cfg, target) };
+            public_api::HttpRequestData request{ MakeOllamaLocalAccountRequest(cfg, target) };
+            if (validate_user) request.accepted_status_codes = { 401 };
             const public_api::HttpResponseData response{ executor(request) };
             if (validate_user && response.status_code == 401)
             {

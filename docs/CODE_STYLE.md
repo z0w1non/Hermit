@@ -11,6 +11,16 @@
 - 一様初期化 (`{}`) を優先し、単純な初期化宣言も可能なら `{}` を使います。代入、copy assignment、lambda capture、default argument 等、宣言時初期化が適さない用途では `=` を使えます。narrowing を防ぐ一様初期化の利点を保ち、暗黙変換が必要な場合は意図を明示します。
 - 既存コードを変更するときも規約違反を増やさず、変更範囲に含まれる単純な初期化宣言はこの規則へ揃えます。
 
+## Compile time と header 境界
+
+- 開発の第一目的は Codex による変更・再build の局所化です。人間向けの説明しやすさより、依存の最小化、責務に対応した翻訳単位、差分 compile 時間を優先します。
+- header では完全型が必要な箇所だけ定義元 header を include します。参照・ポインター・関数引数・戻り型だけに使う型は、可能なら forward declaration に置き換えます。基底 class、値 member、inline 処理、template body、`sizeof`、定数評価等で完全型が必要なら、その最小境界だけで include します。
+- 重い library、OS、protocol、template header は実装 `.cpp` か専用 private header に隔離します。機能 API header から実装 header を include せず、実装 TU は umbrella header ではなく所有機能の最小 header を直接 include します。
+- 公開 API は軽量な機能別 header に宣言を置き、既存互換の aggregate header はそれらを束ねる薄い入口にします。旧 API の型や overload は dedicated compatibility header へ分けても、aggregate header から引き続き利用できるようにします。
+- template 定義は compile-time generic behavior に必要な場合だけ header に置きます。有限な型集合なら `.cpp` で明示 instantiate し、template body と重い依存の全 consumer への展開を避けます。Pimpl/opaque type、type erasure、abstract interface は実行時 cost と ABI/API 契約を確認し、include 削減と差分 build の効果が見込める境界に使います。
+- `Hermit.hpp` などの集約 header を production source から使いません。新しい source は直接依存を宣言し、依存一覧と file/API 責務を [`SPECIFICATION.md`](SPECIFICATION.md) に同期します。ヘッダーの変更で再compileされる translation unit 数を可能な範囲で抑えます。
+- Compile-time を理由に include 削除・宣言移動・TU 分割を行った場合は、同一 build tree の差分 build への影響を確認します。測定していない所要時間を改善実績として記載しません。
+
 ## Windows API
 
 - Windows は Unicode build を前提にします。platform-specific 処理を変更するときは既存 Windows 対応を保ちます。

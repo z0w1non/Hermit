@@ -16,8 +16,8 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "http.hpp"
-#include "llm.hpp"
-#include "public_http_adapter.hpp"
+#include "llm_api.hpp"
+#include "public_http_api.hpp"
 
 namespace hermit
 {
@@ -350,6 +350,20 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama health response must be 'Ollama is running'" });
             }
+            return response.body;
+        }
+
+        std::string CheckKcHealth(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.backend_connection.host, cfg.backend_connection.port, "/ping", {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kGet;
+            ApplyApiHeaders(cfg, request);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
             return response.body;
         }
 
@@ -913,6 +927,7 @@ namespace hermit
                 for (const std::string& tag : cfg.vllm.wake_up_tags) target += (target.find('?') == std::string::npos ? "?tags=" : "&tags=") + tag;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, {}, std::move(options)) };
+            if (cfg.llm.model_action == "checkpoint-status") request.accepted_status_codes = { 500, 503 };
             const bool is_control_action{ cfg.llm.model_action == "pause" || cfg.llm.model_action == "resume"
                 || cfg.llm.model_action == "sleep" || cfg.llm.model_action == "wake-up" || cfg.llm.model_action == "release-kv-cache"
                 || cfg.llm.model_action == "reset-prefix-cache" || cfg.llm.model_action == "reset-mm-cache"

@@ -222,7 +222,7 @@ namespace hermit::public_api
             response.headers = QueryResponseHeaders(request);
             ReadResponse(request, {}, &response.body);
             response.is_binary = IsBinaryContentType(response.content_type);
-            EnsureSuccess(response);
+            EnsureSuccess(response, data.accepted_status_codes);
             return response;
         };
     }

@@ -180,7 +180,7 @@ namespace hermit
         /*mask,*/
         mask_blur_x,
         mask_blur_y,
-        /*mask_blur,*/
+        mask_blur,
         mask_round,
         inpainting_fill,
         inpaint_full_res,

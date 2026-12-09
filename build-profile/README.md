@@ -67,6 +67,10 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 計測も必ず project launcher から開始します。launcher が選択したツールの path/version は `toolchain-info` で確認できます。専用 build directory を指定し、通常 build tree と分けて計測してください。Windows GCC の例:
 
+### Windows GCC no-op build（2026-12-09）
+
+header dependency split と対象 test build 後、Windows launcher の `build` target を既存 `build-network` に対して実行した。CMake は `hermit_core` と `hermit` を既存成果物として扱い、compile/link を行わず成功した。launcher/bootstrap を含む wall time は **3.41 秒**。この値は no-op build の基準であり、変更後の compile 時間改善を示す比較値ではない。clean build と単一 TU rebuild の同条件計測は未実施。
+
 ```powershell
 $env:CMAKE_RELEASE_FLAGS = '-O1 -DNDEBUG -pipe -ftime-report'
 ./build.ps1 build -BuildDirectory build-profile-output/gcc-ftime-report

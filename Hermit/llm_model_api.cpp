@@ -17,9 +17,9 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
-#include "llm.hpp"
+#include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
-#include "public_http_adapter.hpp"
+#include "public_http_api.hpp"
 
 namespace hermit
 {
@@ -1146,6 +1146,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
                 { return std::string{}; } };
             public_api::HttpRequestData request{ internal::BuildApiRequestData(
                 cfg, reader, "HEAD", OllamaBlobPath(cfg), {}, false) };
+            request.accepted_status_codes = { 404 };
             request.options.authorization.reset();
             const public_api::HttpResponseData response{ executor(request) };
             if (response.status_code == 404) return R"({"exists":false})";

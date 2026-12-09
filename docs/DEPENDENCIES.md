@@ -1,8 +1,25 @@
 # Dependencies and licenses
 
-Hermit is distributed under the MIT License in the repository root `LICENSE`.
+Hermit's own source is distributed under the MIT License; the canonical license text and copyright notice are in the repository root [`LICENSE`](../LICENSE). This project license does not replace or change the licenses of bundled, linked, or build-time components listed below. Preserve each component's required notices when redistributing it.
 
 On macOS, the POSIX bootstrap selects Homebrew's `curl` formula through `CURL_ROOT` because Homebrew marks curl keg-only while macOS provides a system curl. The POSIX CI workflow verifies that the built executable links to the Homebrew formula. The transitive runtime dependencies and selected TLS backend still require license review before packaging.
+
+## Notification audit status
+
+The current source tree and dependency configuration were audited, and the notices for vendored components are collected in [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). Hermit's own MIT license remains the separate root [`LICENSE`](../LICENSE). This audit covers repository contents and configured dependency categories; it does not claim that an unpublished binary package was inspected.
+
+| Scope | Finding | Status |
+| --- | --- | --- |
+| Hermit source | The root `LICENSE` contains the project MIT license and notice. | Confirmed; unchanged |
+| Boost source | Vendored headers and sources declare Boost Software License 1.0; its full text and preservation requirement are in `THIRD_PARTY_NOTICES.md`. The exact version of the partial vendored snapshot is not recorded. | Notice present; version metadata unavailable |
+| Boost binaries | CMake links Boost libraries; the local vcpkg install contains Boost 1.91.0, while the normal bootstrap uses platform toolchain packages. | License and notice requirement recorded; no release package produced |
+| nlohmann JSON | Vendored `json.hpp` declares version 3.12.0. Its SPDX blocks include MIT, CC0-1.0, and an Abseil-derived `MIT AND Apache-2.0` portion; these attributions and Apache license text are in the notice bundle. | License identifiers inspected; notices present |
+| libcurl | POSIX builds link external libcurl. Its `curl` license, package-specific copyright/permission notice, and any TLS backend notices are recorded as release requirements in `THIRD_PARTY_NOTICES.md`. | Requirement recorded; no POSIX runtime package built for this audit |
+| WinHTTP and Windows system libraries | CMake links Windows-provided system libraries; no vendored copies appear in the project configuration. | System-provided |
+| Build and test tools | Google Test is linked only to test targets. CMake, Make, compiler, and bootstrap packages run as separate tools. | Outside application runtime notices |
+| `vcpkg_installed/` | The generated directory contains additional packages, but is not a release payload and inspected CMake caches do not select a vcpkg toolchain. `vcpkg.json` identifies Boost, non-Windows curl, and the optional test feature. | Local dependency evidence; not presumed shipped |
+
+**Release packaging:** this repository has build/test workflows but no binary packaging or upload workflow. Before any future binary redistribution, inspect its resolved runtime dependencies and TLS backend and include all notices required for the libraries actually shipped, following `THIRD_PARTY_NOTICES.md`. This does not change Hermit's MIT license.
 
 ## Components linked or included by the application
 
@@ -10,10 +27,10 @@ On macOS, the POSIX bootstrap selects Homebrew's `curl` formula through `CURL_RO
 | --- | --- | --- | --- |
 | Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `process`, `filesystem`, plus included Boost headers) | CLI parsing, URL handling, streams and runtime utilities | Boost Software License 1.0 | [License text](https://www.boost.org/LICENSE_1_0.txt) |
 | libcurl (Linux/macOS HTTPS and WebSocket adapters; minimum 7.86) | HTTPS/WSS requests, redirects, response streaming, and system proxy/certificate integration | curl license (`curl`, MIT/X derivative); preserve curl's copyright and permission notice. The selected TLS backend may add separate license and notice obligations. | [Official license](https://curl.se/docs/copyright.html) |
-| nlohmann JSON (vendored under `third_party/`) | JSON parsing and serialization | Upstream project publishes `LICENSE.MIT` (MIT License); preserve the copyright and permission notice shipped with the vendored copy. The vendored version and its exact notice have not been inspected in this audit. | [Upstream MIT license](https://github.com/nlohmann/json/blob/develop/LICENSE.MIT) |
+| nlohmann JSON 3.12.0 (vendored under `third_party/`) | JSON parsing and serialization | MIT with embedded portions identified as CC0-1.0 and MIT AND Apache-2.0; all applicable notice texts/attributions are retained in `THIRD_PARTY_NOTICES.md` and `LICENSES/Apache-2.0.txt`. | [Upstream project](https://github.com/nlohmann/json) |
 | WinHTTP | Windows HTTPS and WebSocket (`ws://` / `wss://`) adapters | Windows system component; supplied by the target OS/toolchain | [Microsoft WinHTTP](https://learn.microsoft.com/windows/win32/winhttp/about-winhttp) |
 
-Boost's license is permissive and does not require relicensing Hermit. Keep upstream notices when redistributing dependencies. The vendored dependency inventory still needs a complete source and notice audit before producing a third-party notices bundle; this document does not claim that audit is complete.
+The dependency licenses do not change Hermit's MIT license. Keep upstream notices when redistributing dependencies, using `THIRD_PARTY_NOTICES.md` as the central guide.
 
 ## Build-only tools and test dependencies
 

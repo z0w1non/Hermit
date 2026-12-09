@@ -58,7 +58,7 @@ namespace hermit
         }
     }
 
-    Tcp::Response Tcp::PerformRequest(const Tcp::Request& request)
+    Tcp::Response Tcp::PerformRequest(const Tcp::Request& request, bool ensure_success)
     {
         boost::beast::http::write(tcp_stream_, request, error_code_);
         if (error_code_)
@@ -85,7 +85,7 @@ namespace hermit
         }
         const Response response{ parser.release() };
 
-        EnsureSuccess(response);
+        if (ensure_success) EnsureSuccess(response);
 
         return response;
     }

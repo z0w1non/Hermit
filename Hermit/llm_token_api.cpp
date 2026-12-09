@@ -9,9 +9,9 @@
 
 #include "config.hpp"
 #include "errors.hpp"
-#include "llm.hpp"
+#include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
-#include "public_http_adapter.hpp"
+#include "public_http_api.hpp"
 
 namespace hermit::llm
 {

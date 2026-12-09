@@ -1457,7 +1457,8 @@ namespace hermit
             }
             else if (cfg.cu.api_action == "asset-upload")
             {
-                const std::filesystem::path file_path{ cfg.cu.upload_file };
+                const std::filesystem::path file_path{ cfg.cu.upload_file.empty()
+                    ? std::filesystem::path{} : filesystem::StringToPathByConfig(cfg.cu.upload_file, cfg) };
                 const std::string file_data{ cfg.cu.upload_file.empty() ? "" : reader(file_path, std::ios::binary) };
                 const std::string boundary{ GenerateBoundary() };
                 raw_body = MakeAssetBody(file_data, cfg.cu.upload_file.empty() ? "" : file_path.filename().string(), boundary, body);
@@ -1731,6 +1732,7 @@ namespace hermit
                 request.headers.emplace("comfy-user", cfg.cu.api_user_id);
             }
             if (cfg.cu.api_action == "userdata-put") request.content_type = "application/octet-stream";
+            if (cfg.cu.api_action == "asset-hash-exists") request.accepted_status_codes = { 404 };
             if (settings_set) request.content_type = "application/json";
             if (cfg.cu.api_action == "asset-upload") request.content_type = multipart_content_type;
             const public_api::HttpResponseData response{ executor(request) };

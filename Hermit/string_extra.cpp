@@ -1,4 +1,5 @@
-#include "llm.hpp"
+#include "llm_tcp_api.hpp"
+#include "config.hpp"
 #include "filesystem.hpp"
 #include "tcp.hpp"
 #include "public_http_adapter.hpp"
@@ -13,6 +14,34 @@
 
 namespace
 {
+    void ApplyOllamaGenerationOptions(nlohmann::json& request_options, const hermit::OllamaGenerationOptions& options)
+    {
+        if (options.num_ctx) request_options["num_ctx"] = *options.num_ctx;
+        if (options.num_batch) request_options["num_batch"] = *options.num_batch;
+        if (options.num_gpu) request_options["num_gpu"] = *options.num_gpu;
+        if (options.main_gpu) request_options["main_gpu"] = *options.main_gpu;
+        if (options.use_mmap) request_options["use_mmap"] = *options.use_mmap;
+        if (options.num_thread) request_options["num_thread"] = *options.num_thread;
+        if (options.num_keep) request_options["num_keep"] = *options.num_keep;
+        if (options.draft_num_predict) request_options["draft_num_predict"] = *options.draft_num_predict;
+        if (options.top_k) request_options["top_k"] = *options.top_k;
+        if (options.min_p) request_options["min_p"] = *options.min_p;
+        if (options.typical_p) request_options["typical_p"] = *options.typical_p;
+        if (options.repeat_last_n) request_options["repeat_last_n"] = *options.repeat_last_n;
+        if (options.repeat_penalty) request_options["repeat_penalty"] = *options.repeat_penalty;
+    }
+
+    void RemoveOllamaPredictionOptions(nlohmann::json& request_options, const hermit::OllamaGenerationOptions& options)
+    {
+        if (options.num_keep) request_options.erase("num_keep");
+        if (options.draft_num_predict) request_options.erase("draft_num_predict");
+        if (options.top_k) request_options.erase("top_k");
+        if (options.min_p) request_options.erase("min_p");
+        if (options.typical_p) request_options.erase("typical_p");
+        if (options.repeat_last_n) request_options.erase("repeat_last_n");
+        if (options.repeat_penalty) request_options.erase("repeat_penalty");
+    }
+
     std::string GetKcImageMimeType(std::string_view base64_image)
     {
         std::string image_bytes;
@@ -245,6 +274,7 @@ namespace hermit
             if (common.sampler_seed != -1) json["options"]["seed"] = common.sampler_seed;
             if (common.frequency_penalty != 0.0) json["options"]["frequency_penalty"] = common.frequency_penalty;
             if (common.presence_penalty != 0.0) json["options"]["presence_penalty"] = common.presence_penalty;
+            ApplyOllamaGenerationOptions(json["options"], ollama_generation);
             return json;
         }
         nlohmann::json json = nlohmann::json::object();
@@ -274,7 +304,9 @@ namespace hermit
     {
         if (ollama_compatible)
         {
-            return GetRequestForCompletions(prompt, 0);
+            nlohmann::json request = GetRequestForCompletions(prompt, 0);
+            RemoveOllamaPredictionOptions(request.at("options"), ollama_generation);
+            return request;
         }
         nlohmann::json json = nlohmann::json::object();
         json["prompt"] = prompt;
@@ -308,6 +340,7 @@ namespace hermit
             if (common.sampler_seed != -1) json["options"]["seed"] = common.sampler_seed;
             if (common.frequency_penalty != 0.0) json["options"]["frequency_penalty"] = common.frequency_penalty;
             if (common.presence_penalty != 0.0) json["options"]["presence_penalty"] = common.presence_penalty;
+            ApplyOllamaGenerationOptions(json["options"], ollama_generation);
             return json;
         }
         nlohmann::json json = nlohmann::json::object();

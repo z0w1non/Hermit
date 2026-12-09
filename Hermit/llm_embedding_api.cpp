@@ -10,9 +10,9 @@
 
 #include "config.hpp"
 #include "errors.hpp"
-#include "llm.hpp"
+#include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
-#include "public_http_adapter.hpp"
+#include "public_http_api.hpp"
 
 namespace hermit::llm
 {
@@ -37,15 +37,18 @@ namespace hermit::llm
             && cfg.llm.embedding_target == "/api/extra/embeddings" };
         const bool ollama_legacy_embeddings{ cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embeddings" };
         const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
-            && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings };
+            && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings
+            || (cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings") };
         const std::string_view input_key{ llama_cpp_native_embedding ? "content" : ollama_legacy_embeddings ? "prompt" : "input" };
         nlohmann::json input = cfg.llm.prompt;
         nlohmann::json token_id_input;
         if (!cfg.llm.embedding_token_ids.empty())
         {
-            if (cfg.llm.backend_name != "text-generation-webui" || !cfg.llm.prompt.empty() || !cfg.llm.embedding_inputs.empty())
+            const bool vllm_openai_embeddings{ cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings" };
+            if ((cfg.llm.backend_name != "text-generation-webui" && !vllm_openai_embeddings)
+                || !cfg.llm.prompt.empty() || !cfg.llm.embedding_inputs.empty())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "--embedding-token-ids is exclusive to Text Generation Web UI and cannot be combined with text input" });
+                    "--embedding-token-ids is supported by Text Generation Web UI and vLLM /v1/embeddings, and cannot be combined with text input" });
             try
             {
                 token_id_input = nlohmann::json::parse(cfg.llm.embedding_token_ids);
@@ -233,6 +236,7 @@ namespace hermit::llm
         {
             const nlohmann::json response_json = nlohmann::json::parse(response.body);
             const nlohmann::json& request_input{ body.at("input") };
+            const bool expects_base64{ body.contains("encoding_format") && body.at("encoding_format") == "base64" };
             const std::size_t expected_count{ request_input.is_string() ? 1
                 : request_input.is_array() && !request_input.empty() && request_input.front().is_number_integer() ? 1
                     : request_input.is_array() ? request_input.size() : 0 };
@@ -240,13 +244,15 @@ namespace hermit::llm
                 && response_json.at("object") == "list" && response_json.contains("data")
                 && response_json.at("data").is_array() && response_json.at("data").size() == expected_count
                 && expected_count > 0 && std::all_of(response_json.at("data").begin(), response_json.at("data").end(),
-                    [](const nlohmann::json& item)
+                    [expects_base64](const nlohmann::json& item)
                     {
                         return item.is_object() && item.contains("object") && item.at("object") == "embedding"
-                            && item.contains("embedding") && item.at("embedding").is_array()
-                            && !item.at("embedding").empty()
-                            && std::all_of(item.at("embedding").begin(), item.at("embedding").end(),
-                                [](const nlohmann::json& value) { return value.is_number(); })
+                            && item.contains("embedding")
+                            && (expects_base64
+                                ? item.at("embedding").is_string() && !item.at("embedding").get_ref<const std::string&>().empty()
+                                : item.at("embedding").is_array() && !item.at("embedding").empty()
+                                    && std::all_of(item.at("embedding").begin(), item.at("embedding").end(),
+                                        [](const nlohmann::json& value) { return value.is_number(); }))
                             && item.contains("index") && item.at("index").is_number_integer();
                     }) && response_json.contains("model") && response_json.at("model").is_string()
                 && !response_json.at("model").get_ref<const std::string&>().empty()

@@ -5,6 +5,7 @@
 #include <fstream>
 #include <functional>
 #include <initializer_list>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <sstream>
@@ -189,6 +190,23 @@ TEST(ParseCommandLine, backend_help_uses_canonical_names)
     EXPECT_EQ(normalized.find("バックエンド ID: tg, kc"), std::string::npos);
 }
 
+TEST(ParseCommandLine, shows_command_and_backend_scoped_options_in_help)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--help" };
+    hermit::Config cfg;
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kHelp);
+    EXPECT_NE(cout.str().find("--text-generation-webui-echo"), std::string::npos);
+    EXPECT_EQ(cout.str().find("--koboldcpp-grammar"), std::string::npos);
+    for (const std::string_view synopsis : {
+        "Hermit comfyui request --comfyui-api-path <path>", "prompt-status", "workflow-templates", "i18n", "web-ui",
+        "Hermit comfyui template-file --comfyui-template-path", "view|view-metadata" })
+    {
+        EXPECT_NE(cout.str().find(synopsis), std::string::npos) << synopsis;
+    }
+}
+
 TEST(ParseCommandLine, rejects_legacy_backend_abbreviations)
 {
     for (const std::string backend : { "tg", "kc", "lmstudio", "sd", "sd-webui", "sb", "cu", "comfy" })
@@ -213,6 +231,146 @@ TEST(ParseCommandLine, applies_common_defaults_and_values)
     EXPECT_EQ(cfg.base_path, "data");
     EXPECT_EQ(cfg.log_level, hermit::log::SeverityLevel::kInfo);
     EXPECT_FALSE(cfg.allow_process_exec);
+}
+
+TEST(ParseCommandLine, validates_iteration_count_range)
+{
+    {
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp" };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        EXPECT_EQ(cfg.number_iterations, 1);
+    }
+
+    for (const std::string value : { "0", "-2" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--iteration-count", value };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError)
+            << "iteration-count: " << value;
+    }
+
+    CommandLineArgs infinite_args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--iteration-count", "-1" };
+    hermit::Config infinite_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(infinite_args.argc(), infinite_args.argv(), infinite_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(infinite_cfg.number_iterations, -1);
+}
+
+TEST(ParseCommandLine, defaults_iteration_phases_to_one_empty_value)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.phases, (std::vector<std::string>{ "" }));
+}
+
+TEST(ParseCommandLine, configures_general_request_timeout_default_unlimited_and_finite_values)
+{
+    const std::vector<std::pair<std::vector<std::string>, unsigned int>> cases{
+        { { "Hermit.exe", "generate", "--backend", "koboldcpp" }, 0U },
+        { { "Hermit.exe", "generate", "--backend", "koboldcpp", "--network-request-timeout", "0" }, 0U },
+        { { "Hermit.exe", "generate", "--backend", "koboldcpp", "--network-request-timeout", "37" }, 37U }
+    };
+
+    for (const auto& [arguments, expected_timeout] : cases)
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        EXPECT_EQ(cfg.timeout_request, expected_timeout);
+    }
+}
+
+TEST(ParseCommandLine, validates_network_connect_timeout_positive_range)
+{
+    const std::vector<std::pair<std::vector<std::string>, unsigned int>> valid_cases{
+        { { "Hermit.exe", "generate", "--backend", "koboldcpp" }, 10U },
+        { { "Hermit.exe", "generate", "--backend", "koboldcpp", "--network-connect-timeout", "1" }, 1U },
+        { { "Hermit.exe", "generate", "--backend", "koboldcpp", "--network-connect-timeout", "2147483" }, 2147483U }
+    };
+    for (const auto& [arguments, expected_timeout] : valid_cases)
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        EXPECT_EQ(cfg.timeout_connect, expected_timeout);
+    }
+
+    for (const std::string& value : { "0", "2147484", "-1" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--network-connect-timeout", value };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError)
+            << value;
+    }
+}
+
+TEST(ParseCommandLine, applies_explicit_logging_level)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--prompt", "hello", "--logging-level", "debug" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.log_level, hermit::log::SeverityLevel::kDebug);
+}
+
+TEST(ParseCommandLine, loads_scoped_config_under_path_base_and_preserves_cli_precedence)
+{
+    const std::filesystem::path config_root{ std::filesystem::current_path() / "runtime-cli-config-precedence-test" };
+    std::filesystem::remove_all(config_root);
+    std::filesystem::create_directories(config_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ config_root };
+    {
+        std::ofstream config_file{ config_root / "settings.ini" };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "backend=koboldcpp\nbackend-host=config.example\nbackend-port=4321\nnetwork-connect-timeout=12\nnetwork-request-timeout=13\nvariable=ini_key=ini=value\n";
+    }
+
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--backend-host", "cli.example",
+        "--backend-port", "1234",
+        "--config", "settings.ini", "--path-base", config_root.string() };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+
+    EXPECT_EQ(cfg.llm.backend_name, "text-generation-webui");
+    EXPECT_EQ(cfg.backend_connection.host, "cli.example");
+    EXPECT_EQ(cfg.backend_connection.port, "1234");
+    EXPECT_EQ(cfg.timeout_connect, 12U);
+    EXPECT_EQ(cfg.timeout_request, 13U);
+    EXPECT_EQ(cfg.user_defined_variables, (std::vector<std::string>{ "ini_key=ini=value" }));
+    hermit::Context ctx;
+    hermit::command_line::ParseUserDefinedVariables(cfg.user_defined_variables, ctx);
+    ASSERT_NE(ctx.get("ini_key"), nullptr);
+    EXPECT_EQ(hermit::ValueToString(*ctx.get("ini_key")), "ini=value");
+}
+
+TEST(ExceptionSafeMain, disables_log_sinks_when_log_file_path_is_empty)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-cli-empty-log-path-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+
+    CommandLineArgs args{ "Hermit.exe", "png", "extract", "--png-file", "unused.png", "--path-base", output_root.string(),
+        "--logging-file", "" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    const ScopedOstreamRedirect console{ std::cout };
+    hermit::command_line::AfterParse(cfg);
+    HERMIT_LOG(info) << "empty_log_path_probe";
+
+    EXPECT_FALSE(std::filesystem::exists(output_root));
+    EXPECT_TRUE(console.str().empty());
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_xtts_speech)
@@ -276,6 +434,21 @@ TEST(ParseCommandLine, rejects_api_key_for_koboldcpp_public_speaker_list)
     EXPECT_EQ(hermit::command_line::Parse(proxy_headers.argc(), proxy_headers.argv(), proxy_headers_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(proxy_headers_cfg.http_headers, R"({"X-Proxy-Token":"speakers"})");
+}
+
+TEST(ParseCommandLine, configures_koboldcpp_speaker_list_route_aliases)
+{
+    for (const std::string& path : std::vector<std::string>{
+        "/api/extra/speakers_list", "/v1/audio/voices", "/audio/voices", "/speakers_list", "/speakers" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "speech", "speakers", "--backend", "koboldcpp", "--http-path", path,
+            "--http-headers", R"({"X-Proxy-Token":"speaker-route"})" };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess) << path;
+        EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kListKcSpeakers);
+        EXPECT_EQ(cfg.llm.api_path, path);
+        EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"speaker-route"})");
+    }
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_openai_compatible_transcription)
@@ -1009,6 +1182,102 @@ TEST(ParseCommandLine, configures_ollama_openai_model_routes)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_ollama_native_generation_sampling)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama",
+        "--ollama-num-ctx", "8192", "--ollama-num-batch", "512", "--ollama-num-gpu", "-1",
+        "--ollama-main-gpu", "1", "--ollama-use-mmap=false", "--ollama-num-thread", "8",
+        "--ollama-num-keep", "-1", "--ollama-draft-num-predict", "4",
+        "--top-k", "40", "--min-p", "0.05", "--ollama-repeat-last-n", "32",
+        "--ollama-repeat-penalty", "1.1" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.kc.ollama_generation.num_ctx, 8192);
+    EXPECT_EQ(cfg.kc.ollama_generation.num_batch, 512);
+    EXPECT_EQ(cfg.kc.ollama_generation.num_gpu, -1);
+    EXPECT_EQ(cfg.kc.ollama_generation.main_gpu, 1);
+    EXPECT_EQ(cfg.kc.ollama_generation.use_mmap, false);
+    EXPECT_EQ(cfg.kc.ollama_generation.num_thread, 8);
+    EXPECT_EQ(cfg.kc.ollama_generation.num_keep, -1);
+    EXPECT_EQ(cfg.kc.ollama_generation.draft_num_predict, 4);
+    EXPECT_EQ(cfg.kc.ollama_generation.top_k, 40);
+    EXPECT_DOUBLE_EQ(cfg.kc.ollama_generation.min_p.value(), 0.05);
+    EXPECT_EQ(cfg.kc.ollama_generation.repeat_last_n, 32);
+    EXPECT_DOUBLE_EQ(cfg.kc.ollama_generation.repeat_penalty.value(), 1.1);
+
+    hermit::Config ini_cfg;
+    const auto ini_options{ hermit::command_line::MakeOptionsDescription(ini_cfg, "generate", "", "ollama") };
+    boost::program_options::variables_map ini_values;
+    std::istringstream ini_stream{ "min-p=0.05\ntop-k=24\n" };
+    EXPECT_NO_THROW(hermit::command_line::ParseConfigStream(ini_options, ini_stream, ini_values));
+    boost::program_options::notify(ini_values);
+    EXPECT_DOUBLE_EQ(ini_cfg.kc.ollama_generation.min_p.value(), 0.05);
+    EXPECT_EQ(ini_cfg.kc.ollama_generation.top_k, 24);
+
+    boost::program_options::variables_map removed_ini_values;
+    std::istringstream removed_ini_stream{ "ollama-min-p=0.05\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(ini_options, removed_ini_stream, removed_ini_values),
+        boost::program_options::unknown_option);
+    boost::program_options::variables_map removed_top_k_ini_values;
+    std::istringstream removed_top_k_ini_stream{ "ollama-top-k=40\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(ini_options, removed_top_k_ini_stream, removed_top_k_ini_values),
+        boost::program_options::unknown_option);
+
+    for (const auto* removed_option : { "--ollama-mirostat", "--ollama-mirostat-tau",
+             "--ollama-mirostat-eta", "--ollama-penalize-newline" })
+    {
+        CommandLineArgs removed_args{ "Hermit.exe", "generate", "--backend", "ollama", removed_option };
+        hermit::Config removed_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(removed_args.argc(), removed_args.argv(), removed_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << removed_option;
+    }
+
+    CommandLineArgs openai_args{ "Hermit.exe", "generate", "--backend", "ollama", "--completions-target", "/v1/completions",
+        "--top-k", "40" };
+    hermit::Config openai_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(openai_args.argc(), openai_args.argv(), openai_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs openai_min_p_args{ "Hermit.exe", "generate", "--backend", "ollama", "--completions-target", "/v1/completions",
+        "--min-p", "0.05" };
+    hermit::Config openai_min_p_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(openai_min_p_args.argc(), openai_min_p_args.argv(), openai_min_p_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs openai_typical_p_args{ "Hermit.exe", "generate", "--backend", "ollama", "--completions-target", "/v1/completions",
+        "--typical-p", "0.65" };
+    hermit::Config openai_typical_p_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(openai_typical_p_args.argc(), openai_typical_p_args.argv(), openai_typical_p_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs unsupported_args{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--ollama-top-k", "40" };
+    hermit::Config unsupported_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported_args.argc(), unsupported_args.argv(), unsupported_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_args{ "Hermit.exe", "generate", "--backend", "ollama", "--min-p", "1.1" };
+    hermit::Config invalid_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs removed_alias_args{ "Hermit.exe", "generate", "--backend", "ollama", "--ollama-min-p", "0.05" };
+    hermit::Config removed_alias_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(removed_alias_args.argc(), removed_alias_args.argv(), removed_alias_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_context_args{ "Hermit.exe", "generate", "--backend", "ollama", "--ollama-num-ctx", "0" };
+    hermit::Config invalid_context_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_context_args.argc(), invalid_context_args.argv(), invalid_context_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_gpu_args{ "Hermit.exe", "generate", "--backend", "ollama", "--ollama-num-gpu", "-2" };
+    hermit::Config invalid_gpu_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_gpu_args.argc(), invalid_gpu_args.argv(), invalid_gpu_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs invalid_draft_args{ "Hermit.exe", "generate", "--backend", "ollama", "--ollama-draft-num-predict", "-1" };
+    hermit::Config invalid_draft_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_draft_args.argc(), invalid_draft_args.argv(), invalid_draft_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, configures_textgen_embeddings)
 {
     CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui",
@@ -1031,6 +1300,14 @@ TEST(ParseCommandLine, configures_textgen_embeddings)
     EXPECT_EQ(hermit::command_line::Parse(token_id_args.argc(), token_id_args.argv(), token_id_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(token_id_cfg.llm.embedding_token_ids, "[1,2,3]");
+
+    CommandLineArgs vllm_token_id_args{ "Hermit.exe", "embeddings", "create", "--backend", "vllm", "--model", "embed-model",
+        "--embedding-token-ids", "[[11,12],[21,22,23]]" };
+    hermit::Config vllm_token_id_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(vllm_token_id_args.argc(), vllm_token_id_args.argv(), vllm_token_id_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(vllm_token_id_cfg.llm.embedding_token_ids, "[[11,12],[21,22,23]]");
+    EXPECT_EQ(vllm_token_id_cfg.llm.embedding_target, "/v1/embeddings");
 
     CommandLineArgs unsupported_args{ "Hermit.exe", "embeddings", "create", "--backend", "ollama",
         "--model", "nomic-embed-text", "--embedding-token-ids", "[1,2,3]" };
@@ -1108,6 +1385,30 @@ TEST(ParseCommandLine, configures_ollama_cloud_usage_and_balance)
     EXPECT_EQ(balance_cfg.backend_connection.host, "https://ollama.com");
     EXPECT_EQ(balance_cfg.backend_connection.port, "443");
     EXPECT_EQ(balance_cfg.http_headers, R"({"X-Proxy-Token":"balance"})");
+}
+
+TEST(ParseCommandLine, maps_ollama_cloud_usage_cli_options_to_request)
+{
+    CommandLineArgs args{ "Hermit.exe", "usage", "show", "--backend", "ollama", "--api-key", "test-key",
+        "--ollama-usage-range", "24h", "--ollama-usage-scope", "team", "--ollama-usage-group-by", "model",
+        "--http-headers", R"({"X-Proxy-Token":"usage-cli"})" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+
+    const std::string response_body{ R"({"range":"24h","scope":"team","granularity":"hour","group_by":"model","from":"2026-12-01T02:00:00Z","until":"2026-12-01T02:30:00Z","totals":{"request_count":0,"usage_usd":0,"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"groups":[]},"buckets":[]})" };
+    const hermit::public_api::HttpExecutor executor{ [&response_body](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.host, "ollama.com");
+        EXPECT_EQ(request.port, "443");
+        EXPECT_TRUE(request.secure_transport);
+        EXPECT_EQ(request.target, "/api/usage?range=24h&scope=team&group_by=model");
+        EXPECT_EQ(request.options.authorization, "Bearer test-key");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "usage-cli");
+        return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
+    } };
+
+    EXPECT_EQ(hermit::llm::GetOllamaUsage(cfg, executor), response_body);
 }
 
 TEST(ParseCommandLine, configures_textgen_billing_usage)
@@ -1313,6 +1614,53 @@ TEST(ParseCommandLine, configures_ollama_hosted_web_search_and_fetch)
     hermit::Config invalid_search_target_cfg;
     EXPECT_EQ(hermit::command_line::Parse(invalid_search_target.argc(), invalid_search_target.argv(),
         invalid_search_target_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, maps_ollama_hosted_web_cli_options_to_requests)
+{
+    CommandLineArgs search_args{ "Hermit.exe", "web", "search", "--backend", "ollama", "--api-key", "web-key",
+        "--query", "latest model news", "--ollama-web-max-results", "8", "--http-headers",
+        R"({"X-Proxy-Token":"hosted-web"})" };
+    hermit::Config search_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(search_args.argc(), search_args.argv(), search_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    const std::string search_response{ R"({"results":[{"title":"Models","url":"https://example.com","content":"News"}]})" };
+    const hermit::public_api::HttpExecutor search_executor{ [&search_response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.host, "ollama.com");
+        EXPECT_EQ(request.port, "443");
+        EXPECT_TRUE(request.secure_transport);
+        EXPECT_EQ(request.target, "/api/web_search");
+        EXPECT_EQ(request.options.authorization, "Bearer web-key");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "hosted-web");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("query"), "latest model news");
+        EXPECT_EQ(body.at("max_results"), 8);
+        return hermit::public_api::HttpResponseData{ 200, search_response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::SearchOllamaWeb(search_cfg, search_executor), search_response);
+
+    CommandLineArgs fetch_args{ "Hermit.exe", "web", "fetch", "--backend", "ollama", "--api-key", "web-key",
+        "--ollama-web-url", "https://example.com/article", "--http-headers", R"({"X-Proxy-Token":"hosted-web"})" };
+    hermit::Config fetch_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(fetch_args.argc(), fetch_args.argv(), fetch_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    const std::string fetch_response{ R"({"title":"Article","content":"Readable body","links":["https://example.com/next"]})" };
+    const hermit::public_api::HttpExecutor fetch_executor{ [&fetch_response](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.host, "ollama.com");
+        EXPECT_EQ(request.port, "443");
+        EXPECT_TRUE(request.secure_transport);
+        EXPECT_EQ(request.target, "/api/web_fetch");
+        EXPECT_EQ(request.options.authorization, "Bearer web-key");
+        EXPECT_EQ(request.headers.at("X-Proxy-Token"), "hosted-web");
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("url"), "https://example.com/article");
+        return hermit::public_api::HttpResponseData{ 200, fetch_response, "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::FetchOllamaWeb(fetch_cfg, fetch_executor), fetch_response);
 }
 
 TEST(ParseCommandLine, configures_ollama_model_lifecycle_commands)
@@ -2164,6 +2512,64 @@ TEST(ParseCommandLine, configures_ollama_native_generate_create)
     EXPECT_EQ(ollama_body.at("options").at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
     EXPECT_EQ(ollama_body.at("options").at("num_ctx"), 4096);
     EXPECT_EQ(ollama_body.at("keep_alive"), "5m");
+}
+
+TEST(ParseCommandLine, configures_koboldcpp_ollama_compatible_native_commands)
+{
+    CommandLineArgs chat_args{ "Hermit.exe", "native-chat", "create", "--backend", "koboldcpp",
+        "--request-json", R"({"model":"model","messages":[{"role":"user","content":"hello"}]})" };
+    hermit::Config chat_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(chat_args.argc(), chat_args.argv(), chat_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(chat_cfg.command_mode, hermit::CommandMode::kCreateOllamaChat);
+    EXPECT_EQ(chat_cfg.backend_connection.port, "5001");
+
+    CommandLineArgs generate_args{ "Hermit.exe", "native-generate", "create", "--backend", "koboldcpp",
+        "--request-json", R"({"model":"model","prompt":"hello"})" };
+    hermit::Config generate_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(generate_args.argc(), generate_args.argv(), generate_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(generate_cfg.command_mode, hermit::CommandMode::kCreateOllamaGenerate);
+    EXPECT_EQ(generate_cfg.backend_connection.port, "5001");
+
+    for (const auto* command : { "native-chat", "native-generate" })
+    {
+        CommandLineArgs unsupported_args{ "Hermit.exe", command, "create", "--backend", "koboldcpp",
+            "--request-json", command == std::string_view{ "native-chat" }
+                ? R"({"model":"model","messages":[{"role":"user","content":"hello"}]})"
+                : R"({"model":"model","prompt":"hello"})",
+            "--frequency-penalty", "0.2" };
+        hermit::Config unsupported_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(unsupported_args.argc(), unsupported_args.argv(), unsupported_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << command;
+
+        hermit::Config ini_cfg;
+        const auto ini_options{ hermit::command_line::MakeOptionsDescription(ini_cfg, command, "create", "koboldcpp") };
+        boost::program_options::variables_map ini_values;
+        std::istringstream ini_stream{ "frequency-penalty=0.2\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(ini_options, ini_stream, ini_values),
+            boost::program_options::unknown_option) << command;
+    }
+
+    for (const auto* backend : { "ollama", "koboldcpp" })
+    {
+        for (const auto* command : { "native-chat", "native-generate" })
+        {
+            const char* request_json{ command == std::string_view{ "native-chat" }
+                ? R"({"model":"model","messages":[{"role":"user","content":"hello"}]})"
+                : R"({"model":"model","prompt":"hello"})" };
+            CommandLineArgs unsupported_seed_args{ "Hermit.exe", command, "create", "--backend", backend,
+                "--request-json", request_json, "--seed", "42" };
+            hermit::Config unsupported_seed_cfg;
+            EXPECT_EQ(hermit::command_line::Parse(unsupported_seed_args.argc(), unsupported_seed_args.argv(), unsupported_seed_cfg),
+                hermit::command_line::ParseResult::kProgramOptionsError) << backend << " " << command;
+
+            hermit::Config seed_ini_cfg;
+            const auto seed_ini_options{ hermit::command_line::MakeOptionsDescription(seed_ini_cfg, command, "create", backend) };
+            boost::program_options::variables_map seed_ini_values;
+            std::istringstream seed_ini_stream{ "seed=42\n" };
+            EXPECT_THROW(hermit::command_line::ParseConfigStream(seed_ini_options, seed_ini_stream, seed_ini_values),
+                boost::program_options::unknown_option) << backend << " " << command;
+        }
+    }
 }
 
 TEST(ParseCommandLine, rejects_native_ollama_generation_overrides_when_options_are_not_an_object)
@@ -3471,32 +3877,49 @@ TEST(ParseCommandLine, maps_shared_mirostat_mode_to_supported_backends)
     }
 }
 
-TEST(ParseCommandLine, maps_shared_top_k_to_supported_backends)
+TEST(ParseCommandLine, maps_shared_top_k_across_generation_backends)
 {
-    for (const std::string backend : { "text-generation-webui", "koboldcpp" })
+    for (const std::string backend : { "text-generation-webui", "koboldcpp", "ollama" })
     {
         CommandLineArgs default_args{ "Hermit.exe", "generate", "--backend", backend, "--prompt", "hello" };
         hermit::Config default_cfg;
         ASSERT_EQ(hermit::command_line::Parse(default_args.argc(), default_args.argv(), default_cfg),
             hermit::command_line::ParseResult::kSuccess) << backend;
-        const double default_value = backend == "text-generation-webui"
-            ? default_cfg.tg.common.top_k : default_cfg.kc.common.top_k;
-        EXPECT_DOUBLE_EQ(default_value, 0.0) << backend;
+        if (backend == "text-generation-webui") EXPECT_EQ(default_cfg.tg.common.top_k, 0);
+        else if (backend == "koboldcpp") EXPECT_DOUBLE_EQ(default_cfg.kc.common.top_k, 0.0);
+        else
+        {
+            EXPECT_FALSE(default_cfg.kc.ollama_generation.top_k.has_value());
+            const auto default_request = default_cfg.llm.backend->GetRequestForCompletions("hello", default_cfg.llm.backend->GetMaxTokens());
+            EXPECT_FALSE(default_request.at("options").contains("top_k"));
+        }
 
         CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--top-k", "40", "--prompt", "hello" };
         hermit::Config cfg;
         ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
             hermit::command_line::ParseResult::kSuccess) << backend;
-        const double configured_value = backend == "text-generation-webui"
-            ? cfg.tg.common.top_k : cfg.kc.common.top_k;
-        EXPECT_DOUBLE_EQ(configured_value, 40.0) << backend;
+        if (backend == "text-generation-webui") EXPECT_EQ(cfg.tg.common.top_k, 40);
+        else if (backend == "koboldcpp") EXPECT_DOUBLE_EQ(cfg.kc.common.top_k, 40.0);
+        else EXPECT_EQ(cfg.kc.ollama_generation.top_k, 40);
         const nlohmann::json request = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
-        EXPECT_DOUBLE_EQ(request.at("top_k").get<double>(), 40.0) << backend;
+        const auto& request_options = backend == "ollama" ? request.at("options") : request;
+        EXPECT_EQ(request_options.at("top_k").get<int>(), 40) << backend;
     }
+
+    CommandLineArgs explicit_zero_args{ "Hermit.exe", "generate", "--backend", "ollama", "--top-k", "0" };
+    hermit::Config explicit_zero_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(explicit_zero_args.argc(), explicit_zero_args.argv(), explicit_zero_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    ASSERT_TRUE(explicit_zero_cfg.kc.ollama_generation.top_k.has_value());
+    EXPECT_EQ(*explicit_zero_cfg.kc.ollama_generation.top_k, 0);
+    const auto explicit_zero_request = explicit_zero_cfg.llm.backend->GetRequestForCompletions(
+        "hello", explicit_zero_cfg.llm.backend->GetMaxTokens());
+    EXPECT_EQ(explicit_zero_request.at("options").at("top_k"), 0);
 
     for (const auto& [backend, old_option] : std::vector<std::pair<std::string, std::string>>{
         { "text-generation-webui", "--text-generation-webui-top-k" },
-        { "koboldcpp", "--koboldcpp-top-k" } })
+        { "koboldcpp", "--koboldcpp-top-k" },
+        { "ollama", "--ollama-top-k" } })
     {
         CommandLineArgs old_args{ "Hermit.exe", "generate", "--backend", backend, old_option, "40" };
         hermit::Config old_cfg;
@@ -3508,36 +3931,55 @@ TEST(ParseCommandLine, maps_shared_top_k_to_supported_backends)
     hermit::Config invalid_cfg;
     EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
-    CommandLineArgs unsupported_args{ "Hermit.exe", "generate", "--backend", "ollama", "--top-k", "40" };
-    hermit::Config unsupported_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(unsupported_args.argc(), unsupported_args.argv(), unsupported_cfg),
+    CommandLineArgs removed_args{ "Hermit.exe", "generate", "--backend", "ollama", "--ollama-top-k", "40" };
+    hermit::Config removed_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(removed_args.argc(), removed_args.argv(), removed_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, maps_shared_min_p_to_supported_backends)
 {
-    for (const std::string backend : { "text-generation-webui", "koboldcpp" })
+    for (const std::string backend : { "text-generation-webui", "koboldcpp", "ollama" })
     {
         CommandLineArgs default_args{ "Hermit.exe", "generate", "--backend", backend, "--prompt", "hello" };
         hermit::Config default_cfg;
         ASSERT_EQ(hermit::command_line::Parse(default_args.argc(), default_args.argv(), default_cfg),
             hermit::command_line::ParseResult::kSuccess) << backend;
-        const double default_value = backend == "text-generation-webui"
-            ? default_cfg.tg.common.min_p : default_cfg.kc.common.min_p;
-        EXPECT_DOUBLE_EQ(default_value, 0.0) << backend;
-        const nlohmann::json default_request = default_cfg.llm.backend->GetRequestForCompletions(
-            "hello", default_cfg.llm.backend->GetMaxTokens());
-        EXPECT_DOUBLE_EQ(default_request.at("min_p").get<double>(), 0.0) << backend;
+        if (backend == "ollama")
+        {
+            EXPECT_FALSE(default_cfg.kc.ollama_generation.min_p.has_value());
+            const nlohmann::json default_request = default_cfg.llm.backend->GetRequestForCompletions(
+                "hello", default_cfg.llm.backend->GetMaxTokens());
+            EXPECT_FALSE(default_request.at("options").contains("min_p"));
+        }
+        else
+        {
+            const double default_value = backend == "text-generation-webui"
+                ? default_cfg.tg.common.min_p : default_cfg.kc.common.min_p;
+            EXPECT_DOUBLE_EQ(default_value, 0.0) << backend;
+            const nlohmann::json default_request = default_cfg.llm.backend->GetRequestForCompletions(
+                "hello", default_cfg.llm.backend->GetMaxTokens());
+            EXPECT_DOUBLE_EQ(default_request.at("min_p").get<double>(), 0.0) << backend;
+        }
 
         CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--min-p", "0.35", "--prompt", "hello" };
         hermit::Config cfg;
         ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
             hermit::command_line::ParseResult::kSuccess) << backend;
-        const double configured_value = backend == "text-generation-webui"
-            ? cfg.tg.common.min_p : cfg.kc.common.min_p;
-        EXPECT_DOUBLE_EQ(configured_value, 0.35) << backend;
         const nlohmann::json request = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
-        EXPECT_DOUBLE_EQ(request.at("min_p").get<double>(), 0.35) << backend;
+        if (backend == "ollama")
+        {
+            ASSERT_TRUE(cfg.kc.ollama_generation.min_p.has_value());
+            EXPECT_DOUBLE_EQ(*cfg.kc.ollama_generation.min_p, 0.35);
+            EXPECT_DOUBLE_EQ(request.at("options").at("min_p").get<double>(), 0.35);
+        }
+        else
+        {
+            const double configured_value = backend == "text-generation-webui"
+                ? cfg.tg.common.min_p : cfg.kc.common.min_p;
+            EXPECT_DOUBLE_EQ(configured_value, 0.35) << backend;
+            EXPECT_DOUBLE_EQ(request.at("min_p").get<double>(), 0.35) << backend;
+        }
     }
 
     for (const auto& [backend, old_option] : std::vector<std::pair<std::string, std::string>>{
@@ -3558,22 +4000,19 @@ TEST(ParseCommandLine, maps_shared_min_p_to_supported_backends)
             hermit::command_line::ParseResult::kProgramOptionsError) << value;
     }
 
-    CommandLineArgs unsupported_args{ "Hermit.exe", "generate", "--backend", "ollama", "--min-p", "0.35" };
-    hermit::Config unsupported_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(unsupported_args.argc(), unsupported_args.argv(), unsupported_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, maps_shared_typical_p_to_supported_backends)
 {
-    for (const std::string backend : { "text-generation-webui", "koboldcpp" })
+    for (const std::string backend : { "text-generation-webui", "koboldcpp", "ollama" })
     {
         CommandLineArgs default_args{ "Hermit.exe", "generate", "--backend", backend, "--prompt", "hello" };
         hermit::Config default_cfg;
         ASSERT_EQ(hermit::command_line::Parse(default_args.argc(), default_args.argv(), default_cfg),
             hermit::command_line::ParseResult::kSuccess) << "backend: " << backend;
         if (backend == "text-generation-webui") EXPECT_DOUBLE_EQ(default_cfg.tg.common.typical_p, 1.0);
-        else EXPECT_DOUBLE_EQ(default_cfg.kc.common.typical, 1.0);
+        else if (backend == "koboldcpp") EXPECT_DOUBLE_EQ(default_cfg.kc.common.typical, 1.0);
+        else EXPECT_FALSE(default_cfg.kc.ollama_generation.typical_p.has_value());
 
         CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend,
             "--typical-p", "0.65", "--prompt", "hello" };
@@ -3585,10 +4024,17 @@ TEST(ParseCommandLine, maps_shared_typical_p_to_supported_backends)
             EXPECT_DOUBLE_EQ(cfg.tg.common.typical_p, 0.65);
             EXPECT_DOUBLE_EQ(cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens()).at("typical_p"), 0.65);
         }
-        else
+        else if (backend == "koboldcpp")
         {
             EXPECT_DOUBLE_EQ(cfg.kc.common.typical, 0.65);
             EXPECT_DOUBLE_EQ(cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens()).at("typical"), 0.65);
+        }
+        else
+        {
+            ASSERT_TRUE(cfg.kc.ollama_generation.typical_p.has_value());
+            EXPECT_DOUBLE_EQ(*cfg.kc.ollama_generation.typical_p, 0.65);
+            const auto request = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
+            EXPECT_DOUBLE_EQ(request.at("options").at("typical_p").get<double>(), 0.65);
         }
     }
 
@@ -3604,7 +4050,7 @@ TEST(ParseCommandLine, maps_shared_typical_p_to_supported_backends)
             hermit::command_line::ParseResult::kProgramOptionsError) << old_option.second;
     }
 
-    for (const std::string backend : { "ollama", "stable-diffusion-webui" })
+    for (const std::string backend : { "stable-diffusion-webui" })
     {
         CommandLineArgs unsupported_args{ "Hermit.exe", "generate", "--backend", backend, "--typical-p", "0.65" };
         hermit::Config unsupported_cfg;
@@ -3825,6 +4271,18 @@ TEST(ParseCommandLine, configures_vllm_omni_image_edit)
 
 TEST(ParseCommandLine, scopes_output_file_to_generation_and_file_output_operations)
 {
+    CommandLineArgs ollama_generate{ "Hermit.exe", "generate", "--backend", "ollama", "--output-file", "result.txt" };
+    hermit::Config ollama_generate_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(ollama_generate.argc(), ollama_generate.argv(), ollama_generate_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(ollama_generate_cfg.llm.output_file, "result.txt");
+
+    CommandLineArgs ollama_native_generate{ "Hermit.exe", "native-generate", "create", "--backend", "ollama",
+        "--request-json", R"({"model":"model","prompt":"hello"})", "--output-file", "result.txt" };
+    hermit::Config ollama_native_generate_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(ollama_native_generate.argc(), ollama_native_generate.argv(), ollama_native_generate_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
     CommandLineArgs video_content{ "Hermit.exe", "videos", "content", "--backend", "vllm", "--video-id", "job-1",
         "--output-file", "result" };
     hermit::Config video_content_cfg;
@@ -4138,7 +4596,7 @@ TEST(ParseCommandLine, configures_tg_health_check)
     EXPECT_EQ(cfg.llm.backend_name, "text-generation-webui");
     EXPECT_EQ(cfg.backend_connection.port, "5000");
     EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"health"})");
-    CommandLineArgs unsupported{ "Hermit.exe", "health", "check", "--backend", "koboldcpp" };
+    CommandLineArgs unsupported{ "Hermit.exe", "health", "check", "--backend", "style-bert-vits2" };
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
@@ -4178,6 +4636,23 @@ TEST(ParseCommandLine, configures_ollama_health_check)
     CommandLineArgs unsupported{ "Hermit.exe", "health", "ready", "--backend", "ollama" };
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, configures_koboldcpp_health_check)
+{
+    CommandLineArgs args{ "Hermit.exe", "health", "check", "--backend", "koboldcpp",
+        "--http-headers", R"({"X-Proxy-Token":"health"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCheckKcHealth);
+    EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
+    EXPECT_EQ(cfg.backend_connection.port, "5001");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"health"})");
+
+    CommandLineArgs api_key_args{ "Hermit.exe", "health", "check", "--backend", "koboldcpp", "--api-key", "unused" };
+    hermit::Config api_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(api_key_args.argc(), api_key_args.argv(), api_key_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
@@ -4292,6 +4767,12 @@ TEST(ParseCommandLine, configures_llama_cpp_infill)
     EXPECT_EQ(cfg.llm.backend_name, "llama-cpp");
     EXPECT_EQ(cfg.backend_connection.port, "9931");
 
+    CommandLineArgs unsupported_typed_option{ "Hermit.exe", "infill", "complete", "--backend", "llama-cpp",
+        "--request-json", R"({"input_prefix":"return ","input_suffix":";"})", "--temperature", "0.2" };
+    hermit::Config unsupported_typed_option_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported_typed_option.argc(), unsupported_typed_option.argv(), unsupported_typed_option_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
     CommandLineArgs missing_options{ "Hermit.exe", "infill", "complete", "--backend", "llama-cpp" };
     hermit::Config missing_cfg;
     EXPECT_EQ(hermit::command_line::Parse(missing_options.argc(), missing_options.argv(), missing_cfg),
@@ -4302,6 +4783,46 @@ TEST(ParseCommandLine, configures_llama_cpp_infill)
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_infill_options_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string request_body;
+        std::string response_body;
+        std::string response_content_type;
+        bool streaming{};
+    };
+    const std::vector<TestCase> cases{
+        { R"({"model":"code-model","input_prefix":"int add(int a, int b) { return ","input_suffix":"; }","input_extra":[{"filename":"math.h","text":"int clamp(int);"}],"prompt":"complete the expression","n_predict":24,"temperature":0.2,"stream":false,"vendor_extension":{"keep":true}})",
+            R"({"content":"a + b","stop":true})", "application/json", false },
+        { R"({"input_prefix":"let value = ","input_suffix":";","input_extra":[{"text":"const int seed = 42;"}],"n_predict":8,"temperature":0.4,"stream":true,"vendor_extension":{"keep":true}})",
+            "data: {\"content\":\"42\"}\n\n", "text/event-stream; charset=utf-8", true }
+    };
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/infill");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-infill-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-infill");
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, test_case.response_content_type);
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "infill", "complete", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--request-json", test_case.request_body, "--api-key", "llama-infill-key",
+            "--http-headers", R"({"X-Proxy-Token":"llama-infill"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + (test_case.streaming ? "" : "\n"));
+    }
 }
 
 TEST(ParseCommandLine, configures_llama_cpp_speech)
@@ -4418,13 +4939,14 @@ TEST(ParseCommandLine, configures_vllm_omni_speech)
 TEST(ParseCommandLine, configures_vllm_omni_audio_generation)
 {
     CommandLineArgs args{ "Hermit.exe", "audio", "generate", "--backend", "vllm", "--model", "stable-audio",
-        "--request-json", R"({"input":"Ocean waves","audio_length":5})", "--output-file", "waves",
+        "--request-json", R"({"input":"Ocean waves","audio_length":5})", "--api-key", "audio-generation-key", "--output-file", "waves",
         "--http-headers", R"({"X-Proxy-Token":"audio"})" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kGenerateVllmOmniAudio);
     EXPECT_EQ(cfg.llm.backend_name, "vllm");
     EXPECT_EQ(cfg.llm.model, "stable-audio");
+    EXPECT_EQ(cfg.backend_connection.api_key, "audio-generation-key");
     EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"audio"})");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
     EXPECT_EQ(cfg.llm.output_file, "waves");
@@ -4444,12 +4966,14 @@ TEST(ParseCommandLine, configures_vllm_omni_audio_generation)
 TEST(ParseCommandLine, configures_vllm_omni_speech_batch)
 {
     CommandLineArgs args{ "Hermit.exe", "speech", "batch", "--backend", "vllm", "--model", "tts-model",
-        "--request-json", R"({"items":[{"input":"first"},{"input":"second"}]})", "--output-file", "batch" };
+        "--request-json", R"({"items":[{"input":"first"},{"input":"second"}]})", "--api-key", "batch-audio-key",
+        "--output-file", "batch" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateVllmOmniSpeechBatch);
     EXPECT_EQ(cfg.llm.backend_name, "vllm");
     EXPECT_EQ(cfg.llm.model, "tts-model");
+    EXPECT_EQ(cfg.backend_connection.api_key, "batch-audio-key");
     EXPECT_EQ(cfg.backend_connection.port, "8000");
     EXPECT_EQ(cfg.llm.output_file, "batch");
 
@@ -4686,11 +5210,12 @@ TEST(ParseCommandLine, configures_llama_cpp_realtime_transcription)
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kTranscribeLlamaCppRealtime);
     EXPECT_EQ(cfg.llama_cpp.realtime_sample_rate, 16000);
 
-    CommandLineArgs unused_model{ "Hermit.exe", "speech", "realtime-transcribe", "--backend", "llama-cpp",
-        "--input-audio", "speech.pcm", "--llama-cpp-realtime-sample-rate", "16000", "--model", "unused" };
-    hermit::Config unused_model_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(unused_model.argc(), unused_model.argv(), unused_model_cfg),
-        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs selected_router_model{ "Hermit.exe", "speech", "realtime-transcribe", "--backend", "llama-cpp",
+        "--input-audio", "speech.pcm", "--llama-cpp-realtime-sample-rate", "16000", "--model", "router-model" };
+    hermit::Config selected_router_model_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(selected_router_model.argc(), selected_router_model.argv(), selected_router_model_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(selected_router_model_cfg.llm.model, "router-model");
 
     CommandLineArgs missing_rate{ "Hermit.exe", "speech", "realtime-transcribe", "--backend", "llama-cpp",
         "--input-audio", "speech.pcm" };
@@ -4847,6 +5372,75 @@ TEST(ParseCommandLine, configures_vllm_omni_openpi_session)
         hermit::Config invalid_cfg;
         EXPECT_EQ(hermit::command_line::Parse(invalid.argc(), invalid.argv(), invalid_cfg),
             hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+}
+
+TEST(ParseCommandLine, honors_explicit_request_timeout_for_vllm_omni_sessions)
+{
+    const std::vector<std::pair<std::vector<std::string>, unsigned int>> cases{
+        {
+            { "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+                "--request-json", R"({"modalities":["audio","text"]})",
+                "--websocket-send", R"({"type":"response.create"})", "--network-request-timeout", "0" },
+            0U
+        },
+        {
+            { "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+                "--request-json", R"({"modalities":["audio","text"]})",
+                "--websocket-send", R"({"type":"response.create"})", "--network-request-timeout", "37" },
+            37U
+        },
+        {
+            { "Hermit.exe", "robot-policy", "session", "--backend", "vllm",
+                "--request-json", R"({"requests":[{"observation":{"prompt":"inspect"}}]})",
+                "--network-request-timeout", "0" },
+            0U
+        },
+        {
+            { "Hermit.exe", "robot-policy", "session", "--backend", "vllm",
+                "--request-json", R"({"requests":[{"observation":{"prompt":"inspect"}}]})",
+                "--network-request-timeout", "37" },
+            37U
+        }
+    };
+
+    for (const auto& [arguments, expected_timeout] : cases)
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        EXPECT_EQ(cfg.timeout_request, expected_timeout);
+    }
+
+    const std::vector<std::vector<std::string>> ini_commands{
+        { "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+            "--request-json", R"({"modalities":["audio","text"]})",
+            "--websocket-send", R"({"type":"response.create"})" },
+        { "Hermit.exe", "robot-policy", "session", "--backend", "vllm",
+            "--request-json", R"({"requests":[{"observation":{"prompt":"inspect"}}]})" }
+    };
+    const std::filesystem::path config_path{ std::filesystem::current_path() / "vllm_omni_timeout_scope_test.ini" };
+    const std::filesystem::path relative_config_path{ config_path.filename() };
+    for (const auto& command : ini_commands)
+    {
+        for (const std::string& timeout : { "0", "37" })
+        {
+            {
+                std::ofstream config_file{ config_path };
+                ASSERT_TRUE(config_file.is_open());
+                config_file << "network-request-timeout=" << timeout << '\n';
+            }
+            std::vector<std::string> arguments{ command };
+            arguments.emplace_back("--config");
+            arguments.push_back(relative_config_path.string());
+            arguments.emplace_back("--path-base");
+            arguments.push_back(std::filesystem::current_path().string());
+            CommandLineArgs args{ arguments };
+            hermit::Config cfg;
+            ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+            EXPECT_EQ(cfg.timeout_request, static_cast<unsigned int>(std::stoul(timeout)));
+            std::filesystem::remove(config_path);
+        }
     }
 }
 
@@ -5208,6 +5802,14 @@ TEST(ParseCommandLine, configures_vllm_server_version_and_metrics)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, rejects_invalid_vllm_server_sleep_mode)
+{
+    CommandLineArgs args{ "Hermit.exe", "server", "sleep", "--backend", "vllm", "--vllm-server-sleep-mode", "discard" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, rejects_api_key_for_vllm_sagemaker_and_elastic_actions)
 {
     const std::vector<std::vector<std::string>> arguments{
@@ -5303,6 +5905,11 @@ TEST(ParseCommandLine, configures_tg_model_info)
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported.argc(), unsupported.argv(), unsupported_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs misplaced_admin_key{ "Hermit.exe", "models", "info", "--backend", "text-generation-webui",
+        "--text-generation-webui-admin-key", "admin-token" };
+    hermit::Config misplaced_admin_key_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(misplaced_admin_key.argc(), misplaced_admin_key.argv(), misplaced_admin_key_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_model_and_runtime_info)
@@ -5342,6 +5949,12 @@ TEST(ParseCommandLine, configures_koboldcpp_stream_check_and_abort)
     EXPECT_EQ(hermit::command_line::Parse(stream.argc(), stream.argv(), stream_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(stream_cfg.command_mode, hermit::CommandMode::kStreamKcGeneration);
     EXPECT_EQ(stream_cfg.backend_connection.port, "5001");
+
+    CommandLineArgs typed_option_args{ "Hermit.exe", "generation", "stream", "--backend", "koboldcpp",
+        "--request-json", R"({"prompt":"hello"})", "--temperature", "0.25" };
+    hermit::Config typed_option_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(typed_option_args.argc(), typed_option_args.argv(), typed_option_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     for (const std::string action : { "check", "abort", "logprobs" })
     {
@@ -5432,6 +6045,13 @@ TEST(ParseCommandLine, configures_koboldcpp_cached_image_result)
 
 TEST(ParseCommandLine, configures_tg_model_load_and_unload)
 {
+    CommandLineArgs list_args{ "Hermit.exe", "models", "list", "--backend", "text-generation-webui",
+        "--text-generation-webui-admin-key", "list-admin-token" };
+    hermit::Config list_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(list_args.argc(), list_args.argv(), list_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(list_cfg.command_mode, hermit::CommandMode::kListModels);
+    EXPECT_EQ(list_cfg.tg.admin_api_key, "list-admin-token");
+
     CommandLineArgs load_args{ "Hermit.exe", "models", "load", "--backend", "text-generation-webui", "--text-generation-webui-admin-key", "admin-token",
         "--model-action-json", R"({"model_name":"ExampleModel"})" };
     hermit::Config load_cfg;
@@ -5455,11 +6075,13 @@ TEST(ParseCommandLine, configures_tg_model_load_and_unload)
 
 TEST(ParseCommandLine, configures_tg_lora_list_load_and_unload)
 {
-    CommandLineArgs list_args{ "Hermit.exe", "loras", "list", "--backend", "text-generation-webui" };
+    CommandLineArgs list_args{ "Hermit.exe", "loras", "list", "--backend", "text-generation-webui",
+        "--text-generation-webui-admin-key", "list-admin-token" };
     hermit::Config list_cfg;
     EXPECT_EQ(hermit::command_line::Parse(list_args.argc(), list_args.argv(), list_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(list_cfg.command_mode, hermit::CommandMode::kListTgLoras);
     EXPECT_EQ(list_cfg.backend_connection.port, "5000");
+    EXPECT_EQ(list_cfg.tg.admin_api_key, "list-admin-token");
     CommandLineArgs load_args{ "Hermit.exe", "loras", "load", "--backend", "text-generation-webui",
         "--model-action-json", R"({"lora_names":["style-a"]})" };
     hermit::Config load_cfg;
@@ -6516,6 +7138,7 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
     hermit::Config comfyui_generate_headers_cfg;
     EXPECT_EQ(hermit::command_line::Parse(comfyui_generate_headers.argc(), comfyui_generate_headers.argv(), comfyui_generate_headers_cfg),
         hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(comfyui_generate_headers_cfg.cu.prompt, "{}");
     EXPECT_EQ(comfyui_generate_headers_cfg.http_headers, R"({"X-Proxy":"generate"})");
 
     CommandLineArgs request_args{ "Hermit.exe", "comfyui", "request", "--comfyui-api-method", "POST", "--comfyui-api-path",
@@ -6637,6 +7260,19 @@ TEST(ParseCommandLine, requires_model_and_rejects_unsupported_embedding_backends
     CommandLineArgs unsupported_backend{ "Hermit.exe", "embeddings", "create", "--backend", "stable-diffusion-webui", "--model", "embed-model" };
     hermit::Config unsupported_backend_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported_backend.argc(), unsupported_backend.argv(), unsupported_backend_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs textgen_model{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui",
+        "--model", "already-loaded-model" };
+    hermit::Config textgen_model_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(textgen_model.argc(), textgen_model.argv(), textgen_model_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    hermit::Config textgen_ini_cfg;
+    const auto textgen_ini_options{ hermit::command_line::MakeOptionsDescription(textgen_ini_cfg, "embeddings", "create", "text-generation-webui") };
+    boost::program_options::variables_map textgen_ini_values;
+    std::istringstream textgen_ini{ "model=already-loaded-model\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(textgen_ini_options, textgen_ini, textgen_ini_values),
+        boost::program_options::unknown_option);
 }
 
 TEST(ParseCommandLine, accepts_multiple_embedding_inputs_and_json_options)
@@ -6676,6 +7312,17 @@ TEST(ParseCommandLine, configures_llama_cpp_tokenize_and_detokenize)
     EXPECT_EQ(tg_encode_cfg.llm.backend_name, "text-generation-webui");
     EXPECT_EQ(tg_encode_cfg.command_mode, hermit::CommandMode::kTokenize);
     EXPECT_EQ(tg_encode_cfg.http_headers, R"({"X-Proxy-Token":"token"})");
+    for (const auto& arguments : std::vector<std::vector<std::string>>{
+        { "Hermit.exe", "tokenize", "encode", "--backend", "text-generation-webui", "--prompt", "hello",
+            "--tokenize-target", "/custom-tokenize" },
+        { "Hermit.exe", "tokenize", "encode", "--backend", "text-generation-webui", "--prompt", "hello",
+            "--tokenize-json", R"({"add_special_tokens":false})" } })
+    {
+        CommandLineArgs unsupported_tg_encode{ arguments };
+        hermit::Config unsupported_tg_encode_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(unsupported_tg_encode.argc(), unsupported_tg_encode.argv(), unsupported_tg_encode_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError);
+    }
 
     CommandLineArgs tg_decode_args{ "Hermit.exe", "tokenize", "decode", "--backend", "text-generation-webui", "--token-ids", "5", "6",
         "--http-headers", R"({"X-Proxy-Token":"token"})" };
@@ -6684,6 +7331,11 @@ TEST(ParseCommandLine, configures_llama_cpp_tokenize_and_detokenize)
     EXPECT_EQ(tg_decode_cfg.backend_connection.port, "5000");
     EXPECT_EQ(tg_decode_cfg.llm.backend_name, "text-generation-webui");
     EXPECT_EQ(tg_decode_cfg.command_mode, hermit::CommandMode::kDetokenize);
+    CommandLineArgs unsupported_tg_detokenize_target{ "Hermit.exe", "tokenize", "decode", "--backend", "text-generation-webui",
+        "--token-ids", "5", "--detokenize-target", "/custom-detokenize" };
+    hermit::Config unsupported_tg_detokenize_target_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(unsupported_tg_detokenize_target.argc(), unsupported_tg_detokenize_target.argv(),
+        unsupported_tg_detokenize_target_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
 
     CommandLineArgs kc_encode_args{ "Hermit.exe", "tokenize", "encode", "--backend", "koboldcpp", "--prompt", "hello",
         "--http-headers", R"({"X-Proxy-Token":"token"})" };
@@ -6742,27 +7394,70 @@ TEST(ParseCommandLine, configures_llama_cpp_tokenize_and_detokenize)
     EXPECT_EQ(hermit::command_line::Parse(vllm_decode_api_key_args.argc(), vllm_decode_api_key_args.argv(),
         vllm_decode_api_key_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
 
-    CommandLineArgs grammar_args{ "Hermit.exe", "grammar", "convert", "--backend", "koboldcpp", "--koboldcpp-json-to-grammar",
-        R"({"schema":{"type":"object"}})", "--http-headers", R"({"X-Proxy-Token":"grammar"})" };
-    hermit::Config grammar_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(grammar_args.argc(), grammar_args.argv(), grammar_cfg),
-        hermit::command_line::ParseResult::kSuccess);
-    EXPECT_EQ(grammar_cfg.command_mode, hermit::CommandMode::kConvertKcJsonToGrammar);
-    EXPECT_EQ(grammar_cfg.backend_connection.port, "5001");
-    EXPECT_EQ(grammar_cfg.kc.json_to_grammar_options, R"({"schema":{"type":"object"}})");
-    EXPECT_EQ(grammar_cfg.http_headers, R"({"X-Proxy-Token":"grammar"})");
-
     CommandLineArgs unsupported_args{ "Hermit.exe", "tokenize", "encode", "--backend", "ollama" };
     hermit::Config unsupported_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported_args.argc(), unsupported_args.argv(), unsupported_cfg), hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_koboldcpp_json_to_grammar)
+{
+    CommandLineArgs args{ "Hermit.exe", "grammar", "convert", "--backend", "koboldcpp", "--koboldcpp-json-to-grammar",
+        R"({"schema":{"type":"object"}})", "--http-headers", R"({"X-Proxy-Token":"grammar"})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kConvertKcJsonToGrammar);
+    EXPECT_EQ(cfg.backend_connection.port, "5001");
+    EXPECT_EQ(cfg.kc.json_to_grammar_options, R"({"schema":{"type":"object"}})");
+    EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"grammar"})");
+}
+
 TEST(ParseCommandLine, explicitly_enables_exec_macro_process_launch)
 {
+    const auto verify_process_runner = [](hermit::Config& cfg)
+    {
+        hermit::Context ctx;
+        const std::vector<hermit::Value> arguments{ std::string{ "tool" }, std::string{ "--flag" } };
+        const hermit::builtin::MacroArgument macro_args{ arguments, cfg, ctx };
+        bool runner_invoked{};
+        EXPECT_EQ(hermit::ValueToString(hermit::builtin::Exec(macro_args,
+            [&runner_invoked](std::string_view executable, const std::vector<std::string>& process_arguments)
+            {
+                runner_invoked = true;
+                EXPECT_EQ(executable, "tool");
+                EXPECT_EQ(process_arguments, (std::vector<std::string>{ "--flag" }));
+                return std::pair<int, std::string>{ 7, "output" };
+            })), "output");
+        EXPECT_TRUE(runner_invoked);
+        ASSERT_NE(ctx.get("exit_code"), nullptr);
+        EXPECT_EQ(hermit::ValueToString(*ctx.get("exit_code")), "7");
+    };
+
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--security-allow-process-exec" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_TRUE(cfg.allow_process_exec);
+    verify_process_runner(cfg);
+
+    const std::filesystem::path config_root{ std::filesystem::current_path()
+        / ("security-allow-process-exec-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) };
+    std::filesystem::create_directories(config_root);
+    const std::filesystem::path config_path{ config_root / "settings.ini" };
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ config_root };
+    {
+        std::ofstream config_file{ config_path };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "security-allow-process-exec=true\n";
+    }
+    CommandLineArgs ini_args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--config",
+        config_path.filename().string(), "--path-base", config_root.string() };
+    hermit::Config ini_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(ini_args.argc(), ini_args.argv(), ini_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(ini_cfg.allow_process_exec);
+    verify_process_runner(ini_cfg);
 }
 
 TEST(ParseCommandLine, configures_sb_audio_file_retrieval_route)
@@ -7087,6 +7782,22 @@ TEST(ParseCommandLine, shares_generation_seed_across_text_backends)
 
     for (const auto& backend : backends)
     {
+        SCOPED_TRACE(backend);
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--random-seed", "731" };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess) << backend;
+        hermit::SetSeed(cfg);
+        EXPECT_EQ(cfg.seed, 731);
+        const auto request{ cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens()) };
+        const auto& request_body{ request.is_array() ? request.at(0) : request };
+        ASSERT_TRUE(request_body.is_object()) << request.dump();
+        if (backend == "koboldcpp") EXPECT_EQ(request_body.at("sampler_seed"), 731);
+        else if (backend == "ollama") EXPECT_EQ(request_body.at("options").at("seed"), 731);
+        else EXPECT_EQ(request_body.at("seed"), 731);
+    }
+
+    for (const auto& backend : backends)
+    {
         for (const auto& value : { "0", "1000000", "-1" })
         {
             CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--seed", value };
@@ -7400,7 +8111,7 @@ TEST(ParseCommandLine, separates_sd_common_and_img2img_seed_resize_options)
 {
     CommandLineArgs args
     {
-        "Hermit.exe", "generate", "--backend", "stable-diffusion-webui",
+        "Hermit.exe", "generate", "--backend", "stable-diffusion-webui", "--stable-diffusion-webui-mode", "img2img",
         "--stable-diffusion-webui-seed-resize-from-height", "512",
         "--stable-diffusion-webui-seed-resize-from-width", "768",
         "--stable-diffusion-webui-img2img-seed-resize-from-height", "640",
@@ -7522,6 +8233,7 @@ TEST(ParseCommandLine, shares_guidance_scale_across_text_and_image_generation)
     EXPECT_DOUBLE_EQ(image_default_cfg.stable_diffusion.img2img.image_cfg_scale, 1.0);
 
     CommandLineArgs image_args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui",
+        "--stable-diffusion-webui-mode", "img2img",
         "--guidance-scale", "8", "--stable-diffusion-webui-image-guidance-scale", "0.75" };
     hermit::Config image_cfg;
     ASSERT_EQ(hermit::command_line::Parse(image_args.argc(), image_args.argv(), image_cfg), hermit::command_line::ParseResult::kSuccess);
@@ -7767,6 +8479,21 @@ TEST(parse, routes_server_and_png_commands)
         EXPECT_EQ(cfg.llm.model_action, "server-shutdown");
     }
     {
+        const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
+        for (const std::vector<std::string>& rejected_option : {
+            std::vector<std::string>{ "--api-key", "local-password" },
+            std::vector<std::string>{ "--http-headers", R"({"X-Proxy":"value"})" },
+            std::vector<std::string>{ "--request-json", R"({})" } })
+        {
+            std::vector<std::string> arguments{ "Hermit.exe", "server", "shutdown", "--backend", "koboldcpp" };
+            arguments.insert(arguments.end(), rejected_option.begin(), rejected_option.end());
+            CommandLineArgs invalid_args{ arguments };
+            hermit::Config invalid_cfg;
+            EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
+                hermit::command_line::ParseResult::kProgramOptionsError) << rejected_option.front();
+        }
+    }
+    {
         CommandLineArgs args{ "Hermit.exe", "server", "shutdown", "--backend", "vllm" };
         const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
         hermit::Config cfg;
@@ -7830,6 +8557,66 @@ TEST(ExceptionSafeMain, help_short)
     EXPECT_EQ(result, 0);
 }
 
+TEST(ExceptionSafeMain, configures_log_sinks_and_severity_from_cli)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-cli-log-file-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/health");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"ok":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "GET", "--http-path", "/health", "--path-base", output_root.string(),
+        "--logging-file", "logs/hermit", "--logging-console", "--variable", "logging_probe=enabled" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    const ScopedOstreamRedirect console{ std::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+
+    std::ifstream log_file{ output_root / "logs" / "hermit.txt" };
+    ASSERT_TRUE(log_file.is_open());
+    const std::string log_contents{ std::istreambuf_iterator<char>{ log_file }, std::istreambuf_iterator<char>{} };
+    EXPECT_NE(log_contents.find("Variable set logging_probe = enabled"), std::string::npos);
+    EXPECT_NE(console.str().find("Variable set logging_probe = enabled"), std::string::npos);
+    EXPECT_NE(cout.str().find(R"({"ok":true})"), std::string::npos);
+
+    LoopbackHttpServer warning_server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/health");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"ok":true})";
+        return response;
+    } };
+    CommandLineArgs warning_args{ "Hermit.exe", "backend-api", "request", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", warning_server.port(), "--http-method", "GET", "--http-path", "/health", "--path-base", output_root.string(),
+        "--logging-file", "logs/warning", "--logging-level", "warning", "--logging-console", "--variable", "filtered_probe=hidden" };
+    EXPECT_EQ(hermit::ExceptionSafeMain(warning_args.argc(), warning_args.argv()), 0);
+    warning_server.Finish();
+
+    std::ifstream warning_log_file{ output_root / "logs" / "warning.txt" };
+    ASSERT_TRUE(warning_log_file.is_open());
+    const std::string warning_log_contents{ std::istreambuf_iterator<char>{ warning_log_file }, std::istreambuf_iterator<char>{} };
+    EXPECT_EQ(warning_log_contents.find("Variable set filtered_probe = hidden"), std::string::npos);
+    EXPECT_EQ(console.str().find("Variable set filtered_probe = hidden"), std::string::npos);
+}
+
 TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
 {
     const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-text-output-test" };
@@ -7846,6 +8633,7 @@ TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/completions");
         EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        EXPECT_EQ(request["X-Proxy-Token"], "generation-options");
         const nlohmann::json body = nlohmann::json::parse(request.body());
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
@@ -7859,13 +8647,23 @@ TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
         else
         {
             EXPECT_EQ(body.at("prompt"), "integration prompt");
+            EXPECT_EQ(body.at("max_tokens"), 12);
+            EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.25);
+            EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.8);
+            EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+            EXPECT_EQ(body.at("seed"), 42);
+            EXPECT_DOUBLE_EQ(body.at("frequency_penalty").get<double>(), 0.3);
+            EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
             response.body() = R"({"choices":[{"text":"generated answer"}]})";
         }
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "vllm", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--prompt", "integration prompt", "--output-file", "answers/result.txt",
-        "--min-completion-tokens", "1", "--path-base", output_root.string(), "--logging-file", "" };
+        "--max-tokens", "12", "--temperature", "0.25", "--top-p", "0.8", "--stop-sequence", "END", "<DONE>",
+        "--seed", "42", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
+        "--http-headers", R"({"X-Proxy-Token":"generation-options"})", "--min-completion-tokens", "1",
+        "--path-base", output_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
@@ -7875,6 +8673,4181 @@ TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
     std::ifstream output{ output_path, std::ios::binary };
     ASSERT_TRUE(output.is_open()) << output_path;
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "generated answer");
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_shared_generation_options_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-lmstudio-generation-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        EXPECT_EQ(request["X-Proxy-Token"], "lmstudio-generation");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (body.value("echo", false))
+        {
+            const std::string prompt{ body.at("prompt").get<std::string>() };
+            response.body() = prompt == "integration prompt"
+                ? R"({"usage":{"prompt_tokens":2}})"
+                : R"({"usage":{"prompt_tokens":4}})";
+        }
+        else
+        {
+            EXPECT_EQ(body.at("prompt"), "integration prompt");
+            EXPECT_EQ(body.at("max_tokens"), 12);
+            EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.25);
+            EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.8);
+            EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+            EXPECT_EQ(body.at("seed"), 42);
+            EXPECT_DOUBLE_EQ(body.at("frequency_penalty").get<double>(), 0.3);
+            EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
+            response.body() = R"({"choices":[{"text":"generated answer"}]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--completions-target", "/v1/completions", "--prompt", "integration prompt",
+        "--output-file", "answers/result.txt", "--max-tokens", "12", "--temperature", "0.25", "--top-p", "0.8",
+        "--stop-sequence", "END", "<DONE>", "--seed", "42", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
+        "--http-headers", R"({"X-Proxy-Token":"lmstudio-generation"})", "--min-completion-tokens", "1",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 3U);
+    const std::filesystem::path output_path{ output_root / "answers" / "result.txt" };
+    std::ifstream output{ output_path, std::ios::binary };
+    ASSERT_TRUE(output.is_open()) << output_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "generated answer");
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_native_chat_options_to_cli_request)
+{
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/v1/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-native-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "native-chat");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-model");
+        EXPECT_EQ(body.at("input"), "hello");
+        EXPECT_EQ(body.at("previous_response_id"), "resp-old");
+        EXPECT_TRUE(body.at("vendor_extension").get<bool>());
+        EXPECT_EQ(body.at("max_output_tokens"), 96);
+        EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.2);
+        EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.8);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"model_instance_id":"selected-model","output":[{"type":"message","content":"hello"}],"stats":{"input_tokens":1,"total_output_tokens":2,"reasoning_output_tokens":0,"tokens_per_second":3.5,"time_to_first_token_seconds":0.25}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "native-chat", "create", "--backend", "lm-studio",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-native-key",
+        "--request-json", R"({"model":"original-model","input":"hello","previous_response_id":"resp-old","vendor_extension":true})",
+        "--model", "selected-model", "--max-tokens", "96", "--temperature", "0.2", "--top-p", "0.8",
+        "--http-headers", R"({"X-Proxy-Token":"native-chat"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 1U);
+}
+
+TEST(ExceptionSafeMain, saves_llama_cpp_shared_generation_to_output_file)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-llama-cpp-shared-generation-output-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (body.value("echo", false))
+            response.body() = body.at("prompt") == "hello"
+                ? R"({"usage":{"prompt_tokens":1}})"
+                : R"({"usage":{"prompt_tokens":2}})";
+        else
+        {
+            EXPECT_EQ(body.at("prompt"), "hello");
+            EXPECT_EQ(body.at("max_tokens"), 12);
+            response.body() = R"({"choices":[{"text":"llama.cpp answer"}]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--completions-target", "/v1/completions", "--prompt", "hello", "--max-tokens", "12",
+        "--min-completion-tokens", "1", "--http-headers", R"({"X-Proxy-Token":"llama-generation-output"})",
+        "--output-file", "answers/result.txt", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ output_root / "answers" / "result.txt", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "llama.cpp answer");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_completion_create_options_to_cli_request)
+{
+    const nlohmann::json response_body{ { "choices", nlohmann::json::array({ nlohmann::json{ { "text", "completion" } } }) } };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-completion-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-completion");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "model-id");
+        EXPECT_EQ(body.at("prompt"), "hello");
+        EXPECT_EQ(body.at("max_tokens"), 123);
+        EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.25);
+        EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.8);
+        EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.4);
+        EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+        EXPECT_EQ(body.at("vendor_extension").at("keep"), true);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "completions", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"model":"model-id","prompt":"hello","vendor_extension":{"keep":true}})", "--max-tokens", "123",
+        "--temperature", "0.25", "--top-p", "0.8", "--presence-penalty", "-0.4", "--stop-sequence", "END", "<DONE>",
+        "--api-key", "llama-completion-key", "--http-headers", R"({"X-Proxy-Token":"llama-completion"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+
+    LoopbackHttpServer alias_server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-completion-alias-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-completion-alias");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("prompt"), "alias prompt");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs alias_args{ "Hermit.exe", "completion", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", alias_server.port(), "--http-path", "/completions", "--request-json", R"({"prompt":"alias prompt"})",
+        "--api-key", "llama-completion-alias-key", "--http-headers", R"({"X-Proxy-Token":"llama-completion-alias"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect alias_cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(alias_args.argc(), alias_args.argv()), 0);
+    alias_server.Finish();
+    EXPECT_EQ(alias_cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_openai_completion_options_to_cli_request)
+{
+    const std::string response_body{ R"({"id":"cmpl_vllm_cli","object":"text_completion","choices":[{"text":"answer","index":0,"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-completions-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-completions-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-vllm-model");
+        EXPECT_EQ(body.at("prompt"), "hello from Hermit");
+        EXPECT_EQ(body.at("max_tokens"), 32);
+        EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.35);
+        EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.85);
+        EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END" }));
+        EXPECT_EQ(body.at("vendor_extension"), "preserved");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "completions", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"model":"request-model","prompt":"hello from Hermit","vendor_extension":"preserved"})",
+        "--model", "selected-vllm-model", "--max-tokens", "32", "--temperature", "0.35", "--top-p", "0.85",
+        "--stop-sequence", "END", "--api-key", "vllm-completions-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-completions-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_vllm_openai_completions_from_cli)
+{
+    const std::string events{
+        "data: {\"id\":\"cmpl_stream\",\"object\":\"text_completion\",\"choices\":[{\"index\":0,\"text\":\"hello\",\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"cmpl_stream\",\"object\":\"text_completion\",\"choices\":[{\"index\":0,\"text\":\"\",\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-stream-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-vllm-stream-model");
+        EXPECT_EQ(body.at("prompt"), "stream through Hermit");
+        EXPECT_EQ(body.at("temperature"), 0.2);
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "completions", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", R"({"prompt":"stream through Hermit","stream":true})",
+        "--model", "selected-vllm-stream-model", "--temperature", "0.2", "--api-key", "vllm-stream-key",
+        "--http-headers", R"({"X-Proxy-Token":"vllm-stream-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_chat_completion_options_to_cli_request)
+{
+    const std::string response_body{ R"({"id":"chatcmpl_vllm_cli","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-chat-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-chat-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-chat-model");
+        EXPECT_EQ(body.at("messages"), nlohmann::json::array({ nlohmann::json{ {"role", "user"}, {"content", "hello"} } }));
+        EXPECT_EQ(body.at("max_completion_tokens"), 24);
+        EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.3);
+        EXPECT_EQ(body.at("tools").size(), 1U);
+        EXPECT_EQ(body.at("vendor_extension"), true);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-completions", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"messages":[{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"vendor_extension":true})",
+        "--model", "selected-chat-model", "--max-tokens", "24", "--temperature", "0.3", "--api-key", "vllm-chat-key",
+        "--http-headers", R"({"X-Proxy-Token":"vllm-chat-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_vllm_chat_completions_from_cli)
+{
+    const std::string events{
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-chat-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-chat-stream-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "chat-stream-model");
+        EXPECT_EQ(body.at("messages").size(), 1U);
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-completions", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"model":"chat-stream-model","messages":[{"role":"user","content":"stream this"}],"stream":true})",
+        "--api-key", "vllm-chat-stream-key", "--http-headers", R"({"X-Proxy-Token":"vllm-chat-stream-cli"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_token_generation_to_cli_request)
+{
+    const std::string response_body{ R"({"request_id":"req-cli","output_mode":"tokens","choices":[{"index":0,"token_ids":[42,43],"finish_reason":"length","stop_reason":null}],"usage":{"completion_tokens":2}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/inference/v1/generate");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-token-generation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-token-generation-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("token_ids"), nlohmann::json::array({ 151644, 872, 198 }));
+        EXPECT_EQ(body.at("sampling_params").at("max_tokens"), 16);
+        EXPECT_DOUBLE_EQ(body.at("sampling_params").at("temperature").get<double>(), 0.2);
+        EXPECT_EQ(body.at("output_mode"), "tokens");
+        EXPECT_EQ(body.at("vendor_extension").at("keep"), true);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "token-generation", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"token_ids":[151644,872,198],"sampling_params":{"max_tokens":16,"temperature":0.2},"output_mode":"tokens","vendor_extension":{"keep":true}})",
+        "--api-key", "vllm-token-generation-key", "--http-headers", R"({"X-Proxy-Token":"vllm-token-generation-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_vllm_token_generation_from_cli)
+{
+    const std::string events{
+        "data: {\"output_mode\":\"tokens\",\"choices\":[{\"index\":0,\"token_ids\":[42],\"finish_reason\":null}]}\r\n\r\n"
+        "data: {\"output_mode\":\"tokens\",\"choices\":[],\"usage\":{\"completion_tokens\":2}}\r\n\r\n"
+        "data: {\"output_mode\":\"tokens\",\"choices\":[{\"index\":0,\"token_ids\":[43],\"finish_reason\":\"length\"}]}\r\n\r\n"
+        "data: [DONE]\r\n\r\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/inference/v1/generate");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-token-generation-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-token-generation-stream");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("token_ids"), nlohmann::json::array({ 1, 2 }));
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "token-generation", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"token_ids":[1,2],"sampling_params":{"max_tokens":2},"output_mode":"tokens","stream":true})",
+        "--api-key", "vllm-token-generation-stream-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-token-generation-stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_cohere_chat_to_cli_request)
+{
+    const std::string response_body{ R"({"id":"cohere-chat-cli","finish_reason":"COMPLETE","message":{"role":"assistant","content":[{"type":"text","text":"hello back"}]},"usage":{"billed_units":{"input_tokens":2,"output_tokens":2}},"logprobs":[]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/cohere/v2/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-cohere-chat-key");
+        EXPECT_EQ(request["x-client-name"], "Hermit CLI");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-cohere-model");
+        EXPECT_EQ(body.at("messages").at(0).at("content").at(0).at("text"), "hello from CLI");
+        EXPECT_EQ(body.at("documents"), nlohmann::json::array({ "reference text" }));
+        EXPECT_FALSE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "cohere-chat", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "selected-cohere-model", "--request-json",
+        R"({"model":"body-cohere-model","messages":[{"role":"user","content":[{"type":"text","text":"hello from CLI"}]}],"documents":["reference text"],"stream":false})",
+        "--api-key", "vllm-cohere-chat-key", "--http-headers", R"({"x-client-name":"Hermit CLI"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_vllm_cohere_chat_from_cli)
+{
+    const std::string events{
+        "data: {\"type\":\"message-start\",\"id\":\"cohere-stream-cli\"}\n\n"
+        "data: {\"type\":\"content-start\",\"index\":0}\n\n"
+        "data: {\"type\":\"content-delta\",\"index\":0,\"delta\":{\"message\":{\"content\":{\"text\":\"hello\"}}}}\n\n"
+        "data: {\"type\":\"content-end\",\"index\":0}\n\n"
+        "data: {\"type\":\"message-end\",\"delta\":{\"finish_reason\":\"COMPLETE\"}}\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/cohere/v2/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-cohere-stream-key");
+        EXPECT_EQ(request["x-client-name"], "Hermit stream");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "cohere-stream-model");
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "cohere-chat", "stream", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "cohere-stream-model", "--request-json",
+        R"({"model":"body-cohere-model","messages":[{"role":"user","content":"stream hello"}],"stream":true})",
+        "--api-key", "vllm-cohere-stream-key", "--http-headers", R"({"x-client-name":"Hermit stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_ollama_chat_completion_create_to_cli_request)
+{
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"model":"qwen3","messages":[{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"tool_choice":"auto","stream":false})");
+    const std::string response_body{
+        R"({"id":"chatcmpl_ollama_cli","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-chat-completions-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-chat-completions");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-completions", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "ollama-chat-completions-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-chat-completions"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_ollama_chat_completions_from_cli)
+{
+    const std::string events{
+        "data: {\"id\":\"chatcmpl_ollama_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_ollama_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_ollama_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-chat-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-chat-stream");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "qwen3");
+        EXPECT_EQ(body.at("messages").size(), 1U);
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-completions", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"model":"qwen3","messages":[{"role":"user","content":"hello"}],"stream":true})",
+        "--api-key", "ollama-chat-stream-key", "--http-headers", R"({"X-Proxy-Token":"ollama-chat-stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_native_completion_options_to_cli_request)
+{
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"prompt":["Say hello",[12,34]],"n_predict":12,"temperature":0.2,"top_p":0.8,"stream":false,"return_tokens":true,"cache_prompt":true,"vendor_extension":{"keep":true}})");
+    const nlohmann::json response_body = nlohmann::json::parse(
+        R"({"content":"native answer","timings":{"prompt_n":3,"predicted_n":2}})");
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/completion");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-native-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-native-completion");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "completion", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "llama-native-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-native-completion"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_llama_cpp_native_completion_options_from_cli)
+{
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"prompt":"complete this","n_predict":12,"temperature":0.2,"top_p":0.8,"stream":true,"return_tokens":true,"vendor_extension":{"keep":true}})");
+    const std::string response_body{ "data: {\"content\":\"native\",\"stop\":false}\n\n"
+        "data: {\"content\":\" completion\",\"stop\":true}\n\n" };
+    LoopbackHttpServer server{ [&request_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/completion");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-native-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-native-stream");
+        EXPECT_EQ(request["X-Conversation-Id"], "native-conversation-1");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = "data: {\"content\":\"native\",\"stop\":false}\n\n"
+            "data: {\"content\":\" completion\",\"stop\":true}\n\n";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "completion", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--llama-cpp-conversation-id", "native-conversation-1",
+        "--api-key", "llama-native-stream-key", "--http-headers", R"({"X-Proxy-Token":"llama-native-stream"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body);
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_openai_text_create_options_to_cli_requests)
+{
+    using Json = nlohmann::json;
+    struct TestCase
+    {
+        std::string command;
+        std::string path;
+        Json request_body;
+        Json expected_body;
+        Json response_body;
+    };
+    const Json completion_request{
+        { "model", "body-model" }, { "prompt", "complete this" }, { "temperature", 0.1 },
+        { "vendor_extension", { { "keep", true } } }
+    };
+    const Json chat_request{
+        { "model", "body-model" }, { "messages", Json::array({ Json{ { "role", "user" }, { "content", "hello" } } }) },
+        { "tools", Json::array({ Json{ { "type", "function" }, { "function", { { "name", "lookup" } } } } }) },
+        { "vendor_extension", { { "keep", true } } }
+    };
+    const auto with_shared_overrides = [](Json body)
+    {
+        body["model"] = "selected-model";
+        body["max_tokens"] = 23;
+        body["temperature"] = 0.25;
+        body["top_p"] = 0.8;
+        body["seed"] = 42;
+        body["presence_penalty"] = -0.2;
+        body["stop"] = Json::array({ "END", "<DONE>" });
+        return body;
+    };
+    std::vector<TestCase> cases;
+    for (const std::string& path : { "/v1/completions", "/v1/completion", "/completions" })
+    {
+        cases.push_back({ "completions", path, completion_request, with_shared_overrides(completion_request),
+            Json{ { "id", "completion" }, { "object", "text_completion" }, { "choices", Json::array({ Json{ { "index", 0 }, { "text", "answer" } } }) } } });
+    }
+    for (const std::string& path : { "/v1/chat/completions", "/chat/completions" })
+    {
+        cases.push_back({ "chat-completions", path, chat_request, with_shared_overrides(chat_request),
+            Json{ { "id", "chat" }, { "object", "chat.completion" }, { "choices", Json::array({ Json{ { "index", 0 },
+                { "message", { { "role", "assistant" }, { "content", "answer" } } } } }) } } });
+    }
+
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), test_case.path);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-openai-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-openai-create");
+            EXPECT_EQ(Json::parse(request.body()), test_case.expected_body);
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body.dump();
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", test_case.command, "create", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-path", test_case.path,
+            "--request-json", test_case.request_body.dump(), "--model", "selected-model", "--max-tokens", "23",
+            "--temperature", "0.25", "--top-p", "0.8", "--seed", "42", "--presence-penalty", "-0.2",
+            "--stop-sequence", "END", "<DONE>", "--api-key", "kobold-openai-key",
+            "--http-headers", R"({"X-Proxy-Token":"kobold-openai-create"})", "--logging-file", "" };
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.path;
+        server.Finish();
+        expected_output += test_case.response_body.dump() + "\n";
+    }
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, streams_koboldcpp_chat_completions_from_cli)
+{
+    const nlohmann::json request_body{
+        { "model", "streaming-model" },
+        { "messages", nlohmann::json::array({ nlohmann::json{
+            { "role", "user" },
+            { "content", nlohmann::json::array({
+                nlohmann::json{ { "type", "text" }, { "text", "Describe this clip." } },
+                nlohmann::json{ { "type", "image_url" }, { "image_url", { { "url", "data:image/png;base64,aW1hZ2U=" } } } },
+                nlohmann::json{ { "type", "input_audio" }, { "input_audio", { { "data", "YXVkaW8=" } } } } }) }
+        } }) },
+        { "stream", true }
+    };
+    const std::string events{
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"A cat\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n"
+    };
+    LoopbackHttpServer server{ [&request_body, &events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-chat-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-chat-stream");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-completions", "create", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-json", request_body.dump(),
+        "--api-key", "kobold-chat-stream-key", "--http-headers", R"({"X-Proxy-Token":"kobold-chat-stream"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_chat_completion_count_token_routes_to_cli_requests)
+{
+    const std::string response_body{ R"({"object":"response.input_tokens","input_tokens":7})" };
+    for (const auto& [path_option, expected_target] : std::vector<std::pair<std::string, std::string>>{
+        { "", "/v1/chat/completions/input_tokens" },
+        { "/chat/completions/input_tokens", "/chat/completions/input_tokens" } })
+    {
+        LoopbackHttpServer server{ [&response_body, &expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-token-count-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "chat-count");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "local-model");
+            EXPECT_EQ(body.at("messages").size(), 1);
+            if (body.at("messages").size() == 1)
+            {
+                EXPECT_EQ(body.at("messages").at(0).at("role"), "user");
+                EXPECT_EQ(body.at("messages").at(0).at("content"), "hello");
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "chat-completions", "count-tokens", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-json",
+            R"({"model":"local-model","messages":[{"role":"user","content":"hello"}]})",
+            "--api-key", "llama-token-count-key", "--http-headers", R"({"X-Proxy-Token":"chat-count"})" };
+        if (!path_option.empty())
+        {
+            arguments.insert(arguments.end(), { "--http-path", path_option });
+        }
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_responses_count_token_routes_to_cli_requests)
+{
+    const std::string response_body{ R"({"object":"response.input_tokens","input_tokens":11})" };
+    for (const auto& [path_option, expected_target] : std::vector<std::pair<std::string, std::string>>{
+        { "", "/v1/responses/input_tokens" }, { "/responses/input_tokens", "/responses/input_tokens" } })
+    {
+        LoopbackHttpServer server{ [&response_body, &expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-response-count-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "response-count");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "local-model");
+            EXPECT_EQ(body.at("input"), "hello");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "responses", "count-tokens", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-json",
+            R"({"model":"local-model","input":"hello"})", "--api-key", "llama-response-count-key",
+            "--http-headers", R"({"X-Proxy-Token":"response-count"})" };
+        if (!path_option.empty()) arguments.insert(arguments.end(), { "--http-path", path_option });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_responses_routes_to_cli_requests)
+{
+    const nlohmann::json request_body{ { "model", "koboldcpp/model" }, { "input", "hello" },
+        { "vendor_extension", { { "keep", true } } } };
+    const std::string response_body{
+        R"({"id":"resp-kobold","object":"response","status":"completed","output":[{"type":"message"}]})" };
+    struct Route { std::string target; bool explicit_path; };
+    const std::vector<Route> routes{ { "/v1/responses", false }, { "/responses", true } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const Route& route : routes)
+    {
+        LoopbackHttpServer server{ [&route, &request_body, &response_body](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), route.target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-responses-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-responses");
+            EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "responses", "create", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-json", request_body.dump(),
+            "--api-key", "kobold-responses-key", "--http-headers", R"({"X-Proxy-Token":"kobold-responses"})",
+            "--logging-file", "" };
+        if (route.explicit_path)
+        {
+            arguments.insert(arguments.end() - 2, { "--http-path", route.target });
+        }
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.target;
+        server.Finish();
+    }
+    EXPECT_EQ(cout.str(), response_body + "\n" + response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_koboldcpp_responses_to_cli_sse)
+{
+    const std::string events{ "event: response.created\ndata: {\"type\":\"response.created\"}\n\n"
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n"
+        "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/responses");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-responses-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-responses-stream");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "koboldcpp/model");
+        EXPECT_EQ(body.at("input"), "hello from CLI");
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-path", "/responses", "--request-json",
+        R"({"model":"koboldcpp/model","input":"hello from CLI","stream":true})",
+        "--api-key", "kobold-responses-stream-key", "--http-headers", R"({"X-Proxy-Token":"kobold-responses-stream"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_ollama_responses_create_to_cli_request)
+{
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"model":"qwen3:8b","input":"weather in Tokyo","tools":[{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}],"truncation":"disabled","stream":false,"vendor_extension":{"keep":true}})");
+    const std::string response_body{
+        R"({"id":"resp-ollama-cli","object":"response","status":"completed","output":[{"type":"function_call","name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"}]})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/responses");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-responses-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-responses");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "ollama-responses-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-responses"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_ollama_responses_to_cli_sse)
+{
+    const std::string events{ "event: response.created\ndata: {\"type\":\"response.created\"}\n\n"
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n"
+        "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/responses");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-responses-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-responses-stream");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "qwen3:8b");
+        EXPECT_EQ(body.at("input"), "hello from CLI");
+        EXPECT_EQ(body.at("truncation"), "disabled");
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"model":"qwen3:8b","input":"hello from CLI","truncation":"disabled","stream":true})",
+        "--api-key", "ollama-responses-stream-key", "--http-headers", R"({"X-Proxy-Token":"ollama-responses-stream"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_ollama_responses_compaction_to_cli_request)
+{
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"model":"qwen3:8b","input":"compact this conversation","tools":[],"truncation":"disabled"})");
+    const std::string response_body{
+        R"({"id":"resp_compact_cli","object":"response.compaction","created_at":1730000000,"output":[{"type":"compaction","encrypted_content":"{\"type\":\"ollama_compaction\",\"version\":1,\"summary\":\"hello\"}"}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16}})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/responses/compact");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-compact-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-compact");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "compact", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "ollama-compact-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-compact"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_responses_routes_to_cli_requests)
+{
+    const std::string response_body{ R"({"id":"resp-cli","object":"response","status":"completed","output":[]})" };
+    for (const auto& [path_option, expected_target] : std::vector<std::pair<std::string, std::string>>{
+        { "", "/v1/responses" }, { "/responses", "/responses" } })
+    {
+        LoopbackHttpServer server{ [&response_body, &expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-responses-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-responses-cli");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "local-model");
+            EXPECT_EQ(body.at("input"), "hello from CLI");
+            EXPECT_EQ(body.at("vendor_extension").at("preserve"), true);
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "responses", "create", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-json",
+            R"({"model":"local-model","input":"hello from CLI","vendor_extension":{"preserve":true}})",
+            "--api-key", "llama-responses-key", "--http-headers", R"({"X-Proxy-Token":"llama-responses-cli"})" };
+        if (!path_option.empty()) arguments.insert(arguments.end(), { "--http-path", path_option });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_responses_stream_to_cli_sse)
+{
+    const std::string events{ "event: response.created\ndata: {\"type\":\"response.created\"}\n\n"
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n"
+        "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/responses");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-responses-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-responses-stream-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "llama-responses-model");
+        EXPECT_EQ(body.at("input"), "hello from CLI");
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "llama-responses-stream-key", "--request-json",
+        R"({"model":"llama-responses-model","input":"hello from CLI","stream":true})",
+        "--http-headers", R"({"X-Proxy-Token":"llama-responses-stream-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_rerank_routes_to_cli_requests)
+{
+    const std::vector<std::string> routes{ "/reranking", "/rerank", "/v1/rerank", "/v1/reranking" };
+    const std::string response_body{ R"({"model":"reranker","results":[{"index":0,"relevance_score":0.95,"document":"first"}]})" };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), routes[request_index++]);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-rerank-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-rerank-routes");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-reranker");
+        EXPECT_EQ(body.at("query"), "capital of France");
+        EXPECT_EQ(body.at("documents"), nlohmann::json::array({ "Paris", "Brasilia" }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const std::string& route : routes)
+    {
+        CommandLineArgs args{ "Hermit.exe", "rerank", "create", "--backend", "llama-cpp", "--http-path", route,
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--model", "selected-reranker",
+            "--request-json", R"({"model":"body-reranker","query":"capital of France","documents":["Paris","Brasilia"]})",
+            "--api-key", "llama-rerank-key", "--http-headers", R"({"X-Proxy-Token":"llama-rerank-routes"})",
+            "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+    EXPECT_EQ(cout.str(), response_body + "\n" + response_body + "\n" + response_body + "\n" + response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_classify_options_to_cli_request)
+{
+    const nlohmann::json response_body{
+        {"id", "classify-cli"}, {"object", "list"}, {"model", "classifier"},
+        {"data", {{{"index", 0}, {"label", "Positive"}, {"probs", {0.1, 0.9}}, {"num_classes", 2}},
+            {{"index", 1}, {"label", "Negative"}, {"probs", {0.8, 0.2}}, {"num_classes", 2}}}},
+        {"usage", {{"total_tokens", 12}}}
+    };
+    const nlohmann::json expected_body{
+        {"model", "selected-classifier"}, {"input", {"great", "poor"}},
+        {"user", "review-import"}, {"truncate_prompt_tokens", -1}
+    };
+    LoopbackHttpServer server{ [&expected_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/classify");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-classify-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-classify-cli");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), expected_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    CommandLineArgs args{ "Hermit.exe", "classify", "create", "--backend", "vllm",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--model", "selected-classifier",
+        "--request-json", R"({"model":"request-classifier","input":["great","poor"],"user":"review-import","truncate_prompt_tokens":-1})",
+        "--api-key", "vllm-classify-key", "--http-headers", R"({"X-Proxy-Token":"vllm-classify-cli"})",
+        "--logging-file", "" };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_pooling_options_to_cli_request)
+{
+    const auto response_body = nlohmann::json{
+        {"data", nlohmann::json::array({
+            {{"index", 0}, {"data", {{0.1, 0.2}, {0.3, 0.4}}}},
+            {{"index", 1}, {"data", {{0.5, 0.6}}}}
+        })}
+    };
+    const nlohmann::json expected_body{
+        {"model", "selected-pooling-model"}, {"input", {"hello", "world"}},
+        {"task", "token_embed"}, {"dimensions", 4}
+    };
+    LoopbackHttpServer server{ [&expected_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/pooling");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-pooling-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-pooling-cli");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), expected_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    CommandLineArgs args{ "Hermit.exe", "pooling", "create", "--backend", "vllm",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--model", "selected-pooling-model",
+        "--request-json", R"({"model":"request-pooling-model","input":["hello","world"],"task":"token_embed","dimensions":4})",
+        "--api-key", "vllm-pooling-key", "--http-headers", R"({"X-Proxy-Token":"vllm-pooling-cli"})",
+        "--logging-file", "" };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_score_routes_to_cli_requests)
+{
+    const std::vector<std::string> routes{ "/score", "/v1/score" };
+    const std::string response_body{ R"({"id":"score-cli","object":"list","model":"BAAI/reranker","data":[{"index":0,"object":"score","score":0.15},{"index":1,"object":"score","score":0.92}],"usage":{}})" };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), routes[request_index++]);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-score-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-score-routes");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-score-model");
+        EXPECT_EQ(body.at("queries"), "capital of France");
+        EXPECT_EQ(body.at("documents"), nlohmann::json::array({ "Paris", "Brasilia" }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const std::string& route : routes)
+    {
+        CommandLineArgs args{ "Hermit.exe", "score", "create", "--backend", "vllm", "--http-path", route,
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--model", "selected-score-model",
+            "--request-json", R"({"model":"body-score-model","queries":"capital of France","documents":["Paris","Brasilia"]})",
+            "--api-key", "vllm-score-key", "--http-headers", R"({"X-Proxy-Token":"vllm-score-routes"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+    EXPECT_EQ(cout.str(), response_body + "\n" + response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_rerank_and_scoring_operations_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string command;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+        std::string expected_model;
+        bool allow_path_override;
+    };
+    const std::string rerank_response{ R"({"id":"rerank-1","model":"reranker","usage":{"total_tokens":2},"results":[{"index":1,"relevance_score":0.99}]})" };
+    const std::string score_response{ R"({"id":"score-1","object":"list","model":"scorer","data":[{"index":0,"object":"score","score":0.95}],"usage":{"total_tokens":2}})" };
+    const std::string embed_response{ R"({"id":"embed-1","embeddings":{"float":[[0.1,0.2]]},"texts":["Paris"],"meta":{"api_version":{"version":"2"}}})" };
+    const std::vector<TestCase> cases{
+        { "rerank", "/rerank", R"({"query":"capital of France","documents":["Paris","London"]})", rerank_response, "selected-rerank-model", true },
+        { "rerank", "/v1/rerank", R"({"query":"capital of France","documents":["Paris","London"]})", rerank_response, "selected-rerank-model", true },
+        { "rerank", "/v2/rerank", R"({"query":"capital of France","documents":["Paris","London"]})", rerank_response, "selected-rerank-model", true },
+        { "score", "/score", R"({"queries":"capital of France","documents":["Paris"]})", score_response, "selected-score-model", true },
+        { "generative-score", "/generative_scoring",
+            R"({"query":"Is Paris in France?","items":["yes","no"],"label_token_ids":[1,2]})",
+            R"({"id":"generative-score-1","object":"list","model":"scorer","data":[{"index":0,"object":"score","score":0.95},{"index":1,"object":"score","score":0.05}],"usage":{"total_tokens":4}})",
+            "selected-generative-score-model", false },
+        { "cohere-embed", "/v2/embed", R"({"texts":["Paris"],"embedding_types":["float"]})", embed_response, "selected-embed-model", false }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-scoring-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-scoring-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), test_case.expected_model);
+        EXPECT_FALSE(body.empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", test_case.command, "create", "--backend", "vllm" };
+        if (test_case.allow_path_override) arguments.insert(arguments.end(), { "--http-path", test_case.path });
+        arguments.insert(arguments.end(), { "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--model", test_case.expected_model, "--request-json", test_case.request_body,
+            "--api-key", "vllm-scoring-key", "--http-headers", R"({"X-Proxy-Token":"vllm-scoring-cli"})",
+            "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.command << " " << test_case.path;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_render_and_derender_routes_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string command;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+        bool has_model_override;
+    };
+    const std::vector<TestCase> cases{
+        { "render", "/v1/completions/render", R"({"model":"body-model","prompt":"hello"})",
+            R"([{"token_ids":[1,2]}])", true },
+        { "render", "/v1/chat/completions/render", R"({"model":"body-model","messages":[{"role":"user","content":"hello"}]})",
+            R"({"token_ids":[1,2],"features":{"mm_hashes":{},"kwargs_data":{}}})", true },
+        { "render", "/v1/messages/render", R"({"model":"body-model","messages":[{"role":"user","content":"hello"}]})",
+            R"({"token_ids":[3,4],"parse_context":{"messages":[]}})", true },
+        { "render", "/v1/responses/render", R"({"model":"body-model","input":"hello"})",
+            R"({"token_ids":[5,6]})", true },
+        { "render", "/cohere/v2/chat/render", R"({"model":"body-model","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}]})",
+            R"({"token_ids":[7,8],"features":{"kwargs_data":{}}})", true },
+        { "derender", "/v1/completions/derender",
+            R"({"generate_responses":[{"outputs":[{"token_ids":[1,2],"output_mode":"tokens"}]}],"completion_request":{"prompt":"hello"}})",
+            R"({"choices":[{"index":0,"text":"hello"}]})", false },
+        { "derender", "/v1/chat/completions/derender",
+            R"({"generate_response":{"outputs":[{"token_ids":[1,2],"output_mode":"tokens"}],"output_mode":"tokens"},"chat_request":{"messages":[{"role":"user","content":"hello"}]}})",
+            R"({"choices":[{"index":0,"message":{"role":"assistant","content":"hello"}}]})", false }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-render-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-render-routes");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_FALSE(body.empty());
+        if (test_case.has_model_override) EXPECT_EQ(body.at("model"), "selected-render-model");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", test_case.command, "create", "--backend", "vllm",
+            "--http-path", test_case.path, "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--request-json", test_case.request_body, "--api-key", "vllm-render-key", "--http-headers",
+            R"({"X-Proxy-Token":"vllm-render-routes"})" };
+        if (test_case.has_model_override) arguments.insert(arguments.end(), { "--model", "selected-render-model" });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.path;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_batch_chat_options_to_cli_request)
+{
+    const nlohmann::json expected_request{
+        { "model", "selected-batch-model" },
+        { "messages", nlohmann::json::array({
+            nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "first prompt" } } }),
+            nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "second prompt" } } }) }) },
+        { "max_tokens", 12 }
+    };
+    const std::string response_body{ R"({"choices":[{"index":0,"message":{"role":"assistant","content":"first result"}},{"index":1,"message":{"role":"assistant","content":"second result"}}]})" };
+    LoopbackHttpServer server{ [&expected_request, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions/batch");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-batch-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-batch-chat");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), expected_request);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "batch-chat", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "vllm-batch-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-batch-chat"})", "--model", "selected-batch-model", "--request-json",
+        R"({"model":"body-model","messages":[[{"role":"user","content":"first prompt"}],[{"role":"user","content":"second prompt"}]],"max_tokens":12})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_anthropic_messages_and_count_tokens_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string request_body;
+        std::string response_body;
+        bool streaming{};
+    };
+    const std::vector<TestCase> cases{
+        { "create", R"({"model":"vllm-anthropic-model","max_tokens":48,"messages":[{"role":"user","content":"summarize this"}],"temperature":0.2})",
+            R"({"id":"msg_vllm_cli","type":"message","role":"assistant","content":[{"type":"text","text":"summary"}],"model":"vllm-anthropic-model","stop_reason":"end_turn"})" },
+        { "count-tokens", R"({"model":"vllm-anthropic-model","messages":[{"role":"user","content":"count this"}]})",
+            R"({"input_tokens":23,"context_management":{"original_input_tokens":27}})" },
+        { "create", R"({"model":"vllm-anthropic-model","max_tokens":48,"messages":[{"role":"user","content":"summarize this"}],"stream":true})",
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_vllm_stream\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"vllm-anthropic-model\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n"
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"summary\"}}\n\n"
+            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n"
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", true }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.action == "create" ? "/v1/messages" : "/v1/messages/count_tokens");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-anthropic-cli-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-anthropic-cli");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, test_case.streaming ? "text/event-stream" : "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "messages", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--api-key", "vllm-anthropic-cli-key", "--http-headers",
+            R"({"X-Proxy-Token":"vllm-anthropic-cli"})", "--request-json", test_case.request_body, "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body);
+        if (!test_case.streaming)
+            expected_output.push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_model_list_api_key_to_cli_request)
+{
+    const nlohmann::json response_body{ { "object", "list" }, { "data", nlohmann::json::array({
+        nlohmann::json{ { "id", "router-model" } } }) } };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-model-list-key");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "list", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "llama-model-list-key", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_anthropic_messages_to_cli_request)
+{
+    const nlohmann::json request_body{ { "model", "kobold-model" }, { "max_tokens", 48 },
+        { "messages", nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "summarize this" } } }) },
+        { "temperature", 0.2 } };
+    const std::string response_body{ R"({"id":"msg_kobold","type":"message","role":"assistant","content":[{"type":"text","text":"summary"}],"model":"kobold-model"})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/messages");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-anthropic-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-anthropic-messages");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "messages", "create", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "kobold-anthropic-key", "--request-json", request_body.dump(),
+        "--http-headers", R"({"X-Proxy-Token":"kobold-anthropic-messages"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_anthropic_messages_to_cli_request)
+{
+    const nlohmann::json request_body{ { "model", "router-model" }, { "max_tokens", 48 },
+        { "messages", nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "summarize this" } } }) },
+        { "temperature", 0.2 } };
+    const std::string response_body{ R"({"id":"msg_router","type":"message","role":"assistant","content":[{"type":"text","text":"summary"}],"model":"router-model"})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/messages");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-anthropic-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-anthropic-messages");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "messages", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "llama-anthropic-key", "--request-json", request_body.dump(),
+        "--http-headers", R"({"X-Proxy-Token":"llama-anthropic-messages"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_anthropic_message_count_tokens_to_cli_request)
+{
+    const nlohmann::json request_body{ { "model", "router-model" },
+        { "messages", nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "count this" } } }) } };
+    const std::string response_body{ R"({"input_tokens":23,"context_management":{"original_input_tokens":27}})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/messages/count_tokens");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-message-count-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-message-count");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "messages", "count-tokens", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "llama-message-count-key", "--request-json", request_body.dump(),
+        "--http-headers", R"({"X-Proxy-Token":"llama-message-count"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_router_model_list_reload_to_cli_request)
+{
+    const nlohmann::json response_body{ { "data", nlohmann::json::array({
+        nlohmann::json{ { "id", "ggml-org/model:Q4_K_M" }, { "path", "/models/ggml-org/model" },
+            { "status", "loaded" } } }) } };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/models?reload=1");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-router-model-list-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-router-model-list");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "list", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--models-target", "/models?reload=1", "--api-key", "llama-router-model-list-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-router-model-list"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_apply_template_options_to_cli_request)
+{
+    const nlohmann::json request_body{ { "model", "router-model" }, { "messages", nlohmann::json::array({
+        nlohmann::json{ { "role", "user" }, { "content", "format this" } } }) }, { "temperature", 0.25 } };
+    const std::string response_body{ R"({"prompt":"<|user|>format this<|assistant|>"})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/apply-template");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-apply-template-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-apply-template-proxy");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "apply-template", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "llama-apply-template-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-apply-template-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_health_check_routes_to_cli_requests)
+{
+    for (const auto& [path_option, expected_path] : std::array<std::pair<std::string_view, std::string_view>, 2>{
+        std::pair{ std::string_view{}, std::string_view{ "/health" } },
+        std::pair{ std::string_view{ "/v1/health" }, std::string_view{ "/v1/health" } } })
+    {
+        const std::string response_body{ R"({"status":"ok"})" };
+        LoopbackHttpServer server{ [&expected_path](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), expected_path);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-health-proxy");
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"status":"ok"})";
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "health", "check", "--backend", "llama-cpp", "--backend-host",
+            "127.0.0.1", "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"llama-health-proxy"})" };
+        if (!path_option.empty()) arguments.insert(arguments.end(), { "--http-path", std::string{ path_option } });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << expected_path;
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n") << expected_path;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_router_model_management_to_cli_requests)
+{
+    const std::string response_body{ R"({"success":true})" };
+    const nlohmann::json expected_body{ { "model", "ggml-org/model:Q4_K_M" } };
+    for (const std::string& action : { "load", "unload" })
+    {
+        const std::string target{ action == "load" ? "/models/load" : "/models/unload" };
+        LoopbackHttpServer server{ [&expected_body, &response_body, &target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-router-model-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-router-model-action");
+            EXPECT_EQ(nlohmann::json::parse(request.body()), expected_body);
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "models", action, "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--model", "ggml-org/model:Q4_K_M", "--api-key", "llama-router-model-key",
+            "--http-headers", R"({"X-Proxy-Token":"llama-router-model-action"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n") << action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_router_status_options_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string target;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "metrics", "/metrics?model=router-model", "# TYPE llamacpp:requests_processing gauge\nllamacpp:requests_processing 0\n" },
+        { "properties", "/props?model=router-model",
+            R"({"default_generation_settings":{"params":{"temperature":0.7}},"total_slots":2,"modalities":{"vision":true,"audio":false},"is_sleeping":false,"build_info":"revision"})" }
+    };
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-router-status-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-router-status");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type,
+                test_case.action == "metrics" ? "text/plain; version=0.0.4" : "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "server", test_case.action, "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--model", "router-model", "--api-key", "llama-router-status-key",
+            "--http-headers", R"({"X-Proxy-Token":"llama-router-status"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_router_model_actions_to_cli_requests)
+{
+    const nlohmann::json download_body = nlohmann::json::parse(
+        R"({"model":"ggml-org/model:Q4_K_M","sidecars":["mmproj","mtp"]})");
+    const std::string download_response{ R"({"success":true})" };
+    LoopbackHttpServer download_server{ [&download_body, &download_response](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/models");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-router-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-router-model");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), download_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = download_response;
+        return response;
+    } };
+    CommandLineArgs download_args{ "Hermit.exe", "models", "download", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", download_server.port(), "--model-action-json", download_body.dump(), "--api-key", "llama-router-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-router-model"})", "--logging-file", "" };
+    const ScopedOstreamRedirect download_cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(download_args.argc(), download_args.argv()), 0);
+    download_server.Finish();
+    EXPECT_EQ(download_cout.str(), download_response + "\n");
+
+    const std::string delete_response{ R"({"success":true})" };
+    LoopbackHttpServer delete_server{ [&delete_response](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::delete_);
+        EXPECT_EQ(request.target(), "/models?model=org/model:Q4%26K_M&sidecar=mmproj");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-router-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-router-model");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = delete_response;
+        return response;
+    } };
+    CommandLineArgs delete_args{ "Hermit.exe", "models", "delete", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", delete_server.port(), "--model", "org/model:Q4&K_M", "--model-action-json", R"({"sidecar":"mmproj"})",
+        "--api-key", "llama-router-key", "--http-headers", R"({"X-Proxy-Token":"llama-router-model"})", "--logging-file", "" };
+    const ScopedOstreamRedirect delete_cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(delete_args.argc(), delete_args.argv()), 0);
+    delete_server.Finish();
+    EXPECT_EQ(delete_cout.str(), delete_response + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_vertex_ai_prediction_to_cli_request)
+{
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"instances":[{"@requestFormat":"chatCompletions","messages":[{"role":"user","content":"hello"}]}],"parameters":{"temperature":0.2}})");
+    const nlohmann::json response_body = nlohmann::json::parse(
+        R"({"predictions":[{"choices":[{"message":{"role":"assistant","content":"vertex answer"}}]}]})");
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/predict");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=utf-8");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-vertex-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-vertex");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "vertex-ai", "predict", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--request-content-type",
+        "application/json; charset=utf-8", "--api-key", "llama-vertex-key", "--http-headers",
+        R"({"X-Proxy-Token":"llama-vertex"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_chat_control_model_to_cli_request)
+{
+    const std::string response_body{ R"({"success":true})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions/control");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("id"), "chatcmpl-123");
+        EXPECT_EQ(body.at("action"), "reasoning_end");
+        EXPECT_EQ(body.at("model"), "selected-router-model");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-control", "reasoning-end", "--backend", "llama-cpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--model", "selected-router-model",
+        "--request-json", R"({"id":"chatcmpl-123","action":"reasoning_end","model":"body-model"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_slot_cache_options_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        std::string response;
+    };
+    const std::vector<Case> cases{
+        { "save", R"({"id_slot":3,"filename":"prompt-cache.bin","n_saved":20,"n_written":1024,"timings":{"save_ms":2.5}})" },
+        { "restore", R"({"id_slot":3,"filename":"prompt-cache.bin","n_restored":20,"n_read":1024,"timings":{"restore_ms":3.0}})" },
+        { "erase", R"({"id_slot":3,"n_erased":20})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/slots/3?action=" + test_case.action);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-slot-cache");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "router-model");
+            if (test_case.action == "erase") EXPECT_FALSE(body.contains("filename"));
+            else EXPECT_EQ(body.at("filename"), "prompt-cache.bin");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "slot-cache", test_case.action, "--backend", "llama-cpp",
+            "--llama-cpp-slot-id", "3", "--model", "router-model", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--http-headers", R"({"X-Proxy-Token":"llama-slot-cache"})", "--logging-file", "" };
+        if (test_case.action != "erase") arguments.insert(arguments.end(), { "--llama-cpp-slot-cache-file", "prompt-cache.bin" });
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_slot_availability_option_to_query)
+{
+    const std::string response_body{ R"([{"id":0,"is_processing":false}])" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/slots?fail_on_no_slot=1");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-slots");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "server", "slots", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--llama-cpp-fail-on-no-slot", "--http-headers", R"({"X-Proxy-Token":"llama-slots"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_resumable_stream_session_options_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        std::string response;
+    };
+    const std::vector<Case> cases{
+        { "resume", "data: resumed\n\n" },
+        { "lookup", R"([{"conversation_id":"session 1","is_done":true,"total_bytes":20,"started_at":1,"completed_at":2}])" },
+        { "cancel", "" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-session-token");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-session");
+            LoopbackHttpServer::Response response{ test_case.action == "cancel"
+                ? boost::beast::http::status::no_content : boost::beast::http::status::ok, 11 };
+            if (test_case.action == "resume")
+            {
+                EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+                EXPECT_EQ(request.target(), "/v1/stream?conv_id=session+1&from=17");
+                response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+                response.body() = test_case.response;
+            }
+            else if (test_case.action == "lookup")
+            {
+                EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+                EXPECT_EQ(request.target(), "/v1/streams/lookup");
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(R"({"conversation_ids":["session 1"]})"));
+                response.set(boost::beast::http::field::content_type, "application/json");
+                response.body() = test_case.response;
+            }
+            else
+            {
+                EXPECT_EQ(request.method(), boost::beast::http::verb::delete_);
+                EXPECT_EQ(request.target(), "/v1/stream?conv_id=session+1");
+                EXPECT_TRUE(request.body().empty());
+                response.body().clear();
+            }
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "stream-session", test_case.action, "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "llama-session-token",
+            "--http-headers", R"({"X-Proxy-Token":"llama-session"})", "--logging-file", "" };
+        if (test_case.action == "resume") arguments.insert(arguments.end(), { "--llama-cpp-conversation-id", "session 1", "--llama-cpp-stream-offset", "17" });
+        else if (test_case.action == "lookup") arguments.insert(arguments.end(), { "--request-json", R"({"conversation_ids":["session 1"]})" });
+        else arguments.insert(arguments.end(), { "--llama-cpp-conversation-id", "session 1" });
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        if (test_case.action == "resume") EXPECT_EQ(cout.str(), test_case.response) << test_case.action;
+        else if (test_case.action == "lookup") EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+        else EXPECT_TRUE(cout.str().empty()) << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_realtime_transcription_options_to_cli_websocket_sessions)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-realtime-transcription-cli-test" };
+    std::filesystem::remove_all(input_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ input_root };
+    std::filesystem::create_directories(input_root / "inputs");
+    {
+        const std::string pcm{ "\x01\x02\x03\x04", 4 };
+        std::ofstream audio{ input_root / "inputs" / "speech.pcm", std::ios::binary };
+        ASSERT_TRUE(audio.is_open());
+        audio.write(pcm.data(), static_cast<std::streamsize>(pcm.size()));
+    }
+    for (const std::string& backend : { "llama-cpp", "vllm" })
+    {
+        asio::io_context server_context;
+        Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+        acceptor.non_blocking(true);
+        const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+        bool received_expected_upgrade{};
+        bool received_expected_audio{};
+        bool client_closed{};
+        std::exception_ptr server_error;
+        std::thread server{ [&]
+        {
+            try
+            {
+                websocket::stream<beast::tcp_stream> socket{ server_context };
+                boost::system::error_code accept_error;
+                for (unsigned int attempt{}; attempt < 500U; ++attempt)
+                {
+                    acceptor.accept(beast::get_lowest_layer(socket).socket(), accept_error);
+                    if (!accept_error) break;
+                    if (accept_error != asio::error::would_block && accept_error != asio::error::try_again)
+                        throw boost::system::system_error{ accept_error };
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+                }
+                if (accept_error) throw boost::system::system_error{ accept_error };
+                beast::flat_buffer handshake_buffer;
+                beast::http::request<beast::http::string_body> upgrade_request;
+                beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+                const std::string expected_target{ backend == "llama-cpp"
+                    ? "/v1/realtime?intent=transcription&model=realtime-router"
+                    : "/v1/realtime" };
+                received_expected_upgrade = upgrade_request.target() == expected_target
+                    && upgrade_request["Authorization"] == "Bearer realtime-cli-key"
+                    && upgrade_request["X-Proxy-Token"] == "realtime-cli";
+                socket.accept(upgrade_request);
+                const auto send_event = [&socket](const std::string& event)
+                {
+                    socket.text(true);
+                    beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                    socket.write(asio::buffer(event));
+                };
+                const auto read_event = [&socket](beast::flat_buffer& buffer)
+                {
+                    beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                    socket.read(buffer);
+                    const std::string data{ beast::buffers_to_string(buffer.data()) };
+                    buffer.consume(buffer.size());
+                    return nlohmann::json::parse(data);
+                };
+                beast::flat_buffer incoming;
+                send_event(backend == "llama-cpp" ? R"({"type":"session.created"})"
+                    : R"({"type":"session.created","id":"realtime-session"})");
+                const nlohmann::json update = read_event(incoming);
+                if (backend == "llama-cpp")
+                {
+                    received_expected_audio = update.at("type") == "session.update"
+                        && update.at("session").at("type") == "transcription"
+                        && update.at("session").at("audio").at("input").at("format").at("type") == "audio/pcm"
+                        && update.at("session").at("audio").at("input").at("format").at("rate") == 8000;
+                    send_event(R"({"type":"session.updated","session":{"audio":{"input":{"format":{"rate":8000}}}}})");
+                    const nlohmann::json append = read_event(incoming);
+                    const nlohmann::json commit = read_event(incoming);
+                    received_expected_audio = received_expected_audio && append.at("type") == "input_audio_buffer.append"
+                        && append.at("audio") == "AQIDBA==" && commit == nlohmann::json::object({ { "type", "input_audio_buffer.commit" }, { "final", true } });
+                    send_event(R"({"type":"conversation.item.input_audio_transcription.delta","delta":"hello "})");
+                    send_event(R"({"type":"conversation.item.input_audio_transcription.completed","transcript":"hello world"})");
+                }
+                else
+                {
+                    received_expected_audio = update == nlohmann::json::object({ { "type", "session.update" }, { "model", "realtime-asr" } });
+                    const nlohmann::json initial_commit = read_event(incoming);
+                    const nlohmann::json append = read_event(incoming);
+                    const nlohmann::json final_commit = read_event(incoming);
+                    received_expected_audio = received_expected_audio
+                        && initial_commit == nlohmann::json::object({ { "type", "input_audio_buffer.commit" } })
+                        && append.at("type") == "input_audio_buffer.append" && append.at("audio") == "AQIDBA=="
+                        && final_commit == nlohmann::json::object({ { "type", "input_audio_buffer.commit" }, { "final", true } });
+                    send_event(R"({"type":"transcription.delta","delta":"hello "})");
+                    send_event(R"({"type":"transcription.done","text":"hello world","usage":{"input_tokens":2}})");
+                }
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                boost::system::error_code close_error;
+                socket.read(incoming, close_error);
+                client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+                if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+            }
+            catch (...)
+            {
+                server_error = std::current_exception();
+            }
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "speech", "realtime-transcribe", "--backend", backend,
+            "--input-audio", "inputs/speech.pcm", "--backend-host", "127.0.0.1", "--backend-port", port,
+            "--api-key", "realtime-cli-key", "--http-headers", R"({"X-Proxy-Token":"realtime-cli"})",
+            "--path-base", input_root.string(), "--logging-file", "" };
+        if (backend == "llama-cpp") arguments.insert(arguments.end(),
+            { "--model", "realtime-router", "--llama-cpp-realtime-sample-rate", "8000" });
+        else arguments.insert(arguments.end(), { "--model", "realtime-asr", "--llama-cpp-realtime-sample-rate", "16000" });
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << backend;
+        server.join();
+        if (server_error)
+        {
+            try { std::rethrow_exception(server_error); }
+            catch (const std::exception& error) { FAIL() << backend << " realtime WebSocket loopback server: " << error.what(); }
+        }
+        EXPECT_TRUE(received_expected_upgrade) << backend;
+        EXPECT_TRUE(received_expected_audio) << backend;
+        EXPECT_TRUE(client_closed) << backend;
+        EXPECT_EQ(cout.str(), "hello \n") << backend;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_account_options_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        boost::beast::http::status status;
+        std::string response_body;
+    };
+    const std::vector<Case> cases{
+        { "show", boost::beast::http::status::ok,
+            R"({"id":"550e8400-e29b-41d4-a716-446655440000","email":"redacted","name":"Example User","bio":"Profile","avatarurl":"/avatar","firstname":"Example","lastname":"User","plan":"pro"})" },
+        { "show", boost::beast::http::status::unauthorized,
+            R"({"error":"unauthorized","signin_url":"https://ollama.com/connect?name=loopback&key=signin"})" },
+        { "signout", boost::beast::http::status::ok, "null" },
+        { "signout", boost::beast::http::status::ok, "" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), test_case.action == "show" ? "/api/me" : "/api/signout");
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            LoopbackHttpServer::Response response{ test_case.status, 11 };
+            if (!test_case.response_body.empty()) response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "account", test_case.action, "--backend", "ollama", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_account_disconnect_option_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::delete_);
+        EXPECT_EQ(request.target(), "/api/user/keys/key%2Fwith%20reserved");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_FALSE(request[boost::beast::http::field::authorization].size());
+        EXPECT_TRUE(request["X-Proxy-Token"].empty());
+        return LoopbackHttpServer::Response{ boost::beast::http::status::no_content, 11 };
+    } };
+    CommandLineArgs args{ "Hermit.exe", "account", "disconnect", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--ollama-account-encoded-key", "key/with reserved", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_blob_options_to_cli_requests)
+{
+    const std::string digest{ "sha256:" + std::string(64, 'a') };
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-ollama-blobs-cli-test" };
+    std::filesystem::remove_all(output_root);
+    std::filesystem::create_directories(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    {
+        std::ofstream payload{ output_root / "payload.bin", std::ios::binary };
+        ASSERT_TRUE(payload.is_open());
+        payload << "blob-payload";
+    }
+
+    struct Case
+    {
+        std::string action;
+        boost::beast::http::status response_status;
+        std::string expected_output;
+    };
+    const std::vector<Case> cases{
+        { "exists", boost::beast::http::status::ok, "{\"exists\":true}\n" },
+        { "exists", boost::beast::http::status::not_found, "{\"exists\":false}\n" },
+        { "create", boost::beast::http::status::created, "created\n" },
+        { "create", boost::beast::http::status::ok, "exists\n" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&digest, &test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.target(), "/api/blobs/" + digest);
+            EXPECT_FALSE(request[boost::beast::http::field::authorization].size());
+            EXPECT_EQ(request["X-Proxy-Token"], "ollama-blob");
+            if (test_case.action == "exists")
+            {
+                EXPECT_EQ(request.method(), boost::beast::http::verb::head);
+                EXPECT_TRUE(request.body().empty());
+            }
+            else
+            {
+                EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/octet-stream");
+                EXPECT_EQ(request.body(), "blob-payload");
+            }
+            return LoopbackHttpServer::Response{ test_case.response_status, 11 };
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "blobs", test_case.action, "--backend", "ollama",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--ollama-blob-digest", digest,
+            "--http-headers", R"({"X-Proxy-Token":"ollama-blob"})", "--path-base", output_root.string(), "--logging-file", "" };
+        if (test_case.action == "create") arguments.insert(arguments.end() - 2, { "--request-body-file", "payload.bin" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.expected_output) << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_openai_model_list_api_key_to_cli_request)
+{
+    const nlohmann::json response_body{ { "object", "list" }, { "data", nlohmann::json::array({ nlohmann::json{
+        { "id", "gemma4:latest" }, { "object", "model" }, { "created", 1765152000 }, { "owned_by", "library" } } }) } };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-openai-model-list-key");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "openai-list", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "ollama-openai-model-list-key", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_health_methods_to_cli_requests)
+{
+    LoopbackHttpServer get_server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-health");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.body() = "Ollama is running";
+        return response;
+    } };
+    CommandLineArgs get_args{ "Hermit.exe", "health", "check", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", get_server.port(), "--http-headers", R"({"X-Proxy-Token":"ollama-health"})", "--logging-file", "" };
+    {
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(get_args.argc(), get_args.argv()), 0);
+        get_server.Finish();
+        EXPECT_NE(cout.str().find("Ollama is running"), std::string::npos);
+    }
+
+    LoopbackHttpServer head_server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::head);
+        EXPECT_EQ(request.target(), "/");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-health");
+        EXPECT_TRUE(request.body().empty());
+        return LoopbackHttpServer::Response{ boost::beast::http::status::ok, 11 };
+    } };
+    CommandLineArgs head_args{ "Hermit.exe", "health", "check", "--backend", "ollama", "--http-method", "HEAD",
+        "--backend-host", "127.0.0.1", "--backend-port", head_server.port(),
+        "--http-headers", R"({"X-Proxy-Token":"ollama-health"})", "--logging-file", "" };
+    {
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(head_args.argc(), head_args.argv()), 0);
+        head_server.Finish();
+        EXPECT_EQ(cout.str(), "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_openai_model_detail_to_cli_request)
+{
+    const nlohmann::json response_body{ { "id", "publisher/model name" }, { "object", "model" },
+        { "created", 1765152000 }, { "owned_by", "publisher" } };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models/publisher%2Fmodel%20name");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-openai-model-detail-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-openai-model-detail");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "openai-show", "--backend", "ollama", "--model", "publisher/model name",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "ollama-openai-model-detail-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-openai-model-detail"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_version_to_cli_request)
+{
+    const std::string response_body{ R"({"version":"0.7.0"})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/version");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-version");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "version", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"ollama-version"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_model_recommendations_to_cli_request)
+{
+    const std::string response_body{
+        R"({"recommendations":[{"model":"qwen3:8b","description":"General assistant","context_length":32768,"max_output_tokens":8192,"vram_bytes":8589934592,"required_plan":"pro","thinking":{"values":[false,true,"high"],"default":true}}],"mappings":{"codex":{"model":"qwen3-coder:30b","required_plan":"pro"}}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/experimental/model-recommendations");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-recommendations-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-recommendations");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "recommendations", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "ollama-recommendations-key", "--http-headers",
+        R"({"X-Proxy-Token":"ollama-recommendations"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_cloud_status_to_cli_request)
+{
+    const std::string response_body{ R"({"cloud":{"disabled":false,"source":"both"}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/status");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-cloud-status");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "cloud", "status", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"ollama-cloud-status"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_model_list_api_key_to_cli_request)
+{
+    const nlohmann::json response_body{ { "models", nlohmann::json::array({ nlohmann::json{
+        { "name", "gemma4:latest" }, { "model", "gemma4:latest" }, { "digest", "sha256:abc" },
+        { "size", 1024 }, { "modified_at", "2026-12-08T00:00:00Z" }, { "details", nlohmann::json::object() } } }) } };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/tags");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-model-list-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-model-list");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "list", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "ollama-model-list-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-model-list"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_model_action_options_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string body;
+    };
+    const std::vector<Case> cases{
+        { "create", boost::beast::http::verb::post, "/api/create",
+            R"({"model":"new-model","from":"base","files":{"model.gguf":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"stream":false})" },
+        { "copy", boost::beast::http::verb::post, "/api/copy", R"({"source":"base","destination":"backup"})" },
+        { "delete", boost::beast::http::verb::delete_, "/api/delete", R"({"model":"old-model"})" },
+        { "pull", boost::beast::http::verb::post, "/proxy/ollama/pull", R"({"model":"library/model","stream":false})" },
+        { "push", boost::beast::http::verb::post, "/proxy/ollama/push", R"({"model":"account/model","stream":false})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method) << test_case.action;
+            EXPECT_EQ(request.target(), test_case.target) << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-model-token") << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], "ollama-model-lifecycle") << test_case.action;
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body)) << test_case.action;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"status":"success"})";
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "models", test_case.action, "--backend", "ollama",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--model-action-json", test_case.body,
+            "--api-key", "ollama-model-token", "--http-headers", R"({"X-Proxy-Token":"ollama-model-lifecycle"})",
+            "--logging-file", "" };
+        if (test_case.action == "pull" || test_case.action == "push")
+            arguments.insert(arguments.end() - 2, { "--ollama-model-action-target", test_case.target });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), "{\"status\":\"success\"}\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_local_web_options_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        std::string target;
+        std::string body;
+        std::string response_body;
+    };
+    const std::vector<Case> cases{
+        { "search", "/api/experimental/web_search", R"({"query":"local model tools","max_results":2})",
+            R"({"results":[{"title":"Local docs","url":"https://example.com","content":"available"}]})" },
+        { "fetch", "/api/experimental/web_fetch", R"({"url":"https://example.com/docs"})",
+            R"({"title":"Local docs","content":"available","links":["https://example.com"]})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << test_case.action;
+            EXPECT_EQ(request.target(), test_case.target) << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json") << test_case.action;
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty()) << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], "ollama-local-web") << test_case.action;
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body)) << test_case.action;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "web", test_case.action, "--backend", "ollama",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--ollama-web-target", "local",
+            "--http-headers", R"({"X-Proxy-Token":"ollama-local-web"})", "--logging-file", "" };
+        if (test_case.action == "search")
+            arguments.insert(arguments.end() - 2, { "--query", "local model tools", "--ollama-web-max-results", "2" });
+        else arguments.insert(arguments.end() - 2, { "--ollama-web-url", "https://example.com/docs" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_web_search_to_cli_request)
+{
+    const std::string response_body{ R"([{"title":"Release","url":"https://example.test","snippet":"Details"}])" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/extra/websearch");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-web-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-web-search");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json({ { "q", "latest release" } }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "web", "search", "--backend", "koboldcpp", "--query", "latest release",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "kobold-web-key",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-web-search"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_local_cloud_proxy_routes_api_key_to_cli_requests)
+{
+    struct Case
+    {
+        std::string path;
+        std::string response_body;
+        std::string proxy_token;
+    };
+    const std::vector<Case> cases{
+        { "/api/balance", R"({"included":{"session":{"remaining_percent":75}}})", "ollama-local-balance" },
+        { "/api/usage?range=24h&scope=team", R"({"range":"24h","scope":"team"})", "ollama-local-usage" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), test_case.path);
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-local-cloud-key");
+            EXPECT_EQ(request["X-Proxy-Token"], test_case.proxy_token);
+            EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "ollama", "--http-method", "GET",
+            "--http-path", test_case.path, "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--api-key", "ollama-local-cloud-key", "--http-headers", "{\"X-Proxy-Token\":\"" + test_case.proxy_token
+                + "\"}", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.path;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.path;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_running_models_target_to_cli_request)
+{
+    const std::string response_body{
+        R"({"models":[{"name":"gemma4","model":"gemma4","digest":"sha256:abc","size":10,"details":{},"expires_at":"2025-10-03T23:34:03Z","size_vram":8,"context_length":4096}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/proxy/ollama/running?source=inventory-test");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-running-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-running-models");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "running", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--ollama-running-models-target", "/proxy/ollama/running?source=inventory-test",
+        "--api-key", "ollama-running-token", "--http-headers", R"({"X-Proxy-Token":"ollama-running-models"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_ollama_compatible_model_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string target;
+        boost::beast::http::verb method;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "show", "/api/show", boost::beast::http::verb::post, R"({"model":"kobold-model"})", R"({})" },
+        { "running", "/api/ps", boost::beast::http::verb::get, {}, R"({"models":[]})" },
+        { "ollama-version", "/api/version", boost::beast::http::verb::get, {}, R"({"version":"0.7.0"})" }
+    };
+
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-model-api");
+            EXPECT_EQ(request.body(), test_case.request_body);
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+
+        std::vector<std::string> arguments{ "Hermit.exe", "models", test_case.action, "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers",
+            R"({"X-Proxy-Token":"kobold-model-api"})", "--logging-file", "" };
+        if (test_case.action == "show")
+        {
+            arguments.insert(arguments.begin() + 3, { "--model", "kobold-model" });
+        }
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_ollama_native_generation_options_to_cli_request)
+{
+    const std::string response_body{ R"({"model":"selected-model","created_at":"2026-12-07T00:00:00Z","response":"generated","done":true,"prompt_eval_count":2,"eval_count":1})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/generate");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-cli-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-native-generation");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-model");
+        EXPECT_EQ(body.at("prompt"), "hello");
+        EXPECT_FALSE(body.at("stream").get<bool>());
+        EXPECT_EQ(body.at("keep_alive"), "5m");
+        EXPECT_EQ(body.at("options").at("num_predict"), 123);
+        EXPECT_DOUBLE_EQ(body.at("options").at("temperature").get<double>(), 0.25);
+        EXPECT_DOUBLE_EQ(body.at("options").at("top_p").get<double>(), 0.8);
+        EXPECT_EQ(body.at("options").at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+        EXPECT_DOUBLE_EQ(body.at("options").at("frequency_penalty").get<double>(), 0.3);
+        EXPECT_DOUBLE_EQ(body.at("options").at("presence_penalty").get<double>(), -0.2);
+        EXPECT_EQ(body.at("options").at("num_ctx"), 4096);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "native-generate", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"model":"base-model","prompt":"hello","stream":false,"options":{"num_ctx":4096,"temperature":0.9},"keep_alive":"5m"})",
+        "--model", "selected-model", "--max-tokens", "123", "--temperature", "0.25", "--top-p", "0.8",
+        "--stop-sequence", "END", "<DONE>", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
+        "--api-key", "ollama-cli-key", "--http-headers", R"({"X-Proxy-Token":"ollama-native-generation"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_native_chat_options_to_cli_request)
+{
+    const nlohmann::json response_body = nlohmann::json::parse(
+        R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"lookup","arguments":{"query":"Hermit"}}}]},"done":true,"prompt_eval_count":5,"eval_count":2})");
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"model":"body-model","messages":[{"role":"user","content":"find Hermit"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}],"stream":false,"keep_alive":"5m","options":{"num_ctx":4096,"temperature":0.9},"vendor_extension":{"keep":true}})");
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-chat-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-native-chat");
+        nlohmann::json expected_body = request_body;
+        expected_body["model"] = "selected-model";
+        expected_body["options"]["num_predict"] = 123;
+        expected_body["options"]["temperature"] = 0.25;
+        expected_body["options"]["top_p"] = 0.8;
+        expected_body["options"]["stop"] = nlohmann::json::array({ "END", "<DONE>" });
+        expected_body["options"]["frequency_penalty"] = 0.3;
+        expected_body["options"]["presence_penalty"] = -0.2;
+        EXPECT_EQ(nlohmann::json::parse(request.body()), expected_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "native-chat", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--model", "selected-model",
+        "--max-tokens", "123", "--temperature", "0.25", "--top-p", "0.8", "--stop-sequence", "END", "<DONE>",
+        "--frequency-penalty", "0.3", "--presence-penalty", "-0.2", "--api-key", "ollama-chat-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-native-chat"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, streams_ollama_native_chat_options_from_cli)
+{
+    const std::string response_body{
+        R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","message":{"role":"assistant","content":"Hi"},"done":false})" "\n"
+        R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":10,"prompt_eval_count":1,"eval_count":1})" "\n" };
+    const nlohmann::json request_body = nlohmann::json::parse(
+        R"({"model":"body-model","messages":[{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":true,"keep_alive":"5m","options":{"num_ctx":4096,"temperature":0.9},"vendor_extension":{"keep":true}})");
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-chat-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-native-chat-stream");
+        nlohmann::json expected_body = request_body;
+        expected_body["model"] = "selected-model";
+        expected_body["options"]["num_predict"] = 32;
+        expected_body["options"]["temperature"] = 0.25;
+        expected_body["options"]["top_p"] = 0.8;
+        expected_body["options"]["stop"] = nlohmann::json::array({ "END" });
+        expected_body["options"]["frequency_penalty"] = 0.3;
+        expected_body["options"]["presence_penalty"] = -0.2;
+        EXPECT_EQ(nlohmann::json::parse(request.body()), expected_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/x-ndjson");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "native-chat", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--model", "selected-model",
+        "--max-tokens", "32", "--temperature", "0.25", "--top-p", "0.8", "--stop-sequence", "END",
+        "--frequency-penalty", "0.3", "--presence-penalty", "-0.2", "--api-key", "ollama-chat-stream-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-native-chat-stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body);
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_ollama_compatible_native_commands_to_cli_requests)
+{
+    LoopbackHttpServer generate_server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/generate");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-password");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-native");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-model");
+        EXPECT_EQ(body.at("prompt"), "hello");
+        EXPECT_EQ(body.at("keep_alive"), "5m");
+        EXPECT_TRUE(body.at("vendor_extension").at("keep").get<bool>());
+        EXPECT_FALSE(body.at("stream").get<bool>());
+        EXPECT_EQ(body.at("options").at("num_predict"), 48);
+        EXPECT_DOUBLE_EQ(body.at("options").at("temperature").get<double>(), 0.2);
+        EXPECT_DOUBLE_EQ(body.at("options").at("top_p").get<double>(), 0.7);
+        EXPECT_FALSE(body.at("options").contains("frequency_penalty"));
+        EXPECT_DOUBLE_EQ(body.at("options").at("presence_penalty").get<double>(), -0.1);
+        EXPECT_EQ(body.at("options").at("num_ctx"), 4096);
+        EXPECT_EQ(body.at("options").at("stop"), nlohmann::json::array({ "END" }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","response":"generated","done":true})";
+        return response;
+    } };
+    CommandLineArgs generate_args{ "Hermit.exe", "native-generate", "create", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", generate_server.port(), "--api-key", "kobold-password",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-native"})", "--request-json",
+        R"({"model":"body-model","prompt":"hello","stream":false,"keep_alive":"5m","options":{"num_ctx":4096},"vendor_extension":{"keep":true}})",
+        "--model", "selected-model", "--max-tokens", "48",
+        "--temperature", "0.2", "--top-p", "0.7", "--presence-penalty", "-0.1",
+        "--stop-sequence", "END", "--logging-file", "" };
+    {
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(generate_args.argc(), generate_args.argv()), 0);
+        EXPECT_NE(cout.str().find("generated"), std::string::npos);
+    }
+    generate_server.Finish();
+
+    LoopbackHttpServer chat_server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-password");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-native");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-model");
+        EXPECT_EQ(body.at("messages").size(), 1U);
+        EXPECT_EQ(body.at("tools").size(), 1U);
+        EXPECT_TRUE(body.at("vendor_extension").at("keep").get<bool>());
+        EXPECT_FALSE(body.at("stream").get<bool>());
+        EXPECT_EQ(body.at("options").at("num_predict"), 32);
+        EXPECT_DOUBLE_EQ(body.at("options").at("temperature").get<double>(), 0.3);
+        EXPECT_DOUBLE_EQ(body.at("options").at("top_p").get<double>(), 0.9);
+        EXPECT_EQ(body.at("options").at("num_ctx"), 8192);
+        EXPECT_EQ(body.at("options").at("stop"), nlohmann::json::array({ "END" }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","message":{"role":"assistant","content":"chat"},"done":true})";
+        return response;
+    } };
+    CommandLineArgs chat_args{ "Hermit.exe", "native-chat", "create", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", chat_server.port(), "--api-key", "kobold-password",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-native"})", "--request-json",
+        R"({"model":"body-model","messages":[{"role":"user","content":"hello"}],"stream":false,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"options":{"num_ctx":8192},"vendor_extension":{"keep":true}})",
+        "--model", "selected-model",
+        "--max-tokens", "32", "--temperature", "0.3", "--top-p", "0.9", "--stop-sequence", "END", "--logging-file", "" };
+    {
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(chat_args.argc(), chat_args.argv()), 0);
+        EXPECT_NE(cout.str().find("chat"), std::string::npos);
+    }
+    chat_server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_health_check_to_cli_request)
+{
+    const std::string response_body{ R"({"status":"ok"})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/internal/health");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-health-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-health");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "health", "check", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "tg-health-key", "--http-headers", R"({"X-Proxy-Token":"tg-health"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_textgen_root_options_request_to_cli)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::options);
+        EXPECT_EQ(request.target(), "/");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-options-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-options");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"("OK")";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "OPTIONS", "--http-path", "/", "--api-key", "textgen-options-key",
+        "--http-headers", R"({"X-Proxy-Token":"textgen-options"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), R"("OK")" "\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_audio_transcription_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-audio-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root);
+    const std::string audio_data{ "RIFF\0WAVE", 9 };
+    {
+        std::ofstream audio_file{ output_root / "speech.wav", std::ios::binary };
+        ASSERT_TRUE(audio_file.is_open());
+        audio_file.write(audio_data.data(), static_cast<std::streamsize>(audio_data.size()));
+    }
+
+    const std::string response_body{ R"({"text":"recognized words"})" };
+    LoopbackHttpServer server{ [&audio_data, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/audio/transcriptions");
+        EXPECT_TRUE(std::string{ request[boost::beast::http::field::content_type] }.starts_with("multipart/form-data; boundary=HermitBoundary"));
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-audio-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-audio");
+        EXPECT_NE(request.body().find("name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav"), std::string::npos);
+        EXPECT_NE(request.body().find(audio_data), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"model\"\r\n\r\ntiny\r\n"), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"language\"\r\n\r\nja\r\n"), std::string::npos);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "transcribe", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--input-audio", "speech.wav", "--request-json", R"({"language":"ja"})",
+        "--api-key", "textgen-audio-key", "--http-headers", R"({"X-Proxy-Token":"textgen-audio"})",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_model_info_to_cli_request)
+{
+    const std::string response_body{ R"({"model_name":"ExampleModel","lora_names":["style-a","style-b"]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/internal/model/info");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-model-info-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-model-info");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "info", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "tg-model-info-key", "--http-headers", R"({"X-Proxy-Token":"tg-model-info"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_textgen_anthropic_messages_to_cli_request)
+{
+    const nlohmann::json request_body{
+        { "max_tokens", 64 },
+        { "system", "Be concise." },
+        { "messages", nlohmann::json::array({
+            nlohmann::json{ { "role", "user" }, { "content", "hello" } }
+        }) },
+        { "metadata", nlohmann::json{ { "user_id", "cli-user" } } }
+    };
+    const std::string response_body{
+        R"({"id":"msg_cli_1","type":"message","role":"assistant","content":[{"type":"text","text":"hello"}],"model":"model-a","stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":3,"output_tokens":1}})"
+    };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/messages");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request["x-api-key"], "textgen-anthropic-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-anthropic");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "messages", "create", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "textgen-anthropic-key", "--request-json", request_body.dump(),
+        "--http-headers", R"({"X-Proxy-Token":"textgen-anthropic"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_textgen_chat_completions_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-chat-completions-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-chat-completions");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-model");
+        EXPECT_EQ(body.at("messages"), nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "hello" } } }));
+        EXPECT_EQ(body.at("max_tokens"), 32);
+        EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.4);
+        EXPECT_TRUE(body.at("tool_choice").is_string());
+        EXPECT_EQ(body.at("custom_extension"), "preserved");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"id":"chatcmpl_textgen_cli","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-completions", "create", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "textgen-chat-completions-key", "--request-json",
+        R"({"model":"original-model","messages":[{"role":"user","content":"hello"}],"tool_choice":"auto","custom_extension":"preserved"})",
+        "--model", "selected-model", "--max-tokens", "32", "--temperature", "0.4", "--http-headers",
+        R"({"X-Proxy-Token":"textgen-chat-completions"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_NE(cout.str().find("chatcmpl_textgen_cli"), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, maps_textgen_openai_model_commands_to_cli_requests)
+{
+    struct Case
+    {
+        std::string command;
+        std::string model;
+        std::string target;
+        std::string response_body;
+    };
+    const std::vector<Case> cases{
+        { "openai-list", "", "/v1/models",
+            R"({"object":"list","data":[{"id":"publisher/model","object":"model","created":1735689600,"owned_by":"publisher"}]})" },
+        { "openai-show", "publisher/model", "/v1/models/publisher%2Fmodel",
+            R"({"id":"publisher/model","object":"model","created":1735689600,"owned_by":"publisher"})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-model-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "textgen-models");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> argv{ "Hermit.exe", "models", test_case.command, "--backend", "text-generation-webui",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "textgen-model-key",
+            "--http-headers", R"({"X-Proxy-Token":"textgen-models"})", "--logging-file", "" };
+        if (!test_case.model.empty()) argv.insert(argv.end() - 2, { "--model", test_case.model });
+        CommandLineArgs args{ argv };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.command;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.command;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_openai_model_list_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"id":"koboldcpp/model.gguf","object":"model"}]})"
+    };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-model-list");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "openai-list", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--http-headers", R"({"X-Proxy-Token":"kobold-model-list"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_generation_stop_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/internal/stop-generation");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-stop-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-stop");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"("OK")";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generation", "stop", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "tg-stop-key", "--http-headers", R"({"X-Proxy-Token":"tg-stop"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), R"("OK")" "\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_chat_prompt_to_cli_request)
+{
+    const nlohmann::json request_body{
+        { "messages", nlohmann::json::array({
+            nlohmann::json{ { "role", "system" }, { "content", "Be concise." } },
+            nlohmann::json{ { "role", "user" }, { "content", "hello" } }
+        }) },
+        { "max_new_tokens", 24 },
+        { "custom_extension", true }
+    };
+    const std::string response_body{ R"({"prompt":"formatted prompt"})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/internal/chat-prompt");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-chat-prompt-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-chat-prompt");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "chat-prompt", "create", "--backend", "text-generation-webui", "--request-json", request_body.dump(),
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "tg-chat-prompt-key",
+        "--http-headers", R"({"X-Proxy-Token":"tg-chat-prompt"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_logits_to_cli_request)
+{
+    const std::string response_body{ R"({"logits":{"hello":-0.25,"world":1.5}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/internal/logits");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-logits-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-logits");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("prompt"), "hello");
+        EXPECT_EQ(body.at("temperature"), 0.7);
+        EXPECT_EQ(body.at("top_k"), 20);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "logits", "get", "--backend", "text-generation-webui", "--request-json",
+        R"({"prompt":"hello","temperature":0.7,"top_k":20})", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "tg-logits-key", "--http-headers", R"({"X-Proxy-Token":"tg-logits"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_health_check_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/ping");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "health");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"status":"available"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "health", "check", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"health"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), R"({"status":"available"})" "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_generation_check_methods_to_cli_requests)
+{
+    struct TestCase
+    {
+        boost::beast::http::verb method;
+        std::string body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { boost::beast::http::verb::get, "", R"({"results":[]})" },
+        { boost::beast::http::verb::post, R"({"genkey":"request-42"})", R"({"results":[{"text":"partial"}]})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), test_case.method);
+        EXPECT_EQ(request.target(), "/api/extra/generate/check");
+        EXPECT_EQ(request.body(), test_case.body);
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-generation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "generation-check-cli");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "generation", "check", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "kobold-generation-key",
+            "--http-headers", R"({"X-Proxy-Token":"generation-check-cli"})" };
+        if (!test_case.body.empty()) arguments.insert(arguments.end(), { "--request-json", test_case.body });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_abort_and_logprob_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "abort", boost::beast::http::verb::post, R"({"genkey":"request-42"})", R"({"success":"true","done":"true"})" },
+        { "logprobs", boost::beast::http::verb::get, "", R"({"logprobs":null})" },
+        { "logprobs", boost::beast::http::verb::post, R"({"genkey":"request-42"})", R"({"logprobs":{"tokens":["hello"]}})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), test_case.method);
+        EXPECT_EQ(request.target(), test_case.action == "abort" ? "/api/extra/abort" : "/api/extra/last_logprobs");
+        EXPECT_EQ(request.body(), test_case.body);
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-generation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "generation-actions-cli");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "generation", test_case.action, "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "kobold-generation-key",
+            "--http-headers", R"({"X-Proxy-Token":"generation-actions-cli"})" };
+        if (!test_case.body.empty()) arguments.insert(arguments.end(), { "--request-json", test_case.body });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, streams_koboldcpp_ollama_compatible_native_generate_records)
+{
+    const std::string response_body{
+        "{\"model\":\"model\",\"created_at\":\"2026-12-09T00:00:00Z\",\"response\":\"first\",\"done\":false}\n"
+        "{\"model\":\"model\",\"created_at\":\"2026-12-09T00:00:00Z\",\"response\":\"second\",\"done\":true,\"prompt_eval_count\":1,\"eval_count\":2}\n" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/generate");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-password");
+        EXPECT_TRUE(nlohmann::json::parse(request.body()).at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/x-ndjson");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "native-generate", "create", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "kobold-password",
+        "--request-json", R"({"model":"model","prompt":"hello","stream":true})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body);
+}
+
+TEST(ExceptionSafeMain, streams_koboldcpp_ollama_compatible_native_chat_records)
+{
+    const nlohmann::json request_body{
+        { "model", "selected-model" },
+        { "messages", nlohmann::json::array({ nlohmann::json{
+            { "role", "user" }, { "content", "Say hello." }
+        } }) },
+        { "tools", nlohmann::json::array({ nlohmann::json{
+            { "type", "function" }, { "function", { { "name", "lookup" }, { "parameters", { { "type", "object" } } } } }
+        } }) },
+        { "stream", true },
+        { "keep_alive", "5m" },
+        { "options", { { "num_ctx", 4096 }, { "temperature", 0.2 } } },
+        { "vendor_extension", { { "keep", true } } }
+    };
+    const std::string response_body{
+        R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","message":{"role":"assistant","content":"Hello"},"done":false})" "\n"
+        R"({"model":"selected-model","created_at":"2026-12-09T00:00:00Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":1,"eval_count":1})" "\n"
+    };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/chat");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-password");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-native-chat-stream");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/x-ndjson");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "native-chat", "create", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "kobold-password",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-native-chat-stream"})", "--request-json", request_body.dump(),
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body);
+}
+
+TEST(ExceptionSafeMain, streams_koboldcpp_native_generation_request_to_cli)
+{
+    const std::string response_body{ "event: message\ndata: {\"token\":\"hello\",\"finish_reason\":null}\n\n"
+        "event: message\ndata: {\"token\":\"\",\"finish_reason\":\"length\"}\n\n" };
+    const nlohmann::json request_body{ { "prompt", "hello" }, { "max_length", 24 }, { "temperature", 0.35 },
+        { "top_p", 0.8 }, { "sampler_seed", 9 }, { "sampler_order", nlohmann::json::array({ 0, 1, 2, 3, 4, 5 }) },
+        { "vendor_extension", { { "retain", true } } } };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/extra/generate/stream");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-stream-password");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-stream");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generation", "stream", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "kobold-stream-password",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body);
+}
+
+TEST(ExceptionSafeMain, saves_ollama_shared_generation_to_output_file)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-ollama-shared-generation-output-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/completions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-completions-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-completions");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (body.value("echo", false))
+            response.body() = body.at("prompt") == "hello"
+                ? R"({"usage":{"prompt_tokens":1}})"
+                : R"({"usage":{"prompt_tokens":2}})";
+        else
+        {
+            EXPECT_EQ(body.at("prompt"), "hello");
+            EXPECT_EQ(body.at("max_tokens"), 12);
+            EXPECT_FALSE(body.at("stream").get<bool>());
+            EXPECT_EQ(body.at("seed"), 42);
+            EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+            EXPECT_DOUBLE_EQ(body.at("frequency_penalty").get<double>(), 0.3);
+            EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
+            response.body() = R"({"choices":[{"text":"ollama answer"}]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--completions-target", "/v1/completions", "--prompt", "hello", "--max-tokens", "12", "--seed", "42",
+        "--stop-sequence", "END", "<DONE>", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
+        "--api-key", "ollama-completions-key", "--http-headers", R"({"X-Proxy-Token":"ollama-completions"})",
+        "--min-completion-tokens", "1",
+        "--output-file", "answers/result.txt", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ output_root / "answers" / "result.txt", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "ollama answer");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-ollama-native-seed-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    std::size_t token_count_requests{};
+    std::size_t generation_requests{};
+    LoopbackHttpServer server{ [&token_count_requests, &generation_requests](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/generate");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-native-seed");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("options").at("seed"), 42);
+        EXPECT_EQ(body.at("options").at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+        EXPECT_DOUBLE_EQ(body.at("options").at("frequency_penalty").get<double>(), 0.3);
+        EXPECT_DOUBLE_EQ(body.at("options").at("presence_penalty").get<double>(), -0.2);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (body.at("options").at("num_predict") == 0)
+        {
+            ++token_count_requests;
+            EXPECT_EQ(body.at("options").at("num_ctx"), 8192);
+            EXPECT_EQ(body.at("options").at("num_batch"), 512);
+            EXPECT_EQ(body.at("options").at("num_gpu"), -1);
+            EXPECT_EQ(body.at("options").at("main_gpu"), 1);
+            EXPECT_FALSE(body.at("options").at("use_mmap").get<bool>());
+            EXPECT_EQ(body.at("options").at("num_thread"), 8);
+            EXPECT_FALSE(body.at("options").contains("num_keep"));
+            EXPECT_FALSE(body.at("options").contains("draft_num_predict"));
+            EXPECT_FALSE(body.at("options").contains("top_k"));
+            EXPECT_FALSE(body.at("options").contains("min_p"));
+            EXPECT_FALSE(body.at("options").contains("typical_p"));
+            EXPECT_FALSE(body.at("options").contains("repeat_last_n"));
+            EXPECT_FALSE(body.at("options").contains("repeat_penalty"));
+            response.body() = body.at("prompt") == "hello" ? R"({"prompt_eval_count":1})" : R"({"prompt_eval_count":2})";
+        }
+        else
+        {
+            ++generation_requests;
+            EXPECT_EQ(body.at("prompt"), "hello");
+            EXPECT_EQ(body.at("options").at("num_predict"), 12);
+            EXPECT_EQ(body.at("options").at("num_ctx"), 8192);
+            EXPECT_EQ(body.at("options").at("num_batch"), 512);
+            EXPECT_EQ(body.at("options").at("num_gpu"), -1);
+            EXPECT_EQ(body.at("options").at("main_gpu"), 1);
+            EXPECT_FALSE(body.at("options").at("use_mmap").get<bool>());
+            EXPECT_EQ(body.at("options").at("num_thread"), 8);
+            EXPECT_EQ(body.at("options").at("num_keep"), -1);
+            EXPECT_EQ(body.at("options").at("draft_num_predict"), 4);
+            EXPECT_EQ(body.at("options").at("top_k"), 40);
+            EXPECT_DOUBLE_EQ(body.at("options").at("min_p").get<double>(), 0.05);
+            EXPECT_DOUBLE_EQ(body.at("options").at("typical_p").get<double>(), 0.65);
+            EXPECT_EQ(body.at("options").at("repeat_last_n"), 32);
+            EXPECT_DOUBLE_EQ(body.at("options").at("repeat_penalty").get<double>(), 1.1);
+            response.body() = R"({"response":"native answer","done":true})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--prompt", "hello", "--max-tokens", "12", "--seed", "42",
+        "--ollama-num-ctx", "8192", "--ollama-num-batch", "512", "--ollama-num-gpu", "-1",
+        "--ollama-main-gpu", "1", "--ollama-use-mmap=false", "--ollama-num-thread", "8",
+        "--ollama-num-keep", "-1", "--ollama-draft-num-predict", "4",
+        "--stop-sequence", "END", "<DONE>", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
+        "--top-k", "40", "--min-p", "0.05", "--typical-p", "0.65", "--ollama-repeat-last-n", "32",
+        "--ollama-repeat-penalty", "1.1",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-native-seed"})", "--min-completion-tokens", "1",
+        "--max-completion-iterations", "1",
+        "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_GT(token_count_requests, 0U);
+    EXPECT_EQ(generation_requests, 1U);
+    std::ifstream output{ output_root / "answer.txt", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "native answer");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-native-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::size_t token_count_requests{};
+    std::size_t generation_requests{};
+    LoopbackHttpServer server{ [&token_count_requests, &generation_requests](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-options");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request.target() == "/v1/internal/token-count")
+        {
+            ++token_count_requests;
+            const std::string text{ body.at("text").get<std::string>() };
+            response.body() = text == "prompt" ? R"({"length":1})" : R"({"length":2})";
+        }
+        else
+        {
+            ++generation_requests;
+            EXPECT_EQ(request.target(), "/v1/completions");
+            EXPECT_EQ(body.at("prompt"), "prompt");
+            EXPECT_EQ(body.at("max_tokens"), 16);
+            EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.65);
+            EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.82);
+            EXPECT_EQ(body.at("seed"), 42);
+            EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+            EXPECT_DOUBLE_EQ(body.at("frequency_penalty").get<double>(), 0.3);
+            EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
+            EXPECT_DOUBLE_EQ(body.at("repetition_penalty").get<double>(), 1.2);
+            EXPECT_EQ(body.at("repetition_penalty_range"), 32);
+            EXPECT_EQ(body.at("top_k"), 40);
+            EXPECT_DOUBLE_EQ(body.at("tfs").get<double>(), 0.8);
+            EXPECT_DOUBLE_EQ(body.at("top_a").get<double>(), 0.4);
+            EXPECT_DOUBLE_EQ(body.at("top_n_sigma").get<double>(), 0.6);
+            EXPECT_DOUBLE_EQ(body.at("dynatemp_exponent").get<double>(), 1.4);
+            EXPECT_DOUBLE_EQ(body.at("smoothing_factor").get<double>(), 0.3);
+            EXPECT_DOUBLE_EQ(body.at("min_p").get<double>(), 0.12);
+            EXPECT_DOUBLE_EQ(body.at("typical_p").get<double>(), 0.9);
+            EXPECT_DOUBLE_EQ(body.at("xtc_threshold").get<double>(), 0.5);
+            EXPECT_DOUBLE_EQ(body.at("xtc_probability").get<double>(), 0.25);
+            EXPECT_DOUBLE_EQ(body.at("dry_multiplier").get<double>(), 0.9);
+            EXPECT_EQ(body.at("dry_allowed_length"), 4);
+            EXPECT_DOUBLE_EQ(body.at("dry_base").get<double>(), 1.8);
+            EXPECT_TRUE(body.at("dry_sequence_breakers").is_string());
+            EXPECT_EQ(nlohmann::json::parse(body.at("dry_sequence_breakers").get<std::string>()),
+                nlohmann::json::array({ "STOP", "END" }));
+            EXPECT_EQ(body.at("mirostat_mode"), 2);
+            EXPECT_DOUBLE_EQ(body.at("mirostat_tau").get<double>(), 4.5);
+            EXPECT_DOUBLE_EQ(body.at("mirostat_eta").get<double>(), 0.2);
+            EXPECT_TRUE(body.at("ban_eos_token").get<bool>());
+            EXPECT_DOUBLE_EQ(body.at("guidance_scale").get<double>(), 1.3);
+            EXPECT_TRUE(body.at("echo").get<bool>());
+            EXPECT_EQ(body.at("logprobs"), 2);
+            EXPECT_EQ(body.at("n"), 1);
+            EXPECT_EQ(body.at("suffix"), "suffix");
+            EXPECT_DOUBLE_EQ(body.at("dynatemp_low").get<double>(), 0.7);
+            EXPECT_DOUBLE_EQ(body.at("dynatemp_high").get<double>(), 1.3);
+            EXPECT_DOUBLE_EQ(body.at("smoothing_curve").get<double>(), 2.5);
+            EXPECT_DOUBLE_EQ(body.at("epsilon_cutoff").get<double>(), 0.0003);
+            EXPECT_DOUBLE_EQ(body.at("eta_cutoff").get<double>(), 0.0005);
+            EXPECT_DOUBLE_EQ(body.at("encoder_repetition_penalty").get<double>(), 1.1);
+            EXPECT_EQ(body.at("no_repeat_ngram_size"), 3);
+            EXPECT_DOUBLE_EQ(body.at("penalty_alpha").get<double>(), 0.6);
+            EXPECT_EQ(body.at("prompt_lookup_num_tokens"), 4);
+            EXPECT_EQ(body.at("max_tokens_second"), 20);
+            EXPECT_FALSE(body.at("do_sample").get<bool>());
+            EXPECT_TRUE(body.at("dynamic_temperature").get<bool>());
+            EXPECT_TRUE(body.at("temperature_last").get<bool>());
+            EXPECT_TRUE(body.at("auto_max_new_tokens").get<bool>());
+            EXPECT_TRUE(body.at("add_bos_token").get<bool>());
+            EXPECT_FALSE(body.at("skip_special_tokens").get<bool>());
+            EXPECT_TRUE(body.at("static_cache").get<bool>());
+            EXPECT_EQ(body.at("truncation_length"), 2048);
+            EXPECT_EQ(body.at("sampler_priority"), nlohmann::json::array({ "top_p", "temperature" }));
+            EXPECT_EQ(body.at("custom_token_bans"), "forbidden");
+            EXPECT_EQ(body.at("grammar_string"), "root ::= \"ok\"");
+            response.body() = R"({"choices":[{"text":"answer"}]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--prompt", "prompt", "--output-file", "answers/result.txt", "--max-tokens", "16", "--seed", "42",
+        "--temperature", "0.65", "--top-p", "0.82", "--top-k", "40", "--tail-free-sampling", "0.8", "--top-a", "0.4",
+        "--top-n-sigma", "0.6", "--repetition-penalty", "1.2", "--repetition-penalty-range", "32",
+        "--dynamic-temperature-exponent", "1.4", "--smoothing-factor", "0.3", "--min-p", "0.12", "--typical-p", "0.9",
+        "--xtc-threshold", "0.5", "--xtc-probability", "0.25", "--dry-multiplier", "0.9", "--dry-allowed-length", "4",
+        "--dry-base", "1.8", "--dry-sequence-breakers", "STOP", "END", "--mirostat-mode", "2", "--mirostat-tau", "4.5",
+        "--mirostat-eta", "0.2", "--ban-end-of-sequence-token", "--guidance-scale", "1.3",
+        "--stop-sequence", "END", "<DONE>", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
+        "--text-generation-webui-echo", "--text-generation-webui-logprobs", "2", "--text-generation-webui-response-count", "1",
+        "--text-generation-webui-suffix", "suffix", "--text-generation-webui-dynamic-temperature-low", "0.7",
+        "--text-generation-webui-dynamic-temperature-high", "1.3", "--text-generation-webui-sampling-enabled", "false",
+        "--text-generation-webui-smoothing-curve", "2.5", "--text-generation-webui-epsilon-cutoff", "0.0003",
+        "--text-generation-webui-eta-cutoff", "0.0005", "--text-generation-webui-encoder-repetition-penalty", "1.1",
+        "--text-generation-webui-no-repeat-ngram-size", "3", "--text-generation-webui-penalty-alpha", "0.6",
+        "--text-generation-webui-prompt-lookup-token-count", "4", "--text-generation-webui-max-tokens-per-second", "20",
+        "--text-generation-webui-dynamic-temperature", "--text-generation-webui-temperature-last",
+        "--text-generation-webui-auto-max-new-tokens", "--text-generation-webui-add-bos-token",
+        "--text-generation-webui-static-cache", "--text-generation-webui-truncation-length", "2048",
+        "--text-generation-webui-skip-special-tokens", "false", "--text-generation-webui-sampler-priority", "top_p", "temperature",
+        "--text-generation-webui-custom-token-bans", "forbidden", "--text-generation-webui-grammar-string", "root ::= \"ok\"",
+        "--api-key", "textgen-key", "--http-headers", R"({"X-Proxy-Token":"textgen-options"})", "--min-completion-tokens", "1",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(token_count_requests, 3U);
+    EXPECT_EQ(generation_requests, 1U);
+    const std::filesystem::path output_path{ output_root / "answers" / "result.txt" };
+    std::ifstream output{ output_path, std::ios::binary };
+    ASSERT_TRUE(output.is_open()) << output_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answer");
+}
+
+TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-stream-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root);
+    {
+        std::ofstream paragraphs{ output_root / "paragraphs.md", std::ios::binary };
+        ASSERT_TRUE(paragraphs.is_open());
+        paragraphs << "- prompt\n";
+    }
+    std::size_t token_count_requests{};
+    std::size_t stream_requests{};
+    LoopbackHttpServer server{ [&token_count_requests, &stream_requests](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-stream");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        if (request.target() == "/custom-token-count")
+        {
+            ++token_count_requests;
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = body.at("text") == "prompt" ? R"({"length":1})" : R"({"length":2})";
+            return response;
+        }
+
+        ++stream_requests;
+        EXPECT_EQ(request.target(), "/v1/completions");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        EXPECT_FALSE(body.contains("n"));
+        EXPECT_EQ(body.at("prompt"), "prompt prompt<prefix>");
+        EXPECT_EQ(body.at("max_tokens"), 8);
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = "data: {\"id\":\"cmpl-1\",\"object\":\"text_completion\",\"created\":1,\"model\":\"loaded\","
+            "\"choices\":[{\"text\":\"<think>hidden</think>```snippet.py\\nprint('answer')\\n```\",\"index\":0,\"finish_reason\":\"stop\"}]}\n\n"
+            "data: [DONE]\n\n";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--prompt", "{{phase}} {{label}}", "--paragraphs-file", "paragraphs.md",
+        "--variable", "label=prompt",
+        "--max-tokens", "8", "--text-generation-webui-stream",
+        "--token-count-target", "/custom-token-count",
+        "--api-key", "textgen-stream-key", "--http-headers", R"({"X-Proxy-Token":"textgen-stream"})",
+        "--generation-prefix", "<prefix>", "--generation-suffix", "<suffix>",
+        "--reasoning-prefix", "<think>", "--reasoning-suffix", "</think>",
+        "--code-block-extract",
+        "--min-completion-tokens", "1", "--max-completion-iterations", "1", "--output-file", "answer.txt",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_GT(token_count_requests, 0U);
+    EXPECT_EQ(stream_requests, 1U);
+    std::ifstream output{ output_root / "answer.txt", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    const std::string generated{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} };
+    EXPECT_EQ(generated, "<prefix>```snippet.py\r\nprint('answer')\r\n```<suffix>");
+    std::ifstream extracted{ output_root / "snippet.py", std::ios::binary };
+    ASSERT_TRUE(extracted.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ extracted }, std::istreambuf_iterator<char>{} }), "print('answer')\r\n");
+}
+
+TEST(ExceptionSafeMain, maps_iteration_phases_to_multiple_backend_requests)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-iteration-phases-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::vector<std::string> prompts;
+    LoopbackHttpServer server{ [&prompts](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        prompts.push_back(body.at("messages").at(0).at("content").at(0).at("text"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"choices":[{"message":{"content":"answer"}}]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--iteration-count", "2",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--generation-mode", "chat-completions",
+        "--prompt", "{{phase}}|{{prev_phase}}|{{next_phase}}",
+        "--iteration-phases", "first", "second", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    ASSERT_EQ(prompts.size(), 4U);
+    EXPECT_EQ(prompts[0], "first||second");
+    EXPECT_EQ(prompts[1], "second|first|");
+    EXPECT_EQ(prompts[2], "first||second");
+    EXPECT_EQ(prompts[3], "second|first|");
+    std::ifstream output{ output_root / "answer.txt", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answeransweransweranswer");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-chat-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-chat-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-chat-options");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("max_tokens"), 16);
+        EXPECT_EQ(body.at("seed"), 42);
+        EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.65);
+        EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.82);
+        EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+        EXPECT_DOUBLE_EQ(body.at("frequency_penalty").get<double>(), 0.3);
+        EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
+        EXPECT_DOUBLE_EQ(body.at("tfs").get<double>(), 0.8);
+        EXPECT_DOUBLE_EQ(body.at("top_a").get<double>(), 0.4);
+        EXPECT_EQ(body.at("top_k"), 40);
+        EXPECT_DOUBLE_EQ(body.at("top_n_sigma").get<double>(), 0.6);
+        EXPECT_DOUBLE_EQ(body.at("repetition_penalty").get<double>(), 1.2);
+        EXPECT_EQ(body.at("repetition_penalty_range"), 32);
+        EXPECT_DOUBLE_EQ(body.at("dynatemp_exponent").get<double>(), 1.4);
+        EXPECT_DOUBLE_EQ(body.at("smoothing_factor").get<double>(), 0.3);
+        EXPECT_DOUBLE_EQ(body.at("min_p").get<double>(), 0.12);
+        EXPECT_DOUBLE_EQ(body.at("typical_p").get<double>(), 0.9);
+        EXPECT_EQ(body.at("mirostat_mode"), 2);
+        EXPECT_DOUBLE_EQ(body.at("mirostat_tau").get<double>(), 4.5);
+        EXPECT_DOUBLE_EQ(body.at("mirostat_eta").get<double>(), 0.2);
+        EXPECT_DOUBLE_EQ(body.at("xtc_threshold").get<double>(), 0.5);
+        EXPECT_DOUBLE_EQ(body.at("xtc_probability").get<double>(), 0.25);
+        EXPECT_DOUBLE_EQ(body.at("dry_multiplier").get<double>(), 0.9);
+        EXPECT_EQ(body.at("dry_allowed_length"), 4);
+        EXPECT_DOUBLE_EQ(body.at("dry_base").get<double>(), 1.8);
+        EXPECT_EQ(nlohmann::json::parse(body.at("dry_sequence_breakers").get<std::string>()),
+            nlohmann::json::array({ "STOP", "END" }));
+        EXPECT_TRUE(body.at("ban_eos_token").get<bool>());
+        EXPECT_DOUBLE_EQ(body.at("guidance_scale").get<double>(), 1.3);
+        EXPECT_DOUBLE_EQ(body.at("dynatemp_low").get<double>(), 0.7);
+        EXPECT_DOUBLE_EQ(body.at("dynatemp_high").get<double>(), 1.3);
+        EXPECT_DOUBLE_EQ(body.at("smoothing_curve").get<double>(), 2.5);
+        EXPECT_DOUBLE_EQ(body.at("epsilon_cutoff").get<double>(), 0.0003);
+        EXPECT_DOUBLE_EQ(body.at("eta_cutoff").get<double>(), 0.0005);
+        EXPECT_DOUBLE_EQ(body.at("encoder_repetition_penalty").get<double>(), 1.1);
+        EXPECT_EQ(body.at("no_repeat_ngram_size"), 3);
+        EXPECT_DOUBLE_EQ(body.at("penalty_alpha").get<double>(), 0.6);
+        EXPECT_EQ(body.at("prompt_lookup_num_tokens"), 4);
+        EXPECT_EQ(body.at("max_tokens_second"), 20);
+        EXPECT_FALSE(body.at("do_sample").get<bool>());
+        EXPECT_TRUE(body.at("dynamic_temperature").get<bool>());
+        EXPECT_TRUE(body.at("temperature_last").get<bool>());
+        EXPECT_TRUE(body.at("auto_max_new_tokens").get<bool>());
+        EXPECT_TRUE(body.at("add_bos_token").get<bool>());
+        EXPECT_FALSE(body.at("skip_special_tokens").get<bool>());
+        EXPECT_TRUE(body.at("static_cache").get<bool>());
+        EXPECT_EQ(body.at("truncation_length"), 2048);
+        EXPECT_EQ(body.at("sampler_priority"), nlohmann::json::array({ "top_p", "temperature" }));
+        EXPECT_EQ(body.at("custom_token_bans"), "forbidden");
+        EXPECT_EQ(body.at("grammar_string"), "root ::= \"ok\"");
+        EXPECT_EQ(body.at("negative_prompt"), "avoid this");
+        EXPECT_EQ(body.at("messages").at(0).at("role"), "user");
+        EXPECT_EQ(body.at("messages").at(0).at("content").at(0).at("text"), "hello");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"choices":[{"message":{"content":"answer"}}]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "hello",
+        "--max-tokens", "16", "--seed", "42", "--temperature", "0.65", "--top-p", "0.82", "--stop-sequence", "END", "<DONE>",
+        "--frequency-penalty", "0.3", "--presence-penalty", "-0.2", "--tail-free-sampling", "0.8", "--top-a", "0.4",
+        "--top-k", "40", "--top-n-sigma", "0.6", "--repetition-penalty", "1.2", "--repetition-penalty-range", "32",
+        "--dynamic-temperature-exponent", "1.4", "--smoothing-factor", "0.3", "--min-p", "0.12", "--typical-p", "0.9",
+        "--mirostat-mode", "2", "--mirostat-tau", "4.5", "--mirostat-eta", "0.2", "--xtc-threshold", "0.5",
+        "--xtc-probability", "0.25", "--dry-multiplier", "0.9", "--dry-allowed-length", "4", "--dry-base", "1.8",
+        "--dry-sequence-breakers", "STOP", "END", "--ban-end-of-sequence-token", "--guidance-scale", "1.3",
+        "--text-generation-webui-dynamic-temperature-low", "0.7", "--text-generation-webui-dynamic-temperature-high", "1.3",
+        "--text-generation-webui-sampling-enabled", "false", "--text-generation-webui-smoothing-curve", "2.5",
+        "--text-generation-webui-epsilon-cutoff", "0.0003", "--text-generation-webui-eta-cutoff", "0.0005",
+        "--text-generation-webui-encoder-repetition-penalty", "1.1", "--text-generation-webui-no-repeat-ngram-size", "3",
+        "--text-generation-webui-penalty-alpha", "0.6", "--text-generation-webui-prompt-lookup-token-count", "4",
+        "--text-generation-webui-max-tokens-per-second", "20", "--text-generation-webui-dynamic-temperature",
+        "--text-generation-webui-temperature-last", "--text-generation-webui-auto-max-new-tokens", "--text-generation-webui-add-bos-token",
+        "--text-generation-webui-skip-special-tokens", "false", "--text-generation-webui-static-cache",
+        "--text-generation-webui-truncation-length", "2048", "--text-generation-webui-sampler-priority", "top_p", "temperature",
+        "--text-generation-webui-custom-token-bans", "forbidden", "--text-generation-webui-grammar-string", "root ::= \"ok\"",
+        "--text-generation-webui-negative-prompt", "avoid this", "--api-key", "textgen-chat-key",
+        "--http-headers", R"({"X-Proxy-Token":"textgen-chat-options"})", "--chat-file", "chat.json",
+        "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const std::filesystem::path output_path{ output_root / "answer.txt" };
+    std::ifstream output{ output_path, std::ios::binary };
+    ASSERT_TRUE(output.is_open()) << output_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answer");
+}
+
+TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_text_backends)
+{
+    const std::vector<std::string> backends{
+        "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama"
+    };
+    for (const std::string& backend : backends)
+    {
+        const std::string chat_target{ backend == "ollama" ? "/v1/chat/completions" : "/custom/chat-completions" };
+        const std::filesystem::path output_root{ std::filesystem::current_path() / ("runtime-shared-image-" + backend + "-test") };
+        std::filesystem::remove_all(output_root);
+        std::filesystem::create_directories(output_root);
+        struct Cleanup
+        {
+            std::filesystem::path path;
+            ~Cleanup() { std::filesystem::remove_all(path); }
+        } cleanup{ output_root };
+        {
+            std::ofstream image{ output_root / "input.png", std::ios::binary };
+            ASSERT_TRUE(image.is_open());
+            image << "png-bytes";
+        }
+        {
+            std::ofstream prompt{ output_root / "prompt.txt", std::ios::binary };
+            ASSERT_TRUE(prompt.is_open());
+            prompt << "{{phase}} {{label}}";
+        }
+        {
+            std::ofstream chat{ output_root / "chat.json", std::ios::binary };
+            ASSERT_TRUE(chat.is_open());
+            chat << R"([{"role":"system","content":"seeded history"}])";
+        }
+        std::size_t request_count{};
+        LoopbackHttpServer server{ [&backend, &chat_target, &request_count](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << backend;
+            EXPECT_EQ(request.target(), chat_target) << backend;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer shared-image-key") << backend;
+            EXPECT_EQ(request["X-Proxy-Token"], "shared-image-options") << backend;
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("seed"), 42) << backend;
+            if (backend == "koboldcpp") EXPECT_EQ(body.at("sampler_seed"), 42);
+            EXPECT_EQ(body.at("messages").size(), request_count == 0U ? 2U : 4U) << backend;
+            EXPECT_EQ(body.at("messages").at(0).at("content"), "seeded history") << backend;
+            if (request_count > 0U)
+                EXPECT_EQ(body.at("messages").at(2).at("content"), "image described\n```snippet.py\nprint('image')\n```") << backend;
+            const nlohmann::json& content{ body.at("messages").back().at("content") };
+            EXPECT_EQ(content.at(0).at("text"), request_count == 0U ? "describe known" : "image known") << backend;
+            ++request_count;
+            EXPECT_EQ(content.at(1).at("type"), "image_url") << backend;
+            EXPECT_EQ(content.at(1).at("image_url").at("url"), "data:image/png;base64,cG5nLWJ5dGVz") << backend;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"choices":[{"message":{"content":"<think>hidden</think>image described\n```snippet.py\nprint('image')\n```"}}]})";
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt-file", "prompt.txt",
+            "--iteration-phases", "describe", "image",
+            "--variable", "label=known", "phase=user_override",
+            "--input-image", "input.png", "--seed", "42", "--chat-completions-target", chat_target,
+            "--api-key", "shared-image-key", "--http-headers", R"({"X-Proxy-Token":"shared-image-options"})",
+            "--reasoning-prefix", "<think>", "--reasoning-suffix", "</think>",
+            "--code-block-extract",
+            "--chat-file", "chat.json", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
+        server.Finish();
+        EXPECT_EQ(request_count, 2U) << backend;
+        const std::filesystem::path output_path{ output_root / "answer.txt" };
+        std::ifstream output{ output_path, std::ios::binary };
+        ASSERT_TRUE(output.is_open()) << backend << ": " << output_path;
+        const std::string extracted_markdown{ "image described\r\n```snippet.py\r\nprint('image')\r\n```" };
+        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+            extracted_markdown + extracted_markdown) << backend;
+        std::ifstream extracted{ output_root / "snippet.py", std::ios::binary };
+        ASSERT_TRUE(extracted.is_open()) << backend;
+        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ extracted }, std::istreambuf_iterator<char>{} }), "print('image')\r\n") << backend;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_shared_multimodal_audio_to_chat_requests_for_supported_text_backends)
+{
+    const std::vector<std::string> backends{ "koboldcpp", "llama-cpp", "ollama", "vllm" };
+    for (const std::string& backend : backends)
+    {
+        const std::filesystem::path output_root{ std::filesystem::current_path() / ("runtime-shared-audio-" + backend + "-test") };
+        std::filesystem::remove_all(output_root);
+        std::filesystem::create_directories(output_root);
+        struct Cleanup
+        {
+            std::filesystem::path path;
+            ~Cleanup() { std::filesystem::remove_all(path); }
+        } cleanup{ output_root };
+        {
+            std::ofstream audio{ output_root / "input.wav", std::ios::binary };
+            ASSERT_TRUE(audio.is_open());
+            audio.write("\x01\x02\x03\x04", 4);
+        }
+        LoopbackHttpServer server{ [&backend](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << backend;
+            EXPECT_EQ(request.target(), "/v1/chat/completions") << backend;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer shared-audio-key") << backend;
+            EXPECT_EQ(request["X-Proxy-Token"], "shared-audio-options") << backend;
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            const nlohmann::json& content{ body.at("messages").at(0).at("content") };
+            EXPECT_EQ(content.at(0).at("text"), "transcribe audio") << backend;
+            EXPECT_EQ(content.at(1).at("type"), "input_audio") << backend;
+            const nlohmann::json& input_audio{ content.at(1).at("input_audio") };
+            EXPECT_EQ(input_audio.at("data"), "AQIDBA==") << backend;
+            if (backend == "vllm") EXPECT_EQ(input_audio.at("format"), "wav");
+            else EXPECT_FALSE(input_audio.contains("format")) << backend;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"choices":[{"message":{"content":"audio transcribed"}}]})";
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "transcribe audio",
+            "--input-audio", "input.wav", "--chat-completions-target", "/v1/chat/completions",
+            "--api-key", "shared-audio-key", "--http-headers", R"({"X-Proxy-Token":"shared-audio-options"})",
+            "--chat-file", "chat.json", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
+        server.Finish();
+        const std::filesystem::path output_path{ output_root / "answer.txt" };
+        std::ifstream output{ output_path, std::ios::binary };
+        ASSERT_TRUE(output.is_open()) << backend << ": " << output_path;
+        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "audio transcribed") << backend;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_shared_multimodal_video_to_chat_requests_for_supported_text_backends)
+{
+    const std::vector<std::string> backends{ "llama-cpp", "vllm" };
+    for (const std::string& backend : backends)
+    {
+        const std::filesystem::path output_root{ std::filesystem::current_path() / ("runtime-shared-video-" + backend + "-test") };
+        std::filesystem::remove_all(output_root);
+        std::filesystem::create_directories(output_root);
+        struct Cleanup
+        {
+            std::filesystem::path path;
+            ~Cleanup() { std::filesystem::remove_all(path); }
+        } cleanup{ output_root };
+        {
+            std::ofstream video{ output_root / "input.mp4", std::ios::binary };
+            ASSERT_TRUE(video.is_open());
+            video << "video-bytes";
+        }
+        LoopbackHttpServer server{ [&backend](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << backend;
+            EXPECT_EQ(request.target(), "/v1/chat/completions") << backend;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer shared-video-key") << backend;
+            EXPECT_EQ(request["X-Proxy-Token"], "shared-video-options") << backend;
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            const nlohmann::json& content{ body.at("messages").at(0).at("content") };
+            EXPECT_EQ(content.at(0).at("text"), "describe clip") << backend;
+            if (backend == "vllm")
+            {
+                EXPECT_EQ(content.at(1), nlohmann::json({ { "type", "video_url" },
+                    { "video_url", { { "url", "data:video/mp4;base64,dmlkZW8tYnl0ZXM=" } } } }));
+            }
+            else
+            {
+                EXPECT_EQ(content.at(1), nlohmann::json({ { "type", "input_video" },
+                    { "input_video", { { "data", "dmlkZW8tYnl0ZXM=" } } } }));
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"choices":[{"message":{"content":"clip described"}}]})";
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "describe clip",
+            "--input-video", "input.mp4", "--chat-completions-target", "/v1/chat/completions",
+            "--api-key", "shared-video-key", "--http-headers", R"({"X-Proxy-Token":"shared-video-options"})",
+            "--chat-file", "chat.json", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
+        server.Finish();
+        const std::filesystem::path output_path{ output_root / "answer.txt" };
+        std::ifstream output{ output_path, std::ios::binary };
+        ASSERT_TRUE(output.is_open()) << backend << ": " << output_path;
+        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "clip described") << backend;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_model_info_to_cli_request)
+{
+    const std::string response_body{ R"({"result":"koboldcpp/loaded-model.gguf"})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/v1/model");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-model-info-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-model-info");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "model", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "kobold-model-info-key", "--http-headers", R"({"X-Proxy-Token":"kobold-model-info"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_model_info_actions_to_cli_requests)
+{
+    struct Action
+    {
+        std::string name;
+        std::string target;
+    };
+    const std::vector<Action> actions{
+        { "info", "/api/extra/version" },
+        { "max-length", "/api/v1/config/max_length" },
+        { "max-context-length", "/api/v1/config/max_context_length" },
+        { "soft-prompt", "/api/v1/config/soft_prompt" },
+        { "soft-prompts-list", "/api/v1/config/soft_prompts_list" },
+        { "version", "/api/v1/info/version" },
+        { "true-max-context-length", "/api/extra/true_max_context_length" },
+        { "performance", "/api/extra/perf" },
+        { "preloadstory", "/api/extra/preloadstory" }
+    };
+    const std::string response_body{ R"({"ok":true})" };
+    for (const Action& action : actions)
+    {
+        LoopbackHttpServer server{ [&action, &response_body](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get) << action.name;
+            EXPECT_EQ(request.target(), action.target) << action.name;
+            EXPECT_TRUE(request.body().empty()) << action.name;
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty()) << action.name;
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-model-info-actions") << action.name;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "models", action.name, "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(),
+            "--http-headers", R"({"X-Proxy-Token":"kobold-model-info-actions"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << action.name;
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n") << action.name;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_native_generation_options_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-native-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::size_t token_count_requests{};
+    std::size_t generation_requests{};
+    LoopbackHttpServer server{ [&token_count_requests, &generation_requests](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-options");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request.target() == "/api/extra/tokencount")
+        {
+            ++token_count_requests;
+            const std::string prompt{ body.at("prompt").get<std::string>() };
+            response.body() = prompt == "prompt" ? R"({"value":1})" : R"({"value":2})";
+        }
+        else
+        {
+            ++generation_requests;
+            EXPECT_EQ(request.target(), "/api/v1/generate");
+            EXPECT_EQ(body.at("prompt"), "prompt");
+            EXPECT_EQ(body.at("max_length"), 16);
+            EXPECT_EQ(body.at("max_context_length"), 8192);
+            EXPECT_EQ(body.at("sampler_seed"), 42);
+            EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
+            EXPECT_DOUBLE_EQ(body.at("tfs").get<double>(), 0.75);
+            EXPECT_DOUBLE_EQ(body.at("top_a").get<double>(), 0.4);
+            EXPECT_DOUBLE_EQ(body.at("top_k").get<double>(), 40.0);
+            EXPECT_DOUBLE_EQ(body.at("min_p").get<double>(), 0.12);
+            EXPECT_DOUBLE_EQ(body.at("typical").get<double>(), 0.9);
+            EXPECT_DOUBLE_EQ(body.at("nsigma").get<double>(), 0.6);
+            EXPECT_DOUBLE_EQ(body.at("rep_pen").get<double>(), 1.2);
+            EXPECT_EQ(body.at("rep_pen_range"), 32);
+            EXPECT_DOUBLE_EQ(body.at("dynatemp_exponent").get<double>(), 1.4);
+            EXPECT_DOUBLE_EQ(body.at("smoothing_factor").get<double>(), 0.3);
+            EXPECT_EQ(body.at("mirostat"), 2);
+            EXPECT_DOUBLE_EQ(body.at("mirostat_tau").get<double>(), 4.5);
+            EXPECT_DOUBLE_EQ(body.at("mirostat_eta").get<double>(), 0.2);
+            EXPECT_DOUBLE_EQ(body.at("dry_multiplier").get<double>(), 0.9);
+            EXPECT_EQ(body.at("dry_allowed_length"), 4);
+            EXPECT_DOUBLE_EQ(body.at("dry_base").get<double>(), 1.8);
+            EXPECT_EQ(body.at("dry_sequence_breakers"), nlohmann::json::array({ "STOP", "END" }));
+            EXPECT_DOUBLE_EQ(body.at("xtc_threshold").get<double>(), 0.5);
+            EXPECT_DOUBLE_EQ(body.at("xtc_probability").get<double>(), 0.25);
+            EXPECT_TRUE(body.at("use_default_badwordsids").get<bool>());
+            EXPECT_FALSE(body.contains("frequency_penalty"));
+            EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.25);
+            EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.8);
+            EXPECT_EQ(body.at("stop_sequence"), nlohmann::json::array({ "END" }));
+            EXPECT_EQ(body.at("sampler_order"), nlohmann::json::array({ 0, 1, 2, 3, 4, 5 }));
+            EXPECT_DOUBLE_EQ(body.at("dynatemp_range").get<double>(), 0.4);
+            EXPECT_EQ(body.at("genkey"), "gen-42");
+            EXPECT_EQ(body.at("grammar"), "root ::= \"hello\"");
+            EXPECT_TRUE(body.at("grammar_retain_state").get<bool>());
+            EXPECT_FALSE(body.at("trim_stop").get<bool>());
+            EXPECT_TRUE(body.at("render_special").get<bool>());
+            EXPECT_TRUE(body.at("bypass_eos").get<bool>());
+            EXPECT_EQ(body.at("banned_tokens"), nlohmann::json::array({ "bad word", "forbidden" }));
+            EXPECT_EQ(body.at("dry_penalty_last_n"), 12);
+            EXPECT_TRUE(body.at("logprobs").get<bool>());
+            EXPECT_EQ(body.at("memory"), "memory context");
+            EXPECT_TRUE(body.at("replace_instruct_placeholders").get<bool>());
+            response.body() = R"({"results":[{"text":"answer"}]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--prompt", "prompt", "--output-file", "answers/result.txt", "--max-tokens", "16", "--seed", "42", "--temperature", "0.25", "--top-p", "0.8",
+        "--stop-sequence", "END", "--presence-penalty", "-0.2", "--koboldcpp-max-context-length", "8192", "--koboldcpp-memory", "memory context",
+        "--tail-free-sampling", "0.75", "--top-a", "0.4", "--top-k", "40", "--min-p", "0.12", "--typical-p", "0.9",
+        "--top-n-sigma", "0.6", "--repetition-penalty", "1.2", "--repetition-penalty-range", "32",
+        "--dynamic-temperature-exponent", "1.4", "--smoothing-factor", "0.3", "--mirostat-mode", "2",
+        "--mirostat-tau", "4.5", "--mirostat-eta", "0.2", "--dry-multiplier", "0.9", "--dry-allowed-length", "4",
+        "--dry-base", "1.8", "--dry-sequence-breakers", "STOP", "END", "--xtc-threshold", "0.5", "--xtc-probability", "0.25",
+        "--ban-end-of-sequence-token",
+        "--koboldcpp-replace-instruct-placeholders", "--koboldcpp-sampler-order", "0", "1", "2", "3", "4", "5",
+        "--koboldcpp-dynamic-temperature-range", "0.4", "--koboldcpp-genkey", "gen-42", "--koboldcpp-grammar", "root ::= \"hello\"",
+        "--koboldcpp-grammar-retain-state", "--koboldcpp-trim-stop=false", "--koboldcpp-render-special", "--koboldcpp-bypass-eos",
+        "--koboldcpp-banned-tokens", "bad word", "forbidden", "--koboldcpp-dry-penalty-last-n", "12", "--koboldcpp-logprobs",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-options"})",
+        "--min-completion-tokens", "1", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(generation_requests, 1U);
+    EXPECT_GT(token_count_requests, 0U);
+    const std::filesystem::path output_path{ output_root / "answers" / "result.txt" };
+    std::ifstream output{ output_path, std::ios::binary };
+    ASSERT_TRUE(output.is_open()) << output_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answer");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_chat_images_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-chat-images-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/chat/completions");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-image-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-image-options");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        const nlohmann::json& content{ body.at("messages").at(0).at("content") };
+        EXPECT_EQ(content.size(), 2U);
+        if (content.size() == 2U)
+        {
+            EXPECT_EQ(content.at(0), nlohmann::json({ { "type", "text" }, { "text", "look" } }));
+            EXPECT_EQ(content.at(1), nlohmann::json({
+                { "type", "image_url" },
+                { "image_url", { { "url", "data:image/png;base64,iVBORw0KGgo=" } } }
+            }));
+        }
+        EXPECT_FALSE(body.contains("images"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"choices":[{"message":{"content":"answer"}}]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "look",
+        "--koboldcpp-images", "iVBORw0KGgo=", "--api-key", "kobold-image-key",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-image-options"})", "--chat-file", "chat.json",
+        "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const std::filesystem::path output_path{ output_root / "answer.txt" };
+    std::ifstream output{ output_path, std::ios::binary };
+    ASSERT_TRUE(output.is_open()) << output_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answer");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_moderations_to_cli_request)
+{
+    const std::string response_body{ R"({"id":"modr-1","results":[{"flagged":false,"categories":{"violence":false},"category_scores":{"violence":0.0}},{"flagged":true,"categories":{"violence":true},"category_scores":{"violence":0.91}}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/moderations");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-moderation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-moderation-proxy");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(nlohmann::json::parse(request.body()),
+            nlohmann::json::parse(R"({"input":["first phrase","second phrase"],"model":"omni-moderation-latest"})"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "moderations", "create", "--backend", "text-generation-webui",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "tg-moderation-key",
+        "--http-headers", R"({"X-Proxy-Token":"tg-moderation-proxy"})",
+        "--request-json", R"({"input":["first phrase","second phrase"],"model":"omni-moderation-latest"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_image_generation_to_cli_request)
+{
+    const std::string response_body{ R"({"created":1701234567,"data":[{"b64_json":"aW1hZ2U="}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/images/generations");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer tg-image-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "tg-image-proxy");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(nlohmann::json::parse(request.body()),
+            nlohmann::json::parse(R"({"prompt":"blue square","size":"512x512","n":2})"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "generate", "--backend", "text-generation-webui",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "tg-image-key",
+        "--http-headers", R"({"X-Proxy-Token":"tg-image-proxy"})",
+        "--request-json", R"({"prompt":"blue square","size":"512x512","n":2})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
 }
 
 TEST(ExceptionSafeMain, saves_vllm_generated_images_with_numbered_format_extensions)
@@ -7939,6 +12912,14 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         ASSERT_TRUE(input.is_open());
         input.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
+    {
+        std::ofstream prompt{ output_root / "inputs" / "prompt.txt" };
+        ASSERT_TRUE(prompt.is_open());
+        prompt << "a blue square";
+        std::ofstream negative_prompt{ output_root / "inputs" / "negative.txt" };
+        ASSERT_TRUE(negative_prompt.is_open());
+        negative_prompt << "blurry";
+    }
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -7947,17 +12928,54 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_EQ(body.at("prompt"), "a blue square");
         EXPECT_EQ(body.at("negative_prompt"), "blurry");
+        EXPECT_EQ(body.at("styles"), (nlohmann::json::array({ "cinematic", "soft light" })));
         EXPECT_EQ(body.at("cfg_scale"), 7.5);
         EXPECT_EQ(body.at("steps"), 23);
         EXPECT_EQ(body.at("sampler_name"), "Euler");
         EXPECT_EQ(body.at("width"), 640);
         EXPECT_EQ(body.at("height"), 768);
         EXPECT_EQ(body.at("seed"), 1234);
+        EXPECT_EQ(body.at("seed_resize_from_h"), 480);
+        EXPECT_EQ(body.at("seed_resize_from_w"), 360);
+        EXPECT_EQ(body.at("subseed"), 2345);
+        EXPECT_EQ(body.at("subseed_strength"), 0.35);
+        EXPECT_EQ(body.at("scheduler"), "Karras");
+        EXPECT_EQ(body.at("batch_size"), 2);
+        EXPECT_EQ(body.at("n_iter"), 3);
+        EXPECT_EQ(body.at("s_min_uncond"), 1);
+        EXPECT_EQ(body.at("s_churn"), 1);
+        EXPECT_EQ(body.at("s_tmax"), 40);
+        EXPECT_EQ(body.at("s_tmin"), 2);
+        EXPECT_EQ(body.at("s_noise"), 2);
+        EXPECT_EQ(body.at("restore_faces"), true);
+        EXPECT_EQ(body.at("tiling"), true);
+        EXPECT_EQ(body.at("do_not_save_samples"), true);
+        EXPECT_EQ(body.at("do_not_save_grid"), true);
+        EXPECT_EQ(body.at("eta"), 0);
+        EXPECT_EQ(body.at("denoising_strength"), 0.42);
+        EXPECT_EQ(body.at("override_settings"), (nlohmann::json{ { "sd_model_checkpoint", "test-model.safetensors" } }));
+        EXPECT_EQ(body.at("override_settings_restore_afterwards"), false);
+        EXPECT_EQ(body.at("refiner_checkpoint"), "refiner.safetensors");
+        EXPECT_EQ(body.at("refiner_switch_at"), 0.65);
+        EXPECT_EQ(body.at("disable_extra_networks"), true);
+        EXPECT_EQ(body.at("comments"), "CLI option coverage");
+        EXPECT_EQ(body.at("force_task_id"), "forced-txt2img-task");
+        EXPECT_EQ(body.at("sampler_index"), "Euler");
+        EXPECT_EQ(body.at("script_name"), "custom script");
+        EXPECT_EQ(body.at("script_args"), (nlohmann::json::array({ "arg", 3 })));
+        EXPECT_EQ(body.at("save_images"), true);
+        EXPECT_EQ(body.at("send_images"), true);
+        EXPECT_EQ(body.at("infotext"), "coverage metadata");
         EXPECT_EQ(body.at("firstpass_image"), "Zmlyc3QtcGFzcw==");
         EXPECT_EQ(body.at("enable_hr"), true);
         EXPECT_EQ(body.at("firstphase_width"), 320);
         EXPECT_EQ(body.at("firstphase_height"), 384);
         EXPECT_EQ(body.at("hr_scale"), 2.0);
+        EXPECT_EQ(body.at("hr_upscaler"), "Latent");
+        EXPECT_EQ(body.at("hr_second_pass_steps"), 12);
+        EXPECT_EQ(body.at("hr_resize_x"), 1000);
+        EXPECT_EQ(body.at("hr_resize_y"), 900);
+        EXPECT_EQ(body.at("hr_checkpoint_name"), "hires-model.safetensors");
         EXPECT_EQ(body.at("custom_extension_field"), true);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
@@ -7965,12 +12983,31 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui", "--stable-diffusion-webui-host", "127.0.0.1",
-        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-webui-prompt", "a blue square", "--stable-diffusion-webui-negative-prompt",
-        "blurry", "--guidance-scale", "7.5", "--stable-diffusion-webui-steps", "23", "--stable-diffusion-webui-sampler-name",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-webui-prompt-file", "inputs/prompt.txt",
+        "--stable-diffusion-webui-negative-prompt-file", "inputs/negative.txt", "--stable-diffusion-webui-styles", "cinematic",
+        "--stable-diffusion-webui-styles", "soft light", "--stable-diffusion-webui-subseed", "2345",
+        "--stable-diffusion-webui-subseed-strength", "0.35", "--stable-diffusion-webui-scheduler", "Karras",
+        "--stable-diffusion-webui-seed-resize-from-height", "480", "--stable-diffusion-webui-seed-resize-from-width", "360",
+        "--stable-diffusion-webui-batch-size", "2", "--stable-diffusion-webui-iteration-count", "3",
+        "--stable-diffusion-webui-negative-guidance-minimum-sigma", "1", "--stable-diffusion-webui-sigma-churn", "1",
+        "--stable-diffusion-webui-sigma-maximum", "40", "--stable-diffusion-webui-sigma-minimum", "2",
+        "--stable-diffusion-webui-sigma-noise", "2",
+        "--stable-diffusion-webui-restore-faces", "--stable-diffusion-webui-tiling", "--stable-diffusion-webui-do-not-save-samples",
+        "--stable-diffusion-webui-do-not-save-grid", "--stable-diffusion-webui-eta", "0", "--stable-diffusion-webui-denoising-strength",
+        "0.42", "--stable-diffusion-webui-override-settings", R"({"sd_model_checkpoint":"test-model.safetensors"})",
+        "--stable-diffusion-webui-override-settings-restore-afterwards", "false", "--stable-diffusion-webui-refiner-checkpoint",
+        "refiner.safetensors", "--stable-diffusion-webui-refiner-switch-fraction", "0.65", "--stable-diffusion-webui-disable-extra-networks",
+        "--stable-diffusion-webui-comments", "CLI option coverage", "--stable-diffusion-webui-sampler-index", "Euler",
+        "--stable-diffusion-webui-script-name", "custom script", "--stable-diffusion-webui-script-args", R"(["arg",3])",
+        "--stable-diffusion-webui-save-images", "--stable-diffusion-webui-send-images", "--stable-diffusion-webui-infotext", "coverage metadata", "--guidance-scale", "7.5",
+        "--stable-diffusion-webui-steps", "23", "--stable-diffusion-webui-sampler-name",
         "Euler", "--stable-diffusion-webui-width", "640", "--stable-diffusion-webui-height", "768",
         "--stable-diffusion-webui-enable-high-resolution", "--stable-diffusion-webui-first-pass-image", "inputs/first-pass.png",
         "--stable-diffusion-webui-first-phase-width", "320", "--stable-diffusion-webui-first-phase-height", "384",
-        "--stable-diffusion-webui-high-resolution-scale", "2",
+        "--stable-diffusion-webui-high-resolution-scale", "2", "--stable-diffusion-webui-high-resolution-upscaler", "Latent",
+        "--stable-diffusion-webui-high-resolution-second-pass-steps", "12", "--stable-diffusion-webui-high-resolution-resize-width", "1000",
+        "--stable-diffusion-webui-high-resolution-resize-height", "900", "--stable-diffusion-webui-high-resolution-checkpoint-name", "hires-model.safetensors",
+        "--stable-diffusion-webui-force-task-id", "forced-txt2img-task",
         "--seed", "1234", "--stable-diffusion-webui-generation-options",
         R"({"custom_extension_field":true})", "--http-headers", R"({"X-Proxy-Token":"sd-webui"})",
         "--path-base", output_root.string(), "--logging-file", "", "--stable-diffusion-webui-output-file", "renders/result.png" };
@@ -7980,6 +13017,1778 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
     std::ifstream output{ output_root / "renders" / "result.png", std::ios::binary };
     ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "image");
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_adetailer_options_to_cli_request)
+{
+    const auto output_root = std::filesystem::current_path() / "runtime-stable-diffusion-adetailer-test";
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("alwayson_scripts").at("ADetailer").at("args"),
+            (nlohmann::json::array({ true, false, nlohmann::json{ { "ad_model", "person_yolov8n.pt" }, { "ad_prompt", "face detail" },
+                { "ad_negative_prompt", "blurred face" } } })));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"images":["aW1hZ2U="]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-webui-prompt", "subject", "--stable-diffusion-webui-negative-prompt", "clear",
+        "--stable-diffusion-webui-adetailer-enable", "--stable-diffusion-webui-adetailer-model", "person_yolov8n.pt",
+        "--stable-diffusion-webui-adetailer-prompt", "face detail", "--stable-diffusion-webui-adetailer-negative-prompt", "blurred face",
+        "--stable-diffusion-webui-output-file", "image.png", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream image{ output_root / "image.png", std::ios::binary };
+    ASSERT_TRUE(image.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ image }, std::istreambuf_iterator<char>{} }), "image");
+}
+
+TEST(ExceptionSafeMain, rejects_conflicting_stable_diffusion_script_options)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui", "--stable-diffusion-webui-abg-remover-enable",
+        "--stable-diffusion-webui-prompt", "subject", "--stable-diffusion-webui-negative-prompt", "clear",
+        "--stable-diffusion-webui-script-name", "custom script", "--logging-file", "" };
+    EXPECT_NE(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_abg_remover_to_cli_request)
+{
+    const auto output_root = std::filesystem::current_path() / "runtime-stable-diffusion-abg-remover-test";
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("script_name"), "abg remover");
+        EXPECT_EQ(body.at("script_args"), (nlohmann::json::array({ false, false, false, "#000000", false })));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"images":["aW1hZ2U="]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-webui-prompt", "subject", "--stable-diffusion-webui-negative-prompt", "clear",
+        "--stable-diffusion-webui-abg-remover-enable",
+        "--stable-diffusion-webui-output-file", "image.png", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream image{ output_root / "image.png", std::ios::binary };
+    ASSERT_TRUE(image.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ image }, std::istreambuf_iterator<char>{} }), "image");
+}
+
+TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
+{
+    const auto output_root = std::filesystem::current_path() / "runtime-style-bert-vits2-generation-test";
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream prompt{ output_root / "inputs" / "voice.txt" };
+        ASSERT_TRUE(prompt.is_open());
+        prompt << "speaker phrase";
+    }
+    const std::string wav{ "RIFFxxxxWAVE" };
+    LoopbackHttpServer server{ [&wav](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        const std::string target{ request.target() };
+        EXPECT_THAT(target, testing::StartsWith("/voice?"));
+        EXPECT_THAT(target, testing::HasSubstr("text=speaker+phrase"));
+        EXPECT_THAT(target, testing::HasSubstr("encoding=utf-8"));
+        EXPECT_THAT(target, testing::HasSubstr("sdp_ratio=0.35"));
+        EXPECT_THAT(target, testing::HasSubstr("noise=0.7"));
+        EXPECT_THAT(target, testing::HasSubstr("noisew=0.9"));
+        EXPECT_THAT(target, testing::HasSubstr("length=1.25"));
+        EXPECT_THAT(target, testing::HasSubstr("language=JP"));
+        EXPECT_THAT(target, testing::HasSubstr("auto_split=false"));
+        EXPECT_THAT(target, testing::HasSubstr("split_interval=0.25"));
+        EXPECT_THAT(target, testing::HasSubstr("model_name=voice+model"));
+        EXPECT_THAT(target, testing::HasSubstr("speaker_name=speaker+one"));
+        EXPECT_THAT(target, testing::HasSubstr("assist_text=blue+sky"));
+        EXPECT_THAT(target, testing::HasSubstr("assist_text_weight=0.6"));
+        EXPECT_THAT(target, testing::HasSubstr("style=happy"));
+        EXPECT_THAT(target, testing::HasSubstr("style_weight=1.4"));
+        EXPECT_THAT(target, testing::HasSubstr("reference_audio_path=refs/reference.wav"));
+        EXPECT_EQ(request["X-Proxy-Token"], "sb-generation");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "audio/wav");
+        response.body() = wav;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-host", "127.0.0.1",
+        "--style-bert-vits2-port", server.port(), "--style-bert-vits2-target", "/voice", "--style-bert-vits2-text-file", "inputs/voice.txt",
+        "--style-bert-vits2-encoding", "utf-8", "--style-bert-vits2-model-name", "voice model", "--style-bert-vits2-speaker-name", "speaker one",
+        "--style-bert-vits2-stochastic-duration-predictor-ratio", "0.35", "--style-bert-vits2-noise", "0.7",
+        "--style-bert-vits2-stochastic-duration-predictor-noise-scale", "0.9", "--style-bert-vits2-length", "1.25",
+        "--style-bert-vits2-language", "JP", "--style-bert-vits2-auto-split", "false", "--style-bert-vits2-split-interval", "0.25",
+        "--style-bert-vits2-assist-text", "blue sky", "--style-bert-vits2-assist-text-weight", "0.6",
+        "--style-bert-vits2-style", "happy", "--style-bert-vits2-style-weight", "1.4", "--style-bert-vits2-reference-audio-path",
+        "refs/reference.wav", "--http-headers", R"({"X-Proxy-Token":"sb-generation"})", "--path-base", output_root.string(),
+        "--style-bert-vits2-output-file", "speech/voice.wav", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ output_root / "speech" / "voice.wav", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), wav);
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_tokenization_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string target;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> test_cases{
+        { "encode", "/v1/internal/encode", R"({"text":"hello"})", R"({"tokens":[101,102],"length":2})" },
+        { "decode", "/v1/internal/decode", R"({"tokens":[101,102]})", R"({"text":"hello"})" }
+    };
+    for (const TestCase& test_case : test_cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << test_case.action;
+            EXPECT_EQ(request.target(), test_case.target) << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json") << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-token") << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], "textgen-tokenize") << test_case.action;
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body)) << test_case.action;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "tokenize", test_case.action, "--backend", "text-generation-webui",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "textgen-token",
+            "--http-headers", R"({"X-Proxy-Token":"textgen-tokenize"})", "--logging-file", "" };
+        if (test_case.action == "encode") arguments.insert(arguments.end() - 2, { "--prompt", "hello" });
+        else arguments.insert(arguments.end() - 2, { "--token-ids", "101", "102" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_supported_backend_tokenization_options_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string backend;
+        std::string action;
+        std::string target;
+        std::string request_body;
+        std::string response_body;
+        bool use_api_key;
+        bool use_model;
+    };
+    const std::vector<TestCase> test_cases{
+        { "koboldcpp", "encode", "/api/extra/tokenize", R"({"prompt":"hello","use_cache":false})",
+            R"({"value":2,"tokens":[1,2]})", true, false },
+        { "koboldcpp", "decode", "/api/extra/custom-detokenize", R"({"ids":[1,2]})",
+            R"({"result":"hello","success":true})", true, false },
+        { "llama-cpp", "encode", "/custom-tokenize", R"({"content":"hello","add_special":true,"parse_special":true,"with_pieces":true})",
+            R"({"tokens":[1,2]})", true, false },
+        { "llama-cpp", "decode", "/custom-detokenize", R"({"tokens":[1,2]})", R"({"content":"hello"})", true, false },
+        { "vllm", "encode", "/custom-tokenize", R"({"prompt":"hello","model":"served-model","return_token_strs":true})",
+            R"({"count":2,"max_model_len":4096,"tokens":[1,2],"token_strs":["hello"," world"]})", false, true },
+        { "vllm", "decode", "/custom-detokenize", R"({"tokens":[1,2],"model":"served-model"})",
+            R"({"prompt":"hello"})", false, true }
+    };
+
+    for (const TestCase& test_case : test_cases)
+    {
+        const std::string proxy_token{ test_case.backend + "-tokenize" };
+        const std::string api_key{ test_case.backend + "-api-key" };
+        const std::string test_name{ test_case.backend + " " + test_case.action };
+        LoopbackHttpServer server{ [&test_case, &proxy_token, &api_key](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << test_case.backend << ' ' << test_case.action;
+            EXPECT_EQ(request.target(), test_case.target) << test_case.backend << ' ' << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json") << test_case.backend << ' ' << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], proxy_token) << test_case.backend << ' ' << test_case.action;
+            if (test_case.use_api_key)
+                EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer " + api_key) << test_case.backend << ' ' << test_case.action;
+            else
+                EXPECT_TRUE(request[boost::beast::http::field::authorization].empty()) << test_case.backend << ' ' << test_case.action;
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body))
+                << test_case.backend << ' ' << test_case.action;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "tokenize", test_case.action, "--backend", test_case.backend,
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers",
+            "{\"X-Proxy-Token\":\"" + proxy_token + "\"}", "--logging-file", "" };
+        if (test_case.use_api_key) arguments.insert(arguments.end() - 2, { "--api-key", api_key });
+        if (test_case.use_model) arguments.insert(arguments.end() - 2, { "--model", "served-model" });
+        if (test_case.action == "encode")
+        {
+            arguments.insert(arguments.end() - 2, { "--prompt", "hello", "--tokenize-target", test_case.target });
+            const std::string tokenize_json{ test_case.backend == "koboldcpp" ? R"({"use_cache":false})"
+                : test_case.backend == "llama-cpp" ? R"({"add_special":true,"parse_special":true,"with_pieces":true})"
+                    : R"({"return_token_strs":true})" };
+            arguments.insert(arguments.end() - 2, { "--tokenize-json", tokenize_json });
+        }
+        else
+        {
+            arguments.insert(arguments.end() - 2, { "--token-ids", "1", "2", "--detokenize-target", test_case.target });
+        }
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_name;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_name;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_model_and_lora_lists_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string command;
+        std::string target;
+        std::string proxy_token;
+        std::string response_body;
+    };
+    const std::vector<TestCase> test_cases{
+        { "models", "/v1/internal/model/list", "model-list", R"({"model_names":["model-a","model-b"]})" },
+        { "loras", "/v1/internal/lora/list", "lora-list", R"({"lora_names":["style-a","style-b"]})" }
+    };
+    for (const TestCase& test_case : test_cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get) << test_case.command;
+            EXPECT_EQ(request.target(), test_case.target) << test_case.command;
+            EXPECT_TRUE(request.body().empty()) << test_case.command;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer admin-token") << test_case.command;
+            EXPECT_EQ(request["X-Proxy-Token"], test_case.proxy_token) << test_case.command;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", test_case.command, "list", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--text-generation-webui-admin-key", "admin-token", "--api-key", "regular-token",
+            "--http-headers", "{\"X-Proxy-Token\":\"" + test_case.proxy_token + "\"}", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.command;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.command;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_admin_key_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/internal/model/load");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer admin-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "admin-cli");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model_name"), "ExampleModel");
+        EXPECT_EQ(body.at("args").at("n_gpu_layers"), 8);
+        EXPECT_EQ(body.at("instruction_template"), "ChatML");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"("OK")";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "load", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--text-generation-webui-admin-key", "admin-token", "--api-key", "regular-token",
+        "--http-headers", R"({"X-Proxy-Token":"admin-cli"})", "--model-action-json",
+        R"({"model_name":"ExampleModel","args":{"n_gpu_layers":8},"instruction_template":"ChatML"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "\"OK\"\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_lora_admin_key_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/internal/lora/load");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer admin-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "lora-admin-cli");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("lora_names"), nlohmann::json::array({ "style-a", "style-b" }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"("OK")";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "loras", "load", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--text-generation-webui-admin-key", "admin-token", "--api-key", "regular-token",
+        "--http-headers", R"({"X-Proxy-Token":"lora-admin-cli"})", "--model-action-json",
+        R"({"lora_names":["style-a","style-b"]})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "\"OK\"\n");
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_admin_unload_keys_to_cli_requests)
+{
+    struct Case
+    {
+        std::string command;
+        std::string target;
+        std::string proxy_token;
+    };
+    for (const Case& test_case : { Case{ "models", "/v1/internal/model/unload", "model-unload" },
+             Case{ "loras", "/v1/internal/lora/unload", "lora-unload" } })
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer admin-token");
+            EXPECT_EQ(request["X-Proxy-Token"], test_case.proxy_token);
+            EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"("OK")";
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", test_case.command, "unload", "--backend", "text-generation-webui",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--text-generation-webui-admin-key", "admin-token",
+            "--api-key", "regular-token", "--http-headers", "{\"X-Proxy-Token\":\"" + test_case.proxy_token + "\"}",
+            "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.command;
+        server.Finish();
+        EXPECT_EQ(cout.str(), "\"OK\"\n") << test_case.command;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_text_generation_webui_billing_dates_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/billing/usage?start_date=2026-11-01&end_date=2026-11-28");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer billing-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "billing-cli");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"total_usage":0})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "usage", "show", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "billing-token", "--http-headers", R"({"X-Proxy-Token":"billing-cli"})",
+        "--text-generation-webui-usage-start-date", "2026-11-01", "--text-generation-webui-usage-end-date", "2026-11-28",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "{\"total_usage\":0}\n");
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_gradio_invocation_to_cli_requests)
+{
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=gradio-invocation");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request_count == 1)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/webui/config");
+            response.body() = R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[],"queue":false}]})";
+        }
+        else
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/webui/api/predict/");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            const nlohmann::json payload = nlohmann::json::parse(request.body());
+            EXPECT_EQ(payload.at("data"), nlohmann::json::array({ "hello" }));
+            EXPECT_EQ(payload.at("fn_index"), 0);
+            EXPECT_TRUE(payload.at("session_hash").is_string());
+            EXPECT_EQ(payload.at("session_hash").get<std::string>().size(), 32U);
+            response.body() = R"({"data":["result"]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-function-index", "0",
+        "--stable-diffusion-api-options", R"(["hello"])", "--stable-diffusion-api-gradio-path-prefix", "/webui/",
+        "--http-headers", R"({"Cookie":"access-token-unsecure=gradio-invocation"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 2U);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("data"), nlohmann::json::array({ "result" }));
+}
+
+TEST(ExceptionSafeMain, uploads_stable_diffusion_gradio_file_input_through_cli)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-gradio-upload-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream input{ output_root / "inputs" / "input.png", std::ios::binary };
+        ASSERT_TRUE(input.is_open());
+        input << "GRADIO-INPUT";
+    }
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=gradio-upload");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request_count == 1)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/config");
+            response.body() = R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[7],"outputs":[],"queue":false}],"components":[{"id":7,"type":"file","serializer":"FileSerializable"}]})";
+        }
+        else if (request_count == 2)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/upload");
+            EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary=----HermitGradio"));
+            EXPECT_THAT(request.body(), testing::HasSubstr("filename=\"input.png\""));
+            EXPECT_THAT(request.body(), testing::HasSubstr("GRADIO-INPUT"));
+            response.body() = R"(["/tmp/gradio/uploaded.png"])";
+        }
+        else
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/api/predict/");
+            const nlohmann::json payload = nlohmann::json::parse(request.body());
+            EXPECT_EQ(payload.at("data").at(0), nlohmann::json({ { "is_file", true }, { "name", "/tmp/gradio/uploaded.png" },
+                { "orig_name", "input.png" }, { "data", nullptr } }));
+            EXPECT_EQ(payload.at("fn_index"), 0);
+            EXPECT_EQ(payload.at("session_hash").get<std::string>().size(), 32U);
+            response.body() = R"({"data":["done"]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-function-index", "0",
+        "--stable-diffusion-api-options", "[null]", "--stable-diffusion-api-gradio-files", R"({"0":"inputs/input.png"})",
+        "--http-headers", R"({"Cookie":"access-token-unsecure=gradio-upload"})", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 3U);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("data"), nlohmann::json::array({ "done" }));
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_call_to_cli_sse)
+{
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=modern-gradio");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        if (request_count == 1)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/mounted/call/predict");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            const nlohmann::json payload = nlohmann::json::parse(request.body());
+            EXPECT_EQ(payload.at("data"), nlohmann::json::array({ "hello", 7 }));
+            EXPECT_EQ(payload.at("session_hash"), "shared-session");
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"event_id":"event-123"})";
+        }
+        else
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/mounted/call/predict/event-123");
+            EXPECT_TRUE(request.body().empty());
+            response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+            response.body() = "event: generating\r\ndata: [\"partial\"]\r\n\r\nevent: complete\ndata: [\"done\",42]\n\n";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio-call", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-api-name", "predict",
+        "--stable-diffusion-api-options", R"(["hello",7])", "--stable-diffusion-api-gradio-session-hash", "shared-session",
+        "--stable-diffusion-api-gradio-path-prefix", "/mounted/", "--http-headers",
+        R"({"Cookie":"access-token-unsecure=modern-gradio"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 2U);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::array({ "done", 42 }));
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_files_to_cli_upload_and_output)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-modern-gradio-files-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        const std::string bytes{ "INPUTPNG" };
+        std::ofstream input{ output_root / "inputs" / "input.png", std::ios::binary };
+        ASSERT_TRUE(input.is_open());
+        input.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=modern-gradio-files");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        if (request_count == 1)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/mounted/gradio_api/upload");
+            EXPECT_TRUE(request[boost::beast::http::field::content_type].starts_with("multipart/form-data; boundary="));
+            EXPECT_NE(request.body().find("filename=\"input.png\""), std::string::npos);
+            EXPECT_NE(request.body().find("INPUTPNG"), std::string::npos);
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"(["/tmp/gradio/uploaded.png"])";
+        }
+        else if (request_count == 2)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/mounted/call/predict");
+            const nlohmann::json payload = nlohmann::json::parse(request.body());
+            EXPECT_EQ(payload.at("data"), nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/uploaded.png" } } }));
+            EXPECT_EQ(payload.at("session_hash"), "shared-session");
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"event_id":"event-files"})";
+        }
+        else if (request_count == 3)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/mounted/call/predict/event-files");
+            response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+            response.body() = "event: complete\ndata: [{\"path\":\"/tmp/gradio/result.png\",\"url\":\"https://gradio.example.test/mounted/gradio_api/file=/tmp/gradio/result.png\",\"orig_name\":\"result.png\",\"meta\":{\"_type\":\"gradio.FileData\"}}]\n\n";
+        }
+        else
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/mounted/gradio_api/file=/tmp/gradio/result.png");
+            response.body() = "OUTPUTPNG";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio-call", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-api-name", "predict",
+        "--stable-diffusion-api-options", "[null]", "--stable-diffusion-api-gradio-files", R"({"0":"inputs/input.png"})",
+        "--stable-diffusion-api-gradio-session-hash", "shared-session", "--stable-diffusion-api-gradio-path-prefix", "/mounted/",
+        "--stable-diffusion-api-gradio-output-dir", "renders", "--http-headers", R"({"Cookie":"access-token-unsecure=modern-gradio-files"})",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 4U);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::array({ "renders/gradio-output-0.png" }));
+    std::ifstream output{ output_root / "renders" / "gradio-output-0.png", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "OUTPUTPNG");
+}
+
+TEST(ExceptionSafeMain, saves_stable_diffusion_gradio_streamed_file_from_cli)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-modern-gradio-stream-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root);
+    std::size_t request_count{};
+    const std::string streamed_bytes{ "\x00\x01audio\xff", 8 };
+    LoopbackHttpServer server{ [&request_count, &streamed_bytes](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=gradio-stream");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        if (request_count == 1)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/config");
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"version":"3.41.2","enable_queue":false,"dependencies":[{"backend_fn":true,"inputs":[],"outputs":[7],"queue":false}],"components":[{"id":7,"type":"file","serializer":"FileSerializable"}]})";
+        }
+        else if (request_count == 2)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/api/predict/");
+            const nlohmann::json payload = nlohmann::json::parse(request.body());
+            EXPECT_EQ(payload.at("data"), nlohmann::json::array());
+            EXPECT_EQ(payload.at("fn_index"), 0);
+            EXPECT_EQ(payload.at("session_hash"), "shared-session");
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"data":[{"is_stream":true,"name":"shared-session/0/7","orig_name":"audio.wav"}]})";
+        }
+        else
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/stream/shared-session/0/7");
+            response.set(boost::beast::http::field::content_type, "application/octet-stream");
+            response.body() = streamed_bytes;
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-options", "[]",
+        "--stable-diffusion-api-gradio-function-index", "0",
+        "--stable-diffusion-api-gradio-session-hash", "shared-session", "--stable-diffusion-api-gradio-output-dir", "renders",
+        "--http-headers", R"({"Cookie":"access-token-unsecure=gradio-stream"})", "--path-base", output_root.string(),
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 3U);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("data"), nlohmann::json::array({ "renders/gradio-output-0.wav" }));
+    std::ifstream output{ output_root / "renders" / "gradio-output-0.wav", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), streamed_bytes);
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_gradio_status_routes_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        std::string target;
+        std::string response;
+    };
+    const std::vector<Case> cases{
+        { "gradio-queue-status", "/webui/queue/status",
+            R"({"msg":"estimation","queue_size":2,"avg_event_process_time":1.5,"avg_event_concurrent_process_time":0.75,"rank_eta":2.25,"queue_eta":1.5})" },
+        { "gradio-startup-events", "/webui/startup-events", "true" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["Cookie"], "access-token-unsecure=gradio-status");
+            EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", test_case.action, "--stable-diffusion-webui-host", "127.0.0.1",
+            "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-path-prefix", "/webui/",
+            "--http-headers", R"({"Cookie":"access-token-unsecure=gradio-status"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::parse(test_case.response)) << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_gradio_info_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/webui/info?serialize=false");
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=gradio-session");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"named_endpoints":{"/predict":{"parameters":[],"returns":[]}},"unnamed_endpoints":{"1":{"parameters":[],"returns":[]}}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio-info", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-path-prefix", "/webui/",
+        "--stable-diffusion-api-options", R"({"serialize":false})", "--http-headers",
+        R"({"Cookie":"access-token-unsecure=gradio-session"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("named_endpoints").at("/predict").at("returns"), nlohmann::json::array());
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_gradio_reset_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/webui/reset");
+        EXPECT_EQ(request["Cookie"], "access-token-unsecure=gradio-session");
+        EXPECT_EQ(nlohmann::json::parse(request.body()),
+            nlohmann::json::object({ { "session_hash", "shared-session" }, { "fn_index", 3 } }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"success":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio-reset", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-gradio-path-prefix", "/webui/",
+        "--stable-diffusion-api-options", R"({"session_hash":"shared-session","fn_index":3})", "--http-headers",
+        R"({"Cookie":"access-token-unsecure=gradio-session"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("success"), true);
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_options_set_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/sdapi/v1/options");
+        EXPECT_EQ(request["X-Proxy-Token"], "sd-options");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), (nlohmann::json{ { "sd_model_checkpoint", "fixture-model" }, { "eta_noise_seed_delta", 23 } }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"status":"updated"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "options-set", "--stable-diffusion-webui-host", "127.0.0.1", "--stable-diffusion-webui-port", server.port(),
+        "--stable-diffusion-api-options", R"({"sd_model_checkpoint":"fixture-model","eta_noise_seed_delta":23})",
+        "--http-headers", R"({"X-Proxy-Token":"sd-options"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "{\"status\":\"updated\"}\n");
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_training_options_to_cli_requests)
+{
+    const std::vector<std::pair<std::string, std::string>> cases
+    {
+        { "create-embedding", "/sdapi/v1/create/embedding" },
+        { "create-hypernetwork", "/sdapi/v1/create/hypernetwork" },
+        { "train-embedding", "/sdapi/v1/train/embedding" },
+        { "train-hypernetwork", "/sdapi/v1/train/hypernetwork" },
+    };
+    for (const auto& [action, target] : cases)
+    {
+        LoopbackHttpServer server{ [target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), target);
+            EXPECT_EQ(request["X-Proxy-Token"], "sd-training");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(nlohmann::json::parse(request.body()), (nlohmann::json{ { "opaque", "pass-through" } }));
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"result":"accepted"})";
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", action, "--stable-diffusion-webui-host", "127.0.0.1", "--stable-diffusion-webui-port", server.port(),
+            "--stable-diffusion-api-options", R"({"opaque":"pass-through"})", "--http-headers", R"({"X-Proxy-Token":"sd-training"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), "{\"result\":\"accepted\"}\n") << action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_image_api_options_to_cli_requests)
+{
+    const std::vector<std::tuple<std::string, std::string, std::string>> cases
+    {
+        { "interrogate", "/sdapi/v1/interrogate", R"({"image":"aW1hZ2U=","model":"clip"})" },
+        { "extra-single-image", "/sdapi/v1/extra-single-image", R"({"image":"aW1hZ2U=","upscaling_resize":2})" },
+        { "extra-batch-images", "/sdapi/v1/extra-batch-images", R"({"imageList":[{"data":"aW1hZ2U=","name":"input.png"}]})" },
+        { "png-info", "/sdapi/v1/png-info", R"({"image":"aW1hZ2U="})" },
+    };
+    for (const auto& [action, target, options] : cases)
+    {
+        LoopbackHttpServer server{ [target, options](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), target);
+            EXPECT_EQ(request["X-Proxy-Token"], "sd-image-api");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(options));
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"result":"accepted"})";
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", action, "--stable-diffusion-webui-host", "127.0.0.1", "--stable-diffusion-webui-port", server.port(),
+            "--stable-diffusion-api-options", options, "--http-headers", R"({"X-Proxy-Token":"sd-image-api"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), "{\"result\":\"accepted\"}\n") << action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_fixed_api_actions_to_cli_requests)
+{
+    using HttpMethod = boost::beast::http::verb;
+    struct ActionCase
+    {
+        std::string action;
+        HttpMethod method;
+        std::string target;
+    };
+    const std::vector<ActionCase> actions{
+        { "routes", HttpMethod::get, "/openapi.json" },
+        { "pending-tasks", HttpMethod::get, "/internal/pending-tasks" },
+        { "quicksettings-hint", HttpMethod::get, "/internal/quicksettings-hint" },
+        { "ping", HttpMethod::get, "/internal/ping" },
+        { "profile-startup", HttpMethod::get, "/internal/profile-startup" },
+        { "sysinfo", HttpMethod::get, "/internal/sysinfo" },
+        { "sysinfo-download", HttpMethod::get, "/internal/sysinfo-download" },
+        { "options", HttpMethod::get, "/sdapi/v1/options" },
+        { "cmd-flags", HttpMethod::get, "/sdapi/v1/cmd-flags" },
+        { "samplers", HttpMethod::get, "/sdapi/v1/samplers" },
+        { "schedulers", HttpMethod::get, "/sdapi/v1/schedulers" },
+        { "upscalers", HttpMethod::get, "/sdapi/v1/upscalers" },
+        { "latent-upscale-modes", HttpMethod::get, "/sdapi/v1/latent-upscale-modes" },
+        { "stable-diffusion-webui-models", HttpMethod::get, "/sdapi/v1/stable-diffusion-webui-models" },
+        { "stable-diffusion-webui-vae", HttpMethod::get, "/sdapi/v1/stable-diffusion-webui-vae" },
+        { "hypernetworks", HttpMethod::get, "/sdapi/v1/hypernetworks" },
+        { "face-restorers", HttpMethod::get, "/sdapi/v1/face-restorers" },
+        { "realesrgan-models", HttpMethod::get, "/sdapi/v1/realesrgan-models" },
+        { "prompt-styles", HttpMethod::get, "/sdapi/v1/prompt-styles" },
+        { "embeddings", HttpMethod::get, "/sdapi/v1/embeddings" },
+        { "memory", HttpMethod::get, "/sdapi/v1/memory" },
+        { "scripts", HttpMethod::get, "/sdapi/v1/scripts" },
+        { "script-info", HttpMethod::get, "/sdapi/v1/script-info" },
+        { "extensions", HttpMethod::get, "/sdapi/v1/extensions" },
+        { "interrupt", HttpMethod::post, "/sdapi/v1/interrupt" },
+        { "skip", HttpMethod::post, "/sdapi/v1/skip" },
+        { "refresh-embeddings", HttpMethod::post, "/sdapi/v1/refresh-embeddings" },
+        { "refresh-checkpoints", HttpMethod::post, "/sdapi/v1/refresh-checkpoints" },
+        { "refresh-vae", HttpMethod::post, "/sdapi/v1/refresh-vae" },
+        { "unload-checkpoint", HttpMethod::post, "/sdapi/v1/unload-checkpoint" },
+        { "reload-checkpoint", HttpMethod::post, "/sdapi/v1/reload-checkpoint" },
+        { "server-kill", HttpMethod::post, "/sdapi/v1/server-kill" },
+        { "server-restart", HttpMethod::post, "/sdapi/v1/server-restart" },
+        { "server-stop", HttpMethod::post, "/sdapi/v1/server-stop" },
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&actions, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        if (request_index >= actions.size())
+        {
+            ADD_FAILURE() << "Received an unexpected extra Stable Diffusion API request";
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        }
+        const ActionCase& action{ actions[request_index++] };
+        EXPECT_EQ(request.method(), action.method) << action.action;
+        EXPECT_EQ(request.target(), action.target) << action.action;
+        EXPECT_TRUE(request.body().empty()) << action.action;
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.body() = "{}";
+        return response;
+    } };
+    for (const ActionCase& action : actions)
+    {
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", action.action, "--stable-diffusion-webui-host", "127.0.0.1",
+            "--stable-diffusion-webui-port", server.port(), "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << action.action;
+        EXPECT_EQ(cout.str(), action.action == "sysinfo-download" ? "{}" : "{}\n") << action.action;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, actions.size());
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_generic_request_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::patch);
+        EXPECT_EQ(request.target(), "/extension/custom?mode=fast");
+        EXPECT_EQ(request["X-Request-Token"], "generic-sd-api");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), (nlohmann::json{ { "enabled", true }, { "steps", 11 } }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.set("X-Fixture-Result", "patched");
+        response.body() = R"({"extension":"accepted"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "PATCH", "--stable-diffusion-api-path",
+        "/extension/custom?mode=fast", "--stable-diffusion-api-options", R"({"enabled":true,"steps":11})",
+        "--http-headers", R"({"X-Request-Token":"generic-sd-api"})", "--stable-diffusion-api-show-response-headers", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "{\"extension\":\"accepted\"}\n");
+    EXPECT_THAT(cerr.str(), testing::HasSubstr("X-Fixture-Result: patched"));
+}
+
+TEST(ExceptionSafeMain, forwards_stable_diffusion_gradio_token_route_through_generic_cli)
+{
+    const std::string response_body{ R"({"access_token":"fixture-token"})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/token");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "gradio-token-route");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "GET", "--stable-diffusion-api-path", "/token",
+        "--http-headers", R"({"X-Proxy-Token":"gradio-token-route"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, forwards_stable_diffusion_gradio_session_routes_through_generic_cli)
+{
+    struct Route
+    {
+        std::string path;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "/user", R"({"username":"fixture-user"})" },
+        { "/login_check", R"({"login_check":true})" },
+        { "/app_id", R"({"app_id":"fixture-app"})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size()) return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const Route& route = routes[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), route.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "gradio-session-routes");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = route.response_body;
+        return response;
+    } };
+    for (const Route& route : routes)
+    {
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+            "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "GET", "--stable-diffusion-api-path",
+            route.path, "--http-headers", R"({"X-Proxy-Token":"gradio-session-routes"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        EXPECT_EQ(cout.str(), route.response_body + "\n") << route.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+}
+
+TEST(ExceptionSafeMain, forwards_stable_diffusion_gradio_login_form_and_cookie_through_generic_cli)
+{
+    const auto request_body_path = std::filesystem::current_path() / "runtime-stable-diffusion-gradio-login-body.txt";
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove(path); }
+    } cleanup{ request_body_path };
+    {
+        std::ofstream request_body{ request_body_path, std::ios::binary };
+        ASSERT_TRUE(request_body.is_open());
+        request_body << "username=fixture-user&password=fixture-password";
+    }
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/login");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/x-www-form-urlencoded");
+        EXPECT_EQ(request["X-Proxy-Token"], "gradio-login-route");
+        EXPECT_EQ(request.body(), "username=fixture-user&password=fixture-password");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.set(boost::beast::http::field::set_cookie, "fixture_session=accepted; Path=/; HttpOnly");
+        response.body() = R"({"success":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "POST", "--stable-diffusion-api-path", "/login",
+        "--stable-diffusion-api-body-file", request_body_path.string(), "--stable-diffusion-api-content-type",
+        "application/x-www-form-urlencoded", "--http-headers", R"({"X-Proxy-Token":"gradio-login-route"})",
+        "--stable-diffusion-api-show-response-headers", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "{\"success\":true}\n");
+    EXPECT_THAT(cerr.str(), testing::HasSubstr("Set-Cookie: fixture_session=accepted; Path=/; HttpOnly"));
+}
+
+TEST(ExceptionSafeMain, downloads_stable_diffusion_gradio_file_through_generic_cli)
+{
+    const std::string image_body{ "\x89PNG\r\n\x1a\n\0fixture", 16 };
+    LoopbackHttpServer server{ [&image_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/file=outputs/example%20image.png");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "gradio-file-route");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "image/png");
+        response.body() = image_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "GET", "--stable-diffusion-api-path",
+        "/file=outputs/example%20image.png", "--http-headers", R"({"X-Proxy-Token":"gradio-file-route"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), image_body);
+}
+
+TEST(ExceptionSafeMain, forwards_stable_diffusion_gradio_webui_asset_through_generic_cli)
+{
+    const std::string asset_body{ "window.fixtureAsset = true;" };
+    LoopbackHttpServer server{ [&asset_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/webui-assets/app.bundle.js");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "gradio-asset-route");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/javascript");
+        response.body() = asset_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "GET", "--stable-diffusion-api-path",
+        "/webui-assets/app.bundle.js", "--http-headers", R"({"X-Proxy-Token":"gradio-asset-route"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), asset_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_fastapi_documentation_routes_to_generic_cli)
+{
+    struct Route
+    {
+        std::string path;
+        std::string content_type;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "/docs", "text/html; charset=utf-8", "<!doctype html><title>Swagger UI</title>" },
+        { "/redoc", "text/html; charset=utf-8", "<!doctype html><title>ReDoc</title>" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const Route& route{ routes[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), route.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Docs-Token"], "sd-fastapi-docs");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, route.content_type);
+        response.body() = route.response_body;
+        return response;
+    } };
+    for (const Route& route : routes)
+    {
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "request", "--stable-diffusion-webui-host", "127.0.0.1",
+            "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-method", "GET",
+            "--stable-diffusion-api-path", route.path, "--http-headers", R"({"X-Docs-Token":"sd-fastapi-docs"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        EXPECT_EQ(cout.str(), route.response_body + "\n") << route.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_websocket_options_to_cli_frames)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-stable-diffusion-websocket-test" };
+    std::filesystem::remove_all(input_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ input_root };
+    std::filesystem::create_directories(input_root / "inputs");
+    {
+        std::ofstream binary{ input_root / "inputs" / "frame.bin", std::ios::binary };
+        ASSERT_TRUE(binary.is_open());
+        binary.write("\x00\xFF" "frame", 7);
+    }
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    acceptor.non_blocking(true);
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_handshake{};
+    bool received_expected_text{};
+    bool received_expected_binary{};
+    bool client_closed{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code accept_error;
+            for (unsigned int attempt{}; attempt < 500U; ++attempt)
+            {
+                acceptor.accept(beast::get_lowest_layer(socket).socket(), accept_error);
+                if (!accept_error) break;
+                if (accept_error != asio::error::would_block && accept_error != asio::error::try_again)
+                    throw boost::system::system_error{ accept_error };
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+            }
+            if (accept_error) throw boost::system::system_error{ accept_error };
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_handshake = upgrade_request.target() == "/queue/join?session_hash=abc"
+                && upgrade_request["X-Proxy-Token"] == "sd-websocket";
+            socket.accept(upgrade_request);
+
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_expected_text = !socket.got_binary()
+                && nlohmann::json::parse(beast::buffers_to_string(incoming.data()))
+                    == nlohmann::json::object({ { "fn_index", 0 }, { "session_hash", "abc" } });
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_expected_binary = socket.got_binary()
+                && beast::buffers_to_string(incoming.data()) == std::string{ "\x00\xFF" "frame", 7 };
+
+            socket.text(true);
+            const std::string text_response{ R"({"msg":"process_completed"})" };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(text_response));
+            socket.binary(true);
+            const std::string binary_response{ "\x01\x02", 2 };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(binary_response));
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "websocket", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", port, "--stable-diffusion-api-path", "/queue/join?session_hash=abc",
+        "--stable-diffusion-api-websocket-send", R"({"fn_index":0,"session_hash":"abc"})",
+        "--stable-diffusion-api-websocket-send-binary-file", "inputs/frame.bin",
+        "--stable-diffusion-api-websocket-receive-count", "2", "--http-headers", R"({"X-Proxy-Token":"sd-websocket"})",
+        "--path-base", input_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "Stable Diffusion WebUI WebSocket loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_handshake);
+    EXPECT_TRUE(received_expected_text);
+    EXPECT_TRUE(received_expected_binary);
+    EXPECT_TRUE(client_closed);
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"msg":"process_completed"})"));
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"data":"AQI=","type":"binary"})"));
+}
+
+TEST(ExceptionSafeMain, calls_queued_stable_diffusion_gradio_function_through_cli_websocket)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    acceptor.non_blocking(true);
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_config{};
+    bool received_handshake{};
+    bool received_hash{};
+    bool received_data{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            const auto accept_socket{ [&](Tcp::socket& socket)
+            {
+                boost::system::error_code accept_error;
+                for (unsigned int attempt{}; attempt < 500U; ++attempt)
+                {
+                    acceptor.accept(socket, accept_error);
+                    if (!accept_error) return;
+                    if (accept_error != asio::error::would_block && accept_error != asio::error::try_again)
+                        throw boost::system::system_error{ accept_error };
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+                }
+                throw boost::system::system_error{ accept_error };
+            } };
+            Tcp::socket http_socket{ server_context };
+            accept_socket(http_socket);
+            beast::flat_buffer http_buffer;
+            beast::http::request<beast::http::string_body> config_request;
+            beast::http::read(http_socket, http_buffer, config_request);
+            received_config = config_request.method() == beast::http::verb::get && config_request.target() == "/config"
+                && config_request["Cookie"] == "access-token-unsecure=queued-gradio";
+            beast::http::response<beast::http::string_body> config_response{ beast::http::status::ok, 11 };
+            config_response.set(beast::http::field::content_type, "application/json");
+            config_response.body() = R"({"version":"3.41.2","enable_queue":true,"dependencies":[{"backend_fn":true,"inputs":[],"outputs":[],"queue":true}]})";
+            config_response.prepare_payload();
+            config_response.keep_alive(false);
+            beast::http::write(http_socket, config_response);
+
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            accept_socket(beast::get_lowest_layer(socket).socket());
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_handshake = upgrade_request.target() == "/queue/join"
+                && upgrade_request["Cookie"] == "access-token-unsecure=queued-gradio"
+                && upgrade_request["X-Proxy-Token"] == "queued-gradio-cli";
+            socket.accept(upgrade_request);
+
+            beast::flat_buffer incoming;
+            socket.text(true);
+            const std::string send_hash_message{ R"({"msg":"send_hash"})" };
+            socket.write(asio::buffer(send_hash_message));
+            socket.read(incoming);
+            received_hash = !socket.got_binary()
+                && nlohmann::json::parse(beast::buffers_to_string(incoming.data()))
+                    == nlohmann::json({ { "fn_index", 0 }, { "session_hash", "shared-session" } });
+            incoming.consume(incoming.size());
+            const std::string send_data_message{ R"({"msg":"send_data"})" };
+            socket.write(asio::buffer(send_data_message));
+            socket.read(incoming);
+            const nlohmann::json sent_data = nlohmann::json::parse(beast::buffers_to_string(incoming.data()));
+            received_data = !socket.got_binary() && sent_data.at("data") == nlohmann::json::array({ "queued input" })
+                && sent_data.at("fn_index") == 0 && sent_data.at("session_hash") == "shared-session";
+            const std::string completed_message{ R"({"msg":"process_completed","success":true,"output":{"data":["queued result"]}})" };
+            socket.write(asio::buffer(completed_message));
+            incoming.consume(incoming.size());
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            if (close_error && close_error != websocket::error::closed && close_error != asio::error::connection_reset)
+                throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", "gradio", "--stable-diffusion-webui-host", "127.0.0.1",
+        "--stable-diffusion-webui-port", port, "--stable-diffusion-api-options", R"(["queued input"])" ,
+        "--stable-diffusion-api-gradio-function-index", "0", "--stable-diffusion-api-gradio-session-hash", "shared-session",
+        "--http-headers", R"({"Cookie":"access-token-unsecure=queued-gradio","X-Proxy-Token":"queued-gradio-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "Queued Gradio loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_config);
+    EXPECT_TRUE(received_handshake);
+    EXPECT_TRUE(received_hash);
+    EXPECT_TRUE(received_data);
+    std::istringstream event_stream{ cout.str() };
+    std::vector<nlohmann::json> received_events;
+    for (std::string line; std::getline(event_stream, line);)
+        received_events.push_back(nlohmann::json::parse(line));
+    ASSERT_EQ(received_events.size(), 3U);
+    EXPECT_EQ(received_events.at(0).at("msg"), "send_hash");
+    EXPECT_EQ(received_events.at(1).at("msg"), "send_data");
+    EXPECT_EQ(received_events.at(2).at("msg"), "process_completed");
+    EXPECT_EQ(received_events.at(2).at("output").at("data"), nlohmann::json::array({ "queued result" }));
+}
+
+TEST(ExceptionSafeMain, maps_stable_diffusion_progress_options_to_cli_requests)
+{
+    struct Case
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string options;
+        std::string body;
+        std::string response;
+    };
+    const std::vector<Case> cases{
+        { "progress", boost::beast::http::verb::get, "/sdapi/v1/progress?skip_current_image=true",
+            R"({"skip_current_image":true})", "", R"({"progress":0.5})" },
+        { "internal-progress", boost::beast::http::verb::post, "/internal/progress",
+            R"({"id_task":"task-1","id_live_preview":-1})", R"({"id_task":"task-1","id_live_preview":-1})", R"({"progress":0.25})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["X-Progress-Token"], "sd-progress");
+            if (test_case.body.empty()) EXPECT_EQ(request.body(), "");
+            else EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "stable-diffusion-api", test_case.action, "--stable-diffusion-webui-host", "127.0.0.1",
+            "--stable-diffusion-webui-port", server.port(), "--stable-diffusion-api-options", test_case.options,
+            "--http-headers", R"({"X-Progress-Token":"sd-progress"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, lists_vllm_omni_voices_from_cli)
+{
+    const std::string response_body{ R"({"voices":["default","narrator"],"uploaded_voices":[{"name":"custom_voice","consent":"consent-1","created_at":1738660000,"file_size":12,"mime_type":"audio/wav"}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/audio/voices");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-voices-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-voices-cli");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "voices", "list", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "vllm-voices-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-voices-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_voice_upload_options_to_cli_requests)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-omni-voice-upload-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream audio{ output_root / "inputs" / "sample.wav", std::ios::binary };
+        ASSERT_TRUE(audio.is_open());
+        audio << "AUDIO-SAMPLE";
+    }
+    int request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer loopback-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-voice");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request_count++ == 0)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/v1/audio/voices");
+            response.body() = R"({"voices":["default"],"uploaded_voices":[{"name":"custom_voice","consent":"consent-1","created_at":1738660000,"file_size":5,"mime_type":"audio/wav"}]})";
+            return response;
+        }
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/audio/voices");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary=HermitBoundary"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"audio_sample\"; filename=\"sample.wav\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("Content-Type: audio/wav\r\n\r\nAUDIO-SAMPLE\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"name\"\r\n\r\ncustom_voice\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"consent\"\r\n\r\nconsent-1\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"ref_text\"\r\n\r\nhello there\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"speaker_description\"\r\n\r\nwarm voice\r\n"));
+        response.body() = R"({"success":true,"voice":{"name":"custom_voice","consent":"consent-1","created_at":1738660001,"file_size":12,"mime_type":"audio/wav"}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "voices", "upload", "--backend", "vllm", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "loopback-key", "--http-headers", R"({"X-Proxy-Token":"vllm-voice"})", "--input-audio", "inputs/sample.wav",
+        "--voice-name", "custom_voice", "--consent-record-id", "consent-1", "--voice-reference-text", "hello there",
+        "--voice-description", "warm voice", "--replace-voice", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 2);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("voice").at("name"), "custom_voice");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_voice_delete_name_to_cli_requests)
+{
+    int request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer loopback-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-voice-delete");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request_count++ == 0)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/v1/audio/voices");
+            response.body() = R"({"voices":["default"],"uploaded_voices":[{"name":"custom.voice-1","consent":"consent-1","created_at":1738660000,"file_size":5,"mime_type":"audio/wav"}]})";
+            return response;
+        }
+        EXPECT_EQ(request.method(), boost::beast::http::verb::delete_);
+        EXPECT_EQ(request.target(), "/v1/audio/voices/custom.voice-1");
+        response.body() = R"({"success":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "voices", "delete", "--backend", "vllm", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "loopback-key", "--http-headers", R"({"X-Proxy-Token":"vllm-voice-delete"})", "--voice-name", "custom.voice-1", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 2);
+    EXPECT_EQ(cout.str(), "{\"success\":true}\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_video_upload_options_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-omni-video-upload-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    for (const auto& [filename, contents] : std::vector<std::pair<std::string, std::string>>{
+        { "still.png", "STILL-IMAGE" }, { "guide.mp4", "GUIDE-VIDEO" } })
+    {
+        std::ofstream file{ output_root / "inputs" / filename, std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    }
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/videos");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-loopback-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-proxy");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\ncinematic lake"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\nvideo-model"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"num_frames\"\r\n\r\n80"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"input_reference\"; filename=\"still.png\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\nSTILL-IMAGE\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"guide_files\"; filename=\"guide.mp4\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\nGUIDE-VIDEO\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"extra_params\"\r\n\r\n{\"seed\":42}"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::accepted, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"id":"video-123","object":"video","status":"queued","created_at":1793201902})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "create", "--backend", "vllm", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "video-loopback-key", "--http-headers", R"({"X-Proxy-Token":"video-proxy"})", "--model", "video-model",
+        "--request-json", R"({"prompt":"cinematic lake","num_frames":80,"extra_params":{"seed":42}})",
+        "--video-upload", "input_reference=inputs/still.png", "--video-upload", "guide_files=inputs/guide.mp4",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("status"), "queued");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_video_segmentation_to_cli_request)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-video-segmentation-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    {
+        std::ofstream video{ root / "inputs" / "walk.mp4", std::ios::binary };
+        ASSERT_TRUE(video.is_open());
+        video.write("VIDEO-FRAME-DATA", 16);
+    }
+    std::string mask_mp4(12U, 'x');
+    mask_mp4.replace(4U, 4U, "ftyp");
+    const nlohmann::json response_body{
+        { "created", 1793201902 }, { "model", "facebook/sam3" }, { "width", 10 }, { "height", 8 }, { "num_frames", 2 }, { "fps", 24.0 },
+        { "objects", nlohmann::json::array({ nlohmann::json{ { "id", 3 }, { "prompt", "person" },
+            { "mask_video", hermit::string_utils::Base64Encode(mask_mp4) } } }) },
+        { "frames", nlohmann::json::array({ nlohmann::json{ { "frame_index", 0 }, { "instances", nlohmann::json::array({
+            nlohmann::json{ { "id", 3 }, { "score", 0.93 }, { "box", nlohmann::json::array({ 1, 1, 5, 7 }) },
+                { "mask", nlohmann::json{ { "size", nlohmann::json::array({ 8, 10 }) }, { "counts", nlohmann::json::array({ 20, 60 }) } } } } }) } },
+            nlohmann::json{ { "frame_index", 1 }, { "instances", nlohmann::json::array() } } }) }
+    };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/videos/segmentations");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-segmentation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-segmentation");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"video\"; filename=\"walk.mp4\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\nVIDEO-FRAME-DATA\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nperson"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompts\"\r\n\r\n[\"bicycle\",\"car\"]"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"mask_video\"\r\n\r\ntrue"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\nfacebook/sam3"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "segment", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "video-segmentation-key", "--http-headers",
+        R"({"X-Proxy-Token":"video-segmentation"})", "--input-video", "inputs/walk.mp4", "--model", "facebook/sam3",
+        "--request-json", R"({"prompt":"person","prompts":["bicycle","car"],"mask_video":true})",
+        "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), response_body);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_video_depth_to_cli_request_and_output_files)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-video-depth-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    {
+        std::ofstream video{ root / "inputs" / "walk.mp4", std::ios::binary };
+        ASSERT_TRUE(video.is_open());
+        video.write("VIDEO-INPUT-DATA", 16);
+    }
+    std::string video_result(12U, 'v');
+    video_result.replace(4U, 4U, "ftyp");
+    const std::string depth_result{ "PK\003\004npz" };
+    nlohmann::json response_body{
+        { "created", 1 }, { "model", "depth-anything/DA3-LARGE-1.1" }, { "width", 8 }, { "height", 6 },
+        { "num_frames", 2 }, { "fps", 12.0 }, { "frame_indices", nlohmann::json::array({ 0, 2 }) },
+        { "metric", false }, { "inverse", false }, { "depth_min", 0.1 }, { "depth_max", 2.0 },
+        { "video", hermit::string_utils::Base64Encode(video_result) },
+        { "depth", hermit::string_utils::Base64Encode(depth_result) },
+        { "cameras", nlohmann::json{ { "convention", "opencv_world_to_camera" },
+            { "intrinsics", nlohmann::json::array({ nlohmann::json::array({ nlohmann::json::array({ 1, 0, 4 }),
+                nlohmann::json::array({ 0, 1, 3 }), nlohmann::json::array({ 0, 0, 1 }) }),
+                nlohmann::json::array({ nlohmann::json::array({ 1, 0, 4 }), nlohmann::json::array({ 0, 1, 3 }),
+                    nlohmann::json::array({ 0, 0, 1 }) }) }) },
+            { "extrinsics", nlohmann::json::array({ nlohmann::json::array({ nlohmann::json::array({ 1, 0, 0, 0 }),
+                nlohmann::json::array({ 0, 1, 0, 0 }), nlohmann::json::array({ 0, 0, 1, 0 }) }),
+                nlohmann::json::array({ nlohmann::json::array({ 1, 0, 0, 0 }), nlohmann::json::array({ 0, 1, 0, 0 }),
+                    nlohmann::json::array({ 0, 0, 1, 0 }) }) }) } } }
+    };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/videos/depth");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-depth-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-depth");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"video\"; filename=\"walk.mp4\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\nVIDEO-INPUT-DATA\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"input_size\"\r\n\r\n518"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"max_res\"\r\n\r\n-1"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"frame_stride\"\r\n\r\n2"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"colormap\"\r\n\r\ninferno"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"return_depth\"\r\n\r\ntrue"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\ndepth-anything/DA3-LARGE-1.1"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "depth", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "video-depth-key", "--http-headers",
+        R"({"X-Proxy-Token":"video-depth"})", "--input-video", "inputs/walk.mp4", "--model", "depth-anything/DA3-LARGE-1.1",
+        "--request-json", R"({"input_size":518,"max_res":-1,"frame_stride":2,"colormap":"inferno","return_depth":true})",
+        "--output-file", "outputs/depth-result", "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream video_file{ root / "outputs" / "depth-result.mp4", std::ios::binary };
+    ASSERT_TRUE(video_file.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ video_file }, std::istreambuf_iterator<char>{} }), video_result);
+    std::ifstream depth_file{ root / "outputs" / "depth-result.npz", std::ios::binary };
+    ASSERT_TRUE(depth_file.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ depth_file }, std::istreambuf_iterator<char>{} }), depth_result);
+    nlohmann::json expected_metadata = response_body;
+    expected_metadata.erase("video");
+    expected_metadata.erase("depth");
+    expected_metadata["video_file"] = "outputs/depth-result.mp4";
+    expected_metadata["depth_file"] = "outputs/depth-result.npz";
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), expected_metadata);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_video_bodies_to_cli_request_and_vertices_file)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-video-bodies-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    const std::string video_data{ "VIDEO-INPUT-DATA" };
+    const std::string frames_data{ R"([{"frame_index":0,"instances":[{"id":7,"box":[1,2,8,9]}]}])" };
+    const std::string intrinsics_data{ R"([[[1000,0,320],[0,1000,240],[0,0,1]]])" };
+    for (const auto& [filename, contents] : std::vector<std::pair<std::string, std::string>>{
+        { "walk.mp4", video_data }, { "frames.json", frames_data }, { "intrinsics.json", intrinsics_data } })
+    {
+        std::ofstream input{ root / "inputs" / filename, std::ios::binary };
+        ASSERT_TRUE(input.is_open());
+        input.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    }
+    const auto zeros = [](std::size_t count)
+    {
+        nlohmann::json values = nlohmann::json::array();
+        for (std::size_t index{}; index < count; ++index) values.push_back(0.0);
+        return values;
+    };
+    nlohmann::json keypoint_names = nlohmann::json::array();
+    nlohmann::json keypoints_3d = nlohmann::json::array();
+    nlohmann::json keypoints_2d = nlohmann::json::array();
+    for (std::size_t index{}; index < 70U; ++index)
+    {
+        keypoint_names.push_back("keypoint_" + std::to_string(index));
+        keypoints_3d.push_back(zeros(3U));
+        keypoints_2d.push_back(zeros(2U));
+    }
+    const std::string vertices_data{ "PK\003\004npz" };
+    nlohmann::json body_instance = nlohmann::json::object();
+    body_instance["id"] = 7;
+    body_instance["box"] = nlohmann::json::array({ 1, 2, 8, 9 });
+    body_instance["focal_length"] = 1000.0;
+    body_instance["camera_translation"] = zeros(3U);
+    body_instance["keypoints_3d"] = std::move(keypoints_3d);
+    body_instance["keypoints_2d"] = std::move(keypoints_2d);
+    body_instance["global_rotation"] = zeros(3U);
+    body_instance["body_pose"] = zeros(133U);
+    body_instance["hand_pose"] = zeros(108U);
+    body_instance["shape"] = zeros(45U);
+    body_instance["scale"] = zeros(28U);
+    nlohmann::json frame = nlohmann::json::object();
+    frame["frame_index"] = 0;
+    frame["bodies"] = nlohmann::json::array({ std::move(body_instance) });
+    nlohmann::json response_body = nlohmann::json::object();
+    response_body["created"] = 1;
+    response_body["model"] = "facebook/sam-3d-body-dinov3";
+    response_body["width"] = 640;
+    response_body["height"] = 480;
+    response_body["num_frames"] = 1;
+    response_body["fps"] = 24.0;
+    response_body["keypoint_names"] = std::move(keypoint_names);
+    response_body["skeleton"] = nlohmann::json::array({ nlohmann::json::array({ 0, 1 }) });
+    response_body["convention"] = "opencv";
+    response_body["frames"] = nlohmann::json::array({ std::move(frame) });
+    response_body["vertices"] = hermit::string_utils::Base64Encode(vertices_data);
+    LoopbackHttpServer server{ [&response_body, &video_data, &frames_data, &intrinsics_data](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/videos/bodies");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-bodies-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-bodies");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"video\"; filename=\"walk.mp4\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\n" + video_data + "\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"frames\"; filename=\"frames.json\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\n" + frames_data + "\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"intrinsics\"; filename=\"intrinsics.json\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\n" + intrinsics_data + "\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"use_masks\"\r\n\r\nfalse"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"return_vertices\"\r\n\r\ntrue"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\nfacebook/sam-3d-body-dinov3"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "bodies", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "video-bodies-key", "--http-headers",
+        R"({"X-Proxy-Token":"video-bodies"})", "--input-video", "inputs/walk.mp4",
+        "--video-frames-file", "inputs/frames.json", "--video-intrinsics-file", "inputs/intrinsics.json",
+        "--model", "facebook/sam-3d-body-dinov3", "--request-json", R"({"return_vertices":true,"use_masks":false})",
+        "--output-file", "outputs/body-result", "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream vertices_file{ root / "outputs" / "body-result.npz", std::ios::binary };
+    ASSERT_TRUE(vertices_file.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ vertices_file }, std::istreambuf_iterator<char>{} }), vertices_data);
+    response_body.erase("vertices");
+    response_body["vertices_file"] = "outputs/body-result.npz";
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), response_body);
 }
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_request)
@@ -8014,11 +14823,20 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
         EXPECT_EQ(body.at("resize_mode"), 2);
         EXPECT_EQ(body.at("mask_blur_x"), 9);
         EXPECT_EQ(body.at("mask_blur_y"), 7);
+        EXPECT_EQ(body.at("mask_blur"), 5);
+        EXPECT_EQ(body.at("mask_round"), false);
+        EXPECT_EQ(body.at("inpainting_fill"), 2);
+        EXPECT_EQ(body.at("inpainting_mask_invert"), 1);
+        EXPECT_EQ(body.at("initial_noise_multiplier"), 1.3);
+        EXPECT_EQ(body.at("denoising_strength"), 0.27);
         EXPECT_EQ(body.at("steps"), 18);
+        EXPECT_EQ(body.at("force_task_id"), "forced-img2img-task");
         EXPECT_EQ(body.at("sampler_name"), "Euler");
         EXPECT_EQ(body.at("seed"), 1234);
-        EXPECT_EQ(body.at("seed_resize_from_h"), 480);
+        EXPECT_EQ(body.at("seed_resize_from_h"), 512);
         EXPECT_EQ(body.at("seed_resize_from_w"), 720);
+        EXPECT_EQ(body.at("inpaint_full_res"), true);
+        EXPECT_EQ(body.at("inpaint_full_res_padding"), 12);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
         response.body() = R"({"images":["aW1hZ2U="]})";
@@ -8031,9 +14849,16 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
         "--stable-diffusion-webui-mask", "inputs/mask.png", "--stable-diffusion-webui-latent-mask", "inputs/latent.png",
         "--stable-diffusion-webui-image-guidance-scale", "1.4", "--stable-diffusion-webui-resize-mode", "2",
         "--stable-diffusion-webui-mask-blur-x", "9", "--stable-diffusion-webui-mask-blur-y", "7",
+        "--stable-diffusion-webui-mask-blur", "5",
+        "--stable-diffusion-webui-mask-round", "false", "--stable-diffusion-webui-inpainting-fill", "2",
+        "--stable-diffusion-webui-inpainting-mask-invert", "1", "--stable-diffusion-webui-initial-noise-multiplier", "1.3",
+        "--stable-diffusion-webui-denoising-strength", "0.27",
         "--stable-diffusion-webui-steps", "18", "--stable-diffusion-webui-sampler-name", "Euler", "--seed", "1234",
+        "--stable-diffusion-webui-force-task-id", "forced-img2img-task",
         "--stable-diffusion-webui-seed-resize-from-height", "480",
         "--stable-diffusion-webui-img2img-seed-resize-from-width", "720", "--path-base", output_root.string(), "--logging-file", "",
+        "--stable-diffusion-webui-img2img-seed-resize-from-height", "512", "--stable-diffusion-webui-inpaint-full-resolution",
+        "--stable-diffusion-webui-inpaint-full-resolution-padding", "12",
         "--stable-diffusion-webui-output-file", "renders/result.png" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
@@ -8041,6 +14866,93 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
     std::ifstream output{ output_root / "renders" / "result.png", std::ios::binary };
     ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "image");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_openai_image_generation_routes_to_cli_requests)
+{
+    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-image-generation-alias-test";
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    struct TestCase
+    {
+        std::string option_path;
+        std::string request_path;
+    };
+    const std::vector<TestCase> cases{
+        { "", "/v1/images/generations" },
+        { "/images/generations", "/images/generations" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.request_path);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-openai-alias");
+        EXPECT_EQ(nlohmann::json::parse(request.body()).at("prompt"), "blue square");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"created":1,"data":[{"b64_json":"iVBORw0KGgo="}]})";
+        return response;
+    } };
+    for (std::size_t index{}; index < cases.size(); ++index)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--request-json", R"({"prompt":"blue square"})", "--http-headers",
+            R"({"X-Proxy-Token":"kobold-openai-alias"})",
+            "--output-file", "image-" + std::to_string(index) + ".png", "--path-base", root.string(), "--logging-file", "" };
+        if (!cases[index].option_path.empty())
+            arguments.insert(arguments.end(), { "--http-path", cases[index].option_path });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << cases[index].request_path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    for (std::size_t index{}; index < cases.size(); ++index)
+    {
+        std::ifstream output{ root / ("image-" + std::to_string(index) + ".png"), std::ios::binary };
+        ASSERT_TRUE(output.is_open());
+        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+            (std::string{ "\x89PNG\r\n\x1a\n", 8 }));
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_a1111_image_generation_route_to_cli_request)
+{
+    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-a1111-image-generation-test";
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/sdapi/v1/txt2img");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-a1111-image");
+        EXPECT_EQ(nlohmann::json::parse(request.body()),
+            nlohmann::json::parse(R"({"prompt":"blue square","steps":20,"extension_field":true})"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"images":["iVBORw0KGgo="],"parameters":{},"info":"{}","animated":false,"extra_data":"","final_frame":""})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "generate", "--backend", "koboldcpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-path", "/sdapi/v1/txt2img",
+        "--request-json", R"({"prompt":"blue square","steps":20,"extension_field":true})",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-a1111-image"})", "--output-file", "renders/a1111.png",
+        "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ root / "renders" / "a1111.png", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+        (std::string{ "\x89PNG\r\n\x1a\n", 8 }));
 }
 
 TEST(ExceptionSafeMain, saves_single_koboldcpp_generated_image_with_png_extension)
@@ -8107,18 +15019,96 @@ TEST(ExceptionSafeMain, saves_koboldcpp_edited_image_after_multipart_upload)
     const std::string body{ R"({"created":1,"data":[{"b64_json":"iVBORw0KGgo="}]})" };
     LoopbackHttpServer server{ [&body](const LoopbackHttpServer::Request& request)
     {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/images/edits");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-image-edit");
         EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data;"));
         EXPECT_THAT(request.body(), testing::HasSubstr("filename=\"image.png\""));
-        EXPECT_THAT(request.body(), testing::HasSubstr("blue background"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nblue background"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\nimage-edit-model"));
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
         response.body() = body;
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "koboldcpp", "--input-image", "source.png",
-        "--request-json", R"({"prompt":"blue background"})", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--request-json", R"({"prompt":"blue background","model":"image-edit-model"})",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--http-headers", R"({"X-Proxy-Token":"vllm-image-edit"})",
         "--path-base", root.string(), "--logging-file", "", "--output-file", "renders/edited.custom" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ root / "renders" / "edited.custom", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+        (std::string{ "\x89PNG\r\n\x1a\n", 8 }));
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_openai_image_edit_alias_to_cli_request)
+{
+    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-image-edit-alias-test";
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    std::filesystem::create_directories(root);
+    { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/images/edits");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data;"));
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-edit-alias");
+        EXPECT_THAT(request.body(), testing::HasSubstr("filename=\"image.png\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nblue background"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"created":1,"data":[{"b64_json":"iVBORw0KGgo="}]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "koboldcpp", "--input-image", "source.png",
+        "--request-json", R"({"prompt":"blue background"})", "--http-path", "/images/edits",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--http-headers", R"({"X-Proxy-Token":"kobold-edit-alias"})", "--output-file", "edited.custom",
+        "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ root / "edited.custom", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+        (std::string{ "\x89PNG\r\n\x1a\n", 8 }));
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_a1111_image_edit_route_to_cli_request)
+{
+    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-a1111-image-edit-test";
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    std::filesystem::create_directories(root);
+    { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/sdapi/v1/img2img");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-a1111-edit");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("prompt"), "blue background");
+        EXPECT_DOUBLE_EQ(body.at("denoising_strength").get<double>(), 0.4);
+        EXPECT_EQ(body.at("vendor_field"), true);
+        EXPECT_EQ(body.at("init_images"), nlohmann::json::array({ "c291cmNlLWltYWdl" }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"images":["iVBORw0KGgo="],"parameters":{},"info":"{}","animated":false,"extra_data":"","final_frame":""})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "koboldcpp", "--input-image", "source.png",
+        "--request-json", R"({"prompt":"blue background","denoising_strength":0.4,"vendor_field":true})",
+        "--http-path", "/sdapi/v1/img2img", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--http-headers", R"({"X-Proxy-Token":"kobold-a1111-edit"})", "--output-file", "renders/edited.custom",
+        "--path-base", root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
@@ -8148,7 +15138,8 @@ TEST(ExceptionSafeMain, saves_vllm_edited_image_with_mime_extension)
     } };
     CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "vllm", "--model", "image-edit-model",
         "--input-image", "source.png", "--request-json", R"({"prompt":"make it blue"})", "--backend-host", "127.0.0.1",
-        "--backend-port", server.port(), "--path-base", root.string(), "--logging-file", "", "--output-file", "renders/edited" };
+        "--backend-port", server.port(), "--api-key", "vllm-image-edit-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-image-edit"})", "--path-base", root.string(), "--logging-file", "", "--output-file", "renders/edited" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
@@ -8156,6 +15147,968 @@ TEST(ExceptionSafeMain, saves_vllm_edited_image_with_mime_extension)
     ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
         (std::string{ "\x89PNG\r\n\x1a\n", 8 }));
+}
+
+TEST(ExceptionSafeMain, streams_vllm_omni_image_edit_to_cli_and_saves_image)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-image-edit-stream-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root);
+    { std::ofstream image{ root / "source.png", std::ios::binary }; image << "source-image"; }
+    { std::ofstream mask{ root / "mask.png", std::ios::binary }; mask << "mask-image"; }
+    const std::string png_base64{ "iVBORw0KGgo=" };
+    const std::string events{
+        "data: {\"object\":\"image.edit.chunk\",\"type\":\"ar_delta\",\"delta\":\"edited text\"}\n\n"
+        "data: {\"object\":\"image.edit.chunk\",\"type\":\"image\",\"data\":[{\"b64_json\":\"" + png_base64
+        + "\"}]}\n\n"
+        "data: [DONE]\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/images/edits");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-image-edit-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-image-edit-stream");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"image\"; filename=\"image.png\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"mask_image\"; filename=\"image.png\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nmake it blue"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\nimage-edit-model"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"stream\"\r\n\r\ntrue"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream; charset=utf-8");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "edit", "--backend", "vllm", "--model", "image-edit-model",
+        "--input-image", "source.png", "--input-mask", "mask.png", "--request-json",
+        R"({"prompt":"make it blue","stream":true})", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "vllm-image-edit-stream-key", "--http-headers", R"({"X-Proxy-Token":"vllm-image-edit-stream"})",
+        "--path-base", root.string(), "--logging-file", "", "--output-file", "renders/edited" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "edited text");
+    std::ifstream output{ root / "renders" / "edited.png", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+        (std::string{ "\x89PNG\r\n\x1a\n", 8 }));
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_image_segmentation_to_cli_request)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-image-segmentation-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    {
+        std::ofstream image{ root / "inputs" / "input.png", std::ios::binary };
+        ASSERT_TRUE(image.is_open());
+        image.write("IMAGE-DATA", 10);
+    }
+    const std::string response_body{ R"({"created":1793201902,"model":"facebook/sam3","width":1280,"height":720,"mask_format":"png","data":[{"score":0.93,"box":[118.2,335,412.7,561.9],"mask":"iVBORw0KGgo="}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/images/segmentations");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-image-segmentation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-image-segmentation");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"image\"; filename=\"image.png\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("\r\n\r\nIMAGE-DATA\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nyellow taxi"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"score_threshold\"\r\n\r\n0.6"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"mask_format\"\r\n\r\npng"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"model\"\r\n\r\nfacebook/sam3"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "segment", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "vllm-image-segmentation-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-image-segmentation"})", "--input-image", "inputs/input.png", "--model", "facebook/sam3",
+        "--request-json", R"({"prompt":"yellow taxi","score_threshold":0.6,"mask_format":"png"})",
+        "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::parse(response_body));
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_responses_stream_to_cli_sse)
+{
+    const std::string events{ "event: response.created\ndata: {\"type\":\"response.created\"}\n\n"
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n"
+        "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n" };
+    LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/responses");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-responses-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "responses-stream-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "responses-stream-model");
+        EXPECT_EQ(body.at("input"), "hello from CLI");
+        EXPECT_TRUE(body.at("stream").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = events;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "lm-responses-stream-key", "--request-json",
+        R"({"model":"responses-stream-model","input":"hello from CLI","stream":true})",
+        "--http-headers", R"({"X-Proxy-Token":"responses-stream-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), events);
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_completions_routes_and_options_to_cli_requests)
+{
+    const auto run_case = [](const std::string& expected_target, const bool specify_legacy_target)
+    {
+        LoopbackHttpServer server{ [&expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-completions-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "completions-cli");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "selected-completion-model");
+            EXPECT_EQ(body.at("prompt"), "hello from CLI");
+            EXPECT_EQ(body.at("max_tokens"), 18);
+            EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.4);
+            EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.7);
+            EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "STOP" }));
+            EXPECT_EQ(body.at("vendor_extension"), "kept");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"id":"cmpl_cli","object":"text_completion","choices":[{"text":"answer","index":0,"finish_reason":"stop"}]})";
+            return response;
+        } };
+        std::vector<std::string> argv{ "Hermit.exe", "completions", "create", "--backend", "lm-studio",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-completions-key",
+            "--request-json", R"({"model":"original-model","prompt":"hello from CLI","vendor_extension":"kept"})",
+            "--model", "selected-completion-model", "--max-tokens", "18", "--temperature", "0.4", "--top-p", "0.7",
+            "--stop-sequence", "STOP", "--http-headers", R"({"X-Proxy-Token":"completions-cli"})", "--logging-file", "" };
+        if (specify_legacy_target)
+        {
+            argv.insert(argv.end() - 2, { "--http-path", "/api/v0/completions" });
+        }
+        CommandLineArgs args{ argv };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+    };
+    run_case("/v1/completions", false);
+    run_case("/api/v0/completions", true);
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_chat_completions_routes_and_options_to_cli_requests)
+{
+    const auto run_case = [](const std::string& expected_target, const bool specify_legacy_target)
+    {
+        LoopbackHttpServer server{ [&expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-chat-completions-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "chat-completions-cli");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "selected-chat-model");
+            EXPECT_EQ(body.at("messages"), nlohmann::json::array({ nlohmann::json{ { "role", "user" }, { "content", "hello" } } }));
+            EXPECT_EQ(body.at("max_tokens"), 24);
+            EXPECT_DOUBLE_EQ(body.at("temperature").get<double>(), 0.3);
+            EXPECT_DOUBLE_EQ(body.at("top_p").get<double>(), 0.75);
+            EXPECT_EQ(body.at("seed"), 42);
+            EXPECT_EQ(body.at("stop"), nlohmann::json::array({ "END", "<DONE>" }));
+            EXPECT_DOUBLE_EQ(body.at("frequency_penalty").get<double>(), 0.1);
+            EXPECT_DOUBLE_EQ(body.at("presence_penalty").get<double>(), -0.2);
+            EXPECT_TRUE(body.at("custom_extension").get<bool>());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"id":"chatcmpl_cli","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]})";
+            return response;
+        } };
+        std::vector<std::string> argv{ "Hermit.exe", "chat-completions", "create", "--backend", "lm-studio",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-chat-completions-key",
+            "--request-json", R"({"model":"original-model","messages":[{"role":"user","content":"hello"}],"custom_extension":true})",
+            "--model", "selected-chat-model", "--max-tokens", "24", "--temperature", "0.3", "--top-p", "0.75",
+            "--seed", "42", "--stop-sequence", "END", "<DONE>", "--frequency-penalty", "0.1",
+            "--presence-penalty", "-0.2", "--http-headers", R"({"X-Proxy-Token":"chat-completions-cli"})",
+            "--logging-file", "" };
+        if (specify_legacy_target)
+        {
+            argv.insert(argv.end() - 2, { "--http-path", "/api/v0/chat/completions" });
+        }
+        CommandLineArgs args{ argv };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+    };
+    run_case("/v1/chat/completions", false);
+    run_case("/api/v0/chat/completions", true);
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_completions_stream_routes_to_cli_sse)
+{
+    const auto run_case = [](const std::string& expected_target, const bool specify_legacy_target)
+    {
+        const std::string events{
+            "data: {\"id\":\"cmpl_stream\",\"object\":\"text_completion\",\"choices\":[{\"index\":0,\"text\":\"hello\",\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"cmpl_stream\",\"object\":\"text_completion\",\"choices\":[{\"index\":0,\"text\":\"\",\"finish_reason\":\"stop\"}]}\n\n"
+            "data: [DONE]\n\n" };
+        LoopbackHttpServer server{ [&events, &expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-completion-stream-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "completion-stream-cli");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "completion-stream-model");
+            EXPECT_EQ(body.at("prompt"), "hello from CLI");
+            EXPECT_TRUE(body.at("stream").get<bool>());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "text/event-stream");
+            response.body() = events;
+            return response;
+        } };
+        std::vector<std::string> argv{ "Hermit.exe", "completions", "create", "--backend", "lm-studio",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-completion-stream-key",
+            "--request-json", R"({"model":"completion-stream-model","prompt":"hello from CLI","stream":true})",
+            "--http-headers", R"({"X-Proxy-Token":"completion-stream-cli"})", "--logging-file", "" };
+        if (specify_legacy_target)
+        {
+            argv.insert(argv.end() - 2, { "--http-path", "/api/v0/completions" });
+        }
+        CommandLineArgs args{ argv };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), events);
+    };
+    run_case("/v1/completions", false);
+    run_case("/api/v0/completions", true);
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_chat_completions_stream_to_cli_sse)
+{
+    const std::string events{
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n"
+        "data: {\"id\":\"chatcmpl_stream\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n" };
+    const auto run_case = [&events](const std::string& expected_target, const bool specify_legacy_target)
+    {
+        LoopbackHttpServer server{ [&events, &expected_target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), expected_target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-chat-stream-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "chat-stream-cli");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("model"), "chat-stream-model");
+            EXPECT_EQ(body.at("messages").at(0).at("content"), "hello from CLI");
+            EXPECT_TRUE(body.at("stream").get<bool>());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "text/event-stream");
+            response.body() = events;
+            return response;
+        } };
+        std::vector<std::string> argv{ "Hermit.exe", "chat-completions", "create", "--backend", "lm-studio",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-chat-stream-key",
+            "--request-json", R"({"model":"chat-stream-model","messages":[{"role":"user","content":"hello from CLI"}],"stream":true})",
+            "--http-headers", R"({"X-Proxy-Token":"chat-stream-cli"})", "--logging-file", "" };
+        if (specify_legacy_target)
+        {
+            argv.insert(argv.end() - 2, { "--http-path", "/api/v0/chat/completions" });
+        }
+        CommandLineArgs args{ argv };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), events);
+    };
+    run_case("/v1/chat/completions", false);
+    run_case("/api/v0/chat/completions", true);
+}
+
+TEST(ExceptionSafeMain, maps_textgen_embeddings_options_to_cli_request)
+{
+    const std::string response_body{
+        R"({"data":[{"embedding":[0.1,0.2]},{"embedding":[0.3,0.4]}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_FALSE(body.contains("model"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui", "--backend-host",
+        "127.0.0.1", "--backend-port", server.port(), "--embedding-input", "first input", "second input",
+        "--api-key", "textgen-embedding-key", "--http-headers", R"({"X-Proxy-Token":"textgen-embeddings"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_textgen_embedding_prompt_to_cli_request)
+{
+    const std::string response_body{ R"({"data":[{"embedding":[0.1,0.2]}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("input"), "single prompt input");
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_FALSE(body.contains("model"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui", "--backend-host",
+        "127.0.0.1", "--backend-port", server.port(), "--prompt", "single prompt input", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_textgen_embedding_token_ids_to_cli_request)
+{
+    const std::string response_body{ R"({"data":[{"embedding":[0.1]},{"embedding":[0.2]}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer textgen-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "textgen-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ nlohmann::json::array({ 11, 12 }),
+            nlohmann::json::array({ 21, 22, 23 }) }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_FALSE(body.contains("model"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "text-generation-webui", "--backend-host",
+        "127.0.0.1", "--backend-port", server.port(), "--embedding-token-ids", "[[11,12],[21,22,23]]",
+        "--api-key", "textgen-embedding-key", "--http-headers", R"({"X-Proxy-Token":"textgen-embeddings"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_openai_embeddings_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "openai-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_EQ(body.at("dimensions"), 2);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0},{"object":"embedding","embedding":[0.3,0.4],"index":1}],"model":"embed-model","usage":{"prompt_tokens":4,"total_tokens":4}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-input", "first input", "second input",
+        "--embedding-options", R"({"dimensions":2})", "--api-key", "lm-embedding-key",
+        "--http-headers", R"({"X-Proxy-Token":"openai-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_rest_v0_embeddings_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/v0/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-rest-v0-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "rest-v0-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), "single REST v0 input");
+        EXPECT_EQ(body.at("user"), "cli-user");
+        EXPECT_FALSE(body.contains("encoding_format"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"object":"list","data":[{"object":"embedding","embedding":[-0.1,0.2],"index":0}],"model":"embed-model","usage":{"prompt_tokens":3,"total_tokens":3}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--prompt", "single REST v0 input",
+        "--embedding-target", "/api/v0/embeddings", "--embedding-options", R"({"user":"cli-user"})",
+        "--api-key", "lm-rest-v0-embedding-key", "--http-headers", R"({"X-Proxy-Token":"rest-v0-embeddings"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_vllm_embeddings_options_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0},{"object":"embedding","embedding":[0.3,0.4],"index":1}],"model":"embed-model","usage":{"prompt_tokens":4,"total_tokens":4}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_EQ(body.at("dimensions"), 2);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-input", "first input", "second input",
+        "--embedding-options", R"({"dimensions":2})", "--api-key", "vllm-embedding-key",
+        "--http-headers", R"({"X-Proxy-Token":"vllm-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_embeddings_token_ids_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0},{"object":"embedding","embedding":[0.3,0.4],"index":1}],"model":"embed-model","usage":{"prompt_tokens":5,"total_tokens":5}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-token-ids");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ nlohmann::json::array({ 11, 12 }),
+            nlohmann::json::array({ 21, 22, 23 }) }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-token-ids", "[[11,12],[21,22,23]]",
+        "--api-key", "vllm-embedding-key", "--http-headers", R"({"X-Proxy-Token":"vllm-token-ids"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_native_embeddings_options_to_cli_request)
+{
+    const std::string response_body{
+        R"({"model":"embed-model","embeddings":[[0.1,0.2],[0.3,0.4]],"total_duration":12,"prompt_eval_count":4})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/embed");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-native-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("dimensions"), 2);
+        EXPECT_FALSE(body.contains("encoding_format"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-input", "first input", "second input",
+        "--embedding-options", R"({"dimensions":2})", "--api-key", "ollama-embedding-key",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-native-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_legacy_embeddings_options_to_cli_request)
+{
+    const std::string response_body{ R"({"embedding":[0.2,-0.1,0.4]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-legacy-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-legacy-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "all-minilm");
+        EXPECT_EQ(body.at("prompt"), "text to embed");
+        EXPECT_EQ(body.at("keep_alive"), "5m");
+        EXPECT_EQ(body.at("options").at("temperature"), 0);
+        EXPECT_FALSE(body.contains("input"));
+        EXPECT_FALSE(body.contains("encoding_format"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "all-minilm", "--prompt", "text to embed",
+        "--embedding-target", "/api/embeddings", "--embedding-options", R"({"keep_alive":"5m","options":{"temperature":0}})",
+        "--api-key", "ollama-legacy-embedding-key", "--http-headers", R"({"X-Proxy-Token":"ollama-legacy-embeddings"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_openai_compatible_embeddings_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0},{"object":"embedding","embedding":[0.3,0.4],"index":1}],"model":"embed-model","usage":{"prompt_tokens":4,"total_tokens":4}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-openai-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-openai-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_EQ(body.at("dimensions"), 2);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-input", "first input", "second input",
+        "--embedding-target", "/v1/embeddings", "--embedding-options", R"({"dimensions":2})",
+        "--api-key", "ollama-openai-embedding-key", "--http-headers", R"({"X-Proxy-Token":"ollama-openai-embeddings"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_native_embeddings_options_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0}],"model":"koboldcpp/embed-model","usage":{"prompt_tokens":2,"total_tokens":2}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/extra/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer koboldcpp-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "koboldcpp-native-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("input"), "single embedding input");
+        EXPECT_EQ(body.at("model"), "koboldcpp/embed-model");
+        EXPECT_EQ(body.at("truncate"), true);
+        EXPECT_FALSE(body.contains("encoding_format"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "koboldcpp/embed-model", "--prompt", "single embedding input",
+        "--embedding-target", "/api/extra/embeddings", "--embedding-options", R"({"truncate":true})",
+        "--api-key", "koboldcpp-embedding-key", "--http-headers", R"({"X-Proxy-Token":"koboldcpp-native-embeddings"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_ollama_embeddings_options_to_cli_request)
+{
+    const std::string response_body{
+        R"({"model":"koboldcpp/embed-model","embeddings":[[0.1,0.2],[0.3,0.4]],"total_duration":12,"prompt_eval_count":4})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/embed");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer koboldcpp-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "koboldcpp-ollama-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "koboldcpp/embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("dimensions"), 2);
+        EXPECT_FALSE(body.contains("encoding_format"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "koboldcpp/embed-model", "--embedding-input", "first input", "second input",
+        "--embedding-options", R"({"dimensions":2})", "--api-key", "koboldcpp-embedding-key",
+        "--http-headers", R"({"X-Proxy-Token":"koboldcpp-ollama-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_openai_base64_embeddings_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":"AAAAAA==","index":0},{"object":"embedding","embedding":"AACAPw==","index":1}],"model":"koboldcpp/embed-model","usage":{"prompt_tokens":4,"total_tokens":4}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer koboldcpp-openai-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "koboldcpp-openai-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "koboldcpp/embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "base64");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "koboldcpp/embed-model", "--embedding-target", "/v1/embeddings",
+        "--embedding-input", "first input", "second input", "--embedding-options", R"({"encoding_format":"base64"})",
+        "--api-key", "koboldcpp-openai-embedding-key",
+        "--http-headers", R"({"X-Proxy-Token":"koboldcpp-openai-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_embedding_options_to_cli_request)
+{
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0},{"object":"embedding","embedding":[0.3,0.4],"index":1}],"model":"embed-model","usage":{"prompt_tokens":4,"total_tokens":4}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_EQ(body.at("dimensions"), 2);
+        EXPECT_EQ(body.at("user"), "cli-user");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-input", "first input", "second input",
+        "--embedding-options", R"({"dimensions":2,"user":"cli-user"})", "--api-key", "llama-embedding-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_native_embedding_to_cli_request)
+{
+    const std::string response_body{ R"({"embedding":[0.1,0.2]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/embedding");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-native-embedding-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-native-embedding");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("content"), "text to embed");
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("embd_normalize"), 2);
+        EXPECT_FALSE(body.contains("input"));
+        EXPECT_FALSE(body.contains("encoding_format"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--prompt", "text to embed",
+        "--embedding-target", "/embedding", "--embedding-options", R"({"embd_normalize":2})",
+        "--api-key", "llama-native-embedding-key", "--http-headers", R"({"X-Proxy-Token":"llama-native-embedding"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_multimodal_embedding_options_to_cli_request)
+{
+    const nlohmann::json input = nlohmann::json::parse(R"([{"content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}},
+        {"type":"text","text":"describe this image"},{"type":"input_audio","input_audio":{"data":"AQID"}},
+        {"type":"input_video","input_video":{"url":"data:video/mp4;base64,BAUG"}}]}])");
+    const std::string embedding_options{ nlohmann::json{ { "input", input } }.dump() };
+    const std::string response_body{ R"({"data":[{"embedding":[0.1,0.2]}]})" };
+    LoopbackHttpServer server{ [&input, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-multimodal-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-multimodal-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "vision-embed-model");
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_EQ(body.at("input"), input);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "vision-embed-model", "--embedding-options", embedding_options,
+        "--api-key", "llama-multimodal-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-multimodal-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_non_openai_embeddings_to_cli_request)
+{
+    const std::string response_body{ R"([{"index":0,"embedding":[[0.1],[0.2]]},{"index":1,"embedding":[[0.3],[0.4]]}])" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/embeddings");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-native-embeddings-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-native-embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), nlohmann::json::array({ "first input", "second input" }));
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_EQ(body.at("pooling"), "none");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--embedding-target", "/embeddings", "--model", "embed-model", "--embedding-input",
+        "first input", "second input", "--embedding-options", R"({"pooling":"none"})", "--api-key", "llama-native-embeddings-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-native-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_responses_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/responses");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-responses-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "responses-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "responses-model");
+        EXPECT_EQ(body.at("input"), "hello from CLI");
+        EXPECT_EQ(body.at("instructions"), "Answer briefly.");
+        EXPECT_EQ(body.at("store"), false);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"id":"resp_cli","object":"response","output":[]})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "lm-responses-key", "--request-json",
+        R"({"model":"responses-model","input":"hello from CLI","instructions":"Answer briefly.","store":false})",
+        "--http-headers", R"({"X-Proxy-Token":"responses-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_anthropic_messages_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/messages");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request["x-api-key"], "lm-messages-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "anthropic-messages");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "claude-local");
+        EXPECT_EQ(body.at("max_tokens"), 64);
+        EXPECT_EQ(body.at("messages").at(0).at("role"), "user");
+        EXPECT_EQ(body.at("messages").at(0).at("content"), "hello from CLI");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"id":"msg_cli","type":"message","role":"assistant","content":[{"type":"text","text":"hello"}],"model":"claude-local","stop_reason":"end_turn"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "messages", "create", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "lm-messages-key",
+        "--request-json", R"({"model":"claude-local","max_tokens":64,"messages":[{"role":"user","content":"hello from CLI"}]})",
+        "--http-headers", R"({"X-Proxy-Token":"anthropic-messages"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_systemone_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/systemone");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-systemone-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "systemone-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "decision-model");
+        EXPECT_EQ(body.at("state"), "hello");
+        EXPECT_EQ(body.at("questions").at("greeting").at("type"), "noul");
+        EXPECT_EQ(body.at("questions").at("greeting").at("instructions"), "Is this a greeting?");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"answers":{"greeting":{"answer":true}}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "systemone", "create", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "lm-systemone-key", "--request-json",
+        R"({"model":"decision-model","state":"hello","questions":{"greeting":{"type":"noul","instructions":"Is this a greeting?"}}})",
+        "--http-headers", R"({"X-Proxy-Token":"systemone-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_vllm_systemone_options_to_cli_request)
+{
+    const std::string response_body{ R"({"answers":{"urgent":{"type":"noul","noul":0.02}},"usage":{"input_tokens":12,"output_tokens":1}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/systemone");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-systemone-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-systemone-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-systemone-model");
+        EXPECT_EQ(body.at("state").at("ticket"), "charged twice");
+        EXPECT_EQ(body.at("questions").size(), 1U);
+        EXPECT_EQ(body.at("questions").at("urgent").at("type"), "noul");
+        EXPECT_FALSE(body.at("joint").get<bool>());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "systemone", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "selected-systemone-model", "--request-json",
+        R"({"model":"body-systemone-model","state":{"ticket":"charged twice"},"questions":{"urgent":{"type":"noul","instructions":"Is this urgent?","criteria":{"true":"account locked","false":"normal request"}}},"joint":false,"cache_salt":"systemone-cli-test"})",
+        "--api-key", "vllm-systemone-key", "--http-headers", R"({"X-Proxy-Token":"vllm-systemone-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_systemone_options_to_cli_request)
+{
+    const nlohmann::json request_body{ { "model", "nimble" }, { "state", { { "ticket", "charged twice" } } },
+        { "questions", { { "team", { { "type", "choice" }, { "instructions", "Which team?" },
+                { "criteria", { { "billing", "payments" }, { "shipping", "deliveries" } } } } },
+            { "urgent", { { "type", "noul" }, { "instructions", "Urgent?" },
+                { "criteria", { { "true", "account locked" }, { "false", "normal request" } } } } },
+            { "tone", { { "type", "score" }, { "instructions", "How upset?" },
+                { "criteria", nlohmann::json::array({ "calm", "annoyed" }) } } } } },
+        { "images", nlohmann::json::array({ "YWJj" }) }, { "keep_alive", "5m" } };
+    const nlohmann::json response_body{
+        { "model", "nimble" },
+        { "answers", { { "team", { { "type", "choice" }, { "choice", "billing" },
+                { "probabilities", { { "billing", 0.97 }, { "shipping", 0.03 } } }, { "confidence", 0.90 } } },
+            { "urgent", { { "type", "noul" }, { "noul", 0.02 } } },
+            { "tone", { { "type", "score" }, { "score", 0.6 } } } } },
+        { "usage", { { "input_tokens", 24 }, { "output_tokens", 3 } } }
+    };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/systemone");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-systemone-cli-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-systemone-cli");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "systemone", "create", "--backend", "ollama", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "ollama-systemone-cli-key", "--request-json", request_body.dump(),
+        "--http-headers", R"({"X-Proxy-Token":"ollama-systemone-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), response_body);
 }
 
 TEST(ExceptionSafeMain, maps_lmstudio_model_load_options_to_cli_request)
@@ -8181,6 +16134,227 @@ TEST(ExceptionSafeMain, maps_lmstudio_model_load_options_to_cli_request)
     server.Finish();
 }
 
+TEST(ExceptionSafeMain, maps_lmstudio_openai_model_list_authentication_to_cli_request)
+{
+    const std::string response_body{ R"({"object":"list","data":[{"id":"publisher/model","object":"model","created":1735689600,"owned_by":"publisher"}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-openai-model-list-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "openai-model-list");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "openai-list", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "lm-openai-model-list-key",
+        "--http-headers", R"({"X-Proxy-Token":"openai-model-list"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_model_show_options_to_encoded_cli_route)
+{
+    const std::string response_body{ R"({"id":"publisher/model","type":"llm","publisher":"publisher","arch":"llama","compatibility_type":"gguf","quantization":"Q4_K_M","state":"not-loaded","max_context_length":32768})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/v0/models/publisher%2Fmodel");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-model-show-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "model-show");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "show", "--backend", "lm-studio", "--model", "publisher/model",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-model-show-key",
+        "--http-headers", R"({"X-Proxy-Token":"model-show"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_legacy_model_list_target_to_cli_request)
+{
+    const std::string response_body{ R"({"object":"list","data":[{"id":"model-a","type":"llm","publisher":"publisher-a","arch":"llama","compatibility_type":"gguf","quantization":"Q4_K_M","state":"not-loaded","max_context_length":32768}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/v0/models");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-rest-v0-models-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "rest-v0-model-list");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "list", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--models-target", "/api/v0/models", "--api-key", "lm-rest-v0-models-key",
+        "--http-headers", R"({"X-Proxy-Token":"rest-v0-model-list"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_native_model_list_target_to_cli_request)
+{
+    const std::string response_body{ R"({"models":[{"type":"llm","publisher":"google","key":"google/gemma-4","display_name":"Gemma 4","quantization":{"name":"Q4_K_M","bits_per_weight":4},"size_bytes":17990911801,"params_string":"26B","loaded_instances":[],"max_context_length":262144,"format":"gguf"}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/v1/models");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-models-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "native-model-list");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "list", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--models-target", "/api/v1/models", "--api-key", "lm-models-key",
+        "--http-headers", R"({"X-Proxy-Token":"native-model-list"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_decisions_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/decisions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-decisions-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "decision-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-decision-model");
+        EXPECT_EQ(body.at("input"), "I was charged twice.");
+        EXPECT_EQ(body.at("questions").at(0).at("type"), "predicate");
+        EXPECT_EQ(body.at("questions").at(0).at("name"), "angry");
+        EXPECT_EQ(body.at("questions").at(0).at("instructions"), "Is the customer angry?");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"model":"selected-decision-model","answers":[{"type":"predicate","name":"angry","probability":0.98}],"usage":{}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "decisions", "create", "--backend", "lm-studio",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "lm-decisions-key",
+        "--model", "selected-decision-model", "--request-json",
+        R"({"model":"original-decision-model","input":"I was charged twice.","questions":[{"type":"predicate","name":"angry","instructions":"Is the customer angry?"}]})",
+        "--http-headers", R"({"X-Proxy-Token":"decision-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_vllm_decisions_options_to_cli_request)
+{
+    const std::string response_body{ R"({"id":"decision-1","model":"selected-decision-model","answers":[{"type":"predicate","name":"damaged","value":true},{"type":"choice","name":"team","value":"returns"},{"type":"score","value":0.8}],"usage":{"input_tokens":24,"output_tokens":3}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/decisions");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-decisions-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-decisions-cli");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("model"), "selected-decision-model");
+        EXPECT_EQ(body.at("input"), "The package arrived broken.");
+        EXPECT_EQ(body.at("questions").size(), 3U);
+        EXPECT_EQ(body.at("questions").at(0).at("type"), "predicate");
+        EXPECT_EQ(body.at("questions").at(1).at("choices").size(), 2U);
+        EXPECT_EQ(body.at("questions").at(2).at("levels").size(), 2U);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "decisions", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "selected-decision-model", "--request-json",
+        R"({"model":"body-decision-model","input":"The package arrived broken.","questions":[{"type":"predicate","name":"damaged","instructions":"Is the item damaged?"},{"type":"choice","name":"team","instructions":"Which team?","choices":[{"value":"returns"},{"value":"billing"}]},{"type":"score","instructions":"How severe?","levels":[{"label":"minor"},{"label":"major"}]}]})",
+        "--api-key", "vllm-decisions-key", "--http-headers", R"({"X-Proxy-Token":"vllm-decisions-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_model_unload_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/v1/models/unload");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-studio-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "lm-studio-management");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), (nlohmann::json{ { "instance_id", "instance-1" } }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"instance_id":"instance-1"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "unload", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model-action-json", R"({"instance_id":"instance-1"})", "--api-key", "lm-studio-token",
+        "--http-headers", R"({"X-Proxy-Token":"lm-studio-management"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_model_download_options_to_cli_request)
+{
+    const nlohmann::json request_body{ { "model", "catalog/model" }, { "quantization", "Q4_K_M" } };
+    LoopbackHttpServer server{ [&request_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/v1/models/download");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-studio-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "lm-studio-management");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"job_id":"job-1","status":"downloading","total_size_bytes":1200,"started_at":"2025-10-03T15:33:23.496Z"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "download", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model-action-json", request_body.dump(), "--api-key", "lm-studio-token",
+        "--http-headers", R"({"X-Proxy-Token":"lm-studio-management"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_lmstudio_download_status_options_to_encoded_cli_route)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/v1/models/download/status/job%2Fpart");
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer lm-download-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "lm-download-status");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"job_id":"job/part","status":"completed","total_size_bytes":1200,"downloaded_bytes":1200,"completed_at":"2025-10-03T15:43:12.102Z"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "models", "download-status", "--backend", "lm-studio", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model-action-json", R"({"job_id":"job/part"})", "--api-key", "lm-download-token",
+        "--http-headers", R"({"X-Proxy-Token":"lm-download-status"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+}
+
 TEST(ExceptionSafeMain, applies_ollama_model_info_options_to_cli_request)
 {
     const std::string response_body{
@@ -8192,6 +16366,7 @@ TEST(ExceptionSafeMain, applies_ollama_model_info_options_to_cli_request)
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/proxy/ollama/show");
         EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-model-info-key");
         EXPECT_EQ(request["X-Proxy-Token"], "model-info");
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_EQ(body.at("model"), "gemma4");
@@ -8204,12 +16379,144 @@ TEST(ExceptionSafeMain, applies_ollama_model_info_options_to_cli_request)
     } };
     CommandLineArgs args{ "Hermit.exe", "models", "show", "--backend", "ollama", "--model", "gemma4",
         "--ollama-model-info-target", "/proxy/ollama/show", "--ollama-model-info-json", R"({"verbose":true,"all_manifests":true})",
+        "--api-key", "ollama-model-info-key",
         "--http-headers", R"({"X-Proxy-Token":"model-info"})", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
         "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
     EXPECT_EQ(request_count, 1U);
+}
+
+TEST(ExceptionSafeMain, lists_vllm_lora_models_through_cli_request)
+{
+    const std::string response_body{ R"({"object":"list","data":[{"id":"base-model"},{"id":"sql-adapter"}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-lora-list");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-lora-list");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "loras", "list", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "vllm-lora-list", "--http-headers", R"({"X-Proxy-Token":"vllm-lora-list"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_lora_mutation_options_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string input_json;
+        boost::beast::http::verb expected_method;
+        std::string expected_target;
+        std::string expected_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> test_cases{
+        { "load", R"({"lora_name":"sql-adapter","lora_path":"C:/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
+            boost::beast::http::verb::post, "/v1/load_lora_adapter",
+            R"({"lora_name":"sql-adapter","lora_path":"C:/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
+            "Success: LoRA adapter added" },
+        { "unload", R"({"lora_name":"sql-adapter"})", boost::beast::http::verb::post, "/v1/unload_lora_adapter",
+            R"({"lora_name":"sql-adapter"})", "Success: LoRA adapter removed" },
+        { "sagemaker-load", R"({"lora_name":"sql adapter","lora_path":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
+            boost::beast::http::verb::post, "/adapters",
+            R"({"name":"sql adapter","src":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
+            "Success: adapter loaded" },
+        { "sagemaker-unload", R"({"lora_name":"adapter/name"})", boost::beast::http::verb::delete_, "/adapters/adapter%2Fname", "",
+            "Success: adapter unloaded" }
+    };
+
+    for (const TestCase& test_case : test_cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.expected_method) << test_case.action;
+            EXPECT_EQ(request.target(), test_case.expected_target) << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-lora-cli") << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], "vllm-lora-cli") << test_case.action;
+            if (test_case.expected_body.empty())
+            {
+                EXPECT_TRUE(request.body().empty()) << test_case.action;
+                EXPECT_TRUE(request[boost::beast::http::field::content_type].empty()) << test_case.action;
+            }
+            else
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json") << test_case.action;
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.expected_body)) << test_case.action;
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "loras", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--model-action-json", test_case.input_json, "--api-key", "vllm-lora-cli",
+            "--http-headers", R"({"X-Proxy-Token":"vllm-lora-cli"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_lora_list_and_set_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string model;
+        std::string request_json;
+        boost::beast::http::verb expected_method;
+        std::string expected_target;
+        std::string expected_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> test_cases{
+        { "list", "catalog/model with space", "", boost::beast::http::verb::get,
+            "/lora-adapters?model=catalog/model+with+space", "",
+            R"([{"id":0,"path":"adapters/math.gguf","scale":0.5,"task_name":"math"}])" },
+        { "set", "", R"([{"id":0,"scale":0.35},{"id":1,"scale":0}])", boost::beast::http::verb::post,
+            "/lora-adapters", R"([{"id":0,"scale":0.35},{"id":1,"scale":0}])", R"({"success":true})" }
+    };
+
+    for (const TestCase& test_case : test_cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.expected_method) << test_case.action;
+            EXPECT_EQ(request.target(), test_case.expected_target) << test_case.action;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-lora-cli") << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-lora-cli") << test_case.action;
+            EXPECT_EQ(request.body(), test_case.expected_body) << test_case.action;
+            if (test_case.expected_method == boost::beast::http::verb::post)
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json") << test_case.action;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "loras", test_case.action, "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "llama-lora-cli",
+            "--http-headers", R"({"X-Proxy-Token":"llama-lora-cli"})", "--logging-file", "" };
+        if (!test_case.model.empty()) arguments.insert(arguments.end() - 2, { "--model", test_case.model });
+        if (!test_case.request_json.empty()) arguments.insert(arguments.end() - 2, { "--request-json", test_case.request_json });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
 }
 
 TEST(ExceptionSafeMain, maps_koboldcpp_config_reload_options_to_cli_request)
@@ -8236,6 +16543,102 @@ TEST(ExceptionSafeMain, maps_koboldcpp_config_reload_options_to_cli_request)
     server.Finish();
 }
 
+TEST(ExceptionSafeMain, maps_koboldcpp_admin_options_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string command;
+        std::string action;
+        std::string expected_target;
+        boost::beast::http::verb expected_method;
+        std::string request_body;
+    };
+    const std::vector<TestCase> test_cases{
+        { "models", "admin-list", "/api/admin/list_options", boost::beast::http::verb::get, "" },
+        { "admin-state", "check", "/api/admin/check_state", boost::beast::http::verb::post, "" },
+        { "admin-state", "save", "/api/admin/save_state", boost::beast::http::verb::post, R"({"slot":2})" },
+        { "admin-state", "load", "/api/admin/load_state", boost::beast::http::verb::post, R"({"slot":3})" },
+        { "admin-state", "clear", "/api/admin/clear_state", boost::beast::http::verb::post, "" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&test_cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, test_cases.size());
+        const TestCase& test_case{ test_cases[request_index++] };
+        EXPECT_EQ(request.method(), test_case.expected_method);
+        EXPECT_EQ(request.target(), test_case.expected_target);
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer admin-password");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-admin");
+        if (test_case.request_body.empty())
+        {
+            EXPECT_TRUE(request.body().empty());
+        }
+        else
+        {
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+        }
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.command == "models" ? R"(["model.kcpps"])" : R"({"success":true})";
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : test_cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", test_case.command, test_case.action, "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "admin-password",
+            "--http-headers", R"({"X-Proxy-Token":"kobold-admin"})" };
+        if (!test_case.request_body.empty())
+        {
+            arguments.emplace_back("--request-json");
+            arguments.push_back(test_case.request_body);
+        }
+        arguments.emplace_back("--logging-file");
+        arguments.emplace_back("");
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output += test_case.command == "models" ? "[\"model.kcpps\"]\n" : "{\"success\":true}\n";
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, test_cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, shuts_down_koboldcpp_server_through_cli)
+{
+    struct Case
+    {
+        std::string response_body;
+        int expected_exit_code;
+    };
+    const std::vector<Case> cases{
+        { R"({"success":true})", 0 },
+        { R"({"success":false})", -1 }
+    };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/api/extra/shutdown");
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "server", "shutdown", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), test_case.expected_exit_code);
+        server.Finish();
+    }
+    EXPECT_EQ(cout.str(), R"({"success":true})" "\n");
+}
+
 TEST(ExceptionSafeMain, sends_koboldcpp_grammar_schema_options_to_cli_request)
 {
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
@@ -8259,6 +16662,7 @@ TEST(ExceptionSafeMain, sends_koboldcpp_grammar_schema_options_to_cli_request)
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
+    EXPECT_EQ(cout.str(), R"({"grammar":"root ::= \"ok\""})" "\n");
 }
 
 TEST(ExceptionSafeMain, maps_vllm_wake_up_tags_to_repeated_query_parameters)
@@ -8304,6 +16708,380 @@ TEST(ExceptionSafeMain, sends_api_key_for_vllm_protected_server_action)
     server.Finish();
 }
 
+TEST(ExceptionSafeMain, maps_vllm_server_inspection_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string path;
+        std::string response_body;
+        std::string content_type;
+    };
+    const std::vector<TestCase> cases{
+        { "version", "/version", R"({"version":"0.12.0"})", "application/json" },
+        { "load", "/load", R"({"server_load":17})", "application/json" },
+        { "metrics", "/metrics", "# HELP vllm:num_requests_running Number of running requests.\n# TYPE vllm:num_requests_running gauge\nvllm:num_requests_running 0\n", "text/plain; version=0.0.4; charset=utf-8" },
+        { "info", "/server_info?config_format=json", R"({"vllm_config":{"model":"test-model"},"vllm_env":{},"system_env":{}})", "application/json" },
+        { "kv-event-sources", "/kv_event_sources", R"({"0":{"publisher":"zmq","topic":"kv-events"}})", "application/json" },
+        { "tokenizer-info", "/tokenizer_info", R"({"tokenizer_class":"Qwen2Tokenizer","model_max_length":32768})", "application/json" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-server-inspection");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, test_case.content_type);
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "server", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"vllm-server-inspection"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_server_lifecycle_status_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string path;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "resume", boost::beast::http::verb::post, "/resume", R"({"status":"resumed"})" },
+        { "is-paused", boost::beast::http::verb::get, "/is_paused", R"({"is_paused":false})" },
+        { "weight-info", boost::beast::http::verb::get, "/weight_info", R"({"weight_version":"policy-42","metadata":{"source":"test"}})" },
+        { "is-sleeping", boost::beast::http::verb::get, "/is_sleeping", R"({"is_sleeping":true})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), test_case.method);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-server-lifecycle");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "server", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"vllm-server-lifecycle"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_abort_and_profiler_stop_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string path;
+        std::string request_body;
+    };
+    const std::vector<TestCase> cases{
+        { "abort-requests", "/abort_requests", R"({"request_ids":["request-17","request-18"]})" },
+        { "stop-profile", "/stop_profile", "" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request.body(), test_case.request_body);
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-abort-profiler");
+        EXPECT_FALSE(request[boost::beast::http::field::authorization].size());
+        if (!test_case.request_body.empty())
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        return LoopbackHttpServer::Response{ boost::beast::http::status::ok, 11 };
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "server", test_case.action, "--backend", "vllm",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers",
+            R"({"X-Proxy-Token":"vllm-abort-profiler"})" };
+        if (test_case.action == "abort-requests")
+            arguments.insert(arguments.end(), { "--vllm-server-abort-request-ids", "request-17", "request-18" });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), "\n\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_fault_tolerance_apply_to_protected_cli_request)
+{
+    const nlohmann::json request_body{ { "instruction", "retry" }, { "params", { { "abort", true } } },
+        { "request_id", "recovery-request-42" } };
+    const nlohmann::json response_body{ { "message", "Recovery instruction accepted" },
+        { "request_id", "recovery-request-42" } };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/fault_tolerance/apply");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-recovery-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-recovery-proxy");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::accepted, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "server", "fault-tolerance-apply", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "vllm-recovery-key", "--http-headers",
+        R"({"X-Proxy-Token":"vllm-recovery-proxy"})", "--request-json", request_body.dump(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body.dump() + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_stage_controls_to_protected_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string path;
+        nlohmann::json request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "omni-sleep", "/v1/omni/sleep", nlohmann::json::parse(R"({"stage_ids":[0,1],"level":2})"),
+            R"([{"task_id":"sleep-0","status":"SUCCESS","stage_id":0,"rank":0,"freed_bytes":1024,"metadata":{}},{"task_id":"sleep-1","status":"SUCCESS","stage_id":1,"rank":0,"freed_bytes":2048,"metadata":{"device":"cuda"}}])" },
+        { "omni-wake-up", "/v1/omni/wakeup", nlohmann::json::parse(R"({"stage_ids":[0]})"),
+            R"([{"task_id":"wake-0","status":"SUCCESS","stage_id":0,"rank":1,"freed_bytes":0,"metadata":{}}])" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-omni-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-omni-control");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), test_case.request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "server", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--api-key", "vllm-omni-key", "--http-headers",
+            R"({"X-Proxy-Token":"vllm-omni-control"})", "--request-json", test_case.request_body.dump(), "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_sagemaker_and_scaling_status_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "ping", boost::beast::http::verb::get, "/ping", "", "" },
+        { "ping", boost::beast::http::verb::post, "/ping", "", "" },
+        { "invocations", boost::beast::http::verb::post, "/invocations", R"({"inputs":"hello","parameters":{"max_new_tokens":8}})", R"({"generated_text":"hello world"})" },
+        { "is-scaling-elastic-ep", boost::beast::http::verb::post, "/is_scaling_elastic_ep", "",
+            R"({"is_scaling_elastic_ep":false,"phase":"idle","epoch":null,"error":null,"requested_data_parallel_size":null})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), test_case.method);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request.body(), test_case.request_body);
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-sagemaker-scaling");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        if (!test_case.response_body.empty())
+            response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "server", test_case.action, "--backend", "vllm",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers",
+            R"({"X-Proxy-Token":"vllm-sagemaker-scaling"})" };
+        if (test_case.action == "ping")
+            arguments.insert(arguments.end(), { "--http-method", test_case.method == boost::beast::http::verb::post ? "POST" : "GET" });
+        if (!test_case.request_body.empty())
+            arguments.insert(arguments.end(), { "--request-json", test_case.request_body });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_checkpoint_and_model_cache_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string path;
+        boost::beast::http::status status;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "checkpoint-status", boost::beast::http::verb::get, "/checkpoint/status",
+            boost::beast::http::status::service_unavailable, R"({"state":"PREPARING"})" },
+        { "checkpoint-status", boost::beast::http::verb::get, "/checkpoint/status",
+            boost::beast::http::status::internal_server_error, R"({"state":"FAILED","error":"checkpoint failed"})" },
+        { "checkpoint-restore", boost::beast::http::verb::post, "/checkpoint/restore",
+            boost::beast::http::status::ok, R"({"state":"RESTORING"})" },
+        { "reset-mm-cache", boost::beast::http::verb::post, "/reset_mm_cache",
+            boost::beast::http::status::ok, "" },
+        { "reset-encoder-cache", boost::beast::http::verb::post, "/reset_encoder_cache",
+            boost::beast::http::status::ok, "" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), test_case.method);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-checkpoint-cache");
+        LoopbackHttpServer::Response response{ test_case.status, 11 };
+        if (!test_case.response_body.empty())
+            response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "server", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"vllm-checkpoint-cache"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_weight_transfer_lifecycle_actions_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string command;
+        std::string route;
+        std::string body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "start-weight-update", "/start_weight_update", "", R"({"message":"Weight update started"})" },
+        { "start-draft-weight-update", "/start_draft_weight_update", "", R"({"message":"Draft weight update started"})" },
+        { "finish-weight-update", "/finish_weight_update", R"({"weight_version":"policy-42"})",
+            R"({"message":"Weight update finished"})" },
+        { "shutdown-weight-transfer", "/shutdown_weight_transfer_engine", "", R"({"message":"Weight transfer shut down"})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.route);
+        EXPECT_EQ(request.body(), test_case.body);
+        EXPECT_EQ(request["X-Proxy-Token"], "weight-transfer-cli");
+        if (!test_case.body.empty())
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "server", test_case.command, "--backend", "vllm",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers",
+            R"({"X-Proxy-Token":"weight-transfer-cli"})" };
+        if (!test_case.body.empty())
+            arguments.insert(arguments.end(), { "--vllm-server-weight-transfer-options", test_case.body });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.command;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
 TEST(ExceptionSafeMain, maps_vllm_weight_transfer_options_to_action_body)
 {
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
@@ -8325,6 +17103,54 @@ TEST(ExceptionSafeMain, maps_vllm_weight_transfer_options_to_action_body)
     server.Finish();
 }
 
+TEST(ExceptionSafeMain, maps_vllm_weight_transfer_initialization_and_version_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string action;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "init-weight-transfer", "/init_weight_transfer_engine", R"({"init_info":{"backend":"ipc","packed":false}})",
+            R"({"message":"Weight transfer initialized"})" },
+        { "set-weight-version", "/update_weight_version", R"({"new_version":"policy-42"})",
+            R"({"success":true,"new_version":"policy-42"})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-weight-transfer-options");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "server", test_case.action, "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--vllm-server-weight-transfer-options", test_case.request_body,
+            "--http-headers", R"({"X-Proxy-Token":"vllm-weight-transfer-options"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
 TEST(ExceptionSafeMain, maps_vllm_readiness_timeout_to_health_query)
 {
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
@@ -8341,6 +17167,52 @@ TEST(ExceptionSafeMain, maps_vllm_readiness_timeout_to_health_query)
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
+}
+
+TEST(ExceptionSafeMain, maps_vllm_liveness_check_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/health");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "liveness-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        return LoopbackHttpServer::Response{ boost::beast::http::status::ok, 11 };
+    } };
+    CommandLineArgs args{ "Hermit.exe", "health", "check", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers",
+        R"({"X-Proxy-Token":"liveness-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_run_stage_to_cli_request)
+{
+    const std::string response_body{ R"({"stage_input":{"hidden_states":[0.1,0.2]},"replica_id":1})" };
+    const std::string request_body{ R"({"stage_input":{"prompt_token_ids":[1,2]},"replica_id":1})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/run");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-omni-run-key");
+        EXPECT_EQ(request["X-Request-ID"], "stage-0-cli");
+        EXPECT_EQ(request.body(), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "server", "run", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body, "--api-key", "vllm-omni-run-key",
+        "--http-headers", R"({"X-Request-ID":"stage-0-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
 }
 
 TEST(ExceptionSafeMain, maps_vllm_cache_reset_flags_to_query_parameters)
@@ -8560,6 +17432,8 @@ TEST(ExceptionSafeMain, applies_vllm_video_content_output_extension_rules)
         ++request_count;
         EXPECT_EQ(request.method(), boost::beast::http::verb::get);
         EXPECT_EQ(request.target(), "/v1/videos/video-123/content");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-content-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-content");
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "video/mp4");
         response.body() = mp4_bytes;
@@ -8568,7 +17442,8 @@ TEST(ExceptionSafeMain, applies_vllm_video_content_output_extension_rules)
     const auto make_args = [&server, &output_root](std::string output_file)
     {
         return CommandLineArgs{ "Hermit.exe", "videos", "content", "--backend", "vllm", "--video-id", "video-123",
-        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--path-base", output_root.string(),
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "video-content-key",
+        "--http-headers", R"({"X-Proxy-Token":"video-content"})", "--path-base", output_root.string(),
         "--logging-file", "", "--output-file", std::move(output_file) };
     };
     CommandLineArgs args{ make_args("downloads/clip") };
@@ -8589,6 +17464,108 @@ TEST(ExceptionSafeMain, applies_vllm_video_content_output_extension_rules)
     std::ifstream custom_suffix_file{ custom_suffix_path, std::ios::binary };
     ASSERT_TRUE(custom_suffix_file.is_open()) << custom_suffix_path;
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ custom_suffix_file }, std::istreambuf_iterator<char>{} }), mp4_bytes);
+
+    server.Finish();
+    EXPECT_EQ(request_count, 2U);
+}
+
+TEST(ExceptionSafeMain, saves_vllm_video_lidar_content_as_npz)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-video-lidar-output-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    const std::string npz_bytes{ "PK\x03\x04NPZ", 7 };
+    LoopbackHttpServer server{ [&npz_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/videos/video-lidar/content?variant=lidar");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-lidar-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-lidar");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/octet-stream");
+        response.body() = npz_bytes;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "content", "--backend", "vllm", "--video-id", "video-lidar",
+        "--video-variant", "lidar", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "video-lidar-key", "--http-headers", R"({"X-Proxy-Token":"video-lidar"})",
+        "--path-base", output_root.string(), "--output-file", "downloads/points", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ output_root / "downloads" / "points.npz", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), npz_bytes);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_video_job_id_to_show_and_delete_requests)
+{
+    struct Case
+    {
+        std::string action;
+        std::string response;
+    };
+    const std::vector<Case> cases{
+        { "show", R"({"id":"video/123","status":"in_progress"})" },
+        { "delete", "" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.action == "show"
+                ? boost::beast::http::verb::get : boost::beast::http::verb::delete_);
+            EXPECT_EQ(request.target(), "/v1/videos/video%2F123");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-job-cli-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "video-job-cli");
+            EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ test_case.action == "delete"
+                ? boost::beast::http::status::no_content : boost::beast::http::status::ok, 11 };
+            if (test_case.action == "show")
+            {
+                response.set(boost::beast::http::field::content_type, "application/json");
+                response.body() = test_case.response;
+            }
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "videos", test_case.action, "--backend", "vllm", "--video-id", "video/123",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "video-job-cli-key",
+            "--http-headers", R"({"X-Proxy-Token":"video-job-cli"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        if (test_case.action == "show") EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::parse(test_case.response));
+        else EXPECT_TRUE(cout.str().empty());
+    }
+}
+
+TEST(ExceptionSafeMain, maps_vllm_video_list_authentication_to_cli_request)
+{
+    const std::string response_body{ R"({"object":"list","data":[{"id":"video-123","status":"completed","created_at":1}]})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/videos");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-list-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-list-cli");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "list", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "video-list-key", "--http-headers",
+        R"({"X-Proxy-Token":"video-list-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::parse(response_body));
 }
 
 TEST(ExceptionSafeMain, saves_vllm_sync_video_output_to_mp4_file)
@@ -8609,6 +17586,8 @@ TEST(ExceptionSafeMain, saves_vllm_sync_video_output_to_mp4_file)
         ++request_count;
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/videos/sync");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer video-sync-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "video-sync");
         EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
         EXPECT_NE(request.body().find("name=\"prompt\"\r\n\r\nsunset timelapse\r\n"), std::string::npos);
         EXPECT_NE(request.body().find("name=\"model\"\r\n\r\nvideo-model\r\n"), std::string::npos);
@@ -8619,6 +17598,7 @@ TEST(ExceptionSafeMain, saves_vllm_sync_video_output_to_mp4_file)
     } };
     CommandLineArgs args{ "Hermit.exe", "videos", "create-sync", "--backend", "vllm", "--model", "video-model",
         "--request-json", R"({"prompt":"sunset timelapse"})", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--api-key", "video-sync-key", "--http-headers", R"({"X-Proxy-Token":"video-sync"})",
         "--path-base", output_root.string(), "--logging-file", "", "--output-file", "renders/sunset" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
@@ -8743,9 +17723,17 @@ TEST(ExceptionSafeMain, saves_vllm_video_body_vertices_output)
         ++request_count;
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/videos/bodies");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer body-loopback-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "body-proxy");
         EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_NE(request.body().find("name=\"video\"; filename=\"walk.mp4\""), std::string::npos);
+        EXPECT_NE(request.body().find("vvvvftyp"), std::string::npos);
         EXPECT_NE(request.body().find("name=\"frames\"; filename=\"frames.json\""), std::string::npos);
+        EXPECT_NE(request.body().find(R"([{"frame_index":0,"instances":[{"id":7,"box":[1,2,8,9]}]}])"), std::string::npos);
         EXPECT_NE(request.body().find("name=\"intrinsics\"; filename=\"intrinsics.json\""), std::string::npos);
+        EXPECT_NE(request.body().find("1000,0,320"), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"model\"\r\n\r\nbody-model"), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"return_vertices\"\r\n\r\ntrue"), std::string::npos);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
         response.body() = response_body;
@@ -8753,7 +17741,8 @@ TEST(ExceptionSafeMain, saves_vllm_video_body_vertices_output)
     } };
     CommandLineArgs args{ "Hermit.exe", "videos", "bodies", "--backend", "vllm", "--input-video", "walk.mp4",
         "--video-frames-file", "frames.json", "--video-intrinsics-file", "intrinsics.json", "--model", "body-model",
-        "--request-json", R"({"return_vertices":true})", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+        "--request-json", R"({"return_vertices":true})", "--api-key", "body-loopback-key", "--http-headers", R"({"X-Proxy-Token":"body-proxy"})",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(),
         "--path-base", output_root.string(), "--logging-file", "", "--output-file", "results/bodies" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
@@ -8764,6 +17753,747 @@ TEST(ExceptionSafeMain, saves_vllm_video_body_vertices_output)
     std::ifstream output{ vertices_path, std::ios::binary };
     ASSERT_TRUE(output.is_open()) << vertices_path;
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), vertices);
+}
+
+TEST(ExceptionSafeMain, resumes_vllm_omni_duplex_session_from_cli)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    acceptor.non_blocking(true);
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_upgrade{};
+    bool received_expected_resume{};
+    bool received_expected_acknowledgements{};
+    bool received_expected_close{};
+    bool client_closed{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code accept_error;
+            for (unsigned int attempt{}; attempt < 500U; ++attempt)
+            {
+                acceptor.accept(beast::get_lowest_layer(socket).socket(), accept_error);
+                if (!accept_error) break;
+                if (accept_error != asio::error::would_block && accept_error != asio::error::try_again)
+                    throw boost::system::system_error{ accept_error };
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+            }
+            if (accept_error) throw boost::system::system_error{ accept_error };
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_upgrade = upgrade_request.target() == "/v1/realtime?duplex=1&autostart=0"
+                && upgrade_request["Authorization"] == "Bearer resume-key"
+                && upgrade_request["X-Trace"] == "duplex-resume";
+            socket.accept(upgrade_request);
+
+            const auto read_event = [&socket]()
+            {
+                beast::flat_buffer buffer;
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.read(buffer);
+                return nlohmann::json::parse(beast::buffers_to_string(buffer.data()));
+            };
+            const auto send_event = [&socket](const std::string& event)
+            {
+                socket.text(true);
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.write(asio::buffer(event));
+            };
+            const nlohmann::json resume = read_event();
+            received_expected_resume = resume.at("type") == "session.resume"
+                && resume.at("session_id") == "duplex-session-1"
+                && resume.at("resume_token") == "resume-secret"
+                && resume.at("last_received_server_event_seq") == 40U;
+            send_event(R"({"type":"session.resumed","server_event_seq":41,"session_id":"duplex-session-1","session":{"id":"duplex-session-1","state":"open"},"attachment_generation":2,"resume_token":"rotated-secret"})");
+            const nlohmann::json resumed_ack = read_event();
+            send_event(R"({"type":"response.done","server_event_seq":42,"response":{"id":"response-1"}})");
+            const nlohmann::json response_ack = read_event();
+            const nlohmann::json close = read_event();
+            received_expected_acknowledgements = resumed_ack.at("type") == "session.event_ack"
+                && resumed_ack.at("server_event_seq") == 41U && response_ack.at("type") == "session.event_ack"
+                && response_ack.at("server_event_seq") == 42U;
+            received_expected_close = close.at("type") == "session.close";
+            send_event(R"({"type":"session.closed","server_event_seq":43})");
+            beast::flat_buffer close_buffer;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(close_buffer, close_error);
+            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--api-key", "resume-key", "--http-headers", R"({"X-Trace":"duplex-resume"})",
+        "--vllm-omni-duplex-session-id", "duplex-session-1", "--vllm-omni-duplex-resume-token", "resume-secret",
+        "--vllm-omni-duplex-last-server-event-seq", "40", "--vllm-omni-duplex-response-count", "1", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "vLLM-Omni duplex resume loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_upgrade);
+    EXPECT_TRUE(received_expected_resume);
+    EXPECT_TRUE(received_expected_acknowledgements);
+    EXPECT_TRUE(received_expected_close);
+    EXPECT_TRUE(client_closed);
+    EXPECT_NE(cout.str().find(R"("resume_token":"rotated-secret")"), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, starts_vllm_omni_duplex_session_from_cli)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    acceptor.non_blocking(true);
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_upgrade{};
+    bool received_expected_session{};
+    bool received_expected_event{};
+    bool received_expected_acknowledgements{};
+    bool received_expected_close{};
+    bool client_closed{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code accept_error;
+            for (unsigned int attempt{}; attempt < 500U; ++attempt)
+            {
+                acceptor.accept(beast::get_lowest_layer(socket).socket(), accept_error);
+                if (!accept_error) break;
+                if (accept_error != asio::error::would_block && accept_error != asio::error::try_again)
+                    throw boost::system::system_error{ accept_error };
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+            }
+            if (accept_error) throw boost::system::system_error{ accept_error };
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_upgrade = upgrade_request.target() == "/v1/realtime?duplex=1"
+                && upgrade_request["Authorization"] == "Bearer duplex-key"
+                && upgrade_request["X-Trace"] == "duplex-start";
+            socket.accept(upgrade_request);
+
+            const auto read_event = [&socket]()
+            {
+                beast::flat_buffer buffer;
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.read(buffer);
+                return nlohmann::json::parse(beast::buffers_to_string(buffer.data()));
+            };
+            const auto send_event = [&socket](const std::string& event)
+            {
+                socket.text(true);
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.write(asio::buffer(event));
+            };
+            const nlohmann::json session_update = read_event();
+            received_expected_session = session_update.at("type") == "session.update"
+                && session_update.at("session").at("model") == "minicpm-o"
+                && session_update.at("session").at("modalities") == nlohmann::json::array({ "audio", "text" });
+            send_event(R"({"type":"session.created","server_event_seq":0,"session":{"id":"session-1","capabilities":{}}})");
+            const nlohmann::json created_ack = read_event();
+            const nlohmann::json client_event = read_event();
+            received_expected_event = client_event == nlohmann::json::object({ { "type", "response.create" } });
+            send_event(R"({"type":"response.done","server_event_seq":1,"response":{"id":"response-1"}})");
+            const nlohmann::json response_ack = read_event();
+            const nlohmann::json close = read_event();
+            received_expected_acknowledgements = created_ack.at("type") == "session.event_ack"
+                && created_ack.at("server_event_seq") == 0U && response_ack.at("type") == "session.event_ack"
+                && response_ack.at("server_event_seq") == 1U;
+            received_expected_close = close.at("type") == "session.close";
+            send_event(R"({"type":"session.closed","server_event_seq":2})");
+            beast::flat_buffer close_buffer;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(close_buffer, close_error);
+            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+        "--request-json", R"({"modalities":["audio","text"]})", "--websocket-send", R"({"type":"response.create"})",
+        "--backend-host", "127.0.0.1", "--backend-port", port, "--api-key", "duplex-key",
+        "--http-headers", R"({"X-Trace":"duplex-start"})", "--vllm-omni-duplex-response-count", "1", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "vLLM-Omni duplex start loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_upgrade);
+    EXPECT_TRUE(received_expected_session);
+    EXPECT_TRUE(received_expected_event);
+    EXPECT_TRUE(received_expected_acknowledgements);
+    EXPECT_TRUE(received_expected_close);
+    EXPECT_TRUE(client_closed);
+    EXPECT_NE(cout.str().find(R"("type":"session.created")"), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_omni_video_stream_event_file_to_websocket)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-omni-video-stream-events-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root);
+    {
+        std::ofstream events{ output_root / "events.json" };
+        ASSERT_TRUE(events.is_open());
+        events << R"([{"type":"video.frame","data":"aGVsbG8=","frame_id":"frame-1","pts_ms":0},{"type":"audio.chunk","data":"AQIDBA=="},{"type":"video.query","text":"Describe this scene"}])";
+    }
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    acceptor.non_blocking(true);
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_upgrade{};
+    bool received_expected_inputs{};
+    bool client_closed{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code accept_error;
+            for (unsigned int attempt{}; attempt < 500U; ++attempt)
+            {
+                acceptor.accept(beast::get_lowest_layer(socket).socket(), accept_error);
+                if (!accept_error) break;
+                if (accept_error != asio::error::would_block && accept_error != asio::error::try_again)
+                    throw boost::system::system_error{ accept_error };
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+            }
+            if (accept_error) throw boost::system::system_error{ accept_error };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_upgrade = upgrade_request.target() == "/v1/video/chat/stream"
+                && upgrade_request["Authorization"] == "Bearer video-stream-key"
+                && upgrade_request["X-Proxy-Token"] == "video-stream";
+            socket.accept(upgrade_request);
+
+            std::vector<nlohmann::json> incoming_events;
+            beast::flat_buffer incoming;
+            for (int index{}; index < 5; ++index)
+            {
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.read(incoming);
+                incoming_events.push_back(nlohmann::json::parse(beast::buffers_to_string(incoming.data())));
+                incoming.consume(incoming.size());
+            }
+            received_expected_inputs = incoming_events.size() == 5U
+                && incoming_events[0].at("type") == "session.config"
+                && incoming_events[0].at("model") == "Qwen/Qwen3-Omni"
+                && incoming_events[0].at("modalities") == nlohmann::json::array({ "text" })
+                && incoming_events[1].at("type") == "video.frame"
+                && incoming_events[1].at("data") == "aGVsbG8="
+                && incoming_events[1].at("frame_id") == "frame-1"
+                && incoming_events[2].at("type") == "audio.chunk"
+                && incoming_events[2].at("data") == "AQIDBA=="
+                && incoming_events[3].at("type") == "video.query"
+                && incoming_events[3].at("text") == "Describe this scene"
+                && incoming_events[4].at("type") == "video.done";
+            const auto send_text = [&socket](const std::string& event)
+            {
+                socket.text(true);
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.write(asio::buffer(event));
+            };
+            send_text(R"({"type":"response.start"})");
+            send_text(R"({"type":"response.text.delta","delta":"A person"})");
+            send_text(R"({"type":"response.text.done","text":"A person walks."})");
+            send_text(R"({"type":"session.done"})");
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    CommandLineArgs args{ "Hermit.exe", "videos", "stream", "--backend", "vllm", "--model", "Qwen/Qwen3-Omni",
+        "--request-json", R"({"modalities":["text"],"num_frames":4})", "--video-stream-events-file", "events.json",
+        "--backend-host", "127.0.0.1", "--backend-port", port, "--api-key", "video-stream-key",
+        "--http-headers", R"({"X-Proxy-Token":"video-stream"})", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "vLLM-Omni video WebSocket loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_upgrade);
+    EXPECT_TRUE(received_expected_inputs);
+    EXPECT_TRUE(client_closed);
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"delta":"A person","type":"response.text.delta"})"));
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"text":"A person walks.","type":"response.text.done"})"));
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"type":"session.done"})"));
+}
+
+TEST(ExceptionSafeMain, runs_vllm_omni_openpi_policy_session_from_cli)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_handshake{};
+    bool received_expected_inference{};
+    std::string received_inference_dump;
+    bool received_expected_reset{};
+    bool client_closed{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_handshake = upgrade_request.target() == "/v1/realtime/robot/openpi"
+                && upgrade_request["Authorization"] == "Api-Key openpi-token"
+                && upgrade_request["X-Trace"] == "openpi-cli";
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.accept(upgrade_request);
+
+            const auto send_message = [&socket](const nlohmann::json& message)
+            {
+                const std::vector<std::uint8_t> bytes{ nlohmann::json::to_msgpack(message) };
+                socket.binary(true);
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.write(asio::buffer(bytes));
+            };
+            send_message(nlohmann::json::object({
+                { "action_space", "joint_position" }, { "action_horizon", 1 }, { "action_dim", 1 } }));
+
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            const std::string incoming_data{ beast::buffers_to_string(incoming.data()) };
+            const nlohmann::json inference = nlohmann::json::from_msgpack(incoming_data.begin(), incoming_data.end());
+            received_inference_dump = inference.dump();
+            if (inference.is_object() && inference.contains("observation")
+                && inference.at("observation").is_object() && inference.at("observation").contains("image"))
+            {
+                received_expected_inference = received_inference_dump.find(R"("endpoint":"infer")") != std::string::npos
+                    && received_inference_dump.find(R"("__ndarray__":true)") != std::string::npos
+                    && received_inference_dump.find(R"("shape":[2])") != std::string::npos
+                    && received_inference_dump.find(R"("bytes":[1,2])") != std::string::npos;
+            }
+            const nlohmann::json action{ { "__ndarray__", true }, { "dtype", "<f4" },
+                { "shape", nlohmann::json::array({ 1, 1 }) },
+                { "data", nlohmann::json::binary(std::vector<std::uint8_t>{ 0U, 0U, 0x80U, 0x3fU }) } };
+            send_message(action);
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            const std::string reset_data{ beast::buffers_to_string(incoming.data()) };
+            received_expected_reset = socket.got_binary()
+                && nlohmann::json::from_msgpack(reset_data.begin(), reset_data.end())
+                    == nlohmann::json::object({ { "endpoint", "reset" } });
+            send_message(nlohmann::json::object({ { "status", "reset successful" } }));
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+    CommandLineArgs args{ "Hermit.exe", "robot-policy", "session", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--api-key", "openpi-token", "--http-headers", R"({"X-Trace":"openpi-cli"})",
+        "--request-json", R"({"requests":[{"observation":{"image":{"__ndarray__":true,"dtype":"|u1","shape":[2],"data_base64":"AQI="}}},{"endpoint":"reset"}]})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "vLLM-Omni OpenPI WebSocket loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_handshake);
+    EXPECT_TRUE(received_expected_inference) << received_inference_dump;
+    EXPECT_TRUE(received_expected_reset);
+    EXPECT_TRUE(client_closed);
+    const std::string output{ cout.str() };
+    EXPECT_THAT(output, testing::HasSubstr(R"({"config":{"action_dim":1,"action_horizon":1,"action_space":"joint_position"},"type":"policy_server_config"})"));
+    EXPECT_THAT(output, testing::HasSubstr(R"({"endpoint":"infer","result":{"__ndarray__":true,"data_base64":)"));
+    EXPECT_THAT(output, testing::HasSubstr(R"("shape":[1,1]})"));
+    EXPECT_THAT(output, testing::HasSubstr(R"({"endpoint":"reset","result":{"status":"reset successful"}})"));
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_interrogation_options_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-interrogation-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream image{ output_root / "inputs" / "input.png", std::ios::binary };
+        ASSERT_TRUE(image.is_open());
+        image << "image-bytes";
+    }
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/sdapi/v1/interrogate");
+        EXPECT_EQ(request["X-Proxy-Token"], "image-proxy");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("image"), "aW1hZ2UtYnl0ZXM=");
+        EXPECT_EQ(body.at("model"), "deepdanbooru");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"caption":"A small blue square."})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "interrogate", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--input-image", "inputs/input.png", "--request-json", R"({"model":"deepdanbooru"})",
+        "--http-headers", R"({"X-Proxy-Token":"image-proxy"})", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "A small blue square.\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_progress_options_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/sdapi/v1/progress?genkey=generation-123&skip_current_image=false");
+        EXPECT_EQ(request["X-Proxy-Token"], "progress-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"progress":0.25,"eta_relative":3.5,"state":{"skipped":false},"current_image":null,"textinfo":"sampling","future_field":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "progress", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", R"({"genkey":"generation-123","skip_current_image":false})",
+        "--http-headers", R"({"X-Proxy-Token":"progress-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(nlohmann::json::parse(cout.str()).at("future_field"), true);
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_upscalers_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/sdapi/v1/upscalers");
+        EXPECT_EQ(request["X-Proxy-Token"], "upscaler-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"([{"name":"ESRGAN","model_name":"4xESRGAN","model_path":"models/4xESRGAN.pth","model_url":null,"scale":4,"vendor_extension":true},{"name":"Lanczos","model_name":null,"model_path":null,"model_url":null,"scale":null}])";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "upscalers", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"upscaler-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const nlohmann::json output = nlohmann::json::parse(cout.str());
+    ASSERT_EQ(output.size(), 2U);
+    EXPECT_EQ(output[0].at("name"), "ESRGAN");
+    EXPECT_TRUE(output[0].at("vendor_extension").get<bool>());
+    EXPECT_TRUE(output[1].at("model_name").is_null());
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_catalog_routes_to_cli_requests)
+{
+    struct Route
+    {
+        std::vector<std::string> command;
+        std::string path;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { { "images", "options" }, "/sdapi/v1/options",
+            R"({"sd_model_checkpoint":"model.safetensors","samples_format":"png","extension_field":{"enabled":true}})" },
+        { { "loras", "list" }, "/sdapi/v1/loras",
+            R"([{"name":"style","alias":"style alias","path":"loras/style.safetensors","metadata":{"ss_output_name":"style"},"vendor_extension":true}])" },
+        { { "images", "latent-upscale-modes" }, "/sdapi/v1/latent-upscale-modes", "[]" }
+    };
+    for (const Route& route : routes)
+    {
+        LoopbackHttpServer server{ [&route](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), route.path);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-image-catalog");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = route.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe" };
+        arguments.insert(arguments.end(), route.command.begin(), route.command.end());
+        arguments.insert(arguments.end(), { "--backend", "koboldcpp", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--http-headers", R"({"X-Proxy-Token":"kobold-image-catalog"})", "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        server.Finish();
+        EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::parse(route.response_body)) << route.path;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_cached_image_result_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/sdapi/v1/get_last.json?genkey=generation-42");
+        EXPECT_EQ(request["X-Proxy-Token"], "cached-image-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"images":["aW1hZ2U="],"parameters":{"prompt":"kobold"},"info":"{}","future_field":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "cached-result", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", R"({"genkey":"generation-42"})",
+        "--http-headers", R"({"X-Proxy-Token":"cached-image-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const nlohmann::json output = nlohmann::json::parse(cout.str());
+    EXPECT_EQ(output.at("images"), nlohmann::json::array({ "aW1hZ2U=" }));
+    EXPECT_TRUE(output.at("future_field").get<bool>());
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_samplers_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/sdapi/v1/samplers");
+        EXPECT_EQ(request["X-Proxy-Token"], "sampler-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"([{"name":"Euler a","aliases":["k_euler_a"],"options":{},"vendor_extension":true}])";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "samplers", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"sampler-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const nlohmann::json output = nlohmann::json::parse(cout.str());
+    ASSERT_EQ(output.size(), 1U);
+    EXPECT_EQ(output[0].at("name"), "Euler a");
+    EXPECT_TRUE(output[0].at("vendor_extension").get<bool>());
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_schedulers_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/sdapi/v1/schedulers");
+        EXPECT_EQ(request["X-Proxy-Token"], "scheduler-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"([{"name":"Euler","label":"Euler scheduler","aliases":["k_euler"],"default_rho":0.5,"need_inner_model":false,"vendor_extension":true},{"name":"DDIM","label":"DDIM","aliases":null,"default_rho":null,"need_inner_model":null}])";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "schedulers", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"scheduler-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const nlohmann::json output = nlohmann::json::parse(cout.str());
+    ASSERT_EQ(output.size(), 2U);
+    EXPECT_EQ(output[0].at("label"), "Euler scheduler");
+    EXPECT_DOUBLE_EQ(output[0].at("default_rho").get<double>(), 0.5);
+    EXPECT_TRUE(output[0].at("vendor_extension").get<bool>());
+    EXPECT_TRUE(output[1].at("aliases").is_null());
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_image_models_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/sdapi/v1/sd-models");
+        EXPECT_EQ(request["X-Proxy-Token"], "image-model-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"([{"title":"image model","model_name":"model","hash":null,"sha256":"abc","filename":"model.safetensors","config":null,"vendor_extension":true}])";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "models", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"image-model-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const nlohmann::json output = nlohmann::json::parse(cout.str());
+    ASSERT_EQ(output.size(), 1U);
+    EXPECT_EQ(output[0].at("title"), "image model");
+    EXPECT_TRUE(output[0].at("hash").is_null());
+    EXPECT_TRUE(output[0].at("vendor_extension").get<bool>());
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_server_properties_to_cli_request)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/props");
+        EXPECT_EQ(request["X-Proxy-Token"], "properties-proxy");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"n_ctx":8192,"chat_template":"template","vision":true,"audio":false,"vendor_extension":"preserved"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "server", "properties", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"properties-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    const nlohmann::json output = nlohmann::json::parse(cout.str());
+    EXPECT_EQ(output.at("n_ctx"), 8192);
+    EXPECT_TRUE(output.at("vision").get<bool>());
+    EXPECT_EQ(output.at("vendor_extension"), "preserved");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_music_options_to_cli_requests)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-music-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream audio{ output_root / "inputs" / "track.wav", std::ios::binary };
+        ASSERT_TRUE(audio.is_open());
+        audio << "wav-data";
+    }
+    int request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer music-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "music-options");
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request_count++ == 0)
+        {
+            EXPECT_EQ(request.target(), "/api/extra/music/prepare");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("caption"), "calm piano");
+            EXPECT_EQ(body.at("duration"), 30);
+            response.body() = R"({"plan":"generated-plan"})";
+            return response;
+        }
+        EXPECT_EQ(request.target(), "/api/extra/music/transcribe");
+        EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"file\"; filename=\"track.wav\""));
+        EXPECT_THAT(request.body(), testing::HasSubstr("Content-Type: audio/wav\r\n\r\nwav-data\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"language\"\r\n\r\nen\r\n"));
+        EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nrecognize notes\r\n"));
+        response.body() = R"({"text":"recognized","abc":"C D E"})";
+        return response;
+    } };
+    CommandLineArgs prepare_args{ "Hermit.exe", "music", "prepare", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "music-key", "--http-headers", R"({"X-Proxy-Token":"music-options"})",
+        "--request-json", R"({"caption":"calm piano","duration":30})", "--logging-file", "" };
+    {
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(prepare_args.argc(), prepare_args.argv()), 0);
+        EXPECT_EQ(cout.str(), "{\"plan\":\"generated-plan\"}\n");
+    }
+    CommandLineArgs transcribe_args{ "Hermit.exe", "music", "transcribe", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "music-key", "--http-headers", R"({"X-Proxy-Token":"music-options"})",
+        "--input-audio", "inputs/track.wav", "--request-json", R"({"language":"en","prompt":"recognize notes"})",
+        "--path-base", output_root.string(), "--logging-file", "" };
+    {
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(transcribe_args.argc(), transcribe_args.argv()), 0);
+        EXPECT_EQ(nlohmann::json::parse(cout.str()).at("abc"), "C D E");
+    }
+    server.Finish();
+    EXPECT_EQ(request_count, 2);
 }
 
 TEST(ExceptionSafeMain, saves_vllm_video_stream_output_to_mp4_file)
@@ -8779,12 +18509,19 @@ TEST(ExceptionSafeMain, saves_vllm_video_stream_output_to_mp4_file)
         std::filesystem::path path;
         ~Cleanup() { std::filesystem::remove_all(path); }
     } cleanup{ output_root };
+    std::filesystem::create_directories(output_root);
+    {
+        std::ofstream controls{ output_root / "controls.json" };
+        ASSERT_TRUE(controls.is_open());
+        controls << R"([{"at":0,"event":{"type":"session.ping"}},{"at":0,"event":{"type":"session.stop"}}])";
+    }
     asio::io_context server_context;
     Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
     acceptor.non_blocking(true);
     const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
     bool received_expected_upgrade{};
     bool received_expected_start{};
+    bool received_expected_controls{};
     bool client_closed{};
     std::exception_ptr server_error;
     std::thread server{ [&]
@@ -8826,6 +18563,17 @@ TEST(ExceptionSafeMain, saves_vllm_video_stream_output_to_mp4_file)
                 socket.write(asio::buffer(event));
             };
             send_text(R"({"type":"video.start","request_id":"request-1","format":"m4s"})");
+            std::vector<std::string> controls;
+            for (int index{}; index < 2; ++index)
+            {
+                beast::flat_buffer control_buffer;
+                beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+                socket.read(control_buffer);
+                controls.emplace_back(beast::buffers_to_string(control_buffer.data()));
+            }
+            const nlohmann::json ping = nlohmann::json::parse(controls.at(0));
+            const nlohmann::json stop = nlohmann::json::parse(controls.at(1));
+            received_expected_controls = ping.at("type") == "session.ping" && stop.at("type") == "session.stop";
             send_text(R"({"type":"video.chunk_metadata","request_id":"request-1","byte_length":3,"num_frames":1})");
             const std::string chunk{ "abc" };
             socket.binary(true);
@@ -8846,7 +18594,7 @@ TEST(ExceptionSafeMain, saves_vllm_video_stream_output_to_mp4_file)
     CommandLineArgs args{ "Hermit.exe", "videos", "stream-output", "--backend", "vllm", "--model", "Helios-Distilled",
         "--request-json", R"({"prompt":"sunset timelapse"})", "--backend-host", "127.0.0.1", "--backend-port", port,
         "--api-key", "video-token", "--http-headers", R"({"X-Trace":"stream-output"})", "--path-base", output_root.string(),
-        "--logging-file", "", "--output-file", "renders/streamed" };
+        "--logging-file", "", "--output-file", "renders/streamed", "--video-output-controls-file", "controls.json" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
@@ -8858,6 +18606,7 @@ TEST(ExceptionSafeMain, saves_vllm_video_stream_output_to_mp4_file)
     }
     EXPECT_TRUE(received_expected_upgrade);
     EXPECT_TRUE(received_expected_start);
+    EXPECT_TRUE(received_expected_controls);
     EXPECT_TRUE(client_closed);
     const std::filesystem::path video_path{ output_root / "renders" / "streamed.mp4" };
     std::ifstream video{ video_path, std::ios::binary };
@@ -8865,7 +18614,7 @@ TEST(ExceptionSafeMain, saves_vllm_video_stream_output_to_mp4_file)
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ video }, std::istreambuf_iterator<char>{} }), "abc");
 }
 
-TEST(ExceptionSafeMain, saves_vllm_omni_audio_generation_with_wav_extension)
+TEST(ExceptionSafeMain, saves_vllm_omni_audio_generation_with_mp3_extension)
 {
     const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-audio-output-test" };
     std::filesystem::remove_all(output_root);
@@ -8874,7 +18623,7 @@ TEST(ExceptionSafeMain, saves_vllm_omni_audio_generation_with_wav_extension)
         std::filesystem::path path;
         ~Cleanup() { std::filesystem::remove_all(path); }
     } cleanup{ output_root };
-    const std::string audio{ "RIFF\0WAVE\x01\x02", 10 };
+    const std::string audio{ "ID3\0audio", 9 };
     std::size_t request_count{};
     LoopbackHttpServer server{ [&request_count, &audio](const LoopbackHttpServer::Request& request)
     {
@@ -8882,17 +18631,20 @@ TEST(ExceptionSafeMain, saves_vllm_omni_audio_generation_with_wav_extension)
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/audio/generate");
         EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer audio-generation-key");
         EXPECT_EQ(request["X-Trace"], "audio-output");
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_EQ(body.at("model"), "stable-audio");
         EXPECT_EQ(body.at("input"), "Ocean waves");
+        EXPECT_EQ(body.at("response_format"), "mp3");
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
-        response.set(boost::beast::http::field::content_type, "audio/wav;rate=44100");
+        response.set(boost::beast::http::field::content_type, "audio/mpeg;rate=44100");
         response.body() = audio;
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "audio", "generate", "--backend", "vllm", "--model", "stable-audio",
-        "--request-json", R"({"input":"Ocean waves","audio_length":5})", "--http-headers", R"({"X-Trace":"audio-output"})",
+        "--request-json", R"({"input":"Ocean waves","audio_length":5,"response_format":"mp3"})",
+        "--api-key", "audio-generation-key", "--http-headers", R"({"X-Trace":"audio-output"})",
         "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--path-base", output_root.string(),
         "--logging-file", "", "--output-file", "renders/waves" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
@@ -8900,7 +18652,7 @@ TEST(ExceptionSafeMain, saves_vllm_omni_audio_generation_with_wav_extension)
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
     EXPECT_EQ(request_count, 1U);
-    const std::filesystem::path audio_path{ output_root / "renders" / "waves.wav" };
+    const std::filesystem::path audio_path{ output_root / "renders" / "waves.mp3" };
     std::ifstream output{ audio_path, std::ios::binary };
     ASSERT_TRUE(output.is_open()) << audio_path;
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
@@ -8967,6 +18719,7 @@ TEST(ExceptionSafeMain, saves_ollama_speech_with_mime_extension)
         EXPECT_EQ(request.target(), "/v1/audio/speech");
         EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
         EXPECT_EQ(request["Authorization"], "Bearer ollama-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-speech");
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_EQ(body.at("model"), "tts-model");
         EXPECT_EQ(body.at("input"), "Hello there.");
@@ -8978,6 +18731,7 @@ TEST(ExceptionSafeMain, saves_ollama_speech_with_mime_extension)
     } };
     CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "ollama", "--model", "tts-model",
         "--request-json", R"({"input":"Hello there.","response_format":"wav"})", "--api-key", "ollama-token",
+        "--http-headers", R"({"X-Proxy-Token":"ollama-speech"})",
         "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--path-base", output_root.string(),
         "--logging-file", "", "--output-file", "renders/voice" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
@@ -8989,6 +18743,217 @@ TEST(ExceptionSafeMain, saves_ollama_speech_with_mime_extension)
     std::ifstream output{ audio_path, std::ios::binary };
     ASSERT_TRUE(output.is_open()) << audio_path;
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+}
+
+TEST(ExceptionSafeMain, maps_style_bert_vits2_editor_text_and_version_options_to_cli_requests)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-sb-editor-cli-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream prompt_file{ output_root / "inputs" / "normalize.txt" };
+        ASSERT_TRUE(prompt_file.is_open());
+        prompt_file << "text from file";
+    }
+    struct Case
+    {
+        std::string action;
+        std::string target;
+        boost::beast::http::verb method;
+        std::string body;
+        std::string response;
+        std::string prompt_option;
+        std::string prompt_value;
+    };
+    const std::vector<Case> cases
+    {
+        { "version", "/api/version", boost::beast::http::verb::get, "", R"("1.2.3")", "", "" },
+        { "g2p", "/api/g2p", boost::beast::http::verb::post, R"({"text":"hello"})",
+            R"([{"mora":"HELLO","tone":0}])", "--prompt", "hello" },
+        { "normalize", "/api/normalize", boost::beast::http::verb::post, R"({"text":"text from file"})",
+            R"("normalized text")", "--prompt-file", "inputs/normalize.txt" },
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["X-Proxy-Token"], "sb-editor");
+            if (test_case.method == boost::beast::http::verb::post)
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            }
+            else EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "editor", test_case.action, "--backend", "style-bert-vits2",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"sb-editor"})",
+            "--path-base", output_root.string(), "--logging-file", "" };
+        if (!test_case.prompt_option.empty())
+        {
+            arguments.push_back(test_case.prompt_option);
+            arguments.push_back(test_case.prompt_value);
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_style_bert_vits2_editor_dictionary_options_to_cli_requests)
+{
+    constexpr std::string_view word_id{ "550e8400-e29b-41d4-a716-446655440000" };
+    struct Case
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string body;
+        std::string response;
+        int status;
+        bool with_word_id;
+        bool with_request_json;
+    };
+    const std::vector<Case> cases
+    {
+        { "dictionary-list", boost::beast::http::verb::get, "/api/user_dict", "", "{}", 200, false, false },
+        { "dictionary-add", boost::beast::http::verb::post, "/api/user_dict_word",
+            R"({"surface":"Hermit","pronunciation":"ヘルミット","accent_type":0,"priority":5})",
+            R"({"uuid":"550e8400-e29b-41d4-a716-446655440000"})", 201, false, true },
+        { "dictionary-update", boost::beast::http::verb::put, "/api/user_dict_word/550e8400-e29b-41d4-a716-446655440000",
+            R"({"surface":"Hermit","pronunciation":"ヘルミット","accent_type":0,"priority":5})",
+            R"({"uuid":"550e8400-e29b-41d4-a716-446655440000"})", 200, true, true },
+        { "dictionary-delete", boost::beast::http::verb::delete_, "/api/user_dict_word/550e8400-e29b-41d4-a716-446655440000",
+            "", R"({"uuid":"550e8400-e29b-41d4-a716-446655440000"})", 200, true, false },
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["X-Proxy-Token"], "sb-editor-dictionary");
+            if (test_case.body.empty()) EXPECT_TRUE(request.body().empty());
+            else
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            }
+            LoopbackHttpServer::Response response{ static_cast<boost::beast::http::status>(test_case.status), 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "editor", test_case.action, "--backend", "style-bert-vits2",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"sb-editor-dictionary"})", "--logging-file", "" };
+        if (test_case.with_word_id)
+        {
+            arguments.emplace_back("--style-bert-vits2-editor-word-id");
+            arguments.emplace_back(word_id);
+        }
+        if (test_case.with_request_json)
+        {
+            arguments.emplace_back("--request-json");
+            arguments.push_back(test_case.body);
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_style_bert_vits2_editor_model_and_synthesis_options_to_cli_requests)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-sb-editor-synthesis-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const std::string wav{ "RIFF\0\0\0\0WAVE", 12 };
+    struct Case
+    {
+        std::string command;
+        std::string action;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string body;
+        std::string response;
+        bool saves_audio;
+    };
+    const std::vector<Case> cases
+    {
+        { "models", "editor-list", boost::beast::http::verb::get, "/api/models_info", "",
+            R"([{"name":"voice","files":["G_1000.safetensors"],"styles":["Neutral"],"speakers":["speaker"]}])", false },
+        { "editor", "synthesis", boost::beast::http::verb::post, "/api/synthesis",
+            R"({"model":"voice","modelFile":"G_1000.safetensors","text":"hello","moraToneList":[{"mora":"コ","tone":0}]})", "", true },
+        { "editor", "multi-synthesis", boost::beast::http::verb::post, "/api/multi_synthesis",
+            R"({"lines":[{"model":"voice","modelFile":"G_1000.safetensors","text":"hello","moraToneList":[{"mora":"コ","tone":1}]}]})", "", true },
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case, &wav](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["X-Proxy-Token"], "sb-editor-synthesis");
+            if (test_case.body.empty()) EXPECT_TRUE(request.body().empty());
+            else
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            if (test_case.saves_audio)
+            {
+                response.set(boost::beast::http::field::content_type, "audio/wav; charset=binary");
+                response.body() = wav;
+            }
+            else
+            {
+                response.set(boost::beast::http::field::content_type, "application/json");
+                response.body() = test_case.response;
+            }
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", test_case.command, test_case.action, "--backend", "style-bert-vits2",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers", R"({"X-Proxy-Token":"sb-editor-synthesis"})",
+            "--path-base", output_root.string(), "--logging-file", "" };
+        if (!test_case.body.empty())
+        {
+            arguments.emplace_back("--request-json");
+            arguments.push_back(test_case.body);
+        }
+        if (test_case.saves_audio)
+        {
+            arguments.emplace_back("--style-bert-vits2-output-file");
+            arguments.push_back("renders/" + test_case.action + ".wav");
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        if (test_case.saves_audio)
+        {
+            std::ifstream audio{ output_root / "renders" / (test_case.action + ".wav"), std::ios::binary };
+            ASSERT_TRUE(audio.is_open()) << test_case.action;
+            EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ audio }, std::istreambuf_iterator<char>{} }), wav) << test_case.action;
+        }
+        else EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
 }
 
 TEST(ExceptionSafeMain, maps_style_bert_vits2_voice_options_to_cli_request_and_saves_wav)
@@ -9035,6 +19000,43 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_voice_options_to_cli_request_and_s
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
     EXPECT_EQ(request_count, 1U);
+    std::ifstream output{ output_root / "renders" / "speech.wav", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+}
+
+TEST(ExceptionSafeMain, maps_style_bert_vits2_model_and_speaker_ids_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-sb-id-options-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    const std::string audio{ "RIFF0000WAVE-id-options" };
+    LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        const std::string target{ request.target() };
+        EXPECT_THAT(target, testing::StartsWith("/voice?"));
+        EXPECT_NE(target.find("text=hello"), std::string::npos);
+        EXPECT_NE(target.find("model_id=7"), std::string::npos);
+        EXPECT_NE(target.find("speaker_id=9"), std::string::npos);
+        EXPECT_EQ(target.find("model_name="), std::string::npos);
+        EXPECT_EQ(target.find("speaker_name="), std::string::npos);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "audio/wav");
+        response.body() = audio;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-host", "127.0.0.1",
+        "--style-bert-vits2-port", server.port(), "--style-bert-vits2-text", "hello", "--style-bert-vits2-model-id", "7",
+        "--style-bert-vits2-speaker-id", "9", "--path-base", output_root.string(), "--logging-file", "",
+        "--style-bert-vits2-output-file", "renders/speech.wav" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
     std::ifstream output{ output_root / "renders" / "speech.wav", std::ios::binary };
     ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
@@ -9122,6 +19124,1221 @@ TEST(ExceptionSafeMain, sends_comfyui_custom_request_options_to_loopback)
     server.Finish();
     EXPECT_EQ(request_count, 1U);
     EXPECT_EQ(cout.str(), "raw response bytes");
+}
+
+TEST(ExceptionSafeMain, maps_backend_api_http_request_options_to_loopback)
+{
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request.method(), boost::beast::http::verb::patch);
+        EXPECT_EQ(request.target(), "/proxy/v1/responses?trace=cli");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/vnd.hermit+json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer backend-api-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "backend-api-options");
+        EXPECT_EQ(nlohmann::json::parse(request.body()),
+            nlohmann::json::parse(R"({"model":"local-model","input":"hello","extension":{"keep":true}})"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"id":"resp-cli","status":"accepted"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "PATCH", "--http-path", "/proxy/v1/responses?trace=cli",
+        "--request-json", R"({"model":"local-model","input":"hello","extension":{"keep":true}})",
+        "--request-content-type", "application/vnd.hermit+json", "--api-key", "backend-api-token",
+        "--http-headers", R"({"X-Proxy-Token":"backend-api-options"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 1U);
+    EXPECT_EQ(cout.str(), "{\"id\":\"resp-cli\",\"status\":\"accepted\"}\n");
+}
+
+TEST(ExceptionSafeMain, maps_ollama_head_routes_to_generic_cli_request)
+{
+    const std::vector<std::string> paths{ "/api/tags", "/api/version" };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&paths, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, paths.size());
+        if (request_index >= paths.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::head);
+        EXPECT_EQ(request.target(), paths[request_index++]);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-head");
+        return LoopbackHttpServer::Response{ boost::beast::http::status::ok, 11 };
+    } };
+    for (const std::string& path : paths)
+    {
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "ollama", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", "HEAD", "--http-path", path,
+            "--http-headers", R"({"X-Proxy-Token":"ollama-head"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << path;
+        EXPECT_EQ(cout.str(), "\n") << path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, paths.size());
+}
+
+TEST(ExceptionSafeMain, maps_ollama_pprof_routes_to_generic_cli_request)
+{
+    struct Route
+    {
+        std::string path;
+        std::string content_type;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "/debug/pprof/", "text/html; charset=utf-8", "<html>profiles</html>" },
+        { "/debug/pprof/cmdline", "text/plain; charset=utf-8", std::string{ "Hermit\0--diag", 13 } },
+        { "/debug/pprof/symbol?0x1234", "text/plain; charset=utf-8", "num_symbols: 1\n0x1234 example.symbol\n" },
+        { "/debug/pprof/profile?seconds=1", "application/octet-stream", std::string{ "CPU\0profile", 11 } },
+        { "/debug/pprof/trace?seconds=1", "application/octet-stream", std::string{ "\x10\x20TRACE", 7 } }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const Route& route{ routes[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), route.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-pprof");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, route.content_type);
+        response.body() = route.response_body;
+        return response;
+    } };
+    for (const Route& route : routes)
+    {
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "ollama", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", "GET", "--http-path", route.path,
+            "--http-headers", R"({"X-Proxy-Token":"ollama-pprof"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        const bool binary{ route.content_type == "application/octet-stream" };
+        EXPECT_EQ(cout.str(), binary ? route.response_body : route.response_body + "\n") << route.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+}
+
+TEST(ExceptionSafeMain, maps_style_bert_vits2_model_and_status_api_routes_to_generic_cli)
+{
+    struct Route
+    {
+        std::string method;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+        std::string content_type{ "application/json" };
+    };
+    const std::vector<Route> routes{
+        { "GET", "/models/info", "", R"({"0":{"model_path":"models/voice","config_path":"configs/voice.json"}})" },
+        { "POST", "/models/refresh", "{}", R"({"0":{"model_path":"models/voice","config_path":"configs/voice.json"}})" },
+        { "GET", "/status", "", R"({"devices":["cpu"],"cpu_memory_used":0,"cpu_memory_total":1,"cpu_memory_usage":0,"gpus":[]})" },
+        { "GET", "/openapi.json", "", R"({"openapi":"3.1.0","paths":{}})" },
+        { "GET", "/docs", "", "<!doctype html><html>Swagger UI</html>", "text/html" },
+        { "GET", "/redoc", "", "<!doctype html><html>ReDoc</html>", "text/html" }
+    };
+    for (const Route& route : routes)
+    {
+        LoopbackHttpServer server{ [&route](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method_string(), route.method);
+            EXPECT_EQ(request.target(), route.path);
+            EXPECT_EQ(request.body(), route.request_body);
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer style-editor-api-token");
+            EXPECT_EQ(request["X-Proxy-Token"], "style-editor-api");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, route.content_type);
+            response.body() = route.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "backend-api", "request", "--backend", "style-bert-vits2",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-method", route.method,
+            "--http-path", route.path, "--api-key", "style-editor-api-token", "--http-headers",
+            R"({"X-Proxy-Token":"style-editor-api"})", "--logging-file", "" };
+        if (!route.request_body.empty())
+        {
+            arguments.emplace_back("--request-json");
+            arguments.push_back(route.request_body);
+        }
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        server.Finish();
+        EXPECT_EQ(cout.str(), route.response_body + "\n") << route.path;
+    }
+}
+
+TEST(ExceptionSafeMain, requests_vllm_fastapi_documentation_routes_from_generic_cli)
+{
+    struct Route
+    {
+        std::string method;
+        std::string path;
+        std::string content_type;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "GET", "/openapi.json", "application/json", R"({"openapi":"3.1.0","paths":{"/v1/chat/completions":{}}})" },
+        { "HEAD", "/openapi.json", "application/json", "" },
+        { "GET", "/docs", "text/html; charset=utf-8", "<html>swagger ui</html>" },
+        { "HEAD", "/docs", "text/html; charset=utf-8", "" },
+        { "GET", "/redoc", "text/html; charset=utf-8", "<html>redoc</html>" },
+        { "HEAD", "/redoc", "text/html; charset=utf-8", "" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const Route& route = routes[request_index++];
+        EXPECT_EQ(request.method_string(), route.method);
+        EXPECT_EQ(request.target(), route.path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-openapi-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-openapi-cli");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, route.content_type);
+        response.body() = route.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const Route& route : routes)
+    {
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", route.method, "--http-path", route.path,
+            "--api-key", "vllm-openapi-key", "--http-headers", R"({"X-Proxy-Token":"vllm-openapi-cli"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.method << ' ' << route.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+    std::string expected_output;
+    for (const Route& route : routes) expected_output.append(route.response_body).push_back('\n');
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, requests_vllm_swagger_oauth_redirect_from_generic_cli)
+{
+    const std::vector<std::pair<std::string, std::string>> requests{
+        { "GET", "<html>swagger oauth redirect</html>" },
+        { "HEAD", "" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&requests, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, requests.size());
+        if (request_index >= requests.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const auto& [method, response_body] = requests[request_index++];
+        EXPECT_EQ(request.method_string(), method);
+        EXPECT_EQ(request.target(), "/docs/oauth2-redirect");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-oauth-docs-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "vllm-oauth-docs");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/html; charset=utf-8");
+        response.body() = response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const auto& request_case : requests)
+    {
+        const std::string& method = request_case.first;
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "vllm", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", method, "--http-path", "/docs/oauth2-redirect",
+            "--api-key", "vllm-oauth-docs-key", "--http-headers", R"({"X-Proxy-Token":"vllm-oauth-docs"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << method;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, requests.size());
+    EXPECT_EQ(cout.str(), "<html>swagger oauth redirect</html>\n\n");
+}
+
+TEST(ExceptionSafeMain, requests_vllm_endpoint_plugin_route_from_generic_cli)
+{
+    const std::string request_body{ R"({"refresh":true,"scope":"model-cache"})" };
+    const std::string response_body{ R"({"enabled":true,"refreshed":1})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/plugins/example/admin/status?refresh=1");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-plugin-key");
+        EXPECT_EQ(request["X-Plugin-Trace"], "plugin-route-cli");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(request_body));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "POST", "--http-path", "/plugins/example/admin/status?refresh=1",
+        "--request-json", request_body, "--api-key", "vllm-plugin-key",
+        "--http-headers", R"({"X-Plugin-Trace":"plugin-route-cli"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, requests_koboldcpp_api_catalog_from_generic_cli)
+{
+    const std::string response_body{ R"({"paths":{"/api/v1/generate":{"post":{}},"/api/extra/websearch":{"post":{}}}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-api-catalog");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "GET", "--http-path", "/api",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-api-catalog"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_utility_routes_to_generic_cli_requests)
+{
+    struct Route
+    {
+        std::string path;
+        std::string content_type;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "/docs", "text/html; charset=utf-8", "swagger documentation" },
+        { "/v1", "text/html; charset=utf-8", "openai compatible routes" },
+        { "/.well-known/serviceinfo", "application/json", R"({"name":"koboldcpp"})" },
+        { "/", "text/html; charset=utf-8", "default UI" },
+        { "/noscript", "text/html; charset=utf-8", "no-script UI" },
+        { "/lcpp/", "text/html; charset=utf-8", "KoboldCpp UI" },
+        { "/sdui", "text/html; charset=utf-8", "Stable Diffusion UI" },
+        { "/musicui", "text/html; charset=utf-8", "music UI" },
+        { "/manifest.json", "application/manifest+json", R"({"name":"KoboldCpp"})" }
+    };
+    for (const Route& route : routes)
+    {
+        LoopbackHttpServer server{ [&route](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), route.path);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-utility-route");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, route.content_type);
+            response.body() = route.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", "GET", "--http-path", route.path,
+            "--http-headers", R"({"X-Proxy-Token":"kobold-utility-route"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        server.Finish();
+        EXPECT_EQ(cout.str(), route.response_body + "\n") << route.path;
+    }
+}
+
+TEST(ExceptionSafeMain, reports_koboldcpp_slots_as_unavailable_from_generic_cli)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/slots");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-slots-unavailable");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::not_implemented, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"detail":"Not Implemented"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "GET", "--http-path", "/slots",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-slots-unavailable"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), -1);
+    server.Finish();
+    EXPECT_TRUE(cout.str().empty());
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_comfyui_compatibility_routes_to_generic_cli)
+{
+    struct Route
+    {
+        std::string path;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "/system_stats", R"({"system":{},"devices":[]})" },
+        { "/object_info", R"({"CheckpointLoaderSimple":{"input":{}}})" },
+        { "/models/checkpoints", R"(["model.safetensors"])" },
+        { "/api/models/checkpoints", R"(["model.safetensors"])" },
+        { "/models/loras", R"(["detailer.safetensors"])" },
+        { "/api/models/loras", R"(["detailer.safetensors"])" }
+    };
+    for (const Route& route : routes)
+    {
+        LoopbackHttpServer server{ [&route](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), route.path);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-comfyui-compatible");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = route.response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", "GET", "--http-path", route.path,
+            "--http-headers", R"({"X-Proxy-Token":"kobold-comfyui-compatible"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        server.Finish();
+        EXPECT_EQ(cout.str(), route.response_body + "\n") << route.path;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_shared_story_and_server_saves_to_cli_requests)
+{
+    struct Action
+    {
+        std::string command;
+        std::string name;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+        std::string response_content_type;
+    };
+    const std::vector<Action> actions{
+        { "shared-story", "status", "/api/extra/multiplayer/status",
+            R"({"sender":"client-1","senderbusy":false})",
+            R"({"turn_major":1,"turn_minor":2,"idle":true,"data_format":"kcpp_lzma_b64"})", "application/json" },
+        { "shared-story", "get", "/api/extra/multiplayer/getstory", "", "Y29tcHJlc3NlZC1zdG9yeQ==", "text/plain" },
+        { "shared-story", "set", "/api/extra/multiplayer/setstory",
+            R"({"full_update":true,"sender":"client-1","data_format":"kcpp_lzma_b64","data":"eA=="})",
+            R"({"success":true,"turn_major":1,"turn_minor":3,"idle":true,"data_format":"kcpp_lzma_b64"})", "application/json" },
+        { "server-saves", "list", "/api/extra/data/list", "", R"(["Story 1",""])" , "application/json" },
+        { "server-saves", "load", "/api/extra/data/load", R"({"slot":"1"})",
+            R"({"success":true,"data":{"title":"Story 1","format":"kcpp_lzma_b64","data":"eA=="}})", "application/json" },
+        { "server-saves", "save", "/api/extra/data/save",
+            R"({"slot":"1","format":"kcpp_lzma_b64","title":"Story 1","data":"eA=="})",
+            R"({"success":true,"error":""})", "application/json" }
+    };
+    for (const Action& action : actions)
+    {
+        LoopbackHttpServer server{ [&action](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post) << action.name;
+            EXPECT_EQ(request.target(), action.path) << action.name;
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json") << action.name;
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer feature-password") << action.name;
+            EXPECT_TRUE(request["X-Proxy-Token"].empty()) << action.name;
+            if (action.request_body.empty()) EXPECT_TRUE(request.body().empty()) << action.name;
+            else EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(action.request_body)) << action.name;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, action.response_content_type);
+            response.body() = action.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", action.command, action.name, "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "feature-password", "--logging-file", "" };
+        if (!action.request_body.empty())
+        {
+            arguments.emplace_back("--request-json");
+            arguments.push_back(action.request_body);
+        }
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << action.command << ' ' << action.name;
+        server.Finish();
+        EXPECT_EQ(cout.str(), action.response_body + "\n") << action.command << ' ' << action.name;
+    }
+}
+
+TEST(ExceptionSafeMain, requests_koboldcpp_legacy_endpoint_from_generic_cli)
+{
+    const std::string response_body{ R"({"data":{"seqs":["legacy answer"]}})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/request");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-legacy-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-legacy-request");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json({ { "text", "hello" }, { "max", 32 } }));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "POST", "--http-path", "/request",
+        "--request-json", R"({"text":"hello","max":32})", "--api-key", "kobold-legacy-key",
+        "--http-headers", R"({"X-Proxy-Token":"kobold-legacy-request"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, submits_koboldcpp_comfyui_prompt_from_generic_cli)
+{
+    const std::string request_body{ R"({"prompt":{"1":{"class_type":"EmptyLatentImage","inputs":{"width":512,"height":512}}},"client_id":"hermit-test"})" };
+    const std::string response_body{ R"({"prompt_id":"kobold-job","number":1,"node_errors":{}})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/prompt");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-comfyui-prompt");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(request_body));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "POST", "--http-path", "/prompt", "--request-json", request_body,
+        "--http-headers", R"({"X-Proxy-Token":"kobold-comfyui-prompt"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, uploads_koboldcpp_comfyui_image_from_generic_cli)
+{
+    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-koboldcpp-comfyui-upload-test" };
+    std::filesystem::remove_all(input_root);
+    std::filesystem::create_directories(input_root / "inputs");
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ input_root };
+
+    const std::string boundary{ "HermitKoboldUploadBoundary" };
+    const std::string body{
+        "--" + boundary + "\r\n"
+        "Content-Disposition: form-data; name=\"image\"; filename=\"source.png\"\r\n"
+        "Content-Type: image/png\r\n\r\n"
+        "PNG-bytes\r\n"
+        "--" + boundary + "\r\n"
+        "Content-Disposition: form-data; name=\"type\"\r\n\r\n"
+        "input\r\n"
+        "--" + boundary + "\r\n"
+        "Content-Disposition: form-data; name=\"overwrite\"\r\n\r\n"
+        "true\r\n"
+        "--" + boundary + "--\r\n" };
+    {
+        std::ofstream file{ input_root / "inputs" / "upload.multipart", std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file.write(body.data(), static_cast<std::streamsize>(body.size()));
+        ASSERT_TRUE(file.good());
+    }
+
+    const std::string response_body{ R"({"name":"source.png","subfolder":"","type":"input"})" };
+    const std::vector<std::string> targets{ "/upload/image", "/api/upload/image" };
+    for (const std::string& target : targets)
+    {
+        LoopbackHttpServer server{ [&body, &boundary, &response_body, &target](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), target);
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "multipart/form-data; boundary=" + boundary);
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-comfy-upload");
+            EXPECT_EQ(request.body(), body);
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", "POST", "--http-path", target,
+            "--request-body-file", "inputs/upload.multipart", "--request-content-type", "multipart/form-data; boundary=" + boundary,
+            "--http-headers", R"({"X-Proxy-Token":"kobold-comfy-upload"})", "--path-base", input_root.string(), "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, retrieves_koboldcpp_comfyui_image_and_history_from_generic_cli)
+{
+    struct TestCase
+    {
+        std::string target;
+        std::string content_type;
+        std::string body;
+        bool binary;
+    };
+    const char png_bytes[]{ '\x89', 'P', 'N', 'G', '\r', '\n', '\x1a', '\n', '\0', static_cast<char>(0xff), 'i', 'm', 'g' };
+    const std::string image_body{ png_bytes, sizeof(png_bytes) };
+    const std::vector<TestCase> cases{
+        { "/view?filename=generated.png&type=output&subfolder=results", "image/png", image_body, true },
+        { "/view.png?filename=generated.png&type=output&subfolder=results", "image/png", image_body, true },
+        { "/api/view?filename=generated.png&type=output&subfolder=results", "image/png", image_body, true },
+        { "/view_image?filename=generated.png&type=output&subfolder=results", "image/png", image_body, true },
+        { "/history", "application/json", R"({"last-prompt":{"outputs":{"9":{"images":[{"filename":"generated.png","subfolder":"results","type":"output"}]}}}})", false },
+        { "/api/history", "application/json", R"({"last-prompt":{"outputs":{"9":{"images":[{"filename":"generated.png","subfolder":"results","type":"output"}]}}}})", false }
+    };
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_TRUE(request.body().empty());
+            EXPECT_TRUE(request[boost::beast::http::field::authorization].empty());
+            EXPECT_EQ(request["X-Proxy-Token"], "kobold-comfy-image-read");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, test_case.content_type);
+            response.body() = test_case.body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--http-method", "GET", "--http-path", test_case.target,
+            "--http-headers", R"({"X-Proxy-Token":"kobold-comfy-image-read"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.binary ? test_case.body : test_case.body + "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, forwards_llama_cpp_props_noop_from_generic_cli_request)
+{
+    const std::string response_body{ R"({"success":true})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/props");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-props-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-props-noop");
+        EXPECT_TRUE(request.body().empty());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "POST", "--http-path", "/props", "--api-key", "llama-props-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-props-noop"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_internal_tools_routes_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string method;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "GET", "", R"({"tools":[{"tool":"model_search","display_name":"Model search","type":"search","permissions":[],"definition":{}}]})" },
+        { "POST", R"({"tool":"model_search","params":{"query":"Qwen3"}})", R"({"plain_text_response":"Found Qwen3 models","error":false})" }
+    };
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method_string(), test_case.method);
+            EXPECT_EQ(request.target(), "/tools");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-tools-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-internal-tools");
+            if (test_case.request_body.empty()) EXPECT_TRUE(request.body().empty());
+            else
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "backend-api", "request", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-method", test_case.method,
+            "--http-path", "/tools", "--api-key", "llama-tools-key", "--http-headers",
+            R"({"X-Proxy-Token":"llama-internal-tools"})" };
+        if (!test_case.request_body.empty()) arguments.insert(arguments.end(), { "--request-json", test_case.request_body,
+            "--request-content-type", "application/json" });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.method;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.method;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_cors_proxy_routes_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string method;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "GET", "", R"({"upstream":"remote tool catalog"})" },
+        { "POST", R"({"query":"list available tools"})", R"({"upstream":{"accepted":true}})" }
+    };
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method_string(), test_case.method);
+            EXPECT_EQ(request.target(), "/cors-proxy?url=https%3A%2F%2Fmcp.example%2Fmcp");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-cors-proxy-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-cors-proxy-client");
+            EXPECT_EQ(request["X-Llama-Server-Proxy-Header-Authorization"], "Bearer remote-mcp-token");
+            if (test_case.request_body.empty()) EXPECT_TRUE(request.body().empty());
+            else
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "backend-api", "request", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-method", test_case.method,
+            "--http-path", "/cors-proxy?url=https%3A%2F%2Fmcp.example%2Fmcp", "--api-key", "llama-cors-proxy-key",
+            "--http-headers", R"({"X-Proxy-Token":"llama-cors-proxy-client","X-Llama-Server-Proxy-Header-Authorization":"Bearer remote-mcp-token"})" };
+        if (!test_case.request_body.empty()) arguments.insert(arguments.end(), { "--request-json", test_case.request_body,
+            "--request-content-type", "application/json" });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.method;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.method;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_background_tool_task_routes_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string command;
+        std::string method;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+        bool streaming{};
+    };
+    const std::vector<TestCase> cases{
+        { "request", "POST", "/tools/tasks", R"({"conv_id":"chat-1","from_exec_id":3})", R"({"id":3,"status":"running"})", false },
+        { "request", "GET", "/tools/tasks/output?conv_id=chat-1&id=3&from=0", "",
+            R"({"id":3,"output":"hello","next":5,"skipped":false})", false },
+        { "request", "DELETE", "/tools/tasks?conv_id=chat-1&id=3", "", R"({"success":true})", false },
+        { "stream", "GET", "/tools/tasks/events?conv_ids=chat-1,chat-2", "",
+            "event: task_output\ndata: {\"id\":3,\"offset\":0,\"output\":\"hello\\n\"}\n\nevent: task_exited\ndata: {\"id\":3,\"exit_code\":0}\n\n", true }
+    };
+    for (const TestCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method_string(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.path);
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-task-api-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "llama-background-tasks");
+            if (test_case.request_body.empty()) EXPECT_TRUE(request.body().empty());
+            else
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_body));
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, test_case.streaming ? "text/event-stream" : "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "backend-api", test_case.command, "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-method", test_case.method,
+            "--http-path", test_case.path, "--api-key", "llama-task-api-key", "--http-headers",
+            R"({"X-Proxy-Token":"llama-background-tasks"})" };
+        if (!test_case.request_body.empty()) arguments.insert(arguments.end(), { "--request-json", test_case.request_body,
+            "--request-content-type", "application/json" });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.path;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + (test_case.streaming ? "" : "\n")) << test_case.path;
+    }
+}
+
+TEST(ExceptionSafeMain, streams_llama_cpp_internal_tool_invocation_from_cli)
+{
+    const std::string request_body{ R"({"tool":"model_search","params":{"query":"Qwen3"},"stream":true})" };
+    const std::string response_body{ "data: {\"chunk\":\"Found Qwen3 models\\n\"}\n\ndata: {\"done\":true}\n\n" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/tools");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-tools-stream-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-tool-stream");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(request_body));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/event-stream");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "stream", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "POST", "--http-path", "/tools", "--request-json", request_body,
+        "--request-content-type", "application/json", "--api-key", "llama-tools-stream-key", "--http-headers",
+        R"({"X-Proxy-Token":"llama-tool-stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body);
+}
+
+TEST(ExceptionSafeMain, sends_backend_api_request_body_file_from_path_base)
+{
+    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-backend-api-body-file-test" };
+    std::filesystem::remove_all(input_root);
+    std::filesystem::create_directories(input_root / "inputs");
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ input_root };
+    const char body_bytes[]{ "multipart/raw\r\n\0\xFFpayload" };
+    const std::string body{ body_bytes, sizeof(body_bytes) - 1 };
+    {
+        std::ofstream file{ input_root / "inputs" / "payload.bin", std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file.write(body.data(), static_cast<std::streamsize>(body.size()));
+        ASSERT_TRUE(file.good());
+    }
+    LoopbackHttpServer server{ [&body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/proxy/upload?raw=true");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/octet-stream");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer body-file-token");
+        EXPECT_EQ(request["X-Proxy-Token"], "backend-api-body-file");
+        EXPECT_EQ(request.body(), body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "text/plain; charset=utf-8");
+        response.body() = "body file received";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "request", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--http-method", "POST", "--http-path", "/proxy/upload?raw=true",
+        "--request-body-file", "inputs/payload.bin", "--request-content-type", "application/octet-stream",
+        "--api-key", "body-file-token", "--http-headers", R"({"X-Proxy-Token":"backend-api-body-file"})",
+        "--path-base", input_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "body file received\n");
+}
+
+TEST(ExceptionSafeMain, calls_koboldcpp_mcp_from_cli_to_loopback)
+{
+    const nlohmann::json request_body{ { "jsonrpc", "2.0" }, { "id", 7 }, { "method", "tools/call" },
+        { "params", { { "name", "model_search" }, { "arguments", { { "query", "Qwen3" } } } } } };
+    const nlohmann::json response_body{ { "jsonrpc", "2.0" }, { "id", 7 },
+        { "result", { { "content", nlohmann::json::array({ { { "type", "text" }, { "text", "Found Qwen3 models" } } }) },
+            { "isError", false } } } };
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count, &request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/mcp");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer koboldcpp-password");
+        EXPECT_EQ(request["X-Proxy-Token"], "koboldcpp-mcp");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "mcp", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json", request_body.dump(), "--api-key", "koboldcpp-password",
+        "--http-headers", R"({"X-Proxy-Token":"koboldcpp-mcp"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(request_count, 1U);
+    EXPECT_EQ(nlohmann::json::parse(cout.str()), response_body);
+}
+
+TEST(ExceptionSafeMain, streams_backend_api_response_chunks_to_cli_output)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    const std::string first_chunk{ "first event\n" };
+    const std::string second_chunk{ "second event\n" };
+    bool received_expected_request{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            beast::tcp_stream stream{ server_context };
+            stream.expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(stream.socket());
+            beast::flat_buffer request_buffer;
+            http::request<http::string_body> request;
+            http::read(stream, request_buffer, request);
+            received_expected_request = request.method() == http::verb::put
+                && request.target() == "/proxy/events?cursor=7"
+                && request[http::field::content_type] == "application/vnd.hermit+json"
+                && request[http::field::authorization] == "Bearer stream-api-token"
+                && request["X-Proxy-Token"] == "backend-api-stream"
+                && nlohmann::json::parse(request.body())
+                    == nlohmann::json::parse(R"({"filter":{"kind":"response.completed"}})");
+
+            http::response<http::empty_body> response{ http::status::ok, 11 };
+            response.set(http::field::content_type, "text/event-stream");
+            response.keep_alive(false);
+            response.chunked(true);
+            http::response_serializer<http::empty_body> serializer{ response };
+            http::write_header(stream, serializer);
+            asio::write(stream, http::make_chunk(asio::buffer(first_chunk)));
+            asio::write(stream, http::make_chunk(asio::buffer(second_chunk)));
+            asio::write(stream, http::make_chunk_last());
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "stream", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--http-method", "PUT", "--http-path", "/proxy/events?cursor=7",
+        "--request-json", R"({"filter":{"kind":"response.completed"}})", "--request-content-type", "application/vnd.hermit+json",
+        "--api-key", "stream-api-token", "--http-headers", R"({"X-Proxy-Token":"backend-api-stream"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "backend-api stream loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_request);
+    EXPECT_EQ(cout.str(), first_chunk + second_chunk);
+}
+
+TEST(ExceptionSafeMain, streams_llama_cpp_router_model_events_from_cli)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    const std::string event{ "data: {\"model\":\"model-a\",\"event\":\"model_status\",\"data\":{\"status\":\"loading\"}}\n\n" };
+    bool received_expected_request{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            beast::tcp_stream stream{ server_context };
+            stream.expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(stream.socket());
+            beast::flat_buffer request_buffer;
+            http::request<http::string_body> request;
+            http::read(stream, request_buffer, request);
+            received_expected_request = request.method() == http::verb::get
+                && request.target() == "/models/sse"
+                && request.body().empty()
+                && request[http::field::authorization] == "Bearer llama-router-sse-key"
+                && request["X-Proxy-Token"] == "llama-router-model-events";
+
+            http::response<http::string_body> response{ http::status::ok, 11 };
+            response.set(http::field::content_type, "text/event-stream; charset=utf-8");
+            response.keep_alive(false);
+            response.body() = event;
+            response.prepare_payload();
+            http::write(stream, response);
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "stream", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--http-method", "GET", "--http-path", "/models/sse", "--api-key", "llama-router-sse-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-router-model-events"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "llama.cpp router SSE loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_request);
+    EXPECT_EQ(cout.str(), event);
+}
+
+TEST(ExceptionSafeMain, maps_backend_api_websocket_options_to_cli_frames)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace websocket = boost::beast::websocket;
+    using Tcp = asio::ip::tcp;
+    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-backend-api-websocket-options-test" };
+    std::filesystem::remove_all(input_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ input_root };
+    std::filesystem::create_directories(input_root / "inputs");
+    const std::string binary_payload{ "\x00\xFF" "audio", 7 };
+    {
+        std::ofstream file{ input_root / "inputs" / "audio.bin", std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file.write(binary_payload.data(), static_cast<std::streamsize>(binary_payload.size()));
+    }
+
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_handshake{};
+    bool received_expected_text{};
+    bool received_expected_binary{};
+    bool client_closed{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::flat_buffer handshake_buffer;
+            beast::http::request<beast::http::string_body> upgrade_request;
+            beast::http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_handshake = upgrade_request.target() == "/api/ws?mode=raw"
+                && upgrade_request[boost::beast::http::field::authorization] == "Bearer websocket-key"
+                && upgrade_request["X-Proxy-Token"] == "backend-ws";
+            socket.accept(upgrade_request);
+
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_expected_text = !socket.got_binary()
+                && nlohmann::json::parse(beast::buffers_to_string(incoming.data()))
+                    == nlohmann::json::parse(R"({"type":"session.update","model":"asr"})");
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.read(incoming);
+            received_expected_binary = socket.got_binary() && beast::buffers_to_string(incoming.data()) == binary_payload;
+
+            socket.text(true);
+            const std::string text_response{ R"({"type":"session.created"})" };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(text_response));
+            socket.binary(true);
+            const std::string binary_response{ "\x10\x20", 2 };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            socket.write(asio::buffer(binary_response));
+            incoming.consume(incoming.size());
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
+            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "websocket", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--http-path", "/api/ws?mode=raw", "--websocket-receive-count", "2",
+        "--websocket-send", R"({"type":"session.update","model":"asr"})", "--websocket-send-binary-file", "inputs/audio.bin",
+        "--api-key", "websocket-key", "--http-headers", R"({"X-Proxy-Token":"backend-ws"})",
+        "--path-base", input_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "backend-api WebSocket loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_handshake);
+    EXPECT_TRUE(received_expected_text);
+    EXPECT_TRUE(received_expected_binary);
+    EXPECT_TRUE(client_closed);
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"type":"session.created"})"));
+    EXPECT_THAT(cout.str(), testing::HasSubstr(R"({"data":"ECA=","type":"binary"})"));
+}
+
+TEST(ExceptionSafeMain, performs_backend_api_websocket_handshake_from_cli)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    namespace websocket = beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_handshake{};
+    bool client_closed_without_frames{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::flat_buffer handshake_buffer;
+            http::request<http::string_body> upgrade_request;
+            http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_handshake = upgrade_request.method() == http::verb::get
+                && upgrade_request.target() == "/api/ws?client=cli"
+                && upgrade_request.body().empty()
+                && !upgrade_request.count(http::field::content_type)
+                && upgrade_request[http::field::authorization] == "Bearer handshake-token"
+                && upgrade_request["X-Proxy-Token"] == "backend-api-handshake";
+            socket.accept(upgrade_request);
+
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            client_closed_without_frames = close_error == websocket::error::closed && incoming.size() == 0;
+            if (close_error && close_error != websocket::error::closed)
+                throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "handshake", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--http-path", "/api/ws?client=cli", "--api-key", "handshake-token",
+        "--http-headers", R"({"X-Proxy-Token":"backend-api-handshake"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "backend-api handshake loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_handshake);
+    EXPECT_TRUE(client_closed_without_frames);
+    EXPECT_EQ(cout.str(), "WebSocket handshake completed\n");
+}
+
+TEST(ExceptionSafeMain, performs_koboldcpp_websocket_handshake_from_generic_cli)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    namespace websocket = beast::websocket;
+    using Tcp = asio::ip::tcp;
+    asio::io_context server_context;
+    Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
+    bool received_expected_handshake{};
+    bool client_closed_without_frames{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            websocket::stream<beast::tcp_stream> socket{ server_context };
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            acceptor.accept(beast::get_lowest_layer(socket).socket());
+            beast::flat_buffer handshake_buffer;
+            http::request<http::string_body> upgrade_request;
+            http::read(socket.next_layer(), handshake_buffer, upgrade_request);
+            received_expected_handshake = upgrade_request.method() == http::verb::get
+                && upgrade_request.target() == "/ws"
+                && upgrade_request.body().empty()
+                && !upgrade_request.count(http::field::content_type)
+                && upgrade_request["X-Proxy-Token"] == "koboldcpp-ws-handshake";
+            socket.accept(upgrade_request);
+
+            beast::flat_buffer incoming;
+            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code close_error;
+            socket.read(incoming, close_error);
+            client_closed_without_frames = close_error == websocket::error::closed && incoming.size() == 0;
+            if (close_error && close_error != websocket::error::closed)
+                throw boost::system::system_error{ close_error };
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    CommandLineArgs args{ "Hermit.exe", "backend-api", "handshake", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", port, "--http-path", "/ws", "--http-headers", R"({"X-Proxy-Token":"koboldcpp-ws-handshake"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.join();
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "KoboldCpp WebSocket handshake loopback server: " << error.what(); }
+    }
+    EXPECT_TRUE(received_expected_handshake);
+    EXPECT_TRUE(client_closed_without_frames);
+    EXPECT_EQ(cout.str(), "WebSocket handshake completed\n");
 }
 
 TEST(ExceptionSafeMain, maps_comfyui_websocket_options_to_loopback_frames)
@@ -9316,6 +20533,907 @@ TEST(ExceptionSafeMain, maps_comfyui_settings_options_to_api_route_and_user_head
     EXPECT_EQ(request_count, 1U);
 }
 
+TEST(ExceptionSafeMain, maps_comfyui_resource_and_userdata_options_to_loopback_requests)
+{
+    struct ApiCase
+    {
+        std::string action;
+        std::vector<std::string> options;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string response_body;
+        std::string request_body;
+        boost::beast::http::status response_status{ boost::beast::http::status::ok };
+        std::string api_prefix{ "api" };
+    };
+    const std::vector<ApiCase> cases
+    {
+        { "settings-get", { "--comfyui-setting-id", "theme" }, boost::beast::http::verb::get,
+            "/api/settings/theme", R"("dark")" },
+        { "models", {}, boost::beast::http::verb::get,
+            "/api/models", R"(["checkpoints","loras"])" },
+        { "models-experimental", {}, boost::beast::http::verb::get,
+            "/api/experiment/models", R"([{"name":"checkpoints","folders":["checkpoints"],"extensions":[".safetensors"]}])" },
+        { "prompt-status", {}, boost::beast::http::verb::get,
+            "/api/prompt", R"({"exec_info":{"queue_remaining":3}})" },
+        { "system-stats", {}, boost::beast::http::verb::get,
+            "/api/system_stats", R"({"system":{"comfyui_version":"test"},"devices":[]})" },
+        { "subgraphs", {}, boost::beast::http::verb::get,
+            "/api/global_subgraphs", R"({"subgraph-1":{"source":"templates","name":"example","info":{"node_pack":"comfyui"}}})" },
+        { "subgraph", { "--comfyui-subgraph-id", "group/name" }, boost::beast::http::verb::get,
+            "/api/global_subgraphs/group%2Fname", R"({"source":"templates","name":"example","info":{"node_pack":"comfyui"},"data":"{}"})" },
+        { "request", { "--comfyui-api-path", "/api/agent/identity" }, boost::beast::http::verb::get,
+            "/api/agent/identity", R"({"user_id":"user-1"})" },
+        { "request", { "--comfyui-api-path", "/api/agent/owner", "--comfyui-api-method", "POST",
+            "--comfyui-api-options", R"({"previous_credential":"previous-account-token"})" },
+            boost::beast::http::verb::post, "/api/agent/owner", "", R"({"previous_credential":"previous-account-token"})",
+            boost::beast::http::status::no_content },
+        { "request", { "--comfyui-api-path", "/api/workflows" }, boost::beast::http::verb::get,
+            "/api/workflows", R"({"workflows":[]})" },
+        { "web-ui", {}, boost::beast::http::verb::get, "/", "<!doctype html><html>ComfyUI</html>", "",
+            boost::beast::http::status::ok, "legacy" },
+        { "extensions", {}, boost::beast::http::verb::get, "/extensions", "[\"web\"]", "",
+            boost::beast::http::status::ok, "legacy" },
+        { "workflow-templates", {}, boost::beast::http::verb::get, "/workflow_templates", "{}", "",
+            boost::beast::http::status::ok, "legacy" },
+        { "i18n", {}, boost::beast::http::verb::get, "/i18n", "{}", "",
+            boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-path", "/user.css" }, boost::beast::http::verb::get,
+            "/user.css", "body { color: red; }", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-path", "/extensions/node/plugin.js" }, boost::beast::http::verb::get,
+            "/extensions/node/plugin.js", "export const plugin = true;", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-path", "/templates/workflow.json" }, boost::beast::http::verb::get,
+            "/templates/workflow.json", R"({"prompt":{}})", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-path", "/docs/index.html" }, boost::beast::http::verb::get,
+            "/docs/index.html", "<!doctype html><html>docs</html>", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-path", "/not-found.html" }, boost::beast::http::verb::get,
+            "/not-found.html", "frontend fallback", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-method", "HEAD", "--comfyui-api-path", "/user.css" }, boost::beast::http::verb::head,
+            "/user.css", "", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-method", "HEAD", "--comfyui-api-path", "/extensions/node/plugin.js" },
+            boost::beast::http::verb::head, "/extensions/node/plugin.js", "", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-method", "HEAD", "--comfyui-api-path", "/templates/workflow.json" },
+            boost::beast::http::verb::head, "/templates/workflow.json", "", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-method", "HEAD", "--comfyui-api-path", "/docs/index.html" },
+            boost::beast::http::verb::head, "/docs/index.html", "", "", boost::beast::http::status::ok, "legacy" },
+        { "request", { "--comfyui-api-path", "/internal/logs" }, boost::beast::http::verb::get,
+            "/internal/logs", "formatted frontend logs" },
+        { "request", { "--comfyui-api-path", "/internal/logs/raw" }, boost::beast::http::verb::get,
+            "/internal/logs/raw", R"({"logs":[]})" },
+        { "request", { "--comfyui-api-path", "/internal/logs/subscribe", "--comfyui-api-method", "PATCH",
+            "--comfyui-api-options", R"({"clientId":"test-client","enabled":true})" },
+            boost::beast::http::verb::patch, "/internal/logs/subscribe", R"({"ok":true})",
+            R"({"clientId":"test-client","enabled":true})" },
+        { "request", { "--comfyui-api-path", "/internal/folder_paths" }, boost::beast::http::verb::get,
+            "/internal/folder_paths", R"({"output":"/runtime/output"})" },
+        { "request", { "--comfyui-api-path", "/internal/files/output" }, boost::beast::http::verb::get,
+            "/internal/files/output", R"(["image.png"])" },
+        { "object-info", { "--comfyui-node-class", "LoadImage/node" }, boost::beast::http::verb::get,
+            "/api/object_info/LoadImage%2Fnode", R"({})" },
+        { "view-metadata", { "--comfyui-metadata-folder", "checkpoints", "--comfyui-api-options", R"({"filename":"model.safetensors"})" },
+            boost::beast::http::verb::get, "/api/view_metadata/checkpoints?filename=model.safetensors", R"({"format":"safetensors"})" },
+        { "template-file", { "--comfyui-template-path", "custom-node/workflow.json" }, boost::beast::http::verb::get,
+            "/api/workflow_templates/custom-node/workflow.json", R"({"prompt":{}})" },
+        { "userdata-move", { "--comfyui-userdata-path", "source/name.bin", "--comfyui-userdata-destination", "archive/name.bin",
+            "--comfyui-api-options", R"({"overwrite":false})" }, boost::beast::http::verb::post,
+            "/api/userdata/source%2Fname.bin/move/archive%2Fname.bin?overwrite=false", R"("archive/name.bin")" }
+    };
+
+    for (const ApiCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method) << test_case.action;
+            EXPECT_EQ(request.target(), test_case.target) << test_case.action;
+            EXPECT_EQ(request.body(), test_case.request_body) << test_case.action;
+            EXPECT_EQ(request["X-Proxy-Token"], "comfy-resource-selectors") << test_case.action;
+            LoopbackHttpServer::Response response{ test_case.response_status, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "comfyui", test_case.action,
+            "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(), "--comfyui-api-prefix", test_case.api_prefix,
+            "--http-headers", R"({"X-Proxy-Token":"comfy-resource-selectors"})", "--logging-file", "" };
+        arguments.insert(arguments.end(), test_case.options.begin(), test_case.options.end());
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_view_options_to_binary_loopback_response)
+{
+    const std::string image_bytes{ "PNG\0view-image\xFF", 15 };
+    LoopbackHttpServer server{ [&image_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/view?channel=rgb&filename=image+one.png&preview=webp;90&subfolder=nested&type=output");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["comfy-user"], "view-user");
+        EXPECT_EQ(request["X-Proxy-Token"], "view-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "image/png");
+        response.body() = image_bytes;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "view", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-api-options",
+        R"({"filename":"image one.png","type":"output","subfolder":"nested","preview":"webp;90","channel":"rgb"})",
+        "--comfyui-user-id", "view-user", "--http-headers", R"({"X-Proxy-Token":"view-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), image_bytes);
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_userdata_put_options_and_file_to_request)
+{
+    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-comfyui-userdata-put-test" };
+    std::filesystem::remove_all(input_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ input_root };
+    std::filesystem::create_directories(input_root);
+    const std::string file_bytes{ "{\"theme\":\"dark\"}\x00\xFF", 18 };
+    {
+        std::ofstream file{ input_root / "userdata.bin", std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file.write(file_bytes.data(), static_cast<std::streamsize>(file_bytes.size()));
+    }
+    LoopbackHttpServer server{ [&file_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/userdata/settings%2Fconfig.json?full_info=false&overwrite=true");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/octet-stream");
+        EXPECT_EQ(request["comfy-user"], "userdata_user");
+        EXPECT_EQ(request["X-Proxy-Token"], "userdata-proxy");
+        EXPECT_EQ(request.body(), file_bytes);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"ok":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "userdata-put", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-userdata-path", "settings/config.json", "--comfyui-upload-file", "userdata.bin",
+        "--comfyui-api-options", R"({"overwrite":true,"full_info":false})", "--comfyui-user-id", "userdata_user",
+        "--http-headers", R"({"X-Proxy-Token":"userdata-proxy"})", "--path-base", input_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "{\"ok\":true}\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_model_preview_options_to_binary_request)
+{
+    const std::string preview{ "RIFF0000WEBP" };
+    LoopbackHttpServer server{ [&preview](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/experiment/models/preview/checkpoints/0/models/preview/experiment%20one.safetensors");
+        EXPECT_EQ(request["comfy-user"], "preview_user");
+        EXPECT_EQ(request["X-Proxy-Token"], "preview-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "image/webp");
+        response.body() = preview;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "model-preview", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-model-folder", "checkpoints", "--comfyui-model-path-index", "0",
+        "--comfyui-model-file", "models/preview/experiment one.safetensors", "--comfyui-user-id", "preview_user",
+        "--http-headers", R"({"X-Proxy-Token":"preview-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), preview);
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_hash_option_to_existence_result)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::head);
+        EXPECT_EQ(request.target(), "/api/assets/hash/blake3:" + std::string(64, 'a'));
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "asset_user");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::not_found, 11 };
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-hash-exists", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-asset-hash", " BLAKE3:" + std::string(64, 'A') + " ",
+        "--comfyui-user-id", "asset_user", "--http-headers", R"({"X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), "{\"exists\":false}\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_export_task_id_to_status_request)
+{
+    const std::string task_id{ "4f1f3c6a-0d64-4ee5-86b0-5e558a4bf011" };
+    const std::string response_body{ "{\"id\":\"" + task_id + "\",\"idempotency_key\":\"export:key\",\"task_name\":\"task:export\","
+        "\"payload\":{\"job_ids\":[],\"asset_ids\":[\"01234567-89ab-cdef-0123-456789abcdef\"],"
+        "\"naming_strategy\":\"preserve\",\"job_asset_name_filters\":{},\"include_previews\":false},"
+        "\"status\":\"completed\",\"create_time\":\"2026-12-04T00:00:00Z\","
+        "\"update_time\":\"2026-12-04T00:00:01Z\",\"result\":{\"success\":true}}" };
+    LoopbackHttpServer server{ [&task_id, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/tasks/" + task_id);
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "export_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-export-user");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-export-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-export-status", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-task-id", task_id, "--comfyui-user-id", "export_user",
+        "--http-headers", R"({"Cookie":"session=asset-export-user","X-Proxy-Token":"asset-export-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_export_options_to_create_request)
+{
+    const nlohmann::json request_body{ { "asset_ids", nlohmann::json::array({ "01234567-89ab-cdef-0123-456789abcdef" }) },
+        { "naming_strategy", "preserve" } };
+    const std::string response_body{ R"({"task_id":"4f1f3c6a-0d64-4ee5-86b0-5e558a4bf011","status":"created","message":"Export task created"})" };
+    LoopbackHttpServer server{ [&request_body, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/assets/export");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), request_body);
+        EXPECT_EQ(request["comfy-user"], "export_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-export-user");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-export-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::accepted, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-export", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-api-options", request_body.dump(), "--comfyui-user-id", "export_user",
+        "--http-headers", R"({"Cookie":"session=asset-export-user","X-Proxy-Token":"asset-export-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_export_name_to_viewer_url)
+{
+    const std::string export_name{ "comfy-export-2026-12-04-abcdef12.zip" };
+    const std::string response_body{ "{\"url\":\"/api/view?filename=" + export_name + "&type=temp&subfolder=exports\"}" };
+    LoopbackHttpServer server{ [&export_name, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/assets/exports/" + export_name);
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "export_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-export-user");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-export-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-export-url", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-export-name", export_name, "--comfyui-user-id", "export_user",
+        "--http-headers", R"({"Cookie":"session=asset-export-user","X-Proxy-Token":"asset-export-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_export_name_to_zip_download)
+{
+    const std::string export_name{ "comfy-export-2026-12-04-abcdef12.zip" };
+    const std::string archive_bytes{ 'P', 'K', '\0', static_cast<char>(0xFF) };
+    LoopbackHttpServer server{ [&export_name, &archive_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/view?filename=" + export_name + "&type=temp&subfolder=exports");
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "export_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-export-user");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-export-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/zip");
+        response.body() = archive_bytes;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-export-download", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-export-name", export_name, "--comfyui-user-id", "export_user",
+        "--http-headers", R"({"Cookie":"session=asset-export-user","X-Proxy-Token":"asset-export-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), archive_bytes);
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_id_to_metadata_request)
+{
+    const std::string asset_id{ "01234567-89ab-cdef-0123-456789abcdef" };
+    const std::string response_body{ R"({"id":"01234567-89ab-cdef-0123-456789abcdef","name":"model.safetensors","created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-03T00:00:00Z","tags":["models","model_type:checkpoints"],"user_metadata":{"source":"hermit"},"size":42,"is_immutable":false,"metadata":{"format":"safetensors"},"hash":"blake3:0123456789abcdef"})" };
+    LoopbackHttpServer server{ [&asset_id, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/assets/" + asset_id);
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "asset_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-get", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-asset-id", asset_id, "--comfyui-user-id", "asset_user",
+        "--http-headers", R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_content_options_to_binary_download)
+{
+    const std::string asset_id{ "01234567-89ab-cdef-0123-456789abcdef" };
+    const std::string binary{ '\0', static_cast<char>(0xFF), 'A' };
+    LoopbackHttpServer server{ [&asset_id, &binary](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/assets/" + asset_id + "/content?disposition=inline");
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "asset_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/octet-stream");
+        response.body() = binary;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-content", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-asset-id", asset_id, "--comfyui-api-options", R"({"disposition":" Inline "})",
+        "--comfyui-user-id", "asset_user", "--http-headers", R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), binary);
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_list_filters_and_pagination_to_query)
+{
+    const std::string response_body{ R"({"assets":[],"total":0,"has_more":false,"next_cursor":null})" };
+    LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/assets?limit=50&offset=10&order=desc&sort=created_at&tags_all=output&tags_all=checkpoint");
+        EXPECT_EQ(request.body(), "");
+        EXPECT_EQ(request["comfy-user"], "asset_user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+        EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-list", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-api-options",
+        R"({"tags_all":["output","checkpoint"],"limit":50,"offset":10,"sort":"created_at","order":"desc"})",
+        "--comfyui-user-id", "asset_user", "--http-headers", R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})",
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_tag_filters_to_loopback_queries)
+{
+    struct Case
+    {
+        std::string action;
+        std::string options;
+        std::string target;
+        std::string response;
+    };
+    const std::vector<Case> cases
+    {
+        { "asset-tags", R"({"prefix":" model type ","limit":25,"offset":50,"order":"name_asc","include_zero":false})",
+            "/api/tags?include_zero=false&limit=25&offset=50&order=name_asc&prefix=model+type",
+            R"({"tags":[{"name":"model_type:checkpoints","count":12}],"total":1,"has_more":false})" },
+        { "asset-tags-refine", R"({"tags_all":[" output "],"tags_any":"model_type:checkpoints,model_type:loras","name_contains":"model","limit":40})",
+            "/api/assets/tags/refine?limit=40&name_contains=model&tags_all=output&tags_any=model_type:checkpoints&tags_any=model_type:loras",
+            R"({"tag_counts":{"output":8,"model_type:checkpoints":3}})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request.body(), "");
+            EXPECT_EQ(request["comfy-user"], "asset_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "comfyui", test_case.action, "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+            "--comfyui-api-prefix", "api", "--comfyui-api-options", test_case.options, "--comfyui-user-id", "asset_user",
+            "--http-headers", R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_seed_options_and_lifecycle_to_loopback)
+{
+    struct Case
+    {
+        std::string action;
+        std::string options;
+        boost::beast::http::verb method;
+        std::string target;
+        boost::beast::http::status status;
+        std::string response;
+        std::string body;
+    };
+    const std::vector<Case> cases
+    {
+        { "asset-seed", R"({"roots":["output","models"],"wait":true})", boost::beast::http::verb::post,
+            "/api/assets/seed?wait=true", boost::beast::http::status::ok,
+            R"({"status":"completed","progress":{"scanned":12,"total":12,"created":2,"skipped":10},"errors":[]})",
+            R"({"roots":["output","models"]})" },
+        { "asset-seed", R"({"roots":["output"]})", boost::beast::http::verb::post,
+            "/api/assets/seed", boost::beast::http::status::accepted, R"({"status":"started"})", R"({"roots":["output"]})" },
+        { "asset-seed-status", "", boost::beast::http::verb::get, "/api/assets/seed/status", boost::beast::http::status::ok,
+            R"({"state":"running","progress":{"scanned":5,"total":10,"created":1,"skipped":4},"errors":[]})", "" },
+        { "asset-seed-cancel", "", boost::beast::http::verb::post, "/api/assets/seed/cancel", boost::beast::http::status::ok,
+            R"({"status":"idle"})", "" },
+        { "asset-prune", "", boost::beast::http::verb::post, "/api/assets/prune", boost::beast::http::status::ok,
+            R"({"status":"completed","marked":3})", "" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            if (test_case.body.empty()) EXPECT_EQ(request.body(), "");
+            else EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            EXPECT_EQ(request["comfy-user"], "asset_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+            LoopbackHttpServer::Response response{ test_case.status, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "comfyui", test_case.action, "--comfyui-host", "127.0.0.1",
+            "--comfyui-port", server.port(), "--comfyui-api-prefix", "api", "--comfyui-user-id", "asset_user",
+            "--http-headers", R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+        if (!test_case.options.empty())
+        {
+            arguments.emplace_back("--comfyui-api-options");
+            arguments.push_back(test_case.options);
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_standalone_image_and_mask_upload_options_to_loopback)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-comfyui-standalone-upload-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    const std::string image_bytes{ "PNG\0upload-image", 16 };
+    {
+        std::ofstream image{ output_root / "inputs" / "input.png", std::ios::binary };
+        ASSERT_TRUE(image.is_open());
+        image.write(image_bytes.data(), static_cast<std::streamsize>(image_bytes.size()));
+    }
+    struct UploadCase
+    {
+        std::string action;
+        std::string target;
+        std::string options;
+        std::vector<std::string> expected_fields;
+    };
+    const std::vector<UploadCase> cases
+    {
+        { "upload-image", "/custom/upload/image", "", { "name=\"overwrite\"\r\n\r\ntrue" } },
+        { "upload-mask", "/upload/mask", R"({"original_ref":{"filename":"base.png","type":"output","subfolder":"nested"},"type":"input","subfolder":"masks"})",
+            { "name=\"original_ref\"\r\n\r\n{\"filename\":\"base.png\",\"subfolder\":\"nested\",\"type\":\"output\"}",
+                "name=\"type\"\r\n\r\ninput", "name=\"subfolder\"\r\n\r\nmasks" } }
+    };
+    for (const UploadCase& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case, &image_bytes](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["X-Proxy-Token"], "comfy-standalone-upload");
+            EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+            EXPECT_NE(request.body().find("filename=\"input.png\""), std::string::npos);
+            EXPECT_NE(request.body().find(image_bytes), std::string::npos);
+            for (const std::string& field : test_case.expected_fields)
+                EXPECT_NE(request.body().find(field), std::string::npos) << field;
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"name":"uploaded/input.png"})";
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "comfyui", test_case.action, "--comfyui-host", "127.0.0.1",
+            "--comfyui-port", server.port(), "--comfyui-upload-file", "inputs/input.png",
+            "--http-headers", R"({"X-Proxy-Token":"comfy-standalone-upload"})", "--path-base", output_root.string(), "--logging-file", "" };
+        if (test_case.action == "upload-image")
+        {
+            arguments.emplace_back("--comfyui-upload-image-target");
+            arguments.emplace_back("/custom/upload/image");
+        }
+        if (!test_case.options.empty())
+        {
+            arguments.emplace_back("--comfyui-api-options");
+            arguments.push_back(test_case.options);
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), "{\"name\":\"uploaded/input.png\"}\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_upload_and_hash_creation_to_loopback)
+{
+    const std::filesystem::path temp_directory{ std::filesystem::current_path() / "runtime-comfyui-asset-cli-upload-test" };
+    std::filesystem::remove_all(temp_directory);
+    std::filesystem::create_directories(temp_directory / "inputs");
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup{ temp_directory };
+    const std::filesystem::path upload_path{ temp_directory / "inputs" / "asset-upload-cli-test.bin" };
+    const std::string binary{ "\0\x01\xFF" "asset-data", 13 };
+    {
+        std::ofstream file{ upload_path, std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file.write(binary.data(), static_cast<std::streamsize>(binary.size()));
+        ASSERT_TRUE(file.good());
+    }
+    const std::string asset_response{ R"({"id":"asset-id","name":"sample","created_new":true,"created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-02T00:00:00Z","tags":["output"],"user_metadata":{"source":"hermit"}})" };
+    {
+        LoopbackHttpServer server{ [&binary, &asset_response](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/api/assets");
+            EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"file\"; filename=\"asset-upload-cli-test.bin\""));
+            EXPECT_THAT(request.body(), testing::HasSubstr(binary));
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"name\"\r\n\r\nsample"));
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"tags\"\r\n\r\noutput"));
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"user_metadata\"\r\n\r\n{\"source\":\"hermit\"}"));
+            EXPECT_EQ(request["comfy-user"], "asset_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::created, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = asset_response;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-upload", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+            "--comfyui-api-prefix", "api", "--comfyui-upload-file", "inputs/asset-upload-cli-test.bin",
+            "--path-base", temp_directory.string(), "--comfyui-api-options",
+            R"({"name":"sample","tags":[" output "],"user_metadata":{"source":"hermit"}})", "--comfyui-user-id", "asset_user",
+            "--http-headers", R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), asset_response + "\n");
+    }
+
+    {
+        const std::string response_body{ R"({"id":"asset-id","name":"sample","created_new":false,"created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-02T00:00:00Z","tags":["output"],"user_metadata":{"source":"hermit"}})" };
+        LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_EQ(request.target(), "/api/assets/from-hash");
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("hash"), "blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+            EXPECT_EQ(body.at("name"), "sample");
+            EXPECT_EQ(body.at("tags"), nlohmann::json::array({ "output" }));
+            EXPECT_EQ(body.at("user_metadata").at("source"), "hermit");
+            EXPECT_EQ(request["comfy-user"], "asset_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::created, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        CommandLineArgs args{ "Hermit.exe", "comfyui", "asset-create-from-hash", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+            "--comfyui-api-prefix", "api", "--comfyui-api-options",
+            R"({"hash":" BLAKE3:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF ","name":"sample","tags":[" output ","output"],"user_metadata":{"source":"hermit"}})",
+            "--comfyui-user-id", "asset_user", "--http-headers",
+            R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n");
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_job_options_and_ids_to_loopback_requests)
+{
+    struct Case
+    {
+        std::string action;
+        std::string options;
+        std::string prompt_id;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string body;
+        std::string response;
+    };
+    const std::vector<Case> cases
+    {
+        { "jobs", R"({"status":"pending,failed","workflow_id":"workflow one","sort_by":"created_at","sort_order":"desc","limit":20,"offset":4})",
+            "", boost::beast::http::verb::get,
+            "/api/jobs?limit=20&offset=4&sort_by=created_at&sort_order=desc&status=pending,failed&workflow_id=workflow+one", "",
+            R"({"jobs":[],"total":0})" },
+        { "job", "", "job/one", boost::beast::http::verb::get, "/api/jobs/job%2Fone", "",
+            R"({"job_id":"job/one","status":"running"})" },
+        { "job-cancel", "", "job/one", boost::beast::http::verb::post, "/api/jobs/job%2Fone/cancel", "{}",
+            R"({"status":"cancelled"})" },
+        { "jobs-cancel", R"({"job_ids":["job-1","job-2"]})", "", boost::beast::http::verb::post, "/api/jobs/cancel",
+            R"({"job_ids":["job-1","job-2"]})", R"({"cancelled":["job-1","job-2"]})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            if (test_case.body.empty()) EXPECT_EQ(request.body(), "");
+            else EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            EXPECT_EQ(request["comfy-user"], "job_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=job-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "job-proxy");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "comfyui", test_case.action, "--comfyui-host", "127.0.0.1",
+            "--comfyui-port", server.port(), "--comfyui-api-prefix", "api", "--comfyui-user-id", "job_user", "--http-headers",
+            R"({"Cookie":"session=job-session","X-Proxy-Token":"job-proxy"})", "--logging-file", "" };
+        if (!test_case.prompt_id.empty())
+        {
+            arguments.emplace_back("--comfyui-prompt-id");
+            arguments.push_back(test_case.prompt_id);
+        }
+        if (!test_case.options.empty())
+        {
+            arguments.emplace_back("--comfyui-api-options");
+            arguments.push_back(test_case.options);
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_history_and_queue_options_to_loopback)
+{
+    struct Case
+    {
+        std::string action;
+        std::string options;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string body;
+        std::string response;
+    };
+    const std::vector<Case> cases
+    {
+        { "queue", "", boost::beast::http::verb::get, "/api/queue", "", R"({"queue_running":[],"queue_pending":[]})" },
+        { "history", R"({"max_items":5,"offset":2})", boost::beast::http::verb::get,
+            "/api/history?max_items=5&offset=2", "", R"({"prompt-1":{"outputs":{}}})" },
+        { "history-update", R"({"clear":true})", boost::beast::http::verb::post, "/api/history",
+            R"({"clear":true})", R"({"ok":true})" },
+        { "history-update", R"({"delete":["prompt-1","prompt-2"]})", boost::beast::http::verb::post, "/api/history",
+            R"({"delete":["prompt-1","prompt-2"]})", R"({"ok":true})" },
+        { "queue-update", R"({"clear":true})", boost::beast::http::verb::post, "/api/queue",
+            R"({"clear":true})", R"({"ok":true})" },
+        { "queue-update", R"({"delete":["prompt-1","prompt-2"]})", boost::beast::http::verb::post, "/api/queue",
+            R"({"delete":["prompt-1","prompt-2"]})", R"({"ok":true})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            if (test_case.body.empty()) EXPECT_EQ(request.body(), "");
+            else EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+            EXPECT_EQ(request["comfy-user"], "history_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=history-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "history-proxy");
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = test_case.response;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "comfyui", test_case.action, "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+            "--comfyui-api-prefix", "api" };
+        if (!test_case.options.empty())
+        {
+            arguments.insert(arguments.end(), { "--comfyui-api-options", test_case.options });
+        }
+        arguments.insert(arguments.end(), { "--comfyui-user-id", "history_user", "--http-headers",
+            R"({"Cookie":"session=history-session","X-Proxy-Token":"history-proxy"})", "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.action << " " << test_case.options;
+        server.Finish();
+        EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action << " " << test_case.options;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_interrupt_options_to_loopback)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/interrupt");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(R"({"prompt_id":"prompt-42"})"));
+        EXPECT_EQ(request["comfy-user"], "interrupt-user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=interrupt-session");
+        EXPECT_EQ(request["X-Proxy-Token"], "interrupt-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"interrupted":true})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "interrupt", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-api-options", R"({"prompt_id":"prompt-42"})", "--comfyui-user-id", "interrupt-user",
+        "--http-headers", R"({"Cookie":"session=interrupt-session","X-Proxy-Token":"interrupt-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), R"({"interrupted":true})" "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_history_item_id_to_loopback_route)
+{
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/api/history/prompt-42");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request["comfy-user"], "history-item-user");
+        EXPECT_EQ(request[boost::beast::http::field::cookie], "session=history-item-session");
+        EXPECT_EQ(request["X-Proxy-Token"], "history-item-proxy");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"prompt-42":{"outputs":{"3":{"images":[{"filename":"result.png","subfolder":"","type":"output"}]}}}})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "comfyui", "history-item", "--comfyui-host", "127.0.0.1", "--comfyui-port", server.port(),
+        "--comfyui-api-prefix", "api", "--comfyui-prompt-id", "prompt-42", "--comfyui-user-id", "history-item-user",
+        "--http-headers", R"({"Cookie":"session=history-item-session","X-Proxy-Token":"history-item-proxy"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), R"({"prompt-42":{"outputs":{"3":{"images":[{"filename":"result.png","subfolder":"","type":"output"}]}}}})" "\n");
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_asset_mutation_options_to_loopback_requests)
+{
+    const std::string asset_id{ "01234567-89ab-cdef-0123-456789abcdef" };
+    struct Case
+    {
+        std::string action;
+        boost::beast::http::verb method;
+        std::string target;
+        std::string options;
+        nlohmann::json expected_body;
+        int status;
+        std::string response;
+    };
+    const std::vector<Case> cases
+    {
+        { "asset-update", boost::beast::http::verb::put, "/api/assets/" + asset_id,
+            R"({"name":"renamed","user_metadata":{"source":"hermit"},"preview_id":null})",
+            nlohmann::json::parse(R"({"name":"renamed","user_metadata":{"source":"hermit"},"preview_id":null})"),
+            200,
+            R"({"id":"01234567-89ab-cdef-0123-456789abcdef","name":"renamed","created_at":"2026-12-04T00:00:00Z","updated_at":"2026-12-04T00:01:00Z","tags":["output"],"user_metadata":{"source":"hermit"}})" },
+        { "asset-delete", boost::beast::http::verb::delete_, "/api/assets/" + asset_id, "", nlohmann::json::object(), 204, "" },
+        { "asset-tags-add", boost::beast::http::verb::post, "/api/assets/" + asset_id + "/tags",
+            R"({"tags":[" favorite ","favorite","project:demo"]})", nlohmann::json{ { "tags", { "favorite", "project:demo" } } }, 200,
+            R"({"added":["favorite","project:demo"],"already_present":[],"total_tags":["output","favorite","project:demo"]})" },
+        { "asset-tags-remove", boost::beast::http::verb::delete_, "/api/assets/" + asset_id + "/tags",
+            R"({"tags":[" favorite ","favorite","project:demo"]})", nlohmann::json{ { "tags", { "favorite", "project:demo" } } }, 200,
+            R"({"removed":["favorite"],"not_present":["project:demo"],"total_tags":["output"],"protected":[]})" }
+    };
+    for (const Case& test_case : cases)
+    {
+        LoopbackHttpServer server{ [&test_case](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), test_case.method);
+            EXPECT_EQ(request.target(), test_case.target);
+            EXPECT_EQ(request["comfy-user"], "asset_user");
+            EXPECT_EQ(request[boost::beast::http::field::cookie], "session=asset-session");
+            EXPECT_EQ(request["X-Proxy-Token"], "asset-proxy");
+            if (test_case.expected_body.empty()) EXPECT_EQ(request.body(), "");
+            else EXPECT_EQ(nlohmann::json::parse(request.body()), test_case.expected_body);
+            if (!test_case.options.empty() && test_case.method != boost::beast::http::verb::delete_)
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            LoopbackHttpServer::Response response{ static_cast<boost::beast::http::status>(test_case.status), 11 };
+            if (!test_case.response.empty())
+            {
+                response.set(boost::beast::http::field::content_type, "application/json");
+                response.body() = test_case.response;
+            }
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "comfyui", test_case.action, "--comfyui-host", "127.0.0.1",
+            "--comfyui-port", server.port(), "--comfyui-api-prefix", "api", "--comfyui-asset-id", asset_id,
+            "--comfyui-user-id", "asset_user", "--http-headers",
+            R"({"Cookie":"session=asset-session","X-Proxy-Token":"asset-proxy"})", "--logging-file", "" };
+        if (!test_case.options.empty())
+        {
+            arguments.emplace_back("--comfyui-api-options");
+            arguments.push_back(test_case.options);
+        }
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (std::string& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
+        server.Finish();
+        if (!test_case.response.empty()) EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
 TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
 {
     const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-comfyui-cli-generation-test" };
@@ -9325,34 +21443,110 @@ TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
         std::filesystem::path path;
         ~Cleanup() { std::filesystem::remove_all(path); }
     } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    const std::string reference_image_bytes{ "PNG\0source-image", 16 };
+    {
+        std::ofstream reference_image{ output_root / "inputs" / "reference.png", std::ios::binary };
+        ASSERT_TRUE(reference_image.is_open());
+        reference_image.write(reference_image_bytes.data(), static_cast<std::streamsize>(reference_image_bytes.size()));
+    }
+    {
+        std::ofstream workflow_file{ output_root / "inputs" / "workflow.json" };
+        ASSERT_TRUE(workflow_file.is_open());
+        workflow_file << R"({"1":{"class_type":"test","inputs":{"image":"{{reference}}"}}})";
+    }
     const std::string image_bytes{ "PNG\0generated-image", 19 };
     std::vector<std::string> request_targets;
-    LoopbackHttpServer server{ [&request_targets, &image_bytes](const LoopbackHttpServer::Request& request)
+    LoopbackHttpServer server{ [&request_targets, &image_bytes, &reference_image_bytes](const LoopbackHttpServer::Request& request)
     {
         request_targets.emplace_back(request.target());
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
-        if (request.target() == "/prompt")
+        if (request.target() == "/custom/upload/image")
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+            EXPECT_NE(request.body().find("filename=\"reference.png\""), std::string::npos);
+            EXPECT_NE(request.body().find(reference_image_bytes), std::string::npos);
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"name":"uploaded/reference.png"})";
+        }
+        else if (request.target() == "/custom/prompt")
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::post);
             const nlohmann::json body = nlohmann::json::parse(request.body());
             EXPECT_EQ(body.at("prompt").at("1").at("class_type"), "test");
+            EXPECT_EQ(body.at("prompt").at("1").at("inputs").at("image"), "uploaded/reference.png");
             response.body() = R"({"prompt_id":"prompt-1"})";
         }
         else if (request.target() == "/history/prompt-1")
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::get);
-            response.body() = R"({"prompt-1":{"outputs":{"node":{"images":[{"filename":"generated.png","type":"output"}]}}}})";
+            response.body() = R"({"prompt-1":{"outputs":{"node":{"images":[{"filename":"generated.png","subfolder":"nested/folder","type":"output"}]}}}})";
         }
         else
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::get);
-            EXPECT_THAT(request.target(), testing::StartsWith("/?filename=generated.png"));
+            EXPECT_THAT(request.target(), testing::StartsWith("/?filename=generated.png&subfolder=nested/folder&type=output"));
             response.body() = image_bytes;
         }
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "comfyui", "--comfyui-host", "127.0.0.1",
-        "--comfyui-port", server.port(), "--comfyui-prompt", R"({"1":{"class_type":"test"}})",
+        "--comfyui-port", server.port(), "--comfyui-prompt-target", "/custom/prompt", "--comfyui-prompt-file", "inputs/workflow.json",
+        "--comfyui-upload-images", "reference=inputs/reference.png", "--comfyui-upload-image-target", "/custom/upload/image",
+        "--comfyui-output-directory", "renders", "--comfyui-preserve-subdirectories", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    ASSERT_EQ(request_targets.size(), 4U);
+    EXPECT_EQ(request_targets[0], "/custom/upload/image");
+    EXPECT_EQ(request_targets[1], "/custom/prompt");
+    EXPECT_EQ(request_targets[2], "/history/prompt-1");
+    EXPECT_THAT(request_targets[3], testing::StartsWith("/?filename=generated.png"));
+    const std::filesystem::path image_path{ output_root / "renders" / "nested" / "folder" / "generated.png" };
+    std::ifstream image{ image_path, std::ios::binary };
+    ASSERT_TRUE(image.is_open()) << image_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ image }, std::istreambuf_iterator<char>{} }), image_bytes);
+}
+
+TEST(ExceptionSafeMain, maps_comfyui_inline_prompt_to_cli_request)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-comfyui-inline-prompt-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const std::string image_bytes{ "PNG\0inline-image", 15 };
+    std::vector<std::string> request_targets;
+    LoopbackHttpServer server{ [&request_targets, &image_bytes](const LoopbackHttpServer::Request& request)
+    {
+        request_targets.emplace_back(request.target());
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request.target() == "/prompt")
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("prompt").at("1").at("class_type"), "CLIPTextEncode");
+            EXPECT_EQ(body.at("prompt").at("1").at("inputs").at("text"), "inline prompt payload");
+            response.body() = R"({"prompt_id":"inline-prompt"})";
+        }
+        else if (request.target().starts_with("/?filename=inline.png"))
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            response.set(boost::beast::http::field::content_type, "image/png");
+            response.body() = image_bytes;
+        }
+        else
+        {
+            EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/history/inline-prompt");
+            response.body() = R"({"inline-prompt":{"outputs":{"1":{"images":[{"filename":"inline.png","subfolder":"","type":"output"}]}}}})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "comfyui", "--comfyui-host", "127.0.0.1",
+        "--comfyui-port", server.port(), "--comfyui-prompt",
+        R"({"1":{"class_type":"CLIPTextEncode","inputs":{"text":"inline prompt payload"}}})",
         "--comfyui-output-directory", "renders", "--path-base", output_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
@@ -9360,11 +21554,10 @@ TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
     server.Finish();
     ASSERT_EQ(request_targets.size(), 3U);
     EXPECT_EQ(request_targets[0], "/prompt");
-    EXPECT_EQ(request_targets[1], "/history/prompt-1");
-    EXPECT_THAT(request_targets[2], testing::StartsWith("/?filename=generated.png"));
-    const std::filesystem::path image_path{ output_root / "renders" / "generated.png" };
-    std::ifstream image{ image_path, std::ios::binary };
-    ASSERT_TRUE(image.is_open()) << image_path;
+    EXPECT_EQ(request_targets[1], "/history/inline-prompt");
+    EXPECT_THAT(request_targets[2], testing::StartsWith("/?filename=inline.png"));
+    std::ifstream image{ output_root / "renders" / "inline.png", std::ios::binary };
+    ASSERT_TRUE(image.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ image }, std::istreambuf_iterator<char>{} }), image_bytes);
 }
 
@@ -9396,6 +21589,252 @@ TEST(ExceptionSafeMain, saves_koboldcpp_speech_with_mime_extension)
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
 }
 
+TEST(ExceptionSafeMain, maps_koboldcpp_speech_route_aliases_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string path;
+        std::string body;
+        std::string content_type;
+        std::string output_extension;
+        bool uses_bearer_auth;
+    };
+    const std::vector<TestCase> cases{
+        { "/v1/audio/speech", R"({"input":"Hello","voice":"alloy","response_format":"wav"})",
+            "audio/wav", ".wav", true },
+        { "/audio/speech", R"({"input":"Hello","voice":"alloy","response_format":"mp3"})",
+            "audio/mpeg", ".mp3", true },
+        { "/tts_to_audio", R"({"text":"Hello","speaker_wav":"speaker.wav","language":"en"})",
+            "audio/wav", ".wav", false }
+    };
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-koboldcpp-speech-route-alias-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    std::size_t request_index{};
+    const std::string audio{ "speech\0bytes", 12 };
+    LoopbackHttpServer server{ [&cases, &request_index, &audio](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-speech-alias");
+        EXPECT_EQ(request[boost::beast::http::field::authorization],
+            test_case.uses_bearer_auth ? "Bearer kobold-speech-key" : "");
+        EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.body));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, test_case.content_type);
+        response.body() = audio;
+        return response;
+    } };
+    for (std::size_t index{}; index < cases.size(); ++index)
+    {
+        const TestCase& test_case{ cases[index] };
+        std::vector<std::string> arguments{ "Hermit.exe", "speech", "create", "--backend", "koboldcpp",
+            "--http-path", test_case.path, "--request-json", test_case.body,
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--http-headers", R"({"X-Proxy-Token":"kobold-speech-alias"})",
+            "--output-file", "renders/voice-" + std::to_string(index), "--path-base", root.string(), "--logging-file", "" };
+        if (test_case.uses_bearer_auth)
+        {
+            arguments.emplace_back("--api-key");
+            arguments.emplace_back("kobold-speech-key");
+        }
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    for (std::size_t index{}; index < cases.size(); ++index)
+    {
+        std::ifstream output{ root / "renders" / ("voice-" + std::to_string(index) + cases[index].output_extension),
+            std::ios::binary };
+        ASSERT_TRUE(output.is_open()) << cases[index].path;
+        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+    }
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_transcription_routes_and_inputs_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string path;
+        std::string request_json;
+        bool uses_audio_file;
+    };
+    const std::vector<TestCase> cases{
+        { "/api/extra/transcribe", R"({"language":"ja","prompt":"names"})", true },
+        { "/v1/audio/transcriptions", R"({"language":"ja","prompt":"names"})", true },
+        { "/audio/transcriptions", R"({"language":"ja","prompt":"names"})", true },
+        { "/api/extra/transcribe",
+            R"({"audio_data":"data:audio/wav;base64,UklGRg==","language":"ja","langcode":"ja","prompt":"names","suppress_non_speech":true})",
+            false }
+    };
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-koboldcpp-transcription-routes-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    std::filesystem::create_directories(root);
+    const std::string audio{ "RIFF\0WAVE\x01\x02", 12 };
+    { std::ofstream input{ root / "speech.wav", std::ios::binary }; input.write(audio.data(), static_cast<std::streamsize>(audio.size())); }
+    std::size_t request_index{};
+    const std::string response_body{ R"({"text":"recognized","language":"ja"})" };
+    LoopbackHttpServer server{ [&cases, &request_index, &audio, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.path);
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer kobold-transcription-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-transcription");
+        if (test_case.uses_audio_file)
+        {
+            EXPECT_THAT(request[boost::beast::http::field::content_type], testing::StartsWith("multipart/form-data; boundary="));
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n"));
+            EXPECT_NE(request.body().find(audio), std::string::npos);
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"language\"\r\n\r\nja\r\n"));
+            EXPECT_THAT(request.body(), testing::HasSubstr("name=\"prompt\"\r\n\r\nnames\r\n"));
+        }
+        else
+        {
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(test_case.request_json));
+        }
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "speech", "transcribe", "--backend", "koboldcpp",
+            "--http-path", test_case.path, "--request-json", test_case.request_json,
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "kobold-transcription-key",
+            "--http-headers", R"({"X-Proxy-Token":"kobold-transcription"})", "--path-base", root.string(), "--logging-file", "" };
+        if (test_case.uses_audio_file)
+        {
+            arguments.emplace_back("--input-audio");
+            arguments.emplace_back("speech.wav");
+        }
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), response_body + "\n" + response_body + "\n" + response_body + "\n" + response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_speaker_list_route_aliases_to_cli_requests)
+{
+    struct TestCase
+    {
+        std::string option_path;
+        std::string request_path;
+        std::string response_body;
+    };
+    const std::vector<TestCase> cases{
+        { "", "/api/extra/speakers_list", R"(["native-speaker"])" },
+        { "/api/extra/speakers_list", "/api/extra/speakers_list", R"(["native-speaker"])" },
+        { "/v1/audio/voices", "/v1/audio/voices", R"({"status":"ok","voices":["openai-speaker"]})" },
+        { "/audio/voices", "/audio/voices", R"({"status":"ok","voices":["legacy-speaker"]})" },
+        { "/speakers_list", "/speakers_list", R"(["xtts-speaker.wav"])" },
+        { "/speakers", "/speakers", R"([{"name":"XTTS voice","voice_id":"xtts-speaker"}])" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), test_case.request_path);
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-speaker-routes");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = test_case.response_body;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "speech", "speakers", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--http-headers", R"({"X-Proxy-Token":"kobold-speaker-routes"})", "--logging-file", "" };
+        if (!test_case.option_path.empty())
+        {
+            arguments.emplace_back("--http-path");
+            arguments.emplace_back(test_case.option_path);
+        }
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.request_path;
+        expected_output.append(test_case.response_body).push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_xtts_settings_and_legacy_voice_routes_to_cli)
+{
+    struct Route
+    {
+        std::string method;
+        std::string path;
+        std::string request_body;
+        std::string response_body;
+    };
+    const std::vector<Route> routes{
+        { "GET", "/get_tts_settings", "", R"({"speed":1.0})" },
+        { "POST", "/set_tts_settings", R"({"speed":1.0})", R"({"updated":true})" },
+        { "GET", "/voice/check", "", R"({"available":true})" },
+        { "GET", "/voice/speakers", "", R"(["legacy-speaker"])" },
+        { "GET", "/voice/vits", "", R"({"voices":["legacy-vits"]})" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const Route& route{ routes[request_index++] };
+        EXPECT_EQ(request.method_string(), route.method);
+        EXPECT_EQ(request.target(), route.path);
+        EXPECT_EQ(request.body(), route.request_body);
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-xtts-routes");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = route.response_body;
+        return response;
+    } };
+    for (const Route& route : routes)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "backend-api", "request", "--backend", "koboldcpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-method", route.method,
+            "--http-path", route.path, "--http-headers", R"({"X-Proxy-Token":"kobold-xtts-routes"})", "--logging-file", "" };
+        if (!route.request_body.empty())
+        {
+            arguments.emplace_back("--request-json");
+            arguments.push_back(route.request_body);
+        }
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << route.path;
+        EXPECT_EQ(cout.str(), route.response_body + "\n") << route.path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+}
+
 TEST(ExceptionSafeMain, saves_llama_cpp_speech_with_mime_extension)
 {
     const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-llama-speech-output-test" };
@@ -9423,31 +21862,418 @@ TEST(ExceptionSafeMain, saves_llama_cpp_speech_with_mime_extension)
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
 }
 
-TEST(ExceptionSafeMain, saves_koboldcpp_music_with_mime_extension)
+TEST(ExceptionSafeMain, maps_llama_cpp_speech_route_alias_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-music-output-test" };
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-llama-speech-alias-output-test" };
     std::filesystem::remove_all(output_root);
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
-    const std::string audio{ "WAVE\0music", 10 };
+    const std::string audio{ "alias-wave\0data", 15 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
-        EXPECT_EQ(request.target(), "/api/extra/music/generate");
-        EXPECT_EQ(nlohmann::json::parse(request.body()).at("plan"), "generated-plan");
+        EXPECT_EQ(request.target(), "/audio/speech");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-speech-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-speech-alias");
+        EXPECT_EQ(nlohmann::json::parse(request.body()).at("input"), "Alias speech.");
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "audio/wav");
         response.body() = audio;
         return response;
     } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "llama-cpp", "--http-path", "/audio/speech",
+        "--request-json", R"({"input":"Alias speech.","response_format":"wav"})", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--api-key", "llama-speech-key", "--http-headers",
+        R"({"X-Proxy-Token":"llama-speech-alias"})", "--path-base", output_root.string(), "--logging-file", "",
+        "--output-file", "renders/voice" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ output_root / "renders" / "voice.wav", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_native_tts_to_cli_request)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-llama-native-tts-route-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    const std::string multipart_body{ "--HermitBoundary\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nHello from native TTS\r\n--HermitBoundary--\r\n" };
+    {
+        std::ofstream input{ root / "inputs" / "tts.multipart", std::ios::binary };
+        ASSERT_TRUE(input.is_open());
+        input.write(multipart_body.data(), static_cast<std::streamsize>(multipart_body.size()));
+        ASSERT_TRUE(input.good());
+    }
+    const std::string audio{ "native-wave\0data", 16 };
+    LoopbackHttpServer server{ [&multipart_body, &audio](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/tts");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "multipart/form-data; boundary=HermitBoundary");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-native-tts-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-native-tts");
+        EXPECT_EQ(request.body(), multipart_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "audio/wav");
+        response.body() = audio;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "create", "--backend", "llama-cpp", "--http-path", "/tts",
+        "--request-body-file", "inputs/tts.multipart", "--request-content-type", "multipart/form-data; boundary=HermitBoundary",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "llama-native-tts-key",
+        "--http-headers", R"({"X-Proxy-Token":"llama-native-tts"})", "--path-base", root.string(),
+        "--logging-file", "", "--output-file", "renders/voice" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ root / "renders" / "voice.wav", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_transcription_route_aliases_to_cli_requests)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-llama-transcription-route-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    std::string multipart_body{ "--HermitBoundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\nWAVE" };
+    multipart_body.push_back('\0');
+    multipart_body += "audio\r\n--HermitBoundary--\r\n";
+    {
+        std::ofstream input{ root / "inputs" / "transcription.multipart", std::ios::binary };
+        ASSERT_TRUE(input.is_open());
+        input.write(multipart_body.data(), static_cast<std::streamsize>(multipart_body.size()));
+        ASSERT_TRUE(input.good());
+    }
+    const std::vector<std::pair<std::string, std::string>> routes{
+        { "", "/v1/audio/transcriptions" }, { "/audio/transcriptions", "/audio/transcriptions" } };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&routes, &request_index, &multipart_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, routes.size());
+        if (request_index >= routes.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const std::string& expected_target = routes[request_index++].second;
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), expected_target);
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "multipart/form-data; boundary=HermitBoundary");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer llama-transcription-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "llama-transcription-routes");
+        EXPECT_EQ(request.body(), multipart_body);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"text":"recognized through CLI"})";
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const auto& [option_path, expected_target] : routes)
+    {
+        static_cast<void>(expected_target);
+        std::vector<std::string> arguments{ "Hermit.exe", "speech", "transcribe", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-body-file", "inputs/transcription.multipart",
+            "--request-content-type", "multipart/form-data; boundary=HermitBoundary", "--api-key", "llama-transcription-key",
+            "--http-headers", R"({"X-Proxy-Token":"llama-transcription-routes"})", "--path-base", root.string() };
+        if (!option_path.empty()) arguments.insert(arguments.end(), { "--http-path", option_path });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << option_path;
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, routes.size());
+    EXPECT_EQ(cout.str(), R"({"text":"recognized through CLI"})" "\n" R"({"text":"recognized through CLI"})" "\n");
+}
+
+TEST(ExceptionSafeMain, saves_koboldcpp_music_with_mime_extension)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-music-output-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    std::filesystem::create_directories(output_root / "inputs");
+    {
+        std::ofstream plan{ output_root / "inputs" / "music-plan.json" };
+        ASSERT_TRUE(plan.is_open());
+        plan << R"({"plan":"file-plan","response_format":"mp3"})";
+    }
+    const std::string audio{ "MP3\0music", 8 };
+    LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/api/extra/music/generate");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("plan"), "file-plan");
+        EXPECT_EQ(body.at("response_format"), "mp3");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "audio/mpeg");
+        response.body() = audio;
+        return response;
+    } };
     CommandLineArgs args{ "Hermit.exe", "music", "generate", "--backend", "koboldcpp",
-        "--request-json", R"({"plan":"generated-plan"})", "--backend-host", "127.0.0.1",
+        "--request-body-file", "inputs/music-plan.json", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--path-base", output_root.string(), "--logging-file", "", "--output-file", "renders/track" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
-    std::ifstream output{ output_root / "renders" / "track.wav", std::ios::binary };
+    std::ifstream output{ output_root / "renders" / "track.mp3", std::ios::binary };
     ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+}
+
+TEST(ExceptionSafeMain, maps_ollama_audio_transcription_to_cli_multipart_and_sse)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-ollama-audio-transcription-cli-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    const std::string audio_bytes{ "RIFF\0WAVE\x01\x02audio", 16 };
+    {
+        std::ofstream audio{ root / "inputs" / "speech.wav", std::ios::binary };
+        ASSERT_TRUE(audio.is_open());
+        audio.write(audio_bytes.data(), static_cast<std::streamsize>(audio_bytes.size()));
+        ASSERT_TRUE(audio.good());
+    }
+    struct TestCase
+    {
+        std::string options;
+        bool streaming;
+        std::string response;
+    };
+    const std::vector<TestCase> cases{
+        { R"({"language":"ja","prompt":"meeting audio","response_format":"json","temperature":0.2})", false,
+            R"({"text":"recognized words","segments":[]})" },
+        { R"({"response_format":"json","stream":true})", true,
+            "data: {\"type\":\"transcript.text.delta\",\"delta\":\"recognized \"}\n\n"
+            "data: {\"type\":\"transcript.text.done\",\"text\":\"recognized words\",\"usage\":{}}\n\n" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index, &audio_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/audio/transcriptions");
+        EXPECT_TRUE(std::string{ request[boost::beast::http::field::content_type] }.starts_with("multipart/form-data; boundary="));
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-transcription-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-transcription");
+        EXPECT_NE(request.body().find("name=\"file\"; filename=\"speech.wav\""), std::string::npos);
+        EXPECT_NE(request.body().find(audio_bytes), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"model\"\r\n\r\nwhisper-model\r\n"), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"response_format\"\r\n\r\njson\r\n"), std::string::npos);
+        if (test_case.streaming)
+            EXPECT_NE(request.body().find("name=\"stream\"\r\n\r\ntrue\r\n"), std::string::npos);
+        else
+        {
+            EXPECT_NE(request.body().find("name=\"language\"\r\n\r\nja\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"prompt\"\r\n\r\nmeeting audio\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"temperature\"\r\n\r\n0.2\r\n"), std::string::npos);
+        }
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type,
+            test_case.streaming ? "text/event-stream; charset=utf-8" : "application/json");
+        response.body() = test_case.response;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "speech", "transcribe", "--backend", "ollama", "--input-audio", "inputs/speech.wav",
+            "--model", "whisper-model", "--request-json", test_case.options, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--api-key", "ollama-transcription-key", "--http-headers",
+            R"({"X-Proxy-Token":"ollama-transcription"})", "--path-base", root.string(), "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        expected_output.append(test_case.response);
+        if (!test_case.streaming) expected_output.push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_ollama_audio_translation_to_cli_multipart_and_sse)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-ollama-audio-translation-cli-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    const std::string audio_bytes{ "RIFF\0WAVE\x01\x02audio", 16 };
+    {
+        std::ofstream audio{ root / "inputs" / "speech.wav", std::ios::binary };
+        ASSERT_TRUE(audio.is_open());
+        audio.write(audio_bytes.data(), static_cast<std::streamsize>(audio_bytes.size()));
+        ASSERT_TRUE(audio.good());
+    }
+    struct TestCase
+    {
+        std::string options;
+        bool streaming;
+        std::string response;
+    };
+    const std::vector<TestCase> cases{
+        { R"({"language":"en","to_language":"ja","prompt":"meeting audio","response_format":"text","temperature":0.2})", false,
+            "translated words" },
+        { R"({"to_language":"ja","stream":true})", true,
+            "data: {\"type\":\"transcript.text.delta\",\"delta\":\"translated \"}\n\n"
+            "data: {\"type\":\"transcript.text.done\",\"text\":\"translated words\"}\n\n" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index, &audio_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case{ cases[request_index++] };
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/audio/translations");
+        EXPECT_TRUE(std::string{ request[boost::beast::http::field::content_type] }.starts_with("multipart/form-data; boundary="));
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer ollama-translation-key");
+        EXPECT_EQ(request["X-Proxy-Token"], "ollama-translation");
+        EXPECT_NE(request.body().find("name=\"file\"; filename=\"speech.wav\""), std::string::npos);
+        EXPECT_NE(request.body().find(audio_bytes), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"model\"\r\n\r\nwhisper-model\r\n"), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"to_language\"\r\n\r\nja\r\n"), std::string::npos);
+        if (test_case.streaming)
+            EXPECT_NE(request.body().find("name=\"stream\"\r\n\r\ntrue\r\n"), std::string::npos);
+        else
+        {
+            EXPECT_NE(request.body().find("name=\"language\"\r\n\r\nen\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"prompt\"\r\n\r\nmeeting audio\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"response_format\"\r\n\r\ntext\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"temperature\"\r\n\r\n0.2\r\n"), std::string::npos);
+        }
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type,
+            test_case.streaming ? "text/event-stream; charset=utf-8" : "text/plain");
+        response.body() = test_case.response;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        CommandLineArgs args{ "Hermit.exe", "speech", "translate", "--backend", "ollama", "--input-audio", "inputs/speech.wav",
+            "--model", "whisper-model", "--request-json", test_case.options, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--api-key", "ollama-translation-key", "--http-headers",
+            R"({"X-Proxy-Token":"ollama-translation"})", "--path-base", root.string(), "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        expected_output.append(test_case.response);
+        if (!test_case.streaming) expected_output.push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
+}
+
+TEST(ExceptionSafeMain, maps_vllm_audio_transcription_and_translation_to_cli_requests)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-audio-transcription-cli-test" };
+    std::filesystem::remove_all(root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    std::filesystem::create_directories(root / "inputs");
+    const std::string audio_bytes{ "RIFF\0WAVE\x01\x02" "audio", 16 };
+    {
+        std::ofstream audio{ root / "inputs" / "speech.wav", std::ios::binary };
+        ASSERT_TRUE(audio.is_open());
+        audio.write(audio_bytes.data(), static_cast<std::streamsize>(audio_bytes.size()));
+        ASSERT_TRUE(audio.good());
+    }
+    struct TestCase
+    {
+        std::string command;
+        std::string target;
+        std::string model;
+        std::string options;
+        bool streaming;
+        std::string transcript;
+    };
+    const std::vector<TestCase> cases{
+        { "transcribe", "/v1/audio/transcriptions", "vllm-asr-model",
+            R"({"language":"ja","response_format":"verbose_json","temperature":0.2,"stream":false,"timestamp_granularities":["word","segment"]})",
+            false, R"({"text":"recognized words"})" },
+        { "translate", "/v1/audio/translations", "vllm-translation-model", "", false,
+            R"({"text":"translated words"})" },
+        { "transcribe", "/v1/audio/transcriptions", "vllm-asr-model",
+            R"({"response_format":"json","stream":true,"stream_include_usage":true})", true,
+            "data: {\"id\":\"trsc-cli\",\"object\":\"transcription.chunk\",\"created\":1,\"model\":\"vllm-asr-model\",\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"trsc-cli\",\"object\":\"transcription.chunk\",\"created\":1,\"model\":\"vllm-asr-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\n"
+            "data: [DONE]\n\n" },
+        { "translate", "/v1/audio/translations", "vllm-translation-model",
+            R"({"language":"it","stream":true,"stream_include_usage":true})", true,
+            "data: {\"id\":\"translation-cli\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"translation-cli\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+            "data: {\"id\":\"translation-cli\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6}}\n\n"
+            "data: [DONE]\n\n" }
+    };
+    std::size_t request_index{};
+    LoopbackHttpServer server{ [&cases, &request_index, &audio_bytes](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_LT(request_index, cases.size());
+        if (request_index >= cases.size())
+            return LoopbackHttpServer::Response{ boost::beast::http::status::internal_server_error, 11 };
+        const TestCase& test_case = cases[request_index++];
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), test_case.target);
+        EXPECT_TRUE(std::string{ request[boost::beast::http::field::content_type] }.starts_with("multipart/form-data; boundary="));
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer vllm-speech-cli-key");
+        EXPECT_EQ(request["X-Trace"], "vllm-speech-cli");
+        EXPECT_NE(request.body().find("name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n"), std::string::npos);
+        EXPECT_NE(request.body().find(audio_bytes), std::string::npos);
+        EXPECT_NE(request.body().find("name=\"model\"\r\n\r\n" + test_case.model + "\r\n"), std::string::npos);
+        if (test_case.streaming)
+        {
+            EXPECT_NE(request.body().find("name=\"stream\"\r\n\r\ntrue\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"stream_include_usage\"\r\n\r\ntrue\r\n"), std::string::npos);
+            if (test_case.command == "translate")
+                EXPECT_NE(request.body().find("name=\"language\"\r\n\r\nit\r\n"), std::string::npos);
+        }
+        else if (!test_case.options.empty())
+        {
+            EXPECT_NE(request.body().find("name=\"language\"\r\n\r\nja\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"response_format\"\r\n\r\nverbose_json\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"timestamp_granularities[]\"\r\n\r\nword\r\n"), std::string::npos);
+            EXPECT_NE(request.body().find("name=\"timestamp_granularities[]\"\r\n\r\nsegment\r\n"), std::string::npos);
+        }
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type,
+            test_case.streaming ? "text/event-stream; charset=utf-8" : "application/json");
+        response.body() = test_case.transcript;
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    std::string expected_output;
+    for (const TestCase& test_case : cases)
+    {
+        std::vector<std::string> arguments{ "Hermit.exe", "speech", test_case.command, "--backend", "vllm",
+            "--input-audio", "inputs/speech.wav", "--model", test_case.model, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--api-key", "vllm-speech-cli-key", "--http-headers",
+            R"({"X-Trace":"vllm-speech-cli"})", "--path-base", root.string() };
+        if (!test_case.options.empty()) arguments.insert(arguments.end(), { "--request-json", test_case.options });
+        arguments.insert(arguments.end(), { "--logging-file", "" });
+        CommandLineArgs args{ arguments };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.command;
+        expected_output.append(test_case.transcript);
+        if (!test_case.streaming) expected_output.push_back('\n');
+    }
+    server.Finish();
+    EXPECT_EQ(request_index, cases.size());
+    EXPECT_EQ(cout.str(), expected_output);
 }
 
 TEST(ExceptionSafeMain, saves_vllm_speech_batch_with_numbered_media_extensions)
@@ -9476,6 +22302,7 @@ TEST(ExceptionSafeMain, saves_vllm_speech_batch_with_numbered_media_extensions)
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/v1/audio/speech/batch");
         EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer batch-audio-key");
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_EQ(body.at("model"), "tts-model");
         EXPECT_EQ(body.at("items").size(), 2U);
@@ -9485,7 +22312,8 @@ TEST(ExceptionSafeMain, saves_vllm_speech_batch_with_numbered_media_extensions)
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "speech", "batch", "--backend", "vllm", "--model", "tts-model",
-        "--request-json", R"({"items":[{"input":"first"},{"input":"second"}]})", "--backend-host", "127.0.0.1",
+        "--request-json", R"({"items":[{"input":"first"},{"input":"second"}]})", "--api-key", "batch-audio-key",
+        "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--path-base", output_root.string(), "--logging-file", "", "--output-file", "results/batch.old" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
@@ -9500,6 +22328,55 @@ TEST(ExceptionSafeMain, saves_vllm_speech_batch_with_numbered_media_extensions)
         ASSERT_TRUE(output.is_open()) << relative_path;
         EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), expected);
     }
+}
+
+TEST(ExceptionSafeMain, preserves_successful_vllm_speech_batch_outputs_when_item_fails)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-speech-batch-partial-output-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    const std::string audio{ "WAV\0one", 7 };
+    const nlohmann::json usage{ { "input_tokens", 2 }, { "output_tokens", 3 }, { "total_tokens", 5 },
+        { "input_token_details", { { "text_tokens", 2 }, { "audio_tokens", 0 } } } };
+    const nlohmann::json response_body{ { "id", "speech-batch-partial" }, { "total", 2 }, { "succeeded", 1 }, { "failed", 1 },
+        { "results", nlohmann::json::array({
+            nlohmann::json{ { "index", 0 }, { "status", "success" },
+                { "audio_data", hermit::string_utils::Base64Encode(audio) }, { "media_type", "audio/wav" }, { "usage", usage } },
+            nlohmann::json{ { "index", 1 }, { "status", "error" }, { "error", "Input text cannot be empty" } } }) } };
+    std::size_t request_count{};
+    LoopbackHttpServer server{ [&request_count, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        ++request_count;
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/audio/speech/batch");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer partial-batch-key");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body.dump();
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "batch", "--backend", "vllm", "--model", "tts-model",
+        "--request-json", R"({"items":[{"input":"first"},{"input":""}]})", "--api-key", "partial-batch-key",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--path-base", output_root.string(),
+        "--logging-file", "", "--output-file", "results/batch.old" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
+    server.Finish();
+    EXPECT_EQ(request_count, 1U);
+    const std::filesystem::path successful_output{ output_root / "results" / "batch-0001.wav" };
+    const std::filesystem::path failed_output{ output_root / "results" / "batch-0002.wav" };
+    std::ifstream output{ successful_output, std::ios::binary };
+    ASSERT_TRUE(output.is_open()) << successful_output;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), audio);
+    EXPECT_FALSE(std::filesystem::exists(failed_output));
+    EXPECT_NE(cout.str().find("\"succeeded\": 1"), std::string::npos);
+    EXPECT_NE(cout.str().find("\"failed\": 1"), std::string::npos);
+    EXPECT_NE(cout.str().find("Input text cannot be empty"), std::string::npos);
 }
 
 TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)
@@ -9666,6 +22543,42 @@ TEST(ExceptionSafeMain, replaces_koboldcpp_upscale_output_suffix_with_image_form
     ASSERT_TRUE(image.is_open()) << image_path;
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ image }, std::istreambuf_iterator<char>{} }),
         (std::string{ "\xFF\xD8\xFF", 3 }));
+}
+
+TEST(ExceptionSafeMain, maps_koboldcpp_upscale_alias_to_cli_request)
+{
+    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-koboldcpp-upscale-alias-test" };
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
+    LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/sdapi/v1/extra-single-image");
+        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+        EXPECT_EQ(request["X-Proxy-Token"], "kobold-upscale-alias");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("image"), "c291cmNlLWltYWdl");
+        EXPECT_EQ(body.at("upscaler_1"), "Lanczos");
+        EXPECT_EQ(body.at("show_extras_results"), true);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"image":"/9j/","html_info":"upscaled"})";
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "images", "upscale", "--backend", "koboldcpp", "--input-image", "source.png",
+        "--request-json", R"({"upscaler_1":"Lanczos","upscaling_resize":2})", "--http-path", "/sdapi/v1/extra-single-image",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-headers",
+        R"({"X-Proxy-Token":"kobold-upscale-alias"})", "--output-file", "renders/upscaled.png",
+        "--path-base", root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ root / "renders" / "upscaled.jpg", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
+        (std::string{ "\xff\xd8\xff", 3 }));
 }
 
 TEST(ExceptionSafeMain, replaces_koboldcpp_upscale_batch_output_suffixes_by_image_format)
@@ -9941,17 +22854,28 @@ TEST(process, create_process_injects_launcher_at_runtime_boundary)
     cfg.proc.server_max_retries = 0;
 
     bool invoked{};
-    hermit::LaunchProcess(cfg,
+    EXPECT_NO_THROW(hermit::LaunchProcess(cfg,
         [&invoked](std::string_view executable_file, const std::vector<std::string>& arguments)
         {
             invoked = true;
             EXPECT_EQ(executable_file, "mock-server");
             EXPECT_EQ(arguments, (std::vector<std::string>{ "--flag", "value" }));
-        });
+        }));
 
     EXPECT_TRUE(invoked);
     EXPECT_THROW(hermit::LaunchProcess(cfg,
         [](std::string_view, const std::vector<std::string>&) { throw std::runtime_error{ "runtime launch failed" }; }), std::runtime_error);
+
+    cfg.base_path = (std::filesystem::current_path() / "process-executable-base").string();
+    cfg.proc.server_executable_file = "tools/mock-server";
+    const std::string expected_executable{
+        std::filesystem::absolute(std::filesystem::path{ cfg.base_path } / "tools" / "mock-server").string() };
+    hermit::LaunchProcess(cfg,
+        [&expected_executable](std::string_view executable_file, const std::vector<std::string>&)
+        {
+            EXPECT_EQ(std::filesystem::path{ executable_file }.lexically_normal(),
+                std::filesystem::path{ expected_executable }.lexically_normal());
+        });
 }
 
 TEST(process, terminate_process_injects_runtime_terminator)
@@ -9971,6 +22895,17 @@ TEST(process, terminate_process_injects_runtime_terminator)
     EXPECT_EQ(terminated_count, 2U);
     EXPECT_EQ(hermit::TerminateProcess(cfg,
         [](const std::filesystem::path&) { return 0U; }), 0U);
+
+    cfg.base_path = (std::filesystem::current_path() / "process-executable-base").string();
+    cfg.proc.server_executable_file = "tools/mock-server";
+    const std::filesystem::path expected_executable{
+        std::filesystem::absolute(std::filesystem::path{ cfg.base_path } / "tools" / "mock-server") };
+    hermit::TerminateProcess(cfg,
+        [&expected_executable](const std::filesystem::path& executable_file_path)
+        {
+            EXPECT_EQ(executable_file_path, expected_executable);
+            return 1U;
+        });
 }
 
 TEST(Context, erases_only_values_owned_by_current_scope)
@@ -10052,6 +22987,57 @@ TEST(command_line, reads_config_stream_and_notifies_kebab_case_llm_options)
 
 TEST(command_line, scoped_ini_schema_matches_command_backend_options)
 {
+    for (const auto& [command, action] : std::vector<std::pair<std::string, std::string>>{
+        { "models", "list" }, { "loras", "list" } })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(
+            cfg, command, action, "text-generation-webui") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "text-generation-webui-admin-key=admin-ini-token\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_EQ(cfg.tg.admin_api_key, "admin-ini-token") << command << ' ' << action;
+    }
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(
+            cfg, "models", "info", "text-generation-webui") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "text-generation-webui-admin-key=admin-ini-token\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, config, values), boost::program_options::unknown_option);
+    }
+    for (const auto& [action, option, value] : std::vector<std::tuple<std::string, std::string, std::string>>{
+        { "encode", "tokenize-target", "/custom-tokenize" }, { "encode", "tokenize-json", R"({"add_special_tokens":false})" },
+        { "decode", "detokenize-target", "/custom-detokenize" } })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(
+            cfg, "tokenize", action, "text-generation-webui") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ option + "=" + value + "\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, config, values), boost::program_options::unknown_option)
+            << action << ' ' << option;
+    }
+
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "embeddings", "create", "vllm") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "model=embed-model\nembedding-token-ids=[[11,12],[21,22,23]]\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_EQ(cfg.llm.model, "embed-model");
+        EXPECT_EQ(cfg.llm.embedding_token_ids, "[[11,12],[21,22,23]]");
+    }
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "embeddings", "create", "ollama") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "model=embed-model\nembedding-token-ids=[11,12]\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, config, values), boost::program_options::unknown_option);
+    }
+
     for (const auto& [action, expected_max_results] : std::vector<std::pair<std::string, bool>>{
         { "search", true }, { "fetch", false } })
     {
@@ -10329,6 +23315,21 @@ TEST(command_line, scoped_ini_schema_matches_command_backend_options)
     EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_comfy_subgraph_options, wrong_comfy_subgraph_config,
         wrong_comfy_subgraph_values), boost::program_options::unknown_option);
 
+    hermit::Config comfy_interrupt_cfg{};
+    const auto comfy_interrupt_options{ hermit::command_line::MakeOptionsDescription(comfy_interrupt_cfg, "comfyui", "interrupt") };
+    boost::program_options::variables_map comfy_interrupt_values;
+    std::istringstream comfy_interrupt_config{ R"(comfyui-api-options={"prompt_id":"prompt-42"})" "\n" };
+    hermit::command_line::ParseConfigStream(comfy_interrupt_options, comfy_interrupt_config, comfy_interrupt_values);
+    boost::program_options::notify(comfy_interrupt_values);
+    EXPECT_EQ(comfy_interrupt_cfg.cu.api_options, R"({"prompt_id":"prompt-42"})");
+
+    hermit::Config wrong_comfy_interrupt_cfg{};
+    const auto wrong_comfy_interrupt_options{ hermit::command_line::MakeOptionsDescription(wrong_comfy_interrupt_cfg, "comfyui", "queue") };
+    boost::program_options::variables_map wrong_comfy_interrupt_values;
+    std::istringstream wrong_comfy_interrupt_config{ R"(comfyui-api-options={"prompt_id":"prompt-42"})" "\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_comfy_interrupt_options, wrong_comfy_interrupt_config,
+        wrong_comfy_interrupt_values), boost::program_options::unknown_option);
+
     hermit::Config koboldcpp_image_cfg{};
     const auto koboldcpp_image_options{ hermit::command_line::MakeOptionsDescription(
         koboldcpp_image_cfg, "images", "generate", "koboldcpp") };
@@ -10395,9 +23396,10 @@ TEST(command_line, scoped_ini_schema_matches_command_backend_options)
     const auto llama_cpp_realtime_options{ hermit::command_line::MakeOptionsDescription(
         llama_cpp_realtime_cfg, "speech", "realtime-transcribe", "llama-cpp") };
     boost::program_options::variables_map llama_cpp_realtime_values;
-    std::istringstream llama_cpp_realtime_config{ "model=unused\n" };
-    EXPECT_THROW(hermit::command_line::ParseConfigStream(llama_cpp_realtime_options, llama_cpp_realtime_config,
-        llama_cpp_realtime_values), boost::program_options::unknown_option);
+    std::istringstream llama_cpp_realtime_config{ "model=router-model\n" };
+    hermit::command_line::ParseConfigStream(llama_cpp_realtime_options, llama_cpp_realtime_config, llama_cpp_realtime_values);
+    boost::program_options::notify(llama_cpp_realtime_values);
+    EXPECT_EQ(llama_cpp_realtime_cfg.llm.model, "router-model");
 
     for (const auto& [command, action, backend] : std::vector<std::tuple<std::string, std::string, std::string>>{
         { "speech", "create", "vllm" }, { "speech", "batch", "vllm" }, { "audio", "generate", "vllm" },
@@ -11567,6 +24569,38 @@ TEST(png, validates_signature_and_bounds_chunk_lengths)
     oversized_chunk.append("\xFF\xFF\xFF\xFFtEXt", 8);
     oversized_chunk.append(4, '\0');
     EXPECT_THROW(hermit::png_text::ExtractParameters(oversized_chunk, "parameters"), std::exception);
+}
+
+TEST(ExceptionSafeMain, extracts_png_parameters_from_cli_file)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-png-extract-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::filesystem::create_directories(output_root);
+
+    std::string image{ "\x89PNG\r\n\x1A\n", 8 };
+    image.append("\0\0\0\x0D", 4);
+    image += "IHDR";
+    image.append(13, '\0');
+    image.append(4, '\0');
+    image.append("\0\0\0\x1B", 4);
+    image += "tEXt";
+    image.append("parameters\0generated prompt", 27);
+    image.append(4, '\0');
+    {
+        std::ofstream png_file{ output_root / "generated.png", std::ios::binary };
+        ASSERT_TRUE(png_file.is_open());
+        png_file.write(image.data(), static_cast<std::streamsize>(image.size()));
+    }
+
+    CommandLineArgs args{ "Hermit.exe", "png", "extract", "--png-file", "generated.png", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    EXPECT_EQ(cout.str(), "generated prompt");
 }
 
 TEST(core, converts_all_public_backend_modes)

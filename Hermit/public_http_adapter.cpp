@@ -54,9 +54,10 @@ namespace hermit::public_api
         }
     }
 
-    void EnsureSuccess(const HttpResponseData& response)
+    void EnsureSuccess(const HttpResponseData& response, const std::vector<int>& accepted_status_codes)
     {
-        if (response.status_code < 200 || response.status_code >= 300)
+        if ((response.status_code < 200 || response.status_code >= 300)
+            && std::find(accepted_status_codes.begin(), accepted_status_codes.end(), response.status_code) == accepted_status_codes.end())
         {
             if (const std::string message{ GetRustFrontendNotSupportedMessage(response) }; !message.empty())
             {
@@ -181,7 +182,6 @@ namespace hermit::public_api
                 request.set(name, value);
             }
             const Tcp::Response response{ executor(data.host, data.port, request) };
-            Tcp::EnsureSuccess(response);
             HttpResponseData result;
             result.status_code = response.result_int();
             result.body = response.body();
@@ -192,6 +192,7 @@ namespace hermit::public_api
                 result.content_type = std::string{ content_type };
             }
             result.is_binary = IsBinaryContentType(result.content_type);
+            EnsureSuccess(result, data.accepted_status_codes);
             return result;
         };
     }

@@ -17,6 +17,8 @@ namespace hermit::llm::internal
         kError
     };
 
+    void ValidateStyleBertVits2EditorRequest(const Config& cfg, const public_api::HttpRequestData& request);
+    void ValidateStyleBertVits2EditorResponse(const Config& cfg, const public_api::HttpResponseData& response);
     bool IsTgAudioTranscriptionTarget(const Config& cfg);
     bool IsVllmAudioTarget(const Config& cfg);
     bool IsJsonResponseContentType(std::string_view content_type);

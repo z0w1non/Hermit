@@ -1,5 +1,6 @@
 #include "builtin.hpp"
-#include "llm.hpp"
+#include "llm_api.hpp"
+#include "config.hpp"
 #include "string_utils.hpp"
 #include "templates.hpp"
 

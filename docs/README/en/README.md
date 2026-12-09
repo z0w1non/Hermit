@@ -12,6 +12,18 @@ Install Hermit and the backend you want to use, then start its API server. For e
 Hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction." --output-file answer.txt
 ```
 
+Ollama native `/api/generate` sampling values are also available. These provider-specific options apply only to the native route.
+
+```powershell
+Hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction." --ollama-num-ctx 8192 --ollama-num-gpu -1 --top-k 40 --min-p 0.05
+```
+
+KoboldCpp also provides Ollama-compatible `/api/chat` and `/api/generate` routes. Pass the native request JSON to use them. `health check --backend koboldcpp` probes the public `/ping` route available since v1.97; the default port is 5001.
+
+```powershell
+Hermit.exe native-chat create --backend koboldcpp --request-json '{"model":"model-name","messages":[{"role":"user","content":"Hello"}]}' --api-key "<server-password>"
+```
+
 When a command requires a model, use one available to the server. Default ports are listed below; use the server's configured port if it differs.
 
 | Backend | Use | Default port |
@@ -35,8 +47,14 @@ Hermit does not support every API exposed by each backend. See the [backend API 
 | Generate text | `generate` |
 | Generate an image | `generate --backend stable-diffusion-webui` |
 | Synthesize speech | `generate --backend style-bert-vits2` |
+| Transcribe speech in real time | `speech realtime-transcribe --backend llama-cpp` |
 | Run a ComfyUI workflow | `generate --backend comfyui` |
 | Send a raw backend API request | `backend-api request` |
+| Create embeddings | `embeddings create --backend vllm --model <model> --embedding-input "text"` |
+
+For `/v1/embeddings`, Text Generation Web UI and vLLM accept token-ID batches through `--embedding-token-ids '[[11,12],[21,22,23]]'`. vLLM also requires `--model`.
+
+For llama.cpp real-time transcription, `--model <id>` optionally selects a router model. If omitted, the server's selected model is used. A PCM16 mono file and sample rate are also required.
 
 Start with the Ollama example above. Other backends use different `--backend` values and may require additional options. Run `Hermit.exe <command> --help` to see available settings.
 The [specification](../../SPECIFICATION.md) documents option defaults and behavior; the [CLI option inventory](../../CLI_OPTION_INVENTORY.md) tracks registration and scope.
@@ -81,3 +99,4 @@ See [build and test instructions](../../TESTING.md) for toolchain setup, tests, 
 ## License
 
 This project is licensed under the [MIT License](../../../LICENSE).
+Third-party dependency notices are listed in [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md).

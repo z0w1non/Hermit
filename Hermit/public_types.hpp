@@ -33,6 +33,7 @@ namespace hermit::public_api
         std::string content_type;
         HttpMethod method{ HttpMethod::kPost };
         bool secure_transport{};
+        std::vector<int> accepted_status_codes;
         HttpTransportOptions options;
         std::map<std::string, std::string> headers;
     };

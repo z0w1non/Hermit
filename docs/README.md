@@ -14,7 +14,8 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [SPECIFICATION.md](SPECIFICATION.md) | 現行 CLI と実装の技術仕様、ファイル構成、依存関係。backend API の網羅性・operation 状態は管理しません。 |
 | [CLI_DESIGN.md](CLI_DESIGN.md) | 全 backend の command/option を統合する規範、共有範囲、命名、移行方針。API option の意味・適用範囲を扱い、upstream operation inventory は管理しません。 |
 | [CODE_STYLE.md](CODE_STYLE.md) | C++ naming、初期化、include、Windows API、JSON の実装規約。エージェント向け適用指示はルート `AGENTS.md` にあります。 |
-| [DEPENDENCIES.md](DEPENDENCIES.md) | build dependency and license inventory |
+| [DEPENDENCIES.md](DEPENDENCIES.md) | Hermit's MIT license reference and build/runtime dependency inventory. |
+| [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | Bundled third-party source notices and notices required when redistributing external runtime dependencies. |
 | [TESTING.md](TESTING.md) | Makefile/CTest test targets and change-impact selection guide. |
 | [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久的に許可するコマンド prefix、その目的と実行範囲。単発許可・阻害履歴は記録しません。 |
 | [DOCUMENTATION_CONVENTIONS.md](DOCUMENTATION_CONVENTIONS.md) | 資料の日付・単位・状態・検証結果をそろえる共通規約。 |

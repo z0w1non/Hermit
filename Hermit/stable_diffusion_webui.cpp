@@ -156,6 +156,25 @@ namespace hermit
             return json;
         }
 
+        static void ApplyScriptOptions(const Config& cfg, nlohmann::json& request)
+        {
+            const bool has_script_name{ !cfg.stable_diffusion.common.script_name.empty() };
+            const bool has_script_args{ !cfg.stable_diffusion.common.script_args.is_null() };
+            if (cfg.stable_diffusion.abg_remover_enable && (has_script_name || has_script_args))
+            {
+                throw std::invalid_argument{ "--stable-diffusion-webui-abg-remover-enable cannot be combined with --stable-diffusion-webui-script-name or --stable-diffusion-webui-script-args" };
+            }
+            if (cfg.stable_diffusion.abg_remover_enable)
+            {
+                request.update(MakeAbgRemoverRequest());
+            }
+            else
+            {
+                if (has_script_name) request["script_name"] = cfg.stable_diffusion.common.script_name;
+                if (has_script_args) request["script_args"] = cfg.stable_diffusion.common.script_args;
+            }
+        }
+
         nlohmann::json MakeRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
             nlohmann::json json(cfg.stable_diffusion.common);
@@ -187,10 +206,7 @@ namespace hermit
                 json.update(MakeAdetailerRequest(cfg));
             }
 
-            if (cfg.stable_diffusion.abg_remover_enable)
-            {
-                json.update(MakeAbgRemoverRequest());
-            }
+            ApplyScriptOptions(cfg, json);
 
             ApplyGenerationOptions(cfg, json);
 
@@ -216,10 +232,7 @@ namespace hermit
             {
                 json.update(MakeAdetailerRequest(cfg));
             }
-            if (cfg.stable_diffusion.abg_remover_enable)
-            {
-                json.update(MakeAbgRemoverRequest());
-            }
+            ApplyScriptOptions(cfg, json);
             ApplyGenerationOptions(cfg, json);
             return json;
         }

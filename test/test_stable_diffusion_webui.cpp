@@ -79,7 +79,7 @@ TEST(sd, serializes_classifier_free_guidance_scales)
 TEST(sd, calls_queued_gradio_function_over_websocket)
 {
     hermit::Config cfg{};
-    cfg.stable_diffusion.host = "localhost";
+    cfg.stable_diffusion.host = "https://localhost";
     cfg.stable_diffusion.port = "7860";
     cfg.stable_diffusion.api_gradio_fn_index = 1;
     cfg.stable_diffusion.api_options = R"(["hello",7])";
@@ -100,6 +100,8 @@ TEST(sd, calls_queued_gradio_function_over_websocket)
     const hermit::public_api::WebsocketSessionExecutor websocket_executor{ [&](const hermit::public_api::HttpRequestData& request,
         const hermit::public_api::WebsocketMessageSource& source, const hermit::public_api::WebsocketMessageHandler& handler)
     {
+        EXPECT_EQ(request.host, "localhost");
+        EXPECT_TRUE(request.secure_transport);
         EXPECT_EQ(request.target, "/webui/queue/join");
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         std::string outgoing;
@@ -1406,6 +1408,7 @@ TEST(sd, forwards_gradio_builtin_http_route_families_generically)
         { hermit::public_api::HttpMethod::kGet, "GET", "/config" },
         { hermit::public_api::HttpMethod::kGet, "GET", "/static/assets/example.js" },
         { hermit::public_api::HttpMethod::kGet, "GET", "/assets/example.js" },
+        { hermit::public_api::HttpMethod::kGet, "GET", "/webui-assets/example.js" },
         { hermit::public_api::HttpMethod::kGet, "GET", "/favicon.ico" },
         { hermit::public_api::HttpMethod::kGet, "GET", "/file=outputs/example.png" },
         { hermit::public_api::HttpMethod::kGet, "GET", "/file/outputs/example.png" },

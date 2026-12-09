@@ -19,7 +19,8 @@
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "generation.hpp"
-#include "llm.hpp"
+#include "llm_tcp_api.hpp"
+#include "llm_video_types.hpp"
 #include "log.hpp"
 #include "lru.hpp"
 #include "png.hpp"
@@ -209,6 +210,16 @@ namespace hermit
         }
     }
 
+    static std::string ResolveProcessExecutablePath(const Config& cfg)
+    {
+        const std::filesystem::path configured_path{ cfg.proc.server_executable_file };
+        if (configured_path.is_absolute() || !configured_path.has_parent_path()) return cfg.proc.server_executable_file;
+
+        std::filesystem::path resolved_path{ filesystem::StringToPathByConfig(cfg.proc.server_executable_file, cfg) };
+        if (resolved_path.is_relative()) resolved_path = std::filesystem::absolute(resolved_path);
+        return resolved_path.string();
+    }
+
     void LaunchProcess(const Config& cfg)
     {
         LaunchProcess(cfg, [](std::string_view executable_file, const std::vector<std::string>& arguments)
@@ -222,7 +233,7 @@ namespace hermit
         if (!cfg.proc.server_executable_file.empty())
         {
             const std::vector<std::string> arguments{ command_line::SplitCommandLineArgs(cfg.proc.server_arguments) };
-            CreateProcessAsync(cfg.proc.server_executable_file, arguments, launcher);
+            CreateProcessAsync(ResolveProcessExecutablePath(cfg), arguments, launcher);
             if (!WaitForPort(cfg.proc.server_host, cfg.proc.server_port, cfg.proc.server_max_retries, cfg.proc.server_wait_ms))
             {
                 HERMIT_LOG(warning) << "Connection timed out waiting for server response.";
@@ -247,7 +258,7 @@ namespace hermit
     std::size_t TerminateProcess(const Config& cfg, const ProcessTerminator& terminator)
     {
         if (cfg.proc.server_executable_file.empty()) return 0;
-        return terminator(cfg.proc.server_executable_file);
+        return terminator(ResolveProcessExecutablePath(cfg));
     }
 
     void Iterate(Config& cfg)
@@ -405,6 +416,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCheckVllmHealth
                 || cfg.command_mode == CommandMode::kCheckLlamaCppHealth
                 || cfg.command_mode == CommandMode::kCheckOllamaHealth
+                || cfg.command_mode == CommandMode::kCheckKcHealth
                 || cfg.command_mode == CommandMode::kExecuteVllmServerAction
                 || cfg.command_mode == CommandMode::kGetTgModelInfo
                 || cfg.command_mode == CommandMode::kGetTgBillingUsage
@@ -482,7 +494,7 @@ namespace hermit
                     [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
                     {
                         transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request);
+                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request, false);
                     }) };
                 const public_api::HttpStreamExecutor stream_executor{ public_api::MakeHttpStreamExecutor(
                     [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request,
@@ -1356,6 +1368,7 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kCheckVllmHealth ? llm::CheckVllmHealth(cfg, executor)
                     : cfg.command_mode == CommandMode::kCheckLlamaCppHealth ? llm::CheckLlamaCppHealth(cfg, executor)
                     : cfg.command_mode == CommandMode::kCheckOllamaHealth ? llm::CheckOllamaHealth(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCheckKcHealth ? llm::CheckKcHealth(cfg, executor)
                     : cfg.command_mode == CommandMode::kExecuteVllmServerAction ? llm::ExecuteVllmServerAction(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetTgModelInfo ? llm::GetTgModelInfo(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetTgBillingUsage ? llm::GetTgBillingUsage(cfg, executor)

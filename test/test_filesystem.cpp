@@ -23,6 +23,20 @@ TEST(filesystem, resolves_relative_and_absolute_paths)
     EXPECT_EQ(hermit::filesystem::StringToPathByBasePath("C:/absolute.txt", "C:/base"), std::filesystem::path{"C:/absolute.txt"});
 }
 
+TEST(filesystem, resolves_config_path_macros_and_preserves_absolute_paths)
+{
+    hermit::Config cfg;
+    cfg.base_path = "workspace/{{base_directory}}";
+    cfg.ctx.set("base_directory", std::string{ "data" });
+    cfg.ctx.set("input_directory", std::string{ "prompts" });
+
+    EXPECT_EQ(hermit::filesystem::StringToPathByConfig("{{input_directory}}/request", cfg),
+        std::filesystem::path{ "workspace/data/prompts/request" });
+
+    const std::filesystem::path absolute_path{ std::filesystem::temp_directory_path() / "hermit-absolute-input.txt" };
+    EXPECT_EQ(hermit::filesystem::StringToPathByConfig(absolute_path.string(), cfg), absolute_path);
+}
+
 TEST(filesystem, rejects_unknown_image_extension)
 {
     EXPECT_THROW(hermit::filesystem::ExtensionToMimeType(".unknown"), std::exception);

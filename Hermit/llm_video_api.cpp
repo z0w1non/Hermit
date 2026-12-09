@@ -21,9 +21,10 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
-#include "llm.hpp"
+#include "llm_api.hpp"
+#include "llm_video_types.hpp"
 #include "llm_http_api_internal.hpp"
-#include "public_http_adapter.hpp"
+#include "public_http_api.hpp"
 #include "string_utils.hpp"
 
 namespace hermit::llm

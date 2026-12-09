@@ -340,7 +340,7 @@ namespace hermit::public_api
             if constexpr (std::is_same_v<Response, HttpResponseData>)
             {
                 full_response = GetResponse(handle.get(), state);
-                EnsureSuccess(full_response);
+                EnsureSuccess(full_response, data.accepted_status_codes);
                 return full_response;
             }
             else

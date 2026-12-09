@@ -23,7 +23,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
-#include "llm.hpp"
+#include "llm_tcp_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "log.hpp"
 #include "public_http_adapter.hpp"
@@ -630,10 +630,11 @@ namespace hermit
 
             const std::string chat_filename{ cfg.llm.chat_file.empty() ? GenerateChatFilename() : cfg.llm.chat_file };
 
-            const std::string response{ http_executor
+            std::string response{ http_executor
                 ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *http_executor)
                 : tcp_executor ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *tcp_executor)
                 : ChatCompletions(cfg, ctx, messages) };
+            response = RemoveReasoning(response, cfg.llm.reasoning_prefix, cfg.llm.reasoning_suffix);
             messages.push_back
             (
                 {

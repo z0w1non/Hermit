@@ -1,5 +1,6 @@
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,7 +103,7 @@ namespace hermit
                 ("config", po::value(&cfg.config_file)->default_value("config.ini"), "読み込む INI 設定ファイル (既定値: config.ini)")
                 ("logging-console", po::bool_switch(&cfg.verbose)->default_value(false), "ログをコンソールにも出力する (既定値: false)")
                 ("security-allow-process-exec", po::bool_switch(&cfg.allow_process_exec)->default_value(false), "exec マクロから子プロセスを起動することを許可する (既定値: false)")
-                ("iteration-count", po::value(&cfg.number_iterations)->default_value(1), "処理の反復回数。-1 は無限反復 (既定値: 1)")
+                ("iteration-count", po::value(&cfg.number_iterations)->default_value(1), "処理の反復回数。-1 は無限反復、1以上を指定 (既定値: 1)")
                 ("variable", po::value<std::vector<std::string>>()->multitoken()->notifier(make_unescape_strings_notifier(cfg.user_defined_variables)), "マクロ変数を key=value 形式で定義する。複数指定可")
                 ("iteration-phases", po::value<std::vector<std::string>>()->multitoken()->default_value(std::vector<std::string>{ "" }, "")->notifier(make_unescape_strings_notifier(cfg.phases)), "反復ごとに処理する phase の値。複数指定可")
                 ("random-seed", po::value(&cfg.seed)->default_value(-1), "反復 seed。-1 は反復ごとに1..999999から決定する (既定値: -1)")
@@ -348,42 +349,6 @@ namespace hermit
                         else if (backend == "koboldcpp") cfg.kc.common.mirostat = value;
                     }),
                     "Mirostat mode: 0 disables it; 1 or 2 selects its version")
-                ("top-k", po::value<int>()->default_value(0)->notifier(
-                    [&cfg, backend](int value)
-                    {
-                        if (value < 0)
-                        {
-                            throw po::validation_error(po::validation_error::invalid_option_value,
-                                "top-k", std::to_string(value));
-                        }
-                        if (backend == "text-generation-webui") cfg.tg.common.top_k = value;
-                        else if (backend == "koboldcpp") cfg.kc.common.top_k = static_cast<double>(value);
-                    }),
-                    "Number of highest-probability tokens to keep; 0 disables top-k filtering")
-                ("min-p", po::value<double>()->default_value(0.0)->notifier(
-                    [&cfg, backend](double value)
-                    {
-                        if (!std::isfinite(value) || value < 0.0 || value > 1.0)
-                        {
-                            throw po::validation_error(po::validation_error::invalid_option_value,
-                                "min-p", std::to_string(value));
-                        }
-                        if (backend == "text-generation-webui") cfg.tg.common.min_p = value;
-                        else if (backend == "koboldcpp") cfg.kc.common.min_p = value;
-                    }),
-                    "Minimum token probability relative to the most likely token (0..1)")
-                ("typical-p", po::value<double>()->default_value(1.0)->notifier(
-                    [&cfg, backend](double value)
-                    {
-                        if (!std::isfinite(value) || value < 0.0 || value > 1.0)
-                        {
-                            throw po::validation_error(po::validation_error::invalid_option_value,
-                                "typical-p", std::to_string(value));
-                        }
-                        if (backend == "text-generation-webui") cfg.tg.common.typical_p = value;
-                        else if (backend == "koboldcpp") cfg.kc.common.typical = value;
-                    }),
-                    "Typical sampling probability (0..1)")
                 ("ban-end-of-sequence-token", po::value<bool>()->implicit_value(true)->notifier(
                     [&cfg, backend](bool value)
                     {
@@ -403,6 +368,59 @@ namespace hermit
                         else if (backend == "koboldcpp") cfg.kc.common.rep_pen_range = value;
                     }),
                     "Number of recent tokens considered by repetition penalty; 0 means all context")
+                ;
+
+            po::options_description top_k_options("Top-k sampling");
+            top_k_options.add_options()
+                ("top-k", po::value<int>()->notifier(
+                    [&cfg, backend](int value)
+                    {
+                        if (value < 0)
+                        {
+                            throw po::validation_error(po::validation_error::invalid_option_value,
+                                "top-k", std::to_string(value));
+                        }
+                        if (backend == "text-generation-webui") cfg.tg.common.top_k = value;
+                        else if (backend == "koboldcpp") cfg.kc.common.top_k = static_cast<double>(value);
+                        else if (backend == "ollama") cfg.kc.ollama_generation.top_k = value;
+                    }),
+                    "Number of highest-probability tokens to keep; 0 disables filtering for Text Generation Web UI/KoboldCpp; omission preserves backend default (Ollama: 40)")
+                ;
+
+            po::options_description min_p_options("Minimum probability cutoff");
+            min_p_options.add_options()
+                ("min-p", po::value<double>()->notifier(
+                    [&cfg, backend](double value)
+                    {
+                        if (!std::isfinite(value) || value < 0.0 || value > 1.0)
+                        {
+                            throw po::validation_error(po::validation_error::invalid_option_value,
+                                "min-p", std::to_string(value));
+                        }
+                        if (backend == "text-generation-webui") cfg.tg.common.min_p = value;
+                        else if (backend == "koboldcpp") cfg.kc.common.min_p = value;
+                        else if (backend == "ollama") cfg.kc.ollama_generation.min_p = value;
+                    }),
+                    "Minimum token probability relative to the most likely token (0..1)")
+                ;
+
+            po::options_description typical_p_options("Typical-P sampling");
+            auto typical_p_value = po::value<double>();
+            if (backend != "ollama") typical_p_value->default_value(1.0);
+            typical_p_options.add_options()
+                ("typical-p", typical_p_value->notifier(
+                    [&cfg, backend](double value)
+                    {
+                        if (!std::isfinite(value) || value < 0.0 || value > 1.0)
+                        {
+                            throw po::validation_error(po::validation_error::invalid_option_value,
+                                "typical-p", std::to_string(value));
+                        }
+                        if (backend == "text-generation-webui") cfg.tg.common.typical_p = value;
+                        else if (backend == "koboldcpp") cfg.kc.common.typical = value;
+                        else if (backend == "ollama") cfg.kc.ollama_generation.typical_p = value;
+                    }),
+                    "Typical sampling probability (0..1; Ollama marks typical_p deprecated)")
                 ;
 
             po::options_description shared_guidance_options("Shared classifier-free guidance");
@@ -455,8 +473,18 @@ namespace hermit
 
             po::options_description network_options("ネットワーク");
             network_options.add_options()
-                ("network-connect-timeout", po::value(&cfg.timeout_connect)->default_value(10), "TCP 接続確立のタイムアウト秒数 (既定値: 10)")
-                ("network-request-timeout", po::value(&cfg.timeout_request)->default_value(0), "要求送信から応答受信完了までのタイムアウト秒数。0 は無制限 (既定値: 0)")
+                ("network-connect-timeout", po::value(&cfg.timeout_connect)->default_value(10)->notifier(
+                    [&cfg](unsigned int value)
+                    {
+                        constexpr unsigned int max_timeout_seconds{ static_cast<unsigned int>(std::numeric_limits<int>::max() / 1000) };
+                        if (value == 0 || value > max_timeout_seconds)
+                        {
+                            throw po::validation_error(po::validation_error::invalid_option_value,
+                                "network-connect-timeout", std::to_string(value));
+                        }
+                        cfg.timeout_connect = value;
+                    }), "TCP 接続確立のタイムアウト秒数。1..2147483 (既定値: 10)")
+                ("network-request-timeout", po::value(&cfg.timeout_request)->default_value(0), "HTTP/WebSocket 要求の timeout 秒数。0 は無制限 (既定値: 0、transport により timeout の適用単位が異なります)")
 
                 ;
 
@@ -606,15 +634,23 @@ namespace hermit
                 ("llama-cpp-realtime-sample-rate", po::value(&cfg.llama_cpp.realtime_sample_rate)->default_value(0), "Realtime PCM16 mono audio sample rate")
                 ;
 
-            po::options_description tokenize_options("tokenize");
-            tokenize_options.add_options()
+            po::options_description tokenize_target_options("Tokenization API target");
+            tokenize_target_options.add_options()
                 ("tokenize-target", po::value(&cfg.llm.tokenize_target), "Tokenization API path override")
+                ;
+
+            po::options_description tokenize_json_options("Additional tokenization request fields");
+            tokenize_json_options.add_options()
                 ("tokenize-json", po::value(&cfg.llm.tokenize_options)->default_value(""), "Additional tokenization request fields as a JSON object; vLLM also accepts chat messages")
                 ;
 
-            po::options_description detokenize_options("Detokenize");
-            detokenize_options.add_options()
+            po::options_description detokenize_target_options("Detokenization API target");
+            detokenize_target_options.add_options()
                 ("detokenize-target", po::value(&cfg.llm.detokenize_target), "Detokenize API path override")
+                ;
+
+            po::options_description token_ids_options("Detokenize token IDs");
+            token_ids_options.add_options()
                 ("token-ids", po::value<std::vector<int>>()->multitoken()->notifier([&cfg](const auto& ids) { cfg.llm.token_ids = ids; }), "Token IDs for Detokenize")
                 ;
 
@@ -662,10 +698,10 @@ namespace hermit
                 ("embedding-options", po::value(&cfg.llm.embedding_options)->default_value(""), "Additional embeddings request fields as JSON; Ollama native /api/embed also accepts text/image/audio input")
                 ;
 
-            po::options_description textgen_embedding_options("Text Generation Web UI token embeddings");
-            textgen_embedding_options.add_options()
+            po::options_description embedding_token_id_options("Embedding token IDs");
+            embedding_token_id_options.add_options()
                 ("embedding-token-ids", po::value(&cfg.llm.embedding_token_ids)->default_value(""),
-                    "Text Generation Web UI token IDs as a JSON array or batch of arrays")
+                    "Embedding token IDs as a JSON array or batch of arrays (Text Generation Web UI or vLLM)")
                 ;
 
             po::options_description grammar_options("Grammar conversion");
@@ -692,6 +728,60 @@ namespace hermit
             po::options_description ollama_blob_options("Ollama blobs");
             ollama_blob_options.add_options()
                 ("ollama-blob-digest", po::value(&cfg.ollama.blob_digest)->default_value(""), "Ollama SHA-256 blob digest (sha256:<64 hex>)")
+                ;
+
+            po::options_description ollama_generation_options("Ollama native generation options");
+            ollama_generation_options.add_options()
+                ("ollama-num-ctx", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < 1) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-num-ctx", std::to_string(value));
+                        cfg.kc.ollama_generation.num_ctx = value;
+                    }), "Ollama native context window size (minimum: 1)")
+                ("ollama-num-batch", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < 1) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-num-batch", std::to_string(value));
+                        cfg.kc.ollama_generation.num_batch = value;
+                    }), "Ollama native prompt processing batch size (minimum: 1)")
+                ("ollama-num-gpu", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < -1) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-num-gpu", std::to_string(value));
+                        cfg.kc.ollama_generation.num_gpu = value;
+                    }), "Ollama native GPU layers: -1 automatic, 0 CPU, positive layer count")
+                ("ollama-main-gpu", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < 0) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-main-gpu", std::to_string(value));
+                        cfg.kc.ollama_generation.main_gpu = value;
+                    }), "Ollama native primary GPU index (minimum: 0)")
+                ("ollama-use-mmap", po::value<bool>()->implicit_value(true)->notifier([&cfg](bool value)
+                    {
+                        cfg.kc.ollama_generation.use_mmap = value;
+                    }), "Ollama native memory-mapped model loading control")
+                ("ollama-num-thread", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < 0) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-num-thread", std::to_string(value));
+                        cfg.kc.ollama_generation.num_thread = value;
+                    }), "Ollama native CPU thread count; 0 uses automatic selection")
+                ("ollama-num-keep", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < -1) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-num-keep", std::to_string(value));
+                        cfg.kc.ollama_generation.num_keep = value;
+                    }), "Ollama native prompt tokens retained during context shift; -1 keeps all")
+                ("ollama-draft-num-predict", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < 0) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-draft-num-predict", std::to_string(value));
+                        cfg.kc.ollama_generation.draft_num_predict = value;
+                    }), "Ollama native speculative draft tokens per step (minimum: 0)")
+                ("ollama-repeat-last-n", po::value<int>()->notifier([&cfg](int value)
+                    {
+                        if (value < -1) throw po::validation_error(po::validation_error::invalid_option_value, "ollama-repeat-last-n", std::to_string(value));
+                        cfg.kc.ollama_generation.repeat_last_n = value;
+                    }), "Ollama native repetition lookback; -1 uses the context, 0 disables it")
+                ("ollama-repeat-penalty", po::value<double>()->notifier([&cfg](double value)
+                    {
+                        if (!std::isfinite(value) || value <= 0.0)
+                            throw po::validation_error(po::validation_error::invalid_option_value, "ollama-repeat-penalty", std::to_string(value));
+                        cfg.kc.ollama_generation.repeat_penalty = value;
+                    }), "Ollama native repetition penalty (positive finite value)")
                 ;
 
             po::options_description ollama_account_options("Ollama account");
@@ -1241,8 +1331,8 @@ namespace hermit
                 || (command == "admin-state" && (action == "save" || action == "load") && backend == "koboldcpp")
                 || (command == "shared-story" && (action == "status" || action == "set") && backend == "koboldcpp")
                 || (command == "server-saves" && (action == "load" || action == "save") && backend == "koboldcpp")
-                || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
-                || (command == "native-generate" && action == "create" && backend == "ollama")
+                || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama" || backend == "koboldcpp"))
+                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
                 || (command == "completions" && action == "create" && (backend == "text-generation-webui" || backend == "koboldcpp"
                     || backend == "lm-studio" || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
                 || (command == "responses" && ((action == "create" && (backend == "koboldcpp" || backend == "lm-studio"
@@ -1330,14 +1420,27 @@ namespace hermit
             {
                 options_description.add(shared_generation_behavior_options);
             }
+            if (all_options || (command == "generate"
+                && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "ollama")))
+            {
+                options_description.add(top_k_options);
+            }
+            if (all_options || (command == "generate" && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "ollama")))
+            {
+                options_description.add(min_p_options);
+            }
+            if (all_options || (command == "generate" && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "ollama")))
+            {
+                options_description.add(typical_p_options);
+            }
             if (all_options || (command == "generate" && (backend == "text-generation-webui" || backend == "stable-diffusion-webui")))
             {
                 options_description.add(shared_guidance_options);
             }
             if (all_options || (text_backend && (command == "generate"
                 || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
-                || (command == "native-generate" && action == "create" && backend == "ollama")
+                || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama" || backend == "koboldcpp"))
+                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
                 || (command == "responses" && action == "create"
                     && (backend == "koboldcpp" || backend == "lm-studio" || backend == "llama-cpp" || backend == "ollama")))
             {
@@ -1361,15 +1464,15 @@ namespace hermit
             }
             if (all_options || (text_backend && (command == "generate"
                 || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && backend == "ollama")
-                || (command == "native-generate" && action == "create" && backend == "ollama"))
+                || (command == "native-chat" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
+                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp")))
             {
                 options_description.add(presence_penalty_options);
             }
             if (all_options || (text_backend && (command == "generate" || (command == "messages" && action == "create")
                 || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && backend == "ollama")
-                || (command == "native-generate" && action == "create" && backend == "ollama"))
+                || (command == "native-chat" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
+                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp")))
             {
                 options_description.add(stop_sequence_options);
             }
@@ -1397,6 +1500,7 @@ namespace hermit
                     && !(backend == "ollama" && (command == "account" || command == "cloud"))
                     && !(backend == "ollama" && command == "blobs")
                     && !(backend == "ollama" && command == "health" && action == "check")
+                    && !(backend == "koboldcpp" && command == "health" && action == "check")
                     && !(backend == "koboldcpp" && command == "images")
                     && !(backend == "koboldcpp" && command == "loras" && action == "list")
                     && !(backend == "koboldcpp" && command == "speech" && action == "speakers")
@@ -1419,6 +1523,7 @@ namespace hermit
                         || (action == "stream" && backend == "vllm")
                         || (action == "transcribe" && (backend == "text-generation-webui" || backend == "vllm" || backend == "ollama"))
                         || (action == "translate" && (backend == "vllm" || backend == "ollama"))
+                        || (action == "realtime-transcribe" && backend == "llama-cpp")
                         || (action == "realtime-transcribe" && backend == "vllm")
                         || (action == "duplex" && backend == "vllm")))
                     || (command == "audio" && action == "generate" && backend == "vllm")
@@ -1435,8 +1540,8 @@ namespace hermit
                     || (command == "messages" && action == "create"
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                             || backend == "vllm" || backend == "llama-cpp" || backend == "ollama"))
-                    || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
-                    || (command == "native-generate" && action == "create" && backend == "ollama")
+                    || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama" || backend == "koboldcpp"))
+                    || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
                     || (command == "cohere-chat" && (action == "create" || action == "stream") && backend == "vllm")
                     || (command == "render" && action == "create" && backend == "vllm")
                     || (command == "decisions" && action == "create" && (backend == "lm-studio" || backend == "vllm"))
@@ -1457,6 +1562,7 @@ namespace hermit
                 const bool http_headers_command{
                     (command == "backend-api" && (action == "request" || action == "stream" || action == "handshake" || action == "websocket"
                         || (action == "mcp" && backend == "koboldcpp")))
+                    || (command == "health" && action == "check" && backend == "koboldcpp")
                     || (command == "blobs" && backend == "ollama" && (action == "exists" || action == "create"))
                     || (command == "responses" && action == "create"
                         && (backend == "koboldcpp" || backend == "lm-studio" || backend == "llama-cpp" || backend == "ollama"))
@@ -1467,8 +1573,8 @@ namespace hermit
                     || (command == "systemone" && action == "create"
                         && (backend == "lm-studio" || backend == "ollama" || backend == "vllm"))
                     || (command == "embeddings" && action == "create" && embedding_backend)
-                    || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama"))
-                    || (command == "native-generate" && action == "create" && backend == "ollama")
+                    || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama" || backend == "koboldcpp"))
+                    || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
                     || (command == "vertex-ai" && action == "predict" && backend == "llama-cpp")
                     || (command == "tokenize" && (action == "encode" || action == "decode")
                         && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
@@ -1672,19 +1778,20 @@ namespace hermit
                 if (video_generation)
                     options_description.add(video_input_options);
                 if (command == "tokenize" && action == "encode"
-                    && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
+                    && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
                 {
-                    options_description.add(tokenize_options);
+                    options_description.add(tokenize_target_options).add(tokenize_json_options);
                 }
                 if (command == "tokenize" && action == "decode"
                     && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
                 {
-                    options_description.add(detokenize_options);
+                    options_description.add(token_ids_options);
+                    if (backend != "text-generation-webui") options_description.add(detokenize_target_options);
                 }
                 if (command == "embeddings" && action == "create" && embedding_backend)
                 {
                     options_description.add(embedding_options);
-                    if (backend == "text-generation-webui") options_description.add(textgen_embedding_options);
+                    if (backend == "text-generation-webui" || backend == "vllm") options_description.add(embedding_token_id_options);
                 }
                 if (command == "backend-api" && action == "websocket") options_description.add(websocket_options);
                 if (command == "speech" && action == "duplex" && backend == "vllm")
@@ -1693,6 +1800,7 @@ namespace hermit
 
                 if (backend == "ollama")
                 {
+                    if (command == "generate") options_description.add(ollama_generation_options);
                     if (command == "account" && action == "disconnect") options_description.add(ollama_account_options);
                     if (command == "blobs" && (action == "exists" || action == "create"))
                     {
@@ -1805,7 +1913,7 @@ namespace hermit
                 options_description.add(prompt_options).add(prompt_file_options).add(generation_input_options)
                     .add(generation_endpoint_options).add(models_target_options);
                 options_description.add(request_json_options).add(request_body_file_options).add(request_content_type_options)
-                    .add(ollama_blob_options).add(ollama_account_options).add(ollama_usage_options).add(ollama_web_options)
+                    .add(ollama_blob_options).add(ollama_generation_options).add(ollama_account_options).add(ollama_usage_options).add(ollama_web_options)
                     .add(ollama_web_search_options).add(web_search_options).add(ollama_web_fetch_options).add(ollama_running_models_options)
                     .add(ollama_model_info_options).add(ollama_model_action_options).add(model_action_options)
                     .add(llama_cpp_slot_id_options).add(llama_cpp_slot_file_options).add(llama_cpp_slot_status_options)
@@ -1815,8 +1923,10 @@ namespace hermit
                     .add(vllm_profile_options).add(vllm_elastic_ep_options)
                     .add(vllm_weight_transfer_options).add(vllm_collective_rpc_options).add(vllm_weight_checker_options)
                     .add(vllm_wake_up_options).add(vllm_abort_options).add(vllm_world_size_options).add(vllm_health_options);
-                options_description.add(tokenize_options).add(detokenize_options).add(grammar_options).add(tg_admin_options).add(textgen_billing_options);
-                options_description.add(websocket_options).add(vllm_omni_duplex_options).add(embedding_options).add(textgen_embedding_options);
+                options_description.add(tokenize_target_options).add(tokenize_json_options)
+                    .add(detokenize_target_options).add(token_ids_options)
+                    .add(grammar_options).add(tg_admin_options).add(textgen_billing_options);
+                options_description.add(websocket_options).add(vllm_omni_duplex_options).add(embedding_options).add(embedding_token_id_options);
                 options_description.add(http_headers_options);
                 options_description.add(model_options).add(kc_config_filename_options).add(generation_behavior_options);
                 options_description.add(image_input_options).add(image_files_options).add(image_mask_options)
@@ -1832,8 +1942,8 @@ namespace hermit
             if (all_options || (command == "generate" && backend == "text-generation-webui")) options_description.add(tg_options);
             if (all_options || (command == "generate" && backend == "koboldcpp")) options_description.add(kc_options);
             if (command == "grammar" && backend == "koboldcpp") options_description.add(grammar_options);
-            if (backend == "text-generation-webui" && ((command == "models" && (action == "load" || action == "unload"))
-                || (command == "loras" && (action == "load" || action == "unload"))))
+            if (backend == "text-generation-webui" && ((command == "models" || command == "loras")
+                && (action == "list" || action == "load" || action == "unload")))
             {
                 options_description.add(tg_admin_options);
             }
@@ -1917,7 +2027,7 @@ namespace hermit
                 || action == "asset-list" || action == "asset-content" || action == "asset-update" || action == "asset-tags-add" || action == "asset-tags-remove"
                 || action == "asset-tags" || action == "asset-tags-refine"
                 || action == "asset-seed" || action == "asset-export"
-                || action == "history" || action == "history-update" || action == "queue-update" || action == "upload-mask"
+                || action == "history" || action == "history-update" || action == "queue-update" || action == "interrupt" || action == "upload-mask"
                 || action == "settings-set")))
             {
                 options_description.add(cu_json_options);
