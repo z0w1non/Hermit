@@ -11,11 +11,11 @@ metadata:
 
 ## 手順
 
-1. `AGENTS.md`、`docs/REQUIREMENTS.md`、`docs/ISSUES.md`、`docs/SPECIFICATION.md`、公開ヘッダー、`test/` の既存テストを確認する。`third_party/` と `vcpkg_installed/` は対象外とする。
-2. 宣言と実装を照合し、未テストの関数・クラス・分岐を列挙する。正常系、境界値、失敗系、状態遷移の順に優先し、重複する既存テストは避ける。
+1. `AGENTS.md` と対象 API・実装、関連する既存テストを確認する。作業に関係する要求・課題・仕様資料も参照する。除外対象は `AGENTS.md` に従う。
+2. 変更の契約に関係するテストの不足を特定し、正常系・境界値・失敗系のうち必要なケースを選ぶ。重複する既存テストは避ける。
 3. 責務に対応する `test/test_<module>.cpp` に追加する。共通 test main は `test/test_main.cpp` にあり、CMake は各 module を個別の `hermit_test_<module>` target として構成する。
-4. 外部 I/O は一時ファイル、インメモリ入力、依存注入、決定的なスタブで隔離する。実サービス、実ネットワーク、プロセス、時刻、乱数、ユーザー環境に依存させない。既存 TCP 経路の runtime 検証が必要な場合は `hermit-build-test` の loopback 手順に従う。
-5. テスト名と assertion が API の実際の戻り値、例外、エラー伝播、副作用を示すようにする。回帰テストを修正より先に追加できる場合は、修正前に失敗を確認する。
+4. テストは決定的に保ち、可能なら外部 I/O をスタブや一時データで隔離する。runtime 経路が必要なら `hermit-build-test` の手順に従う。
+5. テスト名と assertion が API の戻り値、例外、エラー伝播、副作用を表すようにする。回帰ケースは必要な範囲で修正前の失敗も確認する。
 6. テスト構成・検証対象に関する `docs/SPECIFICATION.md` の記載を更新し、実装・テスト一覧と照合する。公開仕様や実行方法も変更した場合は `README.md` を更新する。
 7. 依頼または作業上必要な検証を行う場合は `hermit-build-test` に従い、影響を受ける `hermit_test_<module>` target とGoogle Test filterだけを実行する。影響範囲が限定できない場合に全 test targets を選ぶ。依頼または作業上の必要がない限り、検証を追加実行しない。
 

@@ -79,12 +79,14 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/parser_types.hpp` | Boost.Spirit parser の PascalCase AST 型と kPascalCase 演算子 enum、Fusion 適応定義。単独・複合代入ASTは演算子を保持し、実験用statement variant ruleで使用する。 |
 | `Hermit/parser.hpp` | parser の文法記号、文法テンプレート、MakeGrammarHandle / Parse / EvaluateRecursive / Evaluate API、単独・複合代入で共用する非テンプレート演算子適用境界。`Config` は前方宣言で参照する。 |
 | `Hermit/parser_grammar_impl.hpp` | Boost.Spirit の属性変換と document grammar 構築の実装定義。`parser.cpp` のみが参照する。 |
-| `Hermit/parser_visitor_impl.hpp` | AST 評価 visitor と演算子テンプレートの実装定義。`parser_visitors.cpp` のみが参照する。 |
-| `Hermit/parser_evaluation_internal.hpp` | parser と visitor の間の非テンプレート `evaluate_ast` 内部宣言。 |
+| `Hermit/parser_visitor_impl.hpp` | 式 operator template の実装定義。`parser_expression_operators.cpp` のみが参照する。 |
+| `Hermit/parser_visitor_types.hpp` | AST 評価 visitor の型宣言と variant visitor 実装。演算子 template 定義から分離し `parser_visitors.cpp` に提供する。 |
+| `Hermit/parser_evaluation_internal.hpp` | parser と visitor の間の `EvaluateAst`、operator TU が所有する真偽評価を呼ぶ `EvaluateCondition` 内部宣言。 |
 | `Hermit/parser_internal.hpp` | Spirit grammar rule と symbol の内部宣言、および実験的 statement parser API。 |
 | `Hermit/core.cpp` | 設定値、コンテキスト、LRU キャッシュ、マクロなどの基盤処理。 |
-| `Hermit/parser.cpp` | プロンプト・フェーズ・マクロの解析処理。式演算子の評価、実験的prefix/postfix更新を含む。 |
-| `Hermit/parser_visitors.cpp` | AST 評価 visitor と実験的 statement 評価の実装（通常ビルドの公開経路から切り離し）。 |
+| `Hermit/parser.cpp` | プロンプト・フェーズ・マクロの解析処理。 |
+| `Hermit/parser_visitors.cpp` | AST node・placeholder・macro evaluation visitor と statement evaluator。式の operator dispatch は専用 TU へ分離する。 |
+| `Hermit/parser_expression_operators.cpp` | 代入・論理・比較・算術・prefix/suffix operator の式評価と Boost.Variant visitor instantiation。 |
 | `Hermit/parser_grammar_symbols.hpp` | Spirit 文法の symbol 型の完全定義。 |
 | `Hermit/parser_lexical_rules.hpp` | 字句・基本値 rule の component。 |
 | `Hermit/parser_primary_macro_rules.hpp` | primary／macro rule の component。lexical component を参照する。 |
@@ -119,7 +121,9 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/png.cpp` | PNG署名・IHDR・chunk長を検証してtEXtメタデータを挿入・抽出。 |
 | `Hermit/tcp.cpp` | TCP 接続確認とサーバー待機。 |
 | `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
-| `Hermit/llm.cpp` | Completions/Chat Completions、token count、段落・会話履歴、Markdown code block と reasoning 処理。 |
+| `Hermit/llm.cpp` | Completions request、token count、段落 file loading、通常 completion output。 |
+| `Hermit/llm_chat_output.cpp` | Chat Completions の multimodal message 構築、会話履歴 file read/write、chat output と UUID/file-name generation。 |
+| `Hermit/llm_text_processing.cpp` | 段落項目 list、Markdown code block、reasoning marker の parse・出力・除去。 |
 | `Hermit/llm_model_api.cpp` | backend model list/detail、OpenAI-compatible model list/detail、served-model/LoRA list・dynamic LoRA load/unload、KoboldCpp properties/Admin config reload、llama.cpp model load/unload/download/delete・slot status/prompt-cache actions、Ollama version/cloud status/model recommendations/model lifecycle/blob API、LM Studio model lifecycle API。 |
 | `Hermit/llm_server_api.cpp` | Ollama root health check、KoboldCpp `/ping` health check、vLLM liveness/readiness/version/Prometheus metrics・SageMaker invocation/ping・Elastic EP scaling/status・development server controls/cache reset・process checkpoint lifecycle・token-generation request abort・vLLM-Omni stage sleep/wakeup ACK validation。vLLM server action path resolution is isolated in `GetVllmServerActionTarget`; response status and action-specific payload contracts are isolated in `ValidateVllmServerActionResponse` and `ValidateVllmOmniAcks`. |
 | `Hermit/llm_ollama_cloud_api.cpp` | Ollama local account profile/signout/encoded-key disconnect、cloud usage/balance、hosted direct and local-server-proxied web search/fetch request, authentication, query, and response contract validation. |
@@ -146,12 +150,23 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 ull` を `false` として扱う。 |
 | `Hermit/llm_speech_api.cpp` | llama.cpp/Ollama/KoboldCpp speech synthesis、KoboldCpp TTS voice list、TG/vLLM/Ollama/KoboldCpp audio transcription、KoboldCpp music prepare/generate/transcribe、llama.cpp native TTS/transcription、vLLM transcription/translation multipart と JSON response validation、vLLM transcription chunk/diarized・translation Chat Completions SSE と Ollama transcription/translation SSE contracts。 |
 | `Hermit/llm_websocket_api.cpp` | 汎用 WebSocket handshake/frame/session API、llama.cpp/vLLM realtime transcription、vLLM-Omni TTS、full-duplex speech、video input/output session clients。 |
-| `Hermit/stable-diffusion-webui.cpp` | Stable Diffusion の画像生成要求、定型 API および汎用 JSON/raw HTTP request・response streaming・任意 route WebSocket・Gradio file upload、HTTP/queue 呼び出し、iterator reset。画像 generate は TCP/HTTP の両実行経路で共通検証済みの `--http-headers` を適用する。 |
+| `Hermit/stable-diffusion-webui.cpp` | Stable Diffusion の画像生成要求、定型 API、汎用 JSON/raw HTTP request・response streaming・任意 route WebSocket、iterator reset。Gradio は専用 `sd_gradio_api.cpp` に委譲する。 |
+| `Hermit/sd_gradio_api.hpp` | Gradio operation の typed executor API。Config、file、HTTP/WebSocket transport の完全定義を公開せず宣言する。 |
+| `Hermit/sd_gradio_api.cpp` | Gradio config discovery、file input/output schema、multipart upload、SSE/queue WebSocket execution。 |
+| `Hermit/sd_api_request_internal.hpp` | Stable Diffusion generic request builder と Gradio path normalization の非公開翻訳単位境界。 |
+| `Hermit/sd_api_request.cpp` | Generic request header/path/body validation と `HttpRequestData` 構築。 |
 | `Hermit/style-bert-vits2.cpp` | Style-Bert-VITS2 の音声生成要求、WAV response header、G2P mora/tone pair、model metadata と status response の schema validation。 |
 | `Hermit/comfyui.cpp` | ComfyUI の画像・userdata upload と汎用 API request 作成。専用操作に加えて `comfyui request` の任意 HTTP method/path/raw body/header/content type を転送する。`--comfyui-api-prefix` による legacy / `/api` duplicate route の選択と、既に `/api` で始まる target の二重 prefix 防止を行う。Generic `/internal/...` route は alias を持たない frontend sub-app のため `/api` prefix を付加しない。 |
+| `Hermit/cu_api.hpp` | `generation.hpp` が集約公開する ComfyUI HTTP API の共通宣言を担う。管理 API TU が他 backend の宣言・依存を取り込まずに利用する。 |
+| `Hermit/cu_upload_api.hpp` | 画像・file upload API の宣言をまとめ、`generation.hpp` の互換入口から集約する。 |
+| `Hermit/cu_asset_api_internal.hpp` | ComfyUI Asset API request-body と response validators の非公開 TU 境界。 |
+| `Hermit/cu_asset_api.cpp` | ComfyUI Asset API multipart body、CRUD/tag/seed/prune/export response validation。 |
+| `Hermit/cu.cpp` | ComfyUI API 用 multipart body、image/file upload、request header と画像 upload 群の組み立て。 |
+| `Hermit/cu_manage_api.cpp` | ComfyUI API action の route/body 構築、Asset API request、userdata/path/header の入力検証と共通 response 処理。Asset schema validation は専用 TU へ委譲する。 |
 | `Hermit/cu_generation.cpp` | ComfyUI prompt 送信と生成完了待機、generated-file metadata 取得。 |
 | `Hermit/cu_output.cpp` | 生成画像の保存先検証と binary response storage。 |
 | `Hermit/cu_websocket.cpp` | ComfyUI `/ws` / `/api/ws` event receive を共通 WebSocket session executor へ接続し、text/binary event を出力する。arbitrary route の generic WebSocket text frame send/receive と route/header/timeout 構築も担当する。 |
+| `Hermit/cu_websocket_api.hpp` | ComfyUI WebSocket 実装に必要な event executor・handler・operation 宣言だけを公開し、generation aggregate と TCP adapter への依存を避ける。 |
 | `Hermit/cli/command_line.cpp` | CLI/INI の parsing、general command routing、設定後処理。models、images/videos、Stable Diffusion API command groups は private helper 翻訳単位へ委譲する。 |
 | `Hermit/cli/command_line_media.cpp` | images/videos command option validation and Config dispatch. |
 | `Hermit/cli/command_line_request_options.cpp` | Shared request JSON model override used by API create commands. |
@@ -181,7 +196,7 @@ ull` を `false` として扱う。 |
 | `test/test_llm_backend.cpp` | TG／Kobold backend と OpenAI-compatible API の要求・応答、KoboldCpp native/XTTS/OpenAI-compatible TTS の request schema と WAV/MP3 binary response、vLLM-Omni OpenPI MessagePack policy session と advertised action capability/shape、Style-Bert-VITS2 Editor route forwarding/response schemas、Chat/tool-call delta 形式、音声 multipart / SSE、共通モック契約のテスト。 |
 | `CMakeLists.txt` | C++20 library/application target と個別 test module target を定義するビルド構成。 |
 | `scripts/check_cli_option_inventory.cmake` | source option 名と `CLI_OPTION_INVENTORY.md` の一致、source 宣言と inventory の重複名を検査する launcher 用 CMake script。 |
-| `Makefile` | Unix Makefiles または MinGW Makefiles generator を指定する入口。論理 CPU 数−1を上限に並列化し、ccache launcher と既存 CMake build tree の差分依存判定を利用する。MSYS2 の launcher path は CMake cache と同じ形式に正規化し、設定不一致による不要な再configureを避ける。 |
+| `Makefile` | Unix Makefiles または MinGW Makefiles generator を指定する入口。検出論理 thread 数の整数半分−1（最低1 job）を上限に並列化し、ccache launcher と既存 CMake build tree の差分依存判定を利用する。MSYS2 の launcher path は CMake cache と同じ形式に正規化し、設定不一致による不要な再configureを避ける。 |
 | `bootstrap-toolchain.ps1` / `bootstrap-posix-toolchain.sh` | Windows またはPOSIXのpackage managerからbuild toolchainと依存を取得し、Makefile targetを呼び出すbootstrap入口。Windows は `pacman -Q` で必要 package の不足を確認してから system update を行い、照会エラーは不足と区別して終了する。POSIXでは `bash` から実行する。 |
 | `Hermit/platform/windows/public_winhttp_adapter.cpp` | Windows HTTPS の WinHTTP platform adapter。 |
 | `Hermit/platform/windows/public_websocket_adapter.cpp` | Windows WebSocket handshake/text-binary frame/session の WinHTTP platform adapter。 |
@@ -242,15 +257,20 @@ command_line_server_internal.hpp: command_line.hpp <string_view> boost/program_o
 command_line_stable_diffusion_api_internal.hpp: command_line.hpp <string_view> boost/program_options/variables_map forward declaration
 string_utils.hpp: context.hpp <functional> <string> <string_view> <vector> nlohmann/json.hpp boost/archive/iterators/base64_from_binary.hpp boost/archive/iterators/binary_from_base64.hpp boost/archive/iterators/transform_width.hpp
 filesystem.hpp: <filesystem> <functional> <ios> <string> <string_view> <vector>
+cu_websocket_api.hpp: filesystem.hpp public_types.hpp <functional> <string> <string_view> Config / CuParameters forward declarations
+sd_gradio_api.hpp: filesystem.hpp public_types.hpp Config forward declaration
+sd_api_request_internal.hpp: filesystem.hpp public_types.hpp <map> <string> <string_view> Config forward declaration
 parser_types.hpp: context.hpp boost/fusion/include/adapt_struct.hpp boost/optional.hpp boost/variant.hpp
 core.hpp: config.hpp app_types.hpp context.hpp stable_diffusion_config.hpp llm_types.hpp
 parser.hpp: parser_types.hpp config.hpp templates.hpp boost/spirit/include/qi.hpp
 parser_grammar_impl.hpp: parser_internal.hpp
 parser_internal.hpp: parser_types.hpp parser_grammar_symbols.hpp parser_lexical_rules.hpp parser_primary_macro_rules.hpp parser_unary_postfix_rules.hpp parser_arithmetic_comparison_rules.hpp parser_assignment_document_rules.hpp
-parser_visitor_impl.hpp: parser.hpp errors.hpp templates_core.hpp
+parser_visitor_impl.hpp: parser.hpp errors.hpp templates_core.hpp parser_visitor_types.hpp
+parser_visitor_types.hpp: parser.hpp templates_core.hpp
 parser_evaluation_internal.hpp: parser.hpp
 parser.cpp: parser.hpp parser_internal.hpp parser_grammar_impl.hpp parser_evaluation_internal.hpp builtin.hpp errors.hpp log.hpp
-parser_visitors.cpp: parser_visitor_impl.hpp parser_evaluation_internal.hpp builtin.hpp config.hpp log.hpp
+parser_visitors.cpp: parser_visitor_types.hpp parser_evaluation_internal.hpp builtin.hpp log.hpp
+parser_expression_operators.cpp: parser_visitor_impl.hpp parser_evaluation_internal.hpp <limits> <vector>
 tcp.hpp: <chrono> <cstdint> <functional> <optional> <string_view> boost/asio/io_context.hpp boost/asio/ip/tcp.hpp boost/beast/core.hpp boost/beast/http.hpp
 http.hpp: boost/url.hpp
   public_types.hpp: <functional> <chrono> <map> <optional> <string> <string_view> <vector>
@@ -260,6 +280,7 @@ public_http_adapter.hpp: public_http_api.hpp tcp.hpp
   platform/windows/public_websocket_adapter.cpp: public_websocket_adapter.hpp platform/windows/windows_api.hpp winhttp.h <algorithm> <array> <atomic> <chrono> <cstdint> <exception> <memory> <mutex> <stdexcept> <string> <string_view> <thread> <utility> <vector>
   platform/posix/public_curl_adapter.cpp: platform/platform_http_adapter.hpp public_http_adapter.hpp curl/curl.h <algorithm> <charconv> <cctype> <cstdint> <exception> <limits> <memory> <stdexcept> <string> <string_view> <type_traits> <utility> <vector>
 public_websocket_adapter.hpp: public_types.hpp
+generation.hpp: config.hpp filesystem.hpp tcp.hpp public_http_adapter.hpp public_types.hpp sd_gradio_api.hpp nlohmann/json.hpp <chrono> <functional> <string> <string_view> <vector>
 llm.hpp: config.hpp llm_api.hpp llm_json_api.hpp llm_tcp_api.hpp llm_video_types.hpp
 llm_api.hpp: app_types.hpp filesystem.hpp public_types.hpp value.hpp <string> <string_view> <vector>
 llm_video_types.hpp: nlohmann/json.hpp <string>
@@ -289,7 +310,9 @@ string_extra.cpp: llm_tcp_api.hpp config.hpp filesystem.hpp tcp.hpp public_http_
 log.cpp: log.hpp errors.hpp filesystem.hpp value.hpp
 process.cpp: runtime.hpp app_types.hpp value.hpp log.hpp platform.hpp command_line.hpp builtin.hpp boost/algorithm/string.hpp boost/asio/io_context.hpp boost/asio/ip/tcp.hpp boost/process/v2/*.hpp
 tcp.cpp: tcp.hpp errors.hpp log.hpp boost/beast/version.hpp
-stable-diffusion-webui.cpp: generation.hpp filesystem.hpp tcp.hpp log.hpp errors.hpp string_utils.hpp public_http_adapter.hpp <algorithm> <charconv> <cctype> <chrono> <filesystem> <iterator> <optional> <random> <stdexcept> <string> <string_view> <utility> <vector> boost/url.hpp nlohmann/json.hpp
+stable-diffusion-webui.cpp: generation.hpp filesystem.hpp tcp.hpp log.hpp errors.hpp string_utils.hpp public_http_adapter.hpp sd_api_request_internal.hpp <algorithm> <cctype> <chrono> <filesystem> <ios> <iterator> <sstream> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp
+sd_api_request.cpp: config.hpp filesystem.hpp public_http_api.hpp sd_api_request_internal.hpp <algorithm> <cctype> <chrono> <filesystem> <map> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp
+sd_gradio_api.cpp: config.hpp filesystem.hpp public_http_api.hpp sd_api_request_internal.hpp sd_gradio_api.hpp string_utils.hpp <algorithm> <charconv> <cctype> <chrono> <filesystem> <iterator> <optional> <random> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp
   public_http_adapter.cpp: public_http_adapter.hpp errors.hpp <algorithm> <cctype> <limits> <string> <utility>
 public_websocket_adapter.cpp (legacy Visual Studio project only): public_websocket_adapter.hpp <chrono> <exception> <string> <utility> <vector> boost/asio/connect.hpp boost/asio/ip/tcp.hpp boost/asio/steady_timer.hpp boost/beast/core.hpp boost/beast/websocket.hpp
   platform/posix/public_curl_websocket_adapter.cpp: public_websocket_adapter.hpp platform/posix/curl_runtime.hpp tcp.hpp <algorithm> <array> <cerrno> <charconv> <chrono> <cctype> <cstdint> <functional> <limits> <memory> <new> <optional> <poll.h> <stdexcept> <string> <string_view> <utility> <vector> curl/curl.h curl/websockets.h
@@ -298,7 +321,7 @@ style-bert-vits2.cpp: generation.hpp http.hpp tcp.hpp log.hpp public_http_adapte
 comfyui.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp log.hpp errors.hpp public_http_adapter.hpp string_utils.hpp boost/beast/http.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <iomanip> <random> <sstream> <stdexcept> <string> <string_view> <utility> <vector>
 cu_generation.cpp: generation.hpp tcp.hpp log.hpp errors.hpp public_http_adapter.hpp boost/url.hpp nlohmann/json.hpp <chrono> <string> <string_view> <thread> <vector>
 cu_output.cpp: generation.hpp filesystem.hpp tcp.hpp http.hpp runtime.hpp public_http_adapter.hpp errors.hpp boost/url.hpp <algorithm> <chrono> <filesystem> <ios> <string> <vector>
-cu_websocket.cpp: <algorithm> <cctype> <chrono> <iterator> <stdexcept> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/url.hpp nlohmann/json.hpp generation.hpp http.hpp public_http_adapter.hpp public_websocket_adapter.hpp string_utils.hpp
+cu_websocket.cpp: config.hpp cu_websocket_api.hpp filesystem.hpp http.hpp public_http_api.hpp public_websocket_adapter.hpp string_utils.hpp <algorithm> <cctype> <chrono> <iterator> <stdexcept> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/url.hpp nlohmann/json.hpp
 command_line.cpp: command_line.hpp command_line_api_options_internal.hpp command_line_models_internal.hpp command_line_ollama_service_internal.hpp command_line_sb_editor_internal.hpp command_line_server_internal.hpp command_line_stable_diffusion_api_internal.hpp config.hpp filesystem.hpp string_utils.hpp log.hpp boost/program_options.hpp boost/tokenizer.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <algorithm> <array> <chrono> <cmath> <exception> <filesystem> <fstream> <memory> <optional> <string> <string_view> <utility> <vector>
 command_line_media.cpp: command_line_api_options_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp <string> <string_view>
 command_line_request_options.cpp: command_line_api_options_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp <string_view>
@@ -310,7 +333,9 @@ command_line_server.cpp: command_line_server_internal.hpp config.hpp boost/nowid
 command_line_options.cpp: command_line.hpp config.hpp log.hpp string_utils.hpp boost/describe.hpp boost/algorithm/string.hpp boost/program_options.hpp nlohmann/json.hpp <string> <vector>
 filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp
 iteration.cpp: runtime.hpp config.hpp filesystem.hpp builtin.hpp llm_tcp_api.hpp llm_video_types.hpp generation.hpp public_http_api.hpp public_websocket_adapter.hpp command_line.hpp png.hpp log.hpp lru.hpp string_utils.hpp boost/exception/diagnostic_information.hpp boost/nowide/args.hpp boost/nowide/fstream.hpp boost/nowide/iostream.hpp <algorithm> <cctype> <chrono> <iostream> <random> <stdexcept>
-llm.cpp: llm_tcp_api.hpp public_http_adapter.hpp config.hpp filesystem.hpp builtin.hpp string_utils.hpp tcp.hpp log.hpp errors.hpp runtime.hpp templates.hpp boost/algorithm/string.hpp boost/beast/core.hpp boost/beast/http.hpp boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <fstream> <iomanip> <iterator> <regex> <sstream> <utility>
+llm.cpp: llm_http_api_internal.hpp llm_tcp_api.hpp public_http_adapter.hpp config.hpp filesystem.hpp builtin.hpp string_utils.hpp tcp.hpp log.hpp runtime.hpp boost/beast/http.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <algorithm> <chrono> <ios> <stdexcept> <string> <string_view> <utility> <vector>
+llm_chat_output.cpp: llm_api.hpp llm_json_api.hpp llm_tcp_api.hpp config.hpp filesystem.hpp builtin.hpp string_utils.hpp log.hpp errors.hpp templates.hpp boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <algorithm> <cctype> <cstdint> <filesystem> <iomanip> <ios> <locale> <map> <ostream> <sstream> <string> <string_view> <utility>
+llm_text_processing.cpp: llm_api.hpp config.hpp filesystem.hpp log.hpp runtime.hpp string_utils.hpp boost/algorithm/string.hpp boost/nowide/iostream.hpp <ios> <ostream> <regex> <sstream> <string> <string_view> <vector>
 llm_model_api.cpp: llm_api.hpp llm_http_api_internal.hpp filesystem.hpp public_http_api.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cctype> <cstdint> <filesystem> <ios> <map> <string> <string_view> <utility> <vector>
 llm_server_api.cpp: llm_api.hpp public_http_api.hpp config.hpp errors.hpp nlohmann/json.hpp <algorithm> <array> <chrono> <cctype> <cstdint> <string> <string_view> <utility>
 llm_ollama_cloud_api.cpp: llm_api.hpp public_http_api.hpp config.hpp errors.hpp boost/url.hpp nlohmann/json.hpp <algorithm> <chrono> <cstdint> <string> <string_view> <utility>
@@ -359,9 +384,12 @@ main.cpp: runtime.hpp
 | `command_line_stable_diffusion_api.cpp` | `command_line_stable_diffusion_api_internal.hpp`, `config.hpp`, Boost.Nowide, Boost.Program_options, nlohmann/json | Stable Diffusion API action allowlist、option compatibility、request/body validation と command mode dispatch を担当する。 |
 | `core.cpp` | `core.hpp`, `templates.hpp`, `lru_impl.hpp` | 基盤 API、コンテキスト、値変換、モード変換を実装。LRU のテンプレート実体と JSON/filesystem 永続化は専用実装ヘッダーへ分離済み。 |
 | `parser.cpp` | 標準ヘッダー + `parser.hpp` + `parser_internal.hpp` + `parser_grammar_impl.hpp` + `parser_evaluation_internal.hpp` + builtin/errors/log API | Spirit grammar 構築と非テンプレート AST 評価境界を参照する。評価 visitor 実装は別翻訳単位へ分離。 |
-| `iteration.cpp` | `runtime.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `llm_tcp_api.hpp`, `generation.hpp`, HTTP/WebSocket adapter, command-line, png/log/lru API | CLI command mode を runtime service に結ぶ coordinator。vLLM-Omni video operations は typed API executor を dispatch し、streaming output の fragmented MP4 bytes を注入 file writer で逐次保存する。Gradio は注入された HTTP/HTTP stream/WebSocket service と file reader/output storage を使い、backend の protocol 選択・serializer は `stable-diffusion-webui.cpp` に置く。 |
-| `llm.cpp` | `llm_tcp_api.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `public_http_adapter.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `runtime.hpp`, `templates.hpp`, Boost.Asio/Beast, Boost.DateTime/Nowide, nlohmann/json.hpp | Completion/chat request flow、token count、conversation history、markdown output を担当する。TCP compatibility executor を実装する。 |
-| `stable-diffusion-webui.cpp` | `generation.hpp`, `filesystem.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `string_utils.hpp`, HTTP adapter, Boost.URL | Stable Diffusion request composition と typed/raw HTTP execution を同じ backend operation flow で扱う。生成・設定・response processing をさらに分ける公開されない共有境界を作る利点が、現時点では直接依存の削減を上回らない。 |
+| `parser_visitors.cpp` | `parser_visitor_types.hpp`, `parser_evaluation_internal.hpp`, `builtin.hpp`, `log.hpp`, `templates_core.hpp` | AST node・placeholder・macro evaluation visitor と statement evaluator。演算子 template 実装を include せず、真偽評価と operator dispatch は専用 TU に委譲する。 |
+| `parser_expression_operators.cpp` | `parser_visitor_impl.hpp`, `parser_evaluation_internal.hpp`, `<limits>`, `<vector>` | 代入・論理・比較・算術・prefix/suffix operator の式評価と Boost.Variant visitor instantiation、および visitor が共有する operator implementation を所有する。 |
+| `llm.cpp` | `llm_http_api_internal.hpp`, `llm_tcp_api.hpp`, `public_http_adapter.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `tcp.hpp`, `log.hpp`, `runtime.hpp`, Boost.Beast, Boost.Nowide, nlohmann/json | Completion request、token count、paragraph file loading and TCP compatibility executor. |
+| `llm_chat_output.cpp` | `llm_api.hpp`, `llm_json_api.hpp`, `llm_tcp_api.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `log.hpp`, `errors.hpp`, `templates.hpp`, Boost.DateTime/Nowide, nlohmann/json | Multimodal chat message construction, conversation history persistence and chat output. |
+| `llm_text_processing.cpp` | `llm_api.hpp`, `config.hpp`, `filesystem.hpp`, `log.hpp`, `runtime.hpp`, `string_utils.hpp`, Boost.Algorithm/Nowide | Paragraph item lists, Markdown code blocks and reasoning marker processing. |
+| `stable-diffusion-webui.cpp` | `generation.hpp`, `filesystem.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `string_utils.hpp`, HTTP adapter, Boost.URL | Stable Diffusion request composition と typed/raw HTTP execution を担当する。Generic API request builder は internal helper へ、Gradio schema/upload/stream/queue execution は独立 TU へ分け、Gradio の変更が画像生成・generic request の実装 TU に波及しない構成とする。 |
 
 上記は責務と依存が現時点で凝集している。さらなる分割は内部 API 再設計を伴うため、差分ビルド計測で効果が確認できる場合に行う。
 

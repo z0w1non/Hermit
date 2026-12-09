@@ -8,6 +8,7 @@
 namespace hermit::parser {
 
 std::string EvaluateAst(const AbstractSyntaxTree& abstract_syntax_tree, const Config& cfg, Context& ctx);
+bool EvaluateCondition(const ValueReference& value);
 
 }
 

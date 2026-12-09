@@ -71,12 +71,44 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 header dependency split と対象 test build 後、Windows launcher の `build` target を既存 `build-network` に対して実行した。CMake は `hermit_core` と `hermit` を既存成果物として扱い、compile/link を行わず成功した。launcher/bootstrap を含む wall time は **3.41 秒**。この値は no-op build の基準であり、変更後の compile 時間改善を示す比較値ではない。clean build と単一 TU rebuild の同条件計測は未実施。
 
+### ComfyUI API incremental split（2026-12-09）
+
+`cu_manage_api.cpp` から Asset API body/response validators を `cu_asset_api.cpp` へ分け、ComfyUI API / upload 宣言を機能別 header に局所化した。新 TU は CMake の source glob に検出され、最終差分 build は `cu_asset_api.cpp` と `cu_manage_api.cpp` の2 TU を再コンパイルした後 `hermit_test_cu` が CTest 1/1 suite passed。さらに generation aggregate header を変更した段階では依存 TU 群が再コンパイルされた。以前の `cu.cpp` 12.47秒という逐次 profile と同条件の再計測は未実施であり、compile-time 短縮量は未確定。
+
+変更を複数回差分 build した後、fresh ignored tree `build-profile-output/gcc-comfy-split-20261209` で Release clean build を実施。Windows x64 / MSYS2 GCC 16.2.0 / ccache 無効 / `BUILD_JOBS=99` で launcher は `--parallel 7` に clamp し、全 production TU と `hermit` executable が成功した。CTest はこの clean tree では実行せず、直前の `build-network` 差分 build で `hermit_test_cu` 1/1 suite を確認済み。総 build wall time と TU 別 profile は採取していない。
+
+### LLM output/text incremental split（2026-12-09）
+
+`llm_chat_output.cpp` に multimodal chat/history output、`llm_text_processing.cpp` に regex item-list/Markdown/reasoning utilities を移し、`llm.cpp` からそれらの専用依存を除去。source glob が新 TU を検出し、`hermit_test_llm` と `hermit_test_llm_backend` を build して CTest 2/2 passed。分割後の TU-specific compile time は未計測。
+
+fresh ignored tree `build-profile-output/gcc-llm-split-20261209` で Release clean build も実施。Windows x64 / MSYS2 GCC 16.2.0 / ccache 無効 / `BUILD_JOBS=99` で `--parallel 7` に clamp され、全 production TU と `hermit` executable が成功した。clean tree では CTest 未実施。wall time / TU report は採取していない。
+
+### Parser visitor template boundary（2026-12-09）
+
+`parser_visitors.cpp` が operator visitor template 実装を全て読む include を外し、AST visitor 型と必要な variant visitor を `parser_visitor_types.hpp` に分離した。真偽評価は `parser_evaluation_internal.hpp` の `EvaluateCondition` 境界を介して operator TU に委譲し、`Assign::operator()` も operator TU へ移動。parser visitors は operator functor/template 群を含む `parser_visitor_impl.hpp` を直接読まない。差分 build では `parser.cpp`、`parser_expression_operators.cpp`、`parser_visitors.cpp` が再コンパイルされ、`hermit_test_core` 628 tests が成功した。初回 suite で1件 loopback connection reset が発生したが、同じ full suite の再実行で全件成功。別の include cleanup 時に `Unwrap` 定義不足をコンパイラが検出し、`parser_visitor_types.hpp` に直接必要な `templates_core.hpp` を追加した。比較可能な `-ftime-report` は未取得で、compile time の短縮量は未確定。
+
 ```powershell
 $env:CMAKE_RELEASE_FLAGS = '-O1 -DNDEBUG -pipe -ftime-report'
 ./build.ps1 build -BuildDirectory build-profile-output/gcc-ftime-report
 ```
 
 Clang の `-ftime-trace` は同じ要領で release flags に追加します。POSIX では `CMAKE_RELEASE_FLAGS` と `BUILD_DIR` を環境変数で指定して `bash ./bootstrap-posix-toolchain.sh build` を実行してください。比較時は compiler version、generator、build type、並列度、依存復元状態、ホスト負荷を記録し、profile artifact は `.gitignore` 対象の `build-profile-output/` に出します。計測結果の要約・比較表だけを `build-profile/` に保存します。
+
+### Windows GCC `-ftime-report` clean build（2026-12-09）
+
+Project launcher 経由の Release clean build が成功した。Windows x64、MSYS2 GCC 16.2.0、CMake、GNU Make、`-O1 -DNDEBUG -pipe -ftime-report`、ccache 無効、1 job で計測ログを翻訳単位ごとに対応付けた。65 TU の GCC report 合計は **417.61 秒**（逐次実行で各コンパイラ処理の report total を合算）だった。これは clean build の実時間ではなく、旧 MSVC 計測や並列 build の wall time と直接比較できない。15-job の同条件 clean build も成功したが、report は interleave するため TU 帰属には逐次ログを用いた。
+
+逐次 report の上位 TU は `parser_visitors.cpp` 16.34秒、`stable_diffusion_webui.cpp` 14.33秒、`llm.cpp` 13.12秒、`cu.cpp` 12.47秒、`cu_websocket.cpp` 12.07秒、`parser.cpp` 11.77秒、`llm_model_api.cpp` 9.55秒、`process.cpp` 9.43秒、`llm_websocket_api.cpp` 9.41秒、`cli/command_line_options.cpp` 9.40秒。これは後続の各 TU 分割前の baseline である。比較条件の一致する再計測がないため、各変更の短縮量は未確定。profile logs は ignored `build-profile-output/` 以下に置く。
+
+同じ逐次ログを詳しく見ると、分割前の `parser_visitors.cpp` は parse 3.73秒（23%）、deferred language 2.59秒（16%）、optimization/code generation 10.02秒（61%）で、template instantiation 3.65秒、callgraph IPA passes 4.93秒を含む。この結果を受け、assignment/logical/bitwise/comparison/arithmetic/prefix/suffix evaluation を `parser_expression_operators.cpp` に分離した。差分ビルドと core suite は成功したが、同じ計測条件での再計測と clean build は未実施。compiler optimization flags は維持する。
+
+### Stable Diffusion 差分ビルド（2026-12-09）
+
+`stable_diffusion_webui.cpp` から Gradio flow と汎用 API request builder を分割し、既存 `build-network` tree で `./build.ps1 test-affected -TestTargets hermit_test_stable_diffusion_webui` を実行した。新規 `.cpp` の検出で最初の configure 後は9 affected TUを並列 build し、suite 1/1 が成功した。続く include 整理後の差分 build は変更された2 TU のみを再コンパイルし、core/test を再リンク、CTest 1/1 成功した（launcher/bootstrap込み15.04秒）。さらに元の WebUI TU の直接 include 整理ではその TU だけを再コンパイルし、同 suite が成功した（launcher/bootstrap込み18.01秒、test 0.28秒）。条件は既存 build tree、15 jobs、MSYS2 GCC 16.2.0。時間はbootstrap起動の揺れを含むため、clean buildや別runと直接比較せず、再構成前後の同条件 TU compile time もないため短縮量は主張しない。
+
+### 改訂 job cap での clean Release build（2026-12-09）
+
+Windows x64、MSYS2 GCC 16.2.0、fresh ignored build tree、Release `-O1 -DNDEBUG -pipe`、ccache 無効で、全67 core TU と app TU 1件を project launcher 経由で clean build した。検出論理 thread 数の整数半分−1を上限とする Makefile に対して `BUILD_JOBS=99` を指定し、CMake build command が `--parallel 7` に clamp されることを確認。全 build は成功し、launcher/bootstrap込み **89.36秒**。別の `test-affected` に同じ `BUILD_JOBS=99` を指定した場合も `--parallel 7` と表示され、core suite は1/1成功（CTest 25.99秒）。この時間は新上限の full-build reference とし、従来の15-job profileとはCPU/job条件が異なるため速度比較には使わない。先行の fresh tree build は旧15-job上限で開始した直後にユーザーが cap を変更したため停止し、その未完了試行はこの clean result に含めない。
 
 ## 旧Visual Studio計測の再現方法（現行標準ではない）
 

@@ -4,38 +4,57 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 
 各資料の正本範囲は下表のとおりです。REQ-005 の upstream operation inventory と Hermit の対応・未対応状態は coverage 台帳だけで管理します。README は利用方法と例、SPECIFICATION は現行 CLI と実装の技術仕様、CLI option 資料は option の登録・意味・適用範囲を扱い、API operation の状態表を複製しません。
 
-## 開発方針・要求・課題
+## 利用者向け情報と現行仕様
 
 | 資料 | 役割 |
 | --- | --- |
-| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 要求ごとの進捗と横断的な工程順。個別課題の次作業は管理しません。 |
-| [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文のみ。状態は開発計画で管理します。 |
-| [ISSUES.md](ISSUES.md) | 課題ごとの優先度、状態、根拠、直近の一手、課題単位の最新検証。API operation の schema/status や実装履歴は複製せず、coverage 台帳を参照します。 |
-| [SPECIFICATION.md](SPECIFICATION.md) | 現行 CLI と実装の技術仕様、ファイル構成、依存関係。backend API の網羅性・operation 状態は管理しません。 |
-| [CLI_DESIGN.md](CLI_DESIGN.md) | 全 backend の command/option を統合する規範、共有範囲、命名、移行方針。API option の意味・適用範囲を扱い、upstream operation inventory は管理しません。 |
-| [CODE_STYLE.md](CODE_STYLE.md) | C++ naming、初期化、include、Windows API、JSON の実装規約。エージェント向け適用指示はルート `AGENTS.md` にあります。 |
-| [DEPENDENCIES.md](DEPENDENCIES.md) | Hermit's MIT license reference and build/runtime dependency inventory. |
-| [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | Bundled third-party source notices and notices required when redistributing external runtime dependencies. |
-| [TESTING.md](TESTING.md) | Makefile/CTest test targets and change-impact selection guide. |
-| [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久的に許可するコマンド prefix、その目的と実行範囲。単発許可・阻害履歴は記録しません。 |
-| [DOCUMENTATION_CONVENTIONS.md](DOCUMENTATION_CONVENTIONS.md) | 資料の日付・単位・状態・検証結果をそろえる共通規約。 |
-| [CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) | 現行 option 登録宣言、source group、config binding、option consumer の照合表。option の意味・scope は CLI_DESIGN、登録網羅の監査課題は ISS-038 を参照します。 |
-| [../README.md](../README.md) | 利用者向けの導入、command の使い方と実行例。API operation の対応状態は要約しません。 |
+| [../README.md](../README.md) | 利用者向けの導入、command の使い方と実行例。 |
 | [README/en/README.md](README/en/README.md) | 英語版の利用者向け導入と基本的な使い方。日本語版と公開 CLI の説明を同期します。 |
-| [../AGENTS.md](../AGENTS.md) | エージェント向けの作業・検証・資料同期規範と各正本への案内。製品仕様、要求本文、詳細な C++ 規約は管理しません。 |
+| [SPECIFICATION.md](SPECIFICATION.md) | 現行 CLI と実装の技術仕様、ファイル構成、依存関係。 |
+| [CLI_DESIGN.md](CLI_DESIGN.md) | command/option の共有範囲、命名、適用範囲、移行方針。 |
+| [CODE_STYLE.md](CODE_STYLE.md) | C++ の命名、初期化、include、Windows API、JSON 規約。 |
+| [DEPENDENCIES.md](DEPENDENCIES.md) | Build/runtime dependencies and license inventory. |
+| [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | Bundled source notices and notices required when redistributing external runtime dependencies. |
 
-## 専門台帳・方針・知見
+## 要求・開発管理
 
 | 資料 | 役割 |
 | --- | --- |
-| [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) | REQ-005 の唯一の operation inventory。upstream 根拠、method/path、入出力、version/availability、Hermit 実装・専用 test と各 operation の状態を管理します。総合進捗や要求横断の優先順位は管理しません。 |
-| [MACRO_STRATEGY.md](MACRO_STRATEGY.md) | 公開マクロの製品方針、判定ゲート、マクロ戦略内の現在地・次の判断。parser 実験の履歴は管理しません。 |
-| [MACRO_PARSER_REDEVELOPMENT.md](MACRO_PARSER_REDEVELOPMENT.md) | parser stage の仕様・状態と公開/実験 grammar の境界。試行ごとの技術根拠は開発知見台帳を参照します。 |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文。 |
+| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 要求ごとの進捗と要求横断の工程順。 |
+| [ISSUES.md](ISSUES.md) | 課題の優先度、状態、根拠、次アクション、最新検証。 |
+| [DEVELOPMENT_KNOWLEDGE.md](DEVELOPMENT_KNOWLEDGE.md) | 再利用可能な技術上の観測、根拠、採否。 |
+| [MACRO_STRATEGY.md](MACRO_STRATEGY.md) | 公開マクロの製品方針、判定ゲート、次の判断。 |
+| [CURL_POSITIONING.md](CURL_POSITIONING.md) | curl と Hermit の製品境界・差別化方針。 |
+
+## API・CLI 台帳
+
+| 資料 | 役割 |
+| --- | --- |
+| [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) | REQ-005 の唯一の upstream operation inventory と、Hermit の実装・test 対応状況。 |
+| [CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) | option の登録、source group、config binding、consumer の照合表。設計上の意味と scope は `CLI_DESIGN.md` にあります。 |
+| [IDENTIFIERS.md](IDENTIFIERS.md) | 資料間で使う固定 ID の形式と参照規則。 |
+
+## 開発・検証手順
+
+| 資料 | 役割 |
+| --- | --- |
+| [../AGENTS.md](../AGENTS.md) | エージェント向けの変更、検証、資料同期規範と正本への案内。 |
+| [TESTING.md](TESTING.md) | Toolchain launcher、test target、変更影響に応じた検証方法。 |
+| [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久許可コマンドの prefix、目的、実行範囲。 |
+| [DOCUMENTATION_CONVENTIONS.md](DOCUMENTATION_CONVENTIONS.md) | 日付、単位、状態、検証記録の共通表記。 |
+| [../.agents/skills/hermit-build-test/SKILL.md](../.agents/skills/hermit-build-test/SKILL.md) | Build/test の実行案内。細部は `TESTING.md` を参照します。 |
+| [../.agents/skills/hermit-dependency-organization/SKILL.md](../.agents/skills/hermit-dependency-organization/SKILL.md) | C++ の責務分割と依存整理の手順。 |
+| [../.agents/skills/hermit-unit-test-expansion/SKILL.md](../.agents/skills/hermit-unit-test-expansion/SKILL.md) | Google Test の追加と更新の手順。 |
+| [../.agents/skills/hermit-issue-resolution/SKILL.md](../.agents/skills/hermit-issue-resolution/SKILL.md) | 課題の調査、優先付け、解決、記録の流れ。 |
+
+## 専門資料・計測
+
+| 資料 | 役割 |
+| --- | --- |
+| [MACRO_PARSER_REDEVELOPMENT.md](MACRO_PARSER_REDEVELOPMENT.md) | Parser stage の仕様・状態と公開/実験 grammar の境界。 |
 | [PARSER_TEMPLATE_BOUNDARY.md](PARSER_TEMPLATE_BOUNDARY.md) | parser/visitor のテンプレート境界分割と計測結果。 |
-| [DEVELOPMENT_KNOWLEDGE.md](DEVELOPMENT_KNOWLEDGE.md) | 再利用可能な技術上の観測・根拠・採否。課題の状態や次作業は管理しません。 |
-| [IDENTIFIERS.md](IDENTIFIERS.md) | 資料間で参照する固定 ID の規則と台帳。 |
 | [../build-profile/README.md](../build-profile/README.md) | ビルド計測の手順、比較結果、関連ログの案内。 |
-| [../.agents/skills/hermit-build-test/SKILL.md](../.agents/skills/hermit-build-test/SKILL.md) | CMake/Makefile のビルドと、依頼された場合の Google Test 実行手順。 |
 
 ## 更新の流れ
 

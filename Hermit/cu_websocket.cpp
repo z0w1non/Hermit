@@ -11,9 +11,11 @@
 #include <boost/url.hpp>
 #include <nlohmann/json.hpp>
 
-#include "generation.hpp"
+#include "config.hpp"
+#include "cu_websocket_api.hpp"
+#include "filesystem.hpp"
 #include "http.hpp"
-#include "public_http_adapter.hpp"
+#include "public_http_api.hpp"
 #include "public_websocket_adapter.hpp"
 #include "string_utils.hpp"
 

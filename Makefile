@@ -18,7 +18,7 @@ BUILD_JOBS ?= $(LOGICAL_CPUS)
 override BUILD_JOBS := $(shell requested='$(BUILD_JOBS)'; logical='$(LOGICAL_CPUS)'; \
 	if ! test "$$logical" -ge 0 2>/dev/null; then logical=1; fi; \
 	if test "$$logical" -lt 1; then logical=1; fi; \
-	limit=1; if test "$$logical" -gt 1; then limit=$$((logical - 1)); fi; \
+	limit=$$((logical / 2 - 1)); if test "$$limit" -lt 1; then limit=1; fi; \
 	if ! test "$$requested" -ge 0 2>/dev/null; then requested=1; fi; \
 	if test "$$requested" -lt 1; then requested=1; fi; \
 	if test "$$requested" -gt "$$limit"; then requested=$$limit; fi; \

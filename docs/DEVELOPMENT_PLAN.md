@@ -63,7 +63,7 @@ feature-level の進捗率は「API operation の test/evidence 記載537件 + o
 - リファクタリングや命名変更では、Hermitの既存操作・runtime context連携・利用価値を保ちます。option数やコード量の削減を目的にしません。製品価値の判断は [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) と [`CURL_POSITIONING.md`](CURL_POSITIONING.md) を参照してください。
 - backend APIは公式route/schema/availabilityを確認し、共通optionは意味・範囲・既定値が一致する場合だけ導入します。operation coverage の正本は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) です。
 - Windows、Linux、macOS向けにCMake/MakefileとOSS compilerで開発できる構成を維持します。未検証platformの対応完了は主張せず、gapは `ISS-040` で追跡します。
-- 反復buildはMakefileの差分compileとcacheを活用し、検出論理CPU数−1の並列上限を守ります。性能測定は `ISS-027` と [`build-profile/README.md`](../build-profile/README.md) を参照します。
+- 反復buildはMakefileの差分compileとcacheを活用し、検出論理 thread 数の整数半分−1（最低1 job）の並列上限を守ります。性能測定は `ISS-027` と [`build-profile/README.md`](../build-profile/README.md) を参照します。
 
 ## 履歴の扱い
 

@@ -10,10 +10,12 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "cu_upload_api.hpp"
 #include "filesystem.hpp"
 #include "tcp.hpp"
 #include "public_http_adapter.hpp"
 #include "public_types.hpp"
+#include "sd_gradio_api.hpp"
 
 namespace hermit
 {
@@ -38,9 +40,6 @@ namespace hermit
             const public_api::HttpStreamHandler&);
         void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const filesystem::FileReader&,
             const public_api::WebsocketMessageHandler&);
-        void CallGradioApi(const Config&, const public_api::HttpExecutor&, const public_api::WebsocketSessionExecutor&,
-            const public_api::HttpStreamExecutor&, const public_api::WebsocketMessageHandler&,
-            const filesystem::FileReader&, const public_api::BinaryStorage&);
     }
     namespace sb
     {
@@ -75,20 +74,6 @@ namespace hermit
         void ReceiveEvents(const Config&);
         void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&, const filesystem::FileReader&,
             const public_api::WebsocketMessageHandler&);
-        std::string GenerateBoundary();
-        std::string MakeImageBody(std::string_view, std::string_view, std::string_view, bool);
-        std::string MakeImageBody(std::string_view, std::string_view, std::string_view, const nlohmann::json&);
-        std::string MakeImageContentType(std::string_view);
-        void AddComfyApiHeaders(const Config&, public_api::HttpRequestData&);
-        std::string UploadImage(const Config&, std::string_view, bool overwrite = true);
-        std::string UploadImage(const Config&, std::string_view, bool, const Tcp::RequestExecutor&);
-        std::string UploadImage(const Config&, std::string_view, bool, const public_api::HttpExecutor&);
-        std::string UploadFile(const Config&, std::string_view, std::string_view, const nlohmann::json&,
-            const public_api::HttpExecutor&, const filesystem::FileReader&);
-        void UploadImages(const Config&, Context&);
-        std::string ManageApi(const Config&, const public_api::HttpExecutor&);
-        std::string ManageApi(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
-        bool ApiReturnsBinary(const CuParameters&);
         void SendRequest(const Config&, std::string_view);
         void SendRequest(const Config&, std::string_view, const Tcp::RequestExecutor&);
         void SendRequest(const Config&, std::string_view, const Tcp::RequestExecutor&, const public_api::BinaryStorage&);
