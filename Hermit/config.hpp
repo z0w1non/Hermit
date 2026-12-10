@@ -52,11 +52,11 @@ namespace hermit
         std::string http_headers;
         bool verbose{};
         bool allow_process_exec{};
-        int number_iterations{};
+        int number_iterations{ 1 };
         std::vector<std::string> user_defined_variables;
         std::vector<std::string> phases;
 
-        int seed{};
+        int seed{ -1 };
 
         unsigned int timeout_connect{};
         unsigned int timeout_request{};

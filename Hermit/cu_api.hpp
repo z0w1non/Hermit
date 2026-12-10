@@ -7,6 +7,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "cu_runtime_api.hpp"
 #include "filesystem.hpp"
 #include "public_http_api.hpp"
 
@@ -19,7 +20,6 @@ namespace hermit
         void AddComfyApiHeaders(const Config&, public_api::HttpRequestData&);
         std::string UploadFile(const Config&, std::string_view, std::string_view, const nlohmann::json&,
             const public_api::HttpExecutor&, const filesystem::FileReader&);
-        std::string ManageApi(const Config&, const public_api::HttpExecutor&);
         std::string ManageApi(const Config&, const public_api::HttpExecutor&, const filesystem::FileReader&);
     }
 }

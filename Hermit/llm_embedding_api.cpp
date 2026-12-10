@@ -36,15 +36,15 @@ namespace hermit::llm
         const bool kc_native_embeddings{ cfg.llm.backend_name == "koboldcpp"
             && cfg.llm.embedding_target == "/api/extra/embeddings" };
         const bool ollama_legacy_embeddings{ cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embeddings" };
+        const bool vllm_openai_embeddings{ cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings" };
         const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
             && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings
-            || (cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings") };
+            || vllm_openai_embeddings };
         const std::string_view input_key{ llama_cpp_native_embedding ? "content" : ollama_legacy_embeddings ? "prompt" : "input" };
         nlohmann::json input = cfg.llm.prompt;
         nlohmann::json token_id_input;
         if (!cfg.llm.embedding_token_ids.empty())
         {
-            const bool vllm_openai_embeddings{ cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings" };
             if ((cfg.llm.backend_name != "text-generation-webui" && !vllm_openai_embeddings)
                 || !cfg.llm.prompt.empty() || !cfg.llm.embedding_inputs.empty())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -56,14 +56,14 @@ namespace hermit::llm
             catch (const nlohmann::json::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "--embedding-token-ids must be a JSON array of integers or a batch of integer arrays" });
+                    "--embedding-token-ids must be a JSON array of non-negative integers or a batch of such arrays" });
             }
             const auto is_token_array = [](const nlohmann::json& value)
             {
                 return value.is_array() && !value.empty()
                     && std::all_of(value.begin(), value.end(), [](const nlohmann::json& token)
                 {
-                    return token.is_number_integer();
+                    return token.is_number_integer() && (token.is_number_unsigned() || token.get<std::int64_t>() >= 0);
                 });
             };
             const bool valid_single_input{ is_token_array(token_id_input) };
@@ -71,7 +71,7 @@ namespace hermit::llm
                 && std::all_of(token_id_input.begin(), token_id_input.end(), is_token_array) };
             if (!valid_single_input && !valid_batch)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "--embedding-token-ids must be a JSON array of integers or a batch of integer arrays" });
+                    "--embedding-token-ids must be a JSON array of non-negative integers or a batch of such arrays" });
         }
         if (!cfg.llm.embedding_inputs.empty())
         {
@@ -114,7 +114,8 @@ namespace hermit::llm
                 || (extra_options.contains("input") && !has_input_override)
                 || (extra_options.contains("content") && !has_input_override)
                 || (has_input_override && !llama_cpp_native_embedding && !llama_cpp_embeddings
-                    && !llama_cpp_openai_embeddings && !openai_compatible_embeddings && !ollama_native_embeddings)
+                    && !llama_cpp_openai_embeddings && (!openai_compatible_embeddings || vllm_openai_embeddings)
+                    && !ollama_native_embeddings)
                 || (has_input_override && kc_native_embeddings)
                 || (has_input_override && (!cfg.llm.embedding_inputs.empty() || !cfg.llm.prompt.empty()
                     || !cfg.llm.embedding_token_ids.empty()))
@@ -170,7 +171,7 @@ namespace hermit::llm
                     if (!valid_multimodal_input)
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "llama.cpp embedding input override must be a non-empty array of content-part objects" });
+                            "embedding input override must be a non-empty array of content-part objects" });
                     }
                     body[input_key] = embedding_input;
                 }

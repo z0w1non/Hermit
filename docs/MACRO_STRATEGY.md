@@ -8,8 +8,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 ## 現状と境界
 
-- 公開 placeholder grammar は式のみで、代入、statement、`if`／`else`／`while` は通常構成で無効になっている。
-- statement AST、visitor、MPR-STG-001〜008 の実験結果は残っているが、公開構文へ接続する約束ではない。
+- 公開 placeholder grammar は式のみです。制御構文、statement parser、statement AST/evaluator の実験経路は廃止済みです。
 - `exec` は既定で拒否され、`--security-allow-process-exec` の明示 opt-in が必要。
 - 組み込みには日時・反復・phase・入力等の実行時値、変換・文字列・パス操作、file/environment/process、LLM 呼び出しが混在している。機能ごとの実利用頻度や外部 script との比較データは未収集であり、直ちに削除対象を決めない。
 
@@ -99,3 +98,4 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 ## 方針変更記録
 
 - 2026-12-02: ユーザーから、縮小を先に置く方針ではプロジェクト固有の価値が失われる懸念が示された。マクロの縮小・外部化を開発目標にせず、既存機能を維持しながら Hermit の実行時 context と生成処理の連携価値を高める方針に変更。公開機能の非推奨化・削除はこの戦略から自動実行せず、必要性・移行経路・失われる価値を示してユーザーが明示判断する別計画に限定する。
+- 2026-12-10: ユーザーの明示指示により、未公開だった制御構文・statement parser の実験実装も削除。式 placeholder、式内条件演算子、既存 builtin/context 機能は維持する。

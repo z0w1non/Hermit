@@ -8,7 +8,9 @@
 #include "nlohmann/json.hpp"
 
 #include "errors.hpp"
-#include "generation.hpp"
+#include "config.hpp"
+#include "cu_generation_api.hpp"
+#include "cu_websocket_api.hpp"
 #include "log.hpp"
 #include "public_http_adapter.hpp"
 #include "tcp.hpp"

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 set(repository_root "${CMAKE_CURRENT_LIST_DIR}/..")
-file(READ "${repository_root}/Hermit/iteration.cpp" iteration_source)
+file(READ "${repository_root}/Hermit/runtime_main.cpp" iteration_source)
 
 set(gate_marker "if (cfg.command_mode == CommandMode::kListModels")
 set(after_gate_marker "if (cfg.command_mode == CommandMode::kExtractPngParameters)")
@@ -21,6 +21,14 @@ math(EXPR condition_length "${condition_end} + 1")
 string(SUBSTRING "${http_dispatch_block}" 0 ${condition_length} http_dispatch_condition)
 
 set(mode_pattern "cfg\\.command_mode[ \t\r\n]*==[ \t\r\n]*CommandMode::k[A-Za-z0-9_]+")
+set(delegated_handler_sources
+    "Hermit/runtime_kc_image_dispatch.cpp"
+    "Hermit/runtime_llm_image_dispatch.cpp"
+    "Hermit/runtime_vllm_omni_video_dispatch.cpp")
+foreach(source IN LISTS delegated_handler_sources)
+    file(READ "${repository_root}/${source}" delegated_handler_source)
+    string(APPEND http_dispatch_block "\n${delegated_handler_source}")
+endforeach()
 string(REGEX MATCHALL "${mode_pattern}" condition_references "${http_dispatch_condition}")
 string(REGEX MATCHALL "${mode_pattern}" handler_references "${http_dispatch_block}")
 set(condition_modes)

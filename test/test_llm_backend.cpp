@@ -380,6 +380,17 @@ TEST(llm_backend_parameters, uploads_vllm_omni_voice_with_registry_guard)
     requests = 0;
     EXPECT_THROW(hermit::llm::UploadVllmOmniVoice(cfg, executor, reader), std::invalid_argument);
     EXPECT_EQ(requests, 1);
+
+    cfg.vllm_omni_voice.name = "bad/name";
+    cfg.vllm_omni_voice.replace_existing = false;
+    requests = 0;
+    EXPECT_THROW(hermit::llm::UploadVllmOmniVoice(cfg, executor, reader), std::invalid_argument);
+    EXPECT_EQ(requests, 0);
+
+    cfg.vllm_omni_voice.name = "default";
+    requests = 0;
+    EXPECT_THROW(hermit::llm::UploadVllmOmniVoice(cfg, executor, reader), std::invalid_argument);
+    EXPECT_EQ(requests, 1);
 }
 
 TEST(llm_backend_parameters, deletes_only_existing_vllm_omni_uploaded_voice)
@@ -3465,7 +3476,7 @@ TEST(llm_backend_parameters, streams_vllm_omni_video_events_and_validates_sessio
     cfg.http_headers = R"({"X-Proxy-Token":"video-output-token"})";
     cfg.timeout_connect = 2;
     cfg.timeout_request = 17;
-    const std::string input_events{ R"([{"type":"video.frame","data":"aGVsbG8=","frame_id":"frame-1","pts_ms":0},)"
+    std::string input_events{ R"([{"type":"video.frame","data":"aGVsbG8=","frame_id":"frame-1","pts_ms":0},)"
         R"({"type":"audio.chunk","data":"AQIDBA=="},{"type":"video.query","text":"Describe this scene"}])" };
     const hermit::filesystem::FileReader reader{ [&input_events](const std::filesystem::path& path, std::ios_base::openmode)
     {
@@ -3529,11 +3540,28 @@ TEST(llm_backend_parameters, streams_vllm_omni_video_events_and_validates_sessio
     EXPECT_EQ(nlohmann::json::parse(response_events[3]).at("data"), "UklGRg==");
     EXPECT_EQ(nlohmann::json::parse(response_events.back()).at("type"), "session.done");
 
-    const hermit::filesystem::FileReader invalid_events_reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    const hermit::public_api::WebsocketSessionExecutor unused_executor{
+        [](const hermit::public_api::HttpRequestData&, const hermit::public_api::WebsocketMessageSource&,
+            const hermit::public_api::WebsocketMessageHandler&)
+        {
+            ADD_FAILURE() << "invalid video stream events must be rejected before transport";
+        } };
+    const auto rejects_events = [&](const std::string& events)
     {
-        return R"([{"type":"video.frame","data":"aGVsbG8="}])";
-    } };
-    EXPECT_THROW(hermit::llm::StreamVllmOmniVideo(cfg, executor, invalid_events_reader, writer), hermit::CommandLineException);
+        input_events = events;
+        EXPECT_THROW(hermit::llm::StreamVllmOmniVideo(cfg, unused_executor, reader, writer), hermit::CommandLineException)
+            << events;
+    };
+    rejects_events("{}");
+    rejects_events("[]");
+    rejects_events(R"([{"type":"video.frame","data":"!!!!"},{"type":"video.query","text":"Describe this scene"}])");
+    rejects_events(R"([{"type":"video.frame","data":"aGVsbG8="}])");
+    rejects_events(R"([{"type":"video.query","text":"Describe this scene"},{"type":"video.frame","data":"aGVsbG8="}])");
+    rejects_events(R"([{"type":"video.frame","data":"aGVsbG8="},{"type":"video.query","text":""}])");
+    rejects_events(R"([{"type":"video.frame","data":"aGVsbG8="},{"type":"unknown"}])");
+    input_events = "not-json";
+    EXPECT_THROW(hermit::llm::StreamVllmOmniVideo(cfg, unused_executor, reader, writer), nlohmann::json::exception);
+    input_events = R"([{"type":"video.frame","data":"aGVsbG8="},{"type":"video.query","text":"Describe this scene"}])";
 
     cfg.llm.api_options = R"({"num_frames":0})";
     EXPECT_THROW(hermit::llm::StreamVllmOmniVideo(cfg, executor, reader, writer), hermit::CommandLineException);
@@ -3573,7 +3601,7 @@ TEST(llm_backend_parameters, streams_vllm_omni_video_output_to_fragmented_mp4)
     cfg.http_headers = R"({"X-Proxy-Token":"video-output-token"})";
     cfg.timeout_connect = 3;
     cfg.timeout_request = 180;
-    const std::string controls_json{ R"([{"at":0,"event":{"type":"session.playback","position_seconds":0.5}},)"
+    std::string controls_json{ R"([{"at":0,"event":{"type":"session.playback","position_seconds":0.5}},)"
         R"({"at":0,"event":{"type":"session.interaction","interaction":{"event_id":"sunlight","event":{"prompt":"Sunlight breaks through"}}}},)"
         R"({"at":0,"event":{"type":"session.ping"}},{"at":0,"event":{"type":"session.stop"}}])" };
     const hermit::filesystem::FileReader controls_reader{ [&controls_json](const std::filesystem::path& path, std::ios_base::openmode)
@@ -3651,6 +3679,32 @@ TEST(llm_backend_parameters, streams_vllm_omni_video_output_to_fragmented_mp4)
     cfg.llm.api_options = R"({"prompt":"test","streaming_pacing":{"enabled":true}})";
     cfg.vllm_omni_video.output_controls_file.clear();
     EXPECT_THROW(hermit::llm::StreamVllmOmniVideoOutput(cfg, executor, controls_reader, file_writer, event_writer), hermit::CommandLineException);
+
+    cfg.llm.api_options = R"({"prompt":"test"})";
+    cfg.vllm_omni_video.output_controls_file = "video-controls.json";
+    const hermit::public_api::WebsocketSessionExecutor unused_executor{
+        [](const hermit::public_api::HttpRequestData&, const hermit::public_api::WebsocketMessageSource&,
+            const hermit::public_api::WebsocketMessageHandler&)
+        {
+            ADD_FAILURE() << "invalid video output controls must be rejected before transport";
+        } };
+    const auto rejects_controls = [&](const std::string& schedule)
+    {
+        controls_json = schedule;
+        EXPECT_THROW(hermit::llm::StreamVllmOmniVideoOutput(
+            cfg, unused_executor, controls_reader, file_writer, event_writer), hermit::CommandLineException) << schedule;
+    };
+    rejects_controls("{}");
+    rejects_controls(R"([{"at":-1,"event":{"type":"session.ping"}}])");
+    rejects_controls(R"([{"at":2,"event":{"type":"session.ping"}},{"at":1,"event":{"type":"session.ping"}}])");
+    rejects_controls(R"([{"at":0,"event":{"type":"unknown"}}])");
+    rejects_controls(R"([{"at":0,"event":{"type":"session.playback","position_seconds":-1}}])");
+    rejects_controls(R"([{"at":0,"event":{"type":"session.ping","unexpected":true}}])");
+    rejects_controls(R"([{"at":0,"event":{"type":"session.stop"}},{"at":1,"event":{"type":"session.ping"}}])");
+
+    controls_json = "not-json";
+    EXPECT_THROW(hermit::llm::StreamVllmOmniVideoOutput(
+        cfg, unused_executor, controls_reader, file_writer, event_writer), nlohmann::json::exception);
 }
 
 TEST(llm_backend_parameters, controls_llama_cpp_chat_reasoning)
@@ -7860,16 +7914,23 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     }
     cfg.llm.model_action = "sleep";
     cfg.vllm.sleep_level = 2;
-    cfg.vllm.sleep_mode = "wait";
-    cfg.vllm.sleep_reset_connector = false;
-    const hermit::public_api::HttpExecutor sleep_executor{ [](const hermit::public_api::HttpRequestData& request)
+    for (const std::string mode : { "abort", "wait", "keep" })
     {
-        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-        EXPECT_EQ(request.target, "/sleep?level=2&mode=wait&reset_connector=false");
-        EXPECT_TRUE(request.body.empty());
-        return hermit::public_api::HttpResponseData{ 200, R"({"status":"sleeping","level":2})" };
-    } };
-    EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, sleep_executor), R"({"status":"sleeping","level":2})");
+        cfg.vllm.sleep_mode = mode;
+        for (const bool reset_connector : { false, true })
+        {
+            cfg.vllm.sleep_reset_connector = reset_connector;
+            const hermit::public_api::HttpExecutor sleep_executor{ [mode, reset_connector](const hermit::public_api::HttpRequestData& request)
+            {
+                EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+                EXPECT_EQ(request.target, "/sleep?level=2&mode=" + mode + "&reset_connector="
+                    + (reset_connector ? "true" : "false"));
+                EXPECT_TRUE(request.body.empty());
+                return hermit::public_api::HttpResponseData{ 200, R"({"status":"sleeping","level":2})" };
+            } };
+            EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, sleep_executor), R"({"status":"sleeping","level":2})");
+        }
+    }
     for (const std::string response_body : { "{}", R"({"status":"awake","level":2})", R"({"status":"sleeping","level":"2"})" })
     {
         const hermit::public_api::HttpExecutor invalid_sleep_executor{ [response_body](const hermit::public_api::HttpRequestData&)
@@ -7904,13 +7965,18 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
         EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, invalid_wake_executor), hermit::CommandLineException) << response_body;
     }
     cfg.llm.model_action = "release-kv-cache";
-    const hermit::public_api::HttpExecutor release_cache_executor{ [](const hermit::public_api::HttpRequestData& request)
+    for (const bool reset_connector : { false, true })
     {
-        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-        EXPECT_EQ(request.target, "/release_kv_cache_memory?reset_connector=false");
-        return hermit::public_api::HttpResponseData{ 200, R"({"status":"kv_cache_released"})" };
-    } };
-    EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, release_cache_executor), R"({"status":"kv_cache_released"})");
+        cfg.vllm.sleep_reset_connector = reset_connector;
+        const hermit::public_api::HttpExecutor release_cache_executor{ [reset_connector](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+            EXPECT_EQ(request.target, std::string{ "/release_kv_cache_memory?reset_connector=" }
+                + (reset_connector ? "true" : "false"));
+            return hermit::public_api::HttpResponseData{ 200, R"({"status":"kv_cache_released"})" };
+        } };
+        EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, release_cache_executor), R"({"status":"kv_cache_released"})");
+    }
     for (const std::string response_body : { "{}", R"({"status":"failed"})", "[]" })
     {
         const hermit::public_api::HttpExecutor invalid_release_cache_executor{ [response_body](const hermit::public_api::HttpRequestData&)
@@ -7920,16 +7986,25 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
         EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, invalid_release_cache_executor), hermit::CommandLineException) << response_body;
     }
     cfg.llm.model_action = "reset-prefix-cache";
-    cfg.vllm.reset_running_requests = true;
-    cfg.vllm.reset_external_cache = true;
-    const hermit::public_api::HttpExecutor reset_prefix_cache_executor{ [](const hermit::public_api::HttpRequestData& request)
+    for (const bool reset_running_requests : { false, true })
     {
-        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-        EXPECT_EQ(request.target, "/reset_prefix_cache?reset_running_requests=true&reset_external=true");
-        EXPECT_TRUE(request.body.empty());
-        return hermit::public_api::HttpResponseData{ 200, R"({"success":true})" };
-    } };
-    EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, reset_prefix_cache_executor), R"({"success":true})");
+        for (const bool reset_external_cache : { false, true })
+        {
+            cfg.vllm.reset_running_requests = reset_running_requests;
+            cfg.vllm.reset_external_cache = reset_external_cache;
+            const hermit::public_api::HttpExecutor reset_prefix_cache_executor{
+                [reset_running_requests, reset_external_cache](const hermit::public_api::HttpRequestData& request)
+            {
+                EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+                EXPECT_EQ(request.target, std::string{ "/reset_prefix_cache?reset_running_requests=" }
+                    + (reset_running_requests ? "true" : "false") + "&reset_external="
+                    + (reset_external_cache ? "true" : "false"));
+                EXPECT_TRUE(request.body.empty());
+                return hermit::public_api::HttpResponseData{ 200, R"({"success":true})" };
+            } };
+            EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, reset_prefix_cache_executor), R"({"success":true})");
+        }
+    }
     for (const std::string response_body : { "{}", R"({"success":false})", R"({"success":"true"})", "[]" })
     {
         const hermit::public_api::HttpExecutor invalid_reset_prefix_cache_executor{ [response_body](const hermit::public_api::HttpRequestData&)
@@ -8160,18 +8235,32 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     } };
     EXPECT_TRUE(hermit::llm::ExecuteVllmServerAction(cfg, abort_token_alias_executor).empty());
     cfg.llm.model_action = "collective-rpc";
-    cfg.vllm.collective_rpc_options = R"({"method":"get_cache_block_count","args":[],"kwargs":{},"timeout":5})";
+    cfg.vllm.collective_rpc_options = R"({"method":"get_cache_block_count","args":[7,true,null,{"name":"x"}],"kwargs":{"count":3,"enabled":true,"nested":{"ready":true}},"timeout":5})";
     const hermit::public_api::HttpExecutor collective_rpc_executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
         EXPECT_EQ(request.target, "/collective_rpc");
-        EXPECT_EQ(request.body, R"({"args":[],"kwargs":{},"method":"get_cache_block_count","timeout":5})");
+        EXPECT_EQ(request.body,
+            R"({"args":[7,true,null,{"name":"x"}],"kwargs":{"count":3,"enabled":true,"nested":{"ready":true}},"method":"get_cache_block_count","timeout":5})");
         EXPECT_EQ(request.headers.at("Content-Type"), "application/json");
         return hermit::public_api::HttpResponseData{ 200, R"({"results":[12,12]})" };
     } };
     EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, collective_rpc_executor), R"({"results":[12,12]})");
-    cfg.vllm.collective_rpc_options = R"({"method":"custom_method","args":[1]})";
-    EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, collective_rpc_executor), hermit::CommandLineException);
+    cfg.vllm.collective_rpc_options = R"({"method":"get_cache_block_count","timeout":null})";
+    const hermit::public_api::HttpExecutor indefinite_collective_rpc_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.body, R"({"method":"get_cache_block_count","timeout":null})");
+        return hermit::public_api::HttpResponseData{ 200, R"({"results":[12]})" };
+    } };
+    EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, indefinite_collective_rpc_executor), R"({"results":[12]})");
+    for (const std::string invalid_options : { "", "[]", R"({"method":""})", R"({"method":1})",
+        R"({"method":"custom_method","args":{}})", R"({"method":"custom_method","kwargs":[]})",
+        R"({"method":"custom_method","timeout":-1})", R"({"method":"custom_method","timeout":"5"})" })
+    {
+        cfg.vllm.collective_rpc_options = invalid_options;
+        EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, collective_rpc_executor), hermit::CommandLineException)
+            << invalid_options;
+    }
 }
 
 TEST(llm_backend_parameters, forwards_vllm_fastapi_documentation_routes_generically)
@@ -9894,6 +9983,28 @@ TEST(llm_backend_parameters, manages_vllm_omni_video_jobs_and_content)
     cfg.llm.api_options = R"({"prompt":""})";
     EXPECT_THROW(hermit::llm::CreateVllmOmniVideo(cfg, create_executor, reader), hermit::CommandLineException);
     EXPECT_THROW(hermit::llm::CreateVllmOmniVideo(cfg, {}, reader), std::invalid_argument);
+
+    cfg.llm.api_options = R"({"prompt":"cinematic lake"})";
+    const hermit::public_api::HttpExecutor unused_upload_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "invalid video upload specifications must be rejected before transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    for (const std::string& upload : { "input_reference", "=still.png", "input_reference=", "unsupported=still.png" })
+    {
+        cfg.vllm_omni_video.upload_files = { upload };
+        EXPECT_THROW(hermit::llm::CreateVllmOmniVideo(cfg, unused_upload_executor, reader), hermit::CommandLineException) << upload;
+    }
+    cfg.llm.api_options = R"({"prompt":"cinematic lake","input_reference":"must-use-video-upload"})";
+    cfg.vllm_omni_video.upload_files = { "input_reference=still.png" };
+    EXPECT_THROW(hermit::llm::CreateVllmOmniVideo(cfg, unused_upload_executor, reader), hermit::CommandLineException);
+
+    cfg.llm.api_options = R"({"prompt":"cinematic lake"})";
+    const hermit::filesystem::FileReader empty_file_reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{};
+    } };
+    EXPECT_THROW(hermit::llm::CreateVllmOmniVideo(cfg, unused_upload_executor, empty_file_reader), hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, segments_vllm_omni_video_with_tracking_and_rle_contracts)
@@ -10118,6 +10229,75 @@ TEST(llm_backend_parameters, estimates_vllm_omni_video_bodies_and_decodes_vertic
     EXPECT_EQ(result.vertices_data, vertices);
     EXPECT_EQ(result.metadata.at("frames").at(0).at("bodies").at(0).at("id"), 7);
     EXPECT_FALSE(result.metadata.contains("vertices"));
+
+    cfg.llm.api_options = R"({"return_vertices":true,"use_masks":false})";
+    cfg.vllm_omni_video.intrinsics_file.clear();
+    const hermit::public_api::HttpExecutor unused_invalid_frames_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "invalid video frames input must be rejected before transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    const hermit::filesystem::FileReader empty_frames_reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        return path.filename() == "walk.mp4" ? std::string{ "video-bytes" } : std::string{};
+    } };
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(cfg, unused_invalid_frames_executor, empty_frames_reader),
+        hermit::CommandLineException);
+
+    const hermit::filesystem::FileReader malformed_frames_reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        return path.filename() == "walk.mp4" ? std::string{ "video-bytes" } : std::string{ "not-json" };
+    } };
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(cfg, unused_invalid_frames_executor, malformed_frames_reader),
+        nlohmann::json::exception);
+
+    cfg.llm.api_options = R"({"frames":[],"return_vertices":true,"use_masks":false})";
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(cfg, unused_invalid_frames_executor, malformed_frames_reader),
+        hermit::CommandLineException);
+
+    hermit::Config invalid_intrinsics_cfg;
+    invalid_intrinsics_cfg.backend_connection.host = "omni-host";
+    invalid_intrinsics_cfg.backend_connection.port = "8091";
+    invalid_intrinsics_cfg.llm.video_file = "walk.mp4";
+    invalid_intrinsics_cfg.vllm_omni_video.frames_file = "frames.json";
+    invalid_intrinsics_cfg.vllm_omni_video.intrinsics_file = "intrinsics.json";
+    invalid_intrinsics_cfg.llm.api_options = R"({"return_vertices":false})";
+    const hermit::filesystem::FileReader asymmetric_intrinsics_reader{
+        [](const std::filesystem::path& path, std::ios_base::openmode)
+        {
+            if (path.filename() == "walk.mp4") return std::string{ "video-bytes" };
+            if (path.filename() == "frames.json")
+                return std::string{ R"([{"frame_index":0,"instances":[]}])" };
+            if (path.filename() == "intrinsics.json")
+                return std::string{ R"([[1000,0,320],[0,900,240],[0,0,1]])" };
+            return std::string{};
+        } };
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(
+        invalid_intrinsics_cfg, unused_invalid_frames_executor, asymmetric_intrinsics_reader), hermit::CommandLineException);
+
+    const hermit::filesystem::FileReader empty_intrinsics_reader{
+        [](const std::filesystem::path& path, std::ios_base::openmode)
+        {
+            if (path.filename() == "walk.mp4") return std::string{ "video-bytes" };
+            if (path.filename() == "frames.json") return std::string{ R"([{"frame_index":0,"instances":[]}])" };
+            return std::string{};
+        } };
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(
+        invalid_intrinsics_cfg, unused_invalid_frames_executor, empty_intrinsics_reader), hermit::CommandLineException);
+
+    const hermit::filesystem::FileReader malformed_intrinsics_reader{
+        [](const std::filesystem::path& path, std::ios_base::openmode)
+        {
+            if (path.filename() == "walk.mp4") return std::string{ "video-bytes" };
+            if (path.filename() == "frames.json") return std::string{ R"([{"frame_index":0,"instances":[]}])" };
+            return std::string{ "not-json" };
+        } };
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(
+        invalid_intrinsics_cfg, unused_invalid_frames_executor, malformed_intrinsics_reader), nlohmann::json::exception);
+
+    invalid_intrinsics_cfg.llm.api_options = R"({"intrinsics":[[1000,0,320],[0,1000,240],[0,0,1]]})";
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoBodies(
+        invalid_intrinsics_cfg, unused_invalid_frames_executor, asymmetric_intrinsics_reader), hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, edits_koboldcpp_images_with_openai_multipart_contract)
@@ -11284,6 +11464,19 @@ TEST(llm_backend_parameters, reloads_koboldcpp_admin_config)
         return hermit::public_api::HttpResponseData{ 200, R"({"success":true})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::ReloadKcConfig(cfg, base_config_executor), R"({"success":true})");
+
+    cfg.llm.model_action_options.clear();
+    for (const std::string filename : { "initial_model", "unload_model" })
+    {
+        cfg.kc.config_filename = filename;
+        const hermit::public_api::HttpExecutor special_target_executor{ [&filename](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(nlohmann::json::parse(request.body).at("filename"), filename);
+            return hermit::public_api::HttpResponseData{ 200, R"({"success":true})", "application/json" };
+        } };
+        EXPECT_EQ(hermit::llm::ReloadKcConfig(cfg, special_target_executor), R"({"success":true})");
+    }
+    cfg.kc.config_filename = "models/chat.kcpps";
 
     for (const std::string invalid_options : { R"([])", R"({"other":"value"})", R"({"baseconfig":""})", R"({"baseconfig":3})" })
     {
@@ -13731,7 +13924,7 @@ TEST(llm_backend_parameters, creates_textgen_embeddings_from_token_id_inputs)
     }
 }
 
-TEST(llm_backend_parameters, rejects_invalid_textgen_embedding_token_id_inputs)
+TEST(llm_backend_parameters, rejects_invalid_embedding_token_id_inputs)
 {
     hermit::Config cfg;
     cfg.llm.backend_name = "text-generation-webui";
@@ -13743,7 +13936,7 @@ TEST(llm_backend_parameters, rejects_invalid_textgen_embedding_token_id_inputs)
         return hermit::public_api::HttpResponseData{};
     } };
 
-    for (const std::string invalid_input : { "not-json", "[]", "[1,\"two\"]", "[[1],[]]", "[[],[2]]" })
+    for (const std::string invalid_input : { "not-json", "[]", "[1,\"two\"]", "[-1]", "[[1,-2]]", "[[1],[]]", "[[],[2]]" })
     {
         cfg.llm.embedding_token_ids = invalid_input;
         EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException) << invalid_input;
@@ -13752,6 +13945,16 @@ TEST(llm_backend_parameters, rejects_invalid_textgen_embedding_token_id_inputs)
     cfg.llm.embedding_token_ids = "[1,2]";
     cfg.llm.prompt = "text input";
     EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException);
+
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.model = "embed-model";
+    cfg.llm.embedding_target = "/v1/embeddings";
+    cfg.llm.prompt.clear();
+    for (const std::string invalid_input : { "[-1]", "[[1,-2]]" })
+    {
+        cfg.llm.embedding_token_ids = invalid_input;
+        EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException) << invalid_input;
+    }
 }
 
 TEST(llm_backend_parameters, creates_ollama_embeddings_without_openai_fields)
@@ -13890,6 +14093,19 @@ TEST(llm_backend_parameters, creates_koboldcpp_native_and_openai_embeddings)
     } };
     EXPECT_EQ(hermit::llm::CreateEmbeddings(cfg, openai_executor), openai_response);
 
+    cfg.llm.embedding_inputs.clear();
+    cfg.llm.embedding_options = R"({"input":[{"content":[{"type":"text","text":"multimodal input"}]}]})";
+    const hermit::public_api::HttpExecutor multimodal_openai_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("input").at(0).at("content").at(0).at("text"), "multimodal input");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":0}],"model":"koboldcpp/embed-model","usage":{"prompt_tokens":1,"total_tokens":1}})",
+            "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::CreateEmbeddings(cfg, multimodal_openai_executor));
+
+    cfg.llm.embedding_inputs = { "first", "second" };
     cfg.llm.embedding_options = R"({"encoding_format":"base64"})";
     const std::string base64_response{
         R"({"object":"list","data":[{"object":"embedding","embedding":"AAAAAA==","index":0},{"object":"embedding","embedding":"AACAPw==","index":1}],"model":"koboldcpp/embed-model","usage":{"prompt_tokens":4,"total_tokens":4}})" };
@@ -13992,6 +14208,18 @@ TEST(llm_backend_parameters, creates_ollama_openai_compatible_embeddings)
     } };
     EXPECT_EQ(hermit::llm::CreateEmbeddings(cfg, executor), response_body);
 
+    cfg.llm.embedding_inputs.clear();
+    cfg.llm.embedding_options = R"({"input":[{"content":[{"type":"text","text":"multimodal input"}]}]})";
+    const hermit::public_api::HttpExecutor multimodal_executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("input").at(0).at("content").at(0).at("text"), "multimodal input");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":0}],"model":"embeddinggemma","usage":{"prompt_tokens":1,"total_tokens":1}})",
+            "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::CreateEmbeddings(cfg, multimodal_executor));
+
     const hermit::public_api::HttpExecutor invalid_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"object":"list","data":[],"model":"embeddinggemma","usage":{"prompt_tokens":0,"total_tokens":0}})", "application/json" };
@@ -14041,14 +14269,27 @@ TEST(llm_backend_parameters, embedding_options_must_be_object_and_cannot_replace
     cfg.llm.backend_name = "vllm";
     cfg.llm.model = "embed-model";
     cfg.llm.embedding_options = R"({"input":"override"})";
-    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData&)
+    bool request_sent{};
+    const hermit::public_api::HttpExecutor executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
     {
-        return hermit::public_api::HttpResponseData{ 200, "{}" };
+        request_sent = true;
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":0}],"model":"embed-model","usage":{"prompt_tokens":1,"total_tokens":1}})" };
     } };
     EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException);
+    EXPECT_FALSE(request_sent);
+
+    cfg.llm.embedding_options = R"({"input":[{"content":[{"type":"text","text":"multimodal"}]}]})";
+    EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException);
+    EXPECT_FALSE(request_sent);
+
+    cfg.llm.embedding_options = R"({"model":"override-model"})";
+    EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException);
+    EXPECT_FALSE(request_sent);
 
     cfg.llm.embedding_options = "[]";
     EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException);
+    EXPECT_FALSE(request_sent);
 }
 
 TEST(llm_backend_parameters, tokenizes_with_llama_cpp_options_auth_and_timeouts)
@@ -14683,6 +14924,13 @@ TEST(llm_backend_parameters, includes_repetition_penalty_in_textgen_native_paylo
 
 TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
 {
+    hermit::KcParameters defaults;
+    defaults.ollama_compatible = true;
+    const nlohmann::json default_request = defaults.GetRequestForCompletions("prompt", 16);
+    EXPECT_FALSE(default_request.at("options").contains("num_batch"));
+    EXPECT_FALSE(default_request.at("options").contains("repeat_last_n"));
+    EXPECT_FALSE(default_request.at("options").contains("repeat_penalty"));
+
     hermit::KcParameters parameters;
     parameters.ollama_compatible = true;
     parameters.model = "llama3.2:latest";
@@ -14691,6 +14939,9 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
     parameters.common.top_p = 0.8;
     parameters.common.stop_sequence = { "END" };
     parameters.common.sampler_seed = 19;
+    parameters.ollama_generation.num_batch = 512;
+    parameters.ollama_generation.repeat_last_n = 32;
+    parameters.ollama_generation.repeat_penalty = 1.1;
 
     const nlohmann::json completion = parameters.GetRequestForCompletions("prompt", 16) ;
     EXPECT_EQ(completion.at("model"), "llama3.2:latest");
@@ -14698,11 +14949,28 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
     EXPECT_FALSE(completion.at("stream"));
     EXPECT_TRUE(completion.at("raw"));
     EXPECT_EQ(completion.at("options").at("num_predict"), 16);
+    EXPECT_EQ(completion.at("options").at("num_batch"), 512);
+    EXPECT_EQ(completion.at("options").at("repeat_last_n"), 32);
+    EXPECT_DOUBLE_EQ(completion.at("options").at("repeat_penalty").get<double>(), 1.1);
     EXPECT_EQ(parameters.ParseResponseForCompletions(R"({"response":"answer"})"), "answer");
 
     const nlohmann::json count = parameters.GetRequestForTokenCount("prompt") ;
     EXPECT_EQ(count.at("options").at("num_predict"), 0);
+    EXPECT_EQ(count.at("options").at("num_batch"), 512);
+    EXPECT_FALSE(count.at("options").contains("repeat_last_n"));
+    EXPECT_FALSE(count.at("options").contains("repeat_penalty"));
     EXPECT_EQ(parameters.ParseResponseForTokenCount(R"({"prompt_eval_count":7})"), 7);
+
+    for (const int repeat_last_n : { -1, 0 })
+    {
+        hermit::KcParameters option_parameters;
+        option_parameters.ollama_compatible = true;
+        option_parameters.ollama_generation.repeat_last_n = repeat_last_n;
+        const nlohmann::json option_request = option_parameters.GetRequestForCompletions("prompt", 16);
+        EXPECT_EQ(option_request.at("options").at("repeat_last_n"), repeat_last_n);
+        const nlohmann::json option_count = option_parameters.GetRequestForTokenCount("prompt");
+        EXPECT_FALSE(option_count.at("options").contains("repeat_last_n"));
+    }
 
     const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
     const nlohmann::json chat = parameters.GetRequestForChatCompletions(messages) ;

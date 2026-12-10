@@ -16,6 +16,7 @@
 #include "nlohmann/json.hpp"
 
 #include "errors.hpp"
+#include "cu_manage_validation_internal.hpp"
 #include "filesystem.hpp"
 #include "cu_upload_api.hpp"
 #include "http.hpp"
@@ -214,6 +215,9 @@ namespace hermit
             const nlohmann::json& fields, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader)
         {
             if (!executor || !reader) throw std::invalid_argument{ "ComfyUI upload executor and file reader are required" };
+            if (!cfg.cu.api_user_id.empty() && !detail::IsSafeComfyUserId(cfg.cu.api_user_id))
+                throw CommandLineException{} << error_info::Description{
+                    "--comfyui-user-id must contain only letters, digits, hyphens, and underscores" };
             const std::string image_data{ filesystem::ReadBinaryFileToString(image_path, cfg, reader) };
             const std::string filename{ std::filesystem::path{ image_path }.filename().string() };
             const std::string boundary{ GenerateBoundary() };
@@ -225,6 +229,7 @@ namespace hermit
                 cfg.cu.host, cfg.cu.port, target, body, std::move(options)) };
             request.content_type = MakeImageContentType(boundary);
             AddComfyApiHeaders(cfg, request);
+            if (!cfg.cu.api_user_id.empty()) request.headers.emplace("comfy-user", cfg.cu.api_user_id);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return response.body;

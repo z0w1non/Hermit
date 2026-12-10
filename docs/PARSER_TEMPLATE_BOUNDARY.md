@@ -33,6 +33,6 @@ c1xx 合計は 22.03667 s（約 40.6%）短縮した。c2 合計は 0.07874 s増
 
 - Spirit の rule 型と iterator は公開 API に追加しない。
 - parser grammar 構築と評価 visitor の実装依存は一方向に保つ。
-- statement grammar は実験 macro の下で隔離し、既定の公開構文は式限定とする。
+- statement grammar とその実験 macro は削除済み。現行 parser は式限定です。
 - parser AST・評価・grammar を変更した場合は `hermit_test_parser` を影響対象として判断し、Makefile の module/filter 選択で検証する。current build behavior は `docs/TESTING.md` に従う。
 - 依存関係や公開型を変更した場合は本資料と `docs/SPECIFICATION.md` のファイル構成・依存表を同じ変更で更新する。

@@ -4,6 +4,8 @@
 
 計測環境・source path・test count は各記録時点に属します。特に Visual Studio/MSVC の測定とPDB対処は旧build workflowの履歴であり、現在の手順には流用しません。再利用する際は現行のCMake target、Makefile、source pathと照合してください。
 
+QI-AST-001、QI-VARIANT-003、EVAL-ASSIGN-005、QI-COMPOUND-008、QI-BLOCK-009、QI-IF-010、QI-WHILE-012、QI-INCREMENT-013、QI-DOCUMENT-014 は、廃止した statement parser 実験の履歴です。対応する制御構文 macro と statement AST/evaluator は現行コード・test に存在せず、これらの記録を実装指針や機能根拠として使用しません。実験全体の履歴は [`MACRO_PARSER_REDEVELOPMENT.md`](MACRO_PARSER_REDEVELOPMENT.md) にあります。
+
 ## 記録方法
 
 各行を独立した知見として識別し、再現条件、実測した結果、結論、適用範囲、証拠を一緒に残します。成功・失敗の試行を区別し、仮説を確定事項として扱いません。新しい検証で結論が変わった場合は既存行を消さず、状態と根拠を更新して経緯を追えるようにします。

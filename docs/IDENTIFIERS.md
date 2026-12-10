@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | ユーザー承認済み要求 | `REQ-NNN` | [`REQUIREMENTS.md`](REQUIREMENTS.md) |
 | 課題 | `ISS-NNN` | [`ISSUES.md`](ISSUES.md) |
+| ユーザー確認事項 | `UDEC-NNN` | [`USER_DECISIONS.md`](USER_DECISIONS.md) |
 | マクロ parser 導入段階 | `MPR-STG-NNN` | [`MACRO_PARSER_REDEVELOPMENT.md`](MACRO_PARSER_REDEVELOPMENT.md) |
 | Qi 属性・文法の知見 | `QI-<対象>-NNN` | [`DEVELOPMENT_KNOWLEDGE.md`](DEVELOPMENT_KNOWLEDGE.md) |
 | 評価処理の知見 | `EVAL-<対象>-NNN` | [`DEVELOPMENT_KNOWLEDGE.md`](DEVELOPMENT_KNOWLEDGE.md) |

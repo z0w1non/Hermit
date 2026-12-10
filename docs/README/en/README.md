@@ -1,6 +1,8 @@
-# Hermit
+<h1><img src="../../../assets/branding/hermit-mark.svg" alt="" width="44"> Hermit</h1>
 
 Language: [日本語](../../../README.md) | English
+
+![Hermit workflow: prompt through connected AI backends to generated outputs](../../../assets/branding/hermit-workflow-hero.png)
 
 Hermit is a C++20 command-line tool for local or remote generative AI servers. It supports text, image, audio, and video generation, ComfyUI workflows, and repeated prompt runs.
 
@@ -51,8 +53,14 @@ Hermit does not support every API exposed by each backend. See the [backend API 
 | Run a ComfyUI workflow | `generate --backend comfyui` |
 | Send a raw backend API request | `backend-api request` |
 | Create embeddings | `embeddings create --backend vllm --model <model> --embedding-input "text"` |
+| Detokenize token IDs | `tokenize decode --backend llama-cpp --token-ids 101 102` |
 
-For `/v1/embeddings`, Text Generation Web UI and vLLM accept token-ID batches through `--embedding-token-ids '[[11,12],[21,22,23]]'`. vLLM also requires `--model`.
+To retrieve an existing server-side WAV from Style-Bert-VITS2, pass `--style-bert-vits2-audio-path <server-path>` to `generate --backend style-bert-vits2`. The value is a path on the connected server; Hermit saves the retrieved WAV to `--style-bert-vits2-output-file`. An empty value uses normal speech synthesis.
+
+For a ComfyUI TLS endpoint, prefix `--comfyui-host` with `https://` for both generation and `comfyui` commands, and set the port with `--comfyui-port`. WebSocket actions use WSS with the same setting. On `comfyui` commands, `--comfyui-user-id` sends a valid value in the `comfy-user` header on HTTP actions and WebSocket handshakes.
+
+For `/v1/embeddings`, Text Generation Web UI and vLLM accept non-negative integer token IDs through `--embedding-token-ids '[[11,12],[21,22,23]]'`; a single input can be written as `'[11,12]'`. Empty arrays and negative IDs are rejected, and token IDs cannot be combined with `--prompt` or `--embedding-input`. vLLM also requires `--model`.
+`tokenize decode` supports Text Generation Web UI, KoboldCpp, llama.cpp, and vLLM. Supply one or more non-negative integers with `--token-ids`.
 
 For llama.cpp real-time transcription, `--model <id>` optionally selects a router model. If omitted, the server's selected model is used. A PCM16 mono file and sample rate are also required.
 
@@ -70,7 +78,7 @@ prompt-file = prompt.txt
 output-file = answer.txt
 ```
 
-Hermit also supports repeated runs, phases, and `{{...}}` expressions in prompts. Macro expressions can read files and use date/time or random values. The `exec(...)` process macro is disabled by default. See the [macro specification](../../SPECIFICATION.md#マクロ言語).
+Hermit also supports repeated generation, phases, and `{{...}}` expressions in prompts. Macro expressions can read files and use date/time or random values. The `exec(...)` process macro is disabled by default. See the [macro specification](../../SPECIFICATION.md#マクロ言語).
 
 ### Raw API requests
 

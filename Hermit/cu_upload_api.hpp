@@ -7,6 +7,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "cu_runtime_api.hpp"
 #include "cu_api.hpp"
 #include "filesystem.hpp"
 #include "tcp.hpp"
@@ -20,8 +21,6 @@ namespace hermit
         std::string UploadImage(const Config&, std::string_view, bool overwrite = true);
         std::string UploadImage(const Config&, std::string_view, bool, const Tcp::RequestExecutor&);
         std::string UploadImage(const Config&, std::string_view, bool, const public_api::HttpExecutor&);
-        void UploadImages(const Config&, Context&);
-        bool ApiReturnsBinary(const CuParameters&);
     }
 }
 

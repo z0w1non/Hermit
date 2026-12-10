@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Hermit app icon</title>
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#0b1422"/>
+  <path d="M64 15 105 39v50l-41 24L23 89V39z" fill="none" stroke="#82d6b0" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M46 49 60 64 46 79M67 79h16M71 64h19" fill="none" stroke="#d8f5e7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="93" cy="64" r="5" fill="#ffc66d"/>
+</svg>

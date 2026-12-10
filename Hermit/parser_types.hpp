@@ -161,54 +161,7 @@ namespace hermit
             using vector::vector;
         };
 
-        struct AssignmentStatement
-        {
-            AssignmentExpression expression;
-        };
-
-        struct SimpleAssignmentStatement
-        {
-            std::string name;
-            AssignmentOperator operator_{ AssignmentOperator::kAssign };
-            AssignmentExpression expression;
-        };
-
-        struct ExpressionStatement
-        {
-            Expression expression;
-        };
-
-        struct CompoundStatement;
-        struct IfStatement;
-        struct WhileStatement;
-
-        using Statement = boost::variant<
-            ExpressionStatement,
-            AssignmentStatement,
-            SimpleAssignmentStatement,
-            boost::recursive_wrapper<CompoundStatement>,
-            boost::recursive_wrapper<IfStatement>,
-            boost::recursive_wrapper<WhileStatement>>;
-
-        struct CompoundStatement
-        {
-            std::vector<Statement> statements;
-        };
-
-        struct IfStatement
-        {
-            Expression condition;
-            Statement statement;
-            boost::optional<Statement> else_statement;
-        };
-
-        struct WhileStatement
-        {
-            Expression condition;
-            Statement statement;
-        };
-
-        using PlaceholderResult = boost::variant<std::vector<Statement>, Expression>;
+        using PlaceholderResult = boost::variant<Expression>;
 
         struct Placeholder
         {
@@ -230,12 +183,6 @@ BOOST_FUSION_ADAPT_STRUCT(hermit::parser::ConditionalExpressionNode, condition, 
 BOOST_FUSION_ADAPT_STRUCT(hermit::parser::MacroExpressionNode, name, arguments)
 BOOST_FUSION_ADAPT_STRUCT(hermit::parser::Variable, name)
 BOOST_FUSION_ADAPT_STRUCT(hermit::parser::AssignmentExpressionNode, lhs, operator_, rhs)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::AssignmentStatement, expression)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::SimpleAssignmentStatement, name, operator_, expression)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::ExpressionStatement, expression)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::CompoundStatement, statements)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::IfStatement, condition, statement, else_statement)
-BOOST_FUSION_ADAPT_STRUCT(hermit::parser::WhileStatement, condition, statement)
 BOOST_FUSION_ADAPT_STRUCT(hermit::parser::Placeholder, content)
 
 #endif

@@ -1,7 +1,21 @@
 cmake_minimum_required(VERSION 3.20)
 
 set(repository_root "${CMAKE_CURRENT_LIST_DIR}/..")
-file(READ "${repository_root}/Hermit/cli/command_line_options.cpp" option_source)
+set(option_source_files
+    "${repository_root}/Hermit/cli/command_line_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_vllm_server_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_ollama_generation_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_stable_diffusion_api_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_vllm_video_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_llamacpp_session_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_comfyui_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_generation_backend_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_legacy_generation_options.cpp")
+set(option_source "")
+foreach(option_source_file IN LISTS option_source_files)
+    file(READ "${option_source_file}" option_source_part)
+    string(APPEND option_source "${option_source_part}\n")
+endforeach()
 file(READ "${repository_root}/docs/CLI_OPTION_INVENTORY.md" option_inventory)
 file(READ "${repository_root}/docs/SPECIFICATION.md" option_specification)
 file(READ "${repository_root}/docs/BACKEND_WEB_API_COVERAGE.md" backend_api_coverage)
@@ -159,13 +173,15 @@ endif()
 list(REMOVE_DUPLICATES resolved_inventory_test_references)
 list(REMOVE_DUPLICATES declared_test_names)
 
-file(STRINGS "${repository_root}/Hermit/cli/command_line_options.cpp" source_binding_rows REGEX "&cfg\\.")
 set(source_bindings)
-foreach(row IN LISTS source_binding_rows)
-    if(NOT row MATCHES "^[ \t]*\\(\"([a-z0-9][a-z0-9-]*)\".*&cfg\\.([A-Za-z0-9_.]+)")
-        message(FATAL_ERROR "Could not parse direct Config binding from source row: ${row}")
-    endif()
-    list(APPEND source_bindings "${CMAKE_MATCH_1}=${CMAKE_MATCH_2}")
+foreach(option_source_file IN LISTS option_source_files)
+    file(STRINGS "${option_source_file}" source_binding_rows REGEX "&cfg\\.")
+    foreach(row IN LISTS source_binding_rows)
+        if(NOT row MATCHES "^[ \t]*\\(\"([a-z0-9][a-z0-9-]*)\".*&cfg\\.([A-Za-z0-9_.]+)")
+            message(FATAL_ERROR "Could not parse direct Config binding from source row: ${row}")
+        endif()
+        list(APPEND source_bindings "${CMAKE_MATCH_1}=${CMAKE_MATCH_2}")
+    endforeach()
 endforeach()
 list(SORT source_bindings)
 

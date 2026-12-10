@@ -9,6 +9,7 @@
 #include "nlohmann/json.hpp"
 
 #include "cu_asset_api_internal.hpp"
+#include "cu_manage_validation_internal.hpp"
 
 namespace hermit
 {
@@ -16,18 +17,6 @@ namespace hermit
     {
         namespace detail
         {
-            bool IsCanonicalComfyUuid(std::string_view value)
-            {
-                return value.size() == 36 && std::all_of(value.begin(), value.end(), [position = std::size_t{}](char character) mutable
-                {
-                    const bool separator{ position == 8 || position == 13 || position == 18 || position == 23 };
-                    const bool valid{ separator ? character == '-' : (character >= '0' && character <= '9')
-                        || (character >= 'a' && character <= 'f') || (character >= 'A' && character <= 'F') };
-                    ++position;
-                    return valid;
-                });
-            }
-
             bool EqualComfyUuid(std::string_view left, std::string_view right)
             {
                 return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(), [](unsigned char left_character, unsigned char right_character)

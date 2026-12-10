@@ -145,6 +145,23 @@ TEST(filesystem, injects_writer_after_path_resolution_and_extension_completion)
     EXPECT_EQ(captured_mode, std::ios::out);
 }
 
+TEST(filesystem, expands_binary_output_path_macro_before_writer)
+{
+    hermit::Config cfg;
+    cfg.base_path = "base";
+    cfg.ctx.set("output_name", std::string{ "speech" });
+    std::filesystem::path captured_path;
+    const hermit::filesystem::FileWriter writer{ [&captured_path](const std::filesystem::path& path,
+        const char*, std::size_t, std::ios_base::openmode)
+    {
+        captured_path = path;
+    } };
+
+    hermit::filesystem::WriteFile(cfg, "wav", "{{output_name}}.wav", std::ios::binary, writer);
+
+    EXPECT_EQ(captured_path, std::filesystem::path{ "base/speech.wav" });
+}
+
 TEST(filesystem, propagates_injected_writer_failure)
 {
     hermit::Config cfg;

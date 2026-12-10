@@ -233,14 +233,14 @@ TEST(sb, exposes_post_voice_and_binary_audio_download)
     } };
 
     EXPECT_EQ(hermit::sb::SendPostRequest(cfg, "hello", executor), MakeWavResponseBody());
-    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), MakeWavResponseBody());
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "/srv/models/speech clip.wav", executor), MakeWavResponseBody());
 
     ASSERT_EQ(requests.size(), 2);
     EXPECT_EQ(requests[0].method, hermit::public_api::HttpMethod::kPost);
     EXPECT_THAT(requests[0].target, testing::HasSubstr("/voice?text=hello"));
     EXPECT_EQ(requests[1].method, hermit::public_api::HttpMethod::kGet);
     EXPECT_THAT(requests[1].target, testing::HasSubstr("/tools/get_audio?path="));
-    EXPECT_THAT(requests[1].target, testing::Not(testing::HasSubstr("C:\\models\\speech.wav")));
+    EXPECT_THAT(requests[1].target, testing::Not(testing::HasSubstr("/srv/models/speech clip.wav")));
 }
 
 TEST(sb, requests_audio_with_configured_route_and_encoded_path)
@@ -251,10 +251,10 @@ TEST(sb, requests_audio_with_configured_route_and_encoded_path)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
         EXPECT_THAT(request.target, testing::StartsWith("/tools/GetAudio?path="));
-        EXPECT_THAT(request.target, testing::Not(testing::HasSubstr("C:\\models\\speech.wav")));
+        EXPECT_THAT(request.target, testing::Not(testing::HasSubstr("/srv/models/speech clip.wav")));
         return hermit::public_api::HttpResponseData{ 200, MakeWavResponseBody(), "audio/wav", true };
     } };
-    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), MakeWavResponseBody());
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "/srv/models/speech clip.wav", executor), MakeWavResponseBody());
 }
 
 TEST(sb, retrieves_audio_through_injected_tcp_executor)
@@ -274,7 +274,7 @@ TEST(sb, retrieves_audio_through_injected_tcp_executor)
         response.prepare_payload();
         return response;
     } };
-    EXPECT_EQ(hermit::sb::GetAudio(cfg, "C:\\models\\speech.wav", executor), MakeWavResponseBody());
+    EXPECT_EQ(hermit::sb::GetAudio(cfg, "/srv/models/speech.wav", executor), MakeWavResponseBody());
 }
 
 TEST(sb, rejects_audio_responses_with_invalid_content_type_or_wav_signature)

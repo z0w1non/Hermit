@@ -10,6 +10,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | --- | --- |
 | [../README.md](../README.md) | 利用者向けの導入、command の使い方と実行例。 |
 | [README/en/README.md](README/en/README.md) | 英語版の利用者向け導入と基本的な使い方。日本語版と公開 CLI の説明を同期します。 |
+| [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | 現行 CLI と実装の技術仕様、ファイル構成、依存関係。 |
 | [CLI_DESIGN.md](CLI_DESIGN.md) | command/option の共有範囲、命名、適用範囲、移行方針。 |
 | [CODE_STYLE.md](CODE_STYLE.md) | C++ の命名、初期化、include、Windows API、JSON 規約。 |
@@ -23,8 +24,9 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文。 |
 | [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 要求ごとの進捗と要求横断の工程順。 |
 | [ISSUES.md](ISSUES.md) | 課題の優先度、状態、根拠、次アクション、最新検証。 |
+| [USER_DECISIONS.md](USER_DECISIONS.md) | 仕様・要求の確定にユーザー判断が必要な項目と、既決保留の再開条件。 |
 | [DEVELOPMENT_KNOWLEDGE.md](DEVELOPMENT_KNOWLEDGE.md) | 再利用可能な技術上の観測、根拠、採否。 |
-| [MACRO_STRATEGY.md](MACRO_STRATEGY.md) | 公開マクロの製品方針、判定ゲート、次の判断。 |
+| [MACRO_STRATEGY.md](MACRO_STRATEGY.md) | 公開マクロの製品方針と現行の機能境界。 |
 | [CURL_POSITIONING.md](CURL_POSITIONING.md) | curl と Hermit の製品境界・差別化方針。 |
 
 ## API・CLI 台帳
@@ -52,7 +54,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 
 | 資料 | 役割 |
 | --- | --- |
-| [MACRO_PARSER_REDEVELOPMENT.md](MACRO_PARSER_REDEVELOPMENT.md) | Parser stage の仕様・状態と公開/実験 grammar の境界。 |
+| [MACRO_PARSER_REDEVELOPMENT.md](MACRO_PARSER_REDEVELOPMENT.md) | 廃止した statement grammar 実験の記録と現行式 grammar との境界。 |
 | [PARSER_TEMPLATE_BOUNDARY.md](PARSER_TEMPLATE_BOUNDARY.md) | parser/visitor のテンプレート境界分割と計測結果。 |
 | [../build-profile/README.md](../build-profile/README.md) | ビルド計測の手順、比較結果、関連ログの案内。 |
 

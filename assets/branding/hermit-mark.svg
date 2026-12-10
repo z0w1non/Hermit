@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Hermit mark</title>
+  <path d="M64 8 112 36v56l-48 28L16 92V36z" fill="#0b1422" stroke="#82d6b0" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M43 48 58 64 43 80" fill="none" stroke="#d8f5e7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M65 80h20M70 64h21" fill="none" stroke="#d8f5e7" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="92" cy="64" r="5" fill="#ffc66d"/>
+</svg>

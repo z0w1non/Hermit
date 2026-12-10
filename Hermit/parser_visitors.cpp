@@ -1,7 +1,5 @@
-#include <cstddef>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "parser_visitor_types.hpp"
 #include "parser_evaluation_internal.hpp"
@@ -10,80 +8,6 @@
 
 namespace hermit::parser
 {
-    namespace
-    {
-        constexpr std::size_t kMaximumStatementLoopIterations{ 10'000 };
-
-        struct StatementEvaluationVisitor : boost::static_visitor<void>
-        {
-            StatementEvaluationVisitor(const Config& cfg, Context& ctx, std::size_t& remaining_loop_iterations)
-                : cfg{ cfg }
-                , ctx{ ctx }
-                , remaining_loop_iterations{ remaining_loop_iterations }
-            {
-            }
-
-            const Config& cfg;
-            Context& ctx;
-            std::size_t& remaining_loop_iterations;
-
-            void operator()(const ExpressionStatement& statement) const
-            {
-                EvaluateExpression(statement.expression, cfg, ctx);
-            }
-
-            void operator()(const AssignmentStatement& statement) const
-            {
-                EvaluateAssignmentExpression(statement.expression, cfg, ctx);
-            }
-
-            void operator()(const SimpleAssignmentStatement& statement) const
-            {
-                ValueReference lhs{ UndefinedVariable{ statement.name } };
-                if (Value* value{ ctx.get(statement.name) })
-                {
-                    lhs = ValueAsReferenceToValueReference(*value);
-                }
-                const ValueReference rhs{ EvaluateAssignmentExpression(statement.expression, cfg, ctx) };
-                ApplyAssignmentOperator(statement.operator_, lhs, rhs, ctx);
-            }
-
-            void operator()(const CompoundStatement& statement) const
-            {
-                for (const Statement& child : statement.statements)
-                {
-                    boost::apply_visitor(*this, child);
-                }
-            }
-
-            void operator()(const IfStatement& statement) const
-            {
-                const ValueReference condition{ EvaluateExpression(statement.condition, cfg, ctx) };
-                if (EvaluateCondition(condition))
-                {
-                    boost::apply_visitor(*this, statement.statement);
-                }
-                else if (statement.else_statement)
-                {
-                    boost::apply_visitor(*this, *statement.else_statement);
-                }
-            }
-
-            void operator()(const WhileStatement& statement) const
-            {
-                while (EvaluateCondition(EvaluateExpression(statement.condition, cfg, ctx)))
-                {
-                    if (remaining_loop_iterations == 0U)
-                    {
-                        hermit::ThrowException(MacroException{} << error_info::Description{ "Statement loop iteration budget exceeded" });
-                    }
-                    --remaining_loop_iterations;
-                    boost::apply_visitor(*this, statement.statement);
-                }
-            }
-        };
-    }
-
     std::string NodeVisitor::operator()(const std::string& str) const
     {
         return str;
@@ -93,22 +17,8 @@ namespace hermit::parser
     {
         try
         {
-#if defined(HERMIT_ENABLE_EXPERIMENTAL_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_EXPRESSION_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_ASSIGNMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_COMPOUND_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_IF_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_WHILE_STATEMENTS) || defined(HERMIT_ENABLE_EXPERIMENTAL_INCREMENT_DECREMENT)
-            const auto* statements{ boost::get<std::vector<Statement>>(&value.content) };
-            if (statements != nullptr)
-            {
-                std::size_t remaining_loop_iterations{ kMaximumStatementLoopIterations };
-                for (const Statement& statement : *statements)
-                {
-                    boost::apply_visitor(StatementEvaluationVisitor{ cfg, ctx, remaining_loop_iterations }, statement);
-                }
-                return std::string{};
-            }
-#endif
             const auto* expression{ boost::get<Expression>(&value.content) };
-            const std::string evaluated{ expression
-                ? ValueReferenceToString(EvaluateExpression(*expression, cfg, ctx))
-                : std::string{} };
+            const std::string evaluated{ ValueReferenceToString(EvaluateExpression(*expression, cfg, ctx)) };
             HERMIT_LOG(trace) << "Placeholder evaluated (" << evaluated << ")";
             return evaluated;
         }

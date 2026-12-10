@@ -200,6 +200,28 @@ TEST(cu, gets_asset_metadata_and_validates_asset_schema)
     EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), response);
 }
 
+TEST(cu, rejects_malformed_asset_ids_before_sending_requests)
+{
+    const std::vector<std::string> invalid_ids{
+        "", "0123456789abcdef0123456789abcdef", "01234567-89ab-cdef-0123-456789abcdeg",
+        "01234567_89ab-cdef-0123-456789abcdef", "01234567-89ab-cdef-0123-456789abcdef0" };
+    for (const std::string& asset_id : invalid_ids)
+    {
+        hermit::Config cfg;
+        cfg.cu.api_action = "asset-get";
+        cfg.cu.api_asset_id = asset_id;
+        bool request_sent{};
+        const hermit::public_api::HttpExecutor executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
+        {
+            request_sent = true;
+            return hermit::public_api::HttpResponseData{ 200, "{}", "application/json" };
+        } };
+
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, executor), std::invalid_argument) << asset_id;
+        EXPECT_FALSE(request_sent) << asset_id;
+    }
+}
+
 TEST(cu, checks_asset_hash_existence_with_head_status_contract)
 {
     const std::string canonical_hash{ "blake3:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" };
@@ -779,6 +801,7 @@ TEST(cu, uploads_images_and_masks_through_multipart_api)
         cfg.cu.upload_file = "images/input.png";
         cfg.cu.api_action = test_case.action;
         cfg.cu.api_options = test_case.options;
+        cfg.cu.api_user_id = "upload_user-1";
         cfg.http_headers = R"({"X-Proxy-Token":"comfyui"})";
         cfg.timeout_connect = 3;
         cfg.timeout_request = 9;
@@ -802,6 +825,7 @@ TEST(cu, uploads_images_and_masks_through_multipart_api)
             EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 3 });
             EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 9 });
             EXPECT_EQ(request.headers.at("X-Proxy-Token"), "comfyui");
+            EXPECT_EQ(request.headers.at("comfy-user"), "upload_user-1");
             EXPECT_THAT(request.content_type, testing::StartsWith("multipart/form-data; boundary="));
             EXPECT_THAT(request.body, testing::HasSubstr("name=\"image\"; filename=\"input.png\""));
             EXPECT_THAT(request.body, testing::HasSubstr(image_data));
@@ -836,6 +860,17 @@ TEST(cu, uploads_images_and_masks_through_multipart_api)
         throw std::runtime_error{ "file read failed" };
     } };
     EXPECT_THROW(hermit::cu::ManageApi(cfg, executor, failing_reader), std::runtime_error);
+    EXPECT_FALSE(request_sent);
+
+    cfg.cu.api_user_id = "invalid/user";
+    bool file_read{};
+    const hermit::filesystem::FileReader unused_reader{ [&file_read](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        file_read = true;
+        return std::string{ "image" };
+    } };
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, executor, unused_reader), hermit::CommandLineException);
+    EXPECT_FALSE(file_read);
     EXPECT_FALSE(request_sent);
 }
 
@@ -957,17 +992,21 @@ TEST(cu, generated_file_subfolder_traversal_is_rejected_before_request)
     hermit::Config cfg;
     cfg.cu.output_directory = "generated";
     cfg.cu.preserve_subdirectories = true;
-    const std::vector<hermit::cu::GeneratedFileInfo> files{ { "image.png", "../../outside", "output" } };
-    bool request_called{};
-    const hermit::Tcp::RequestExecutor executor{ [&request_called](std::string_view, std::string_view, const hermit::Tcp::Request&)
+    const std::vector<std::string> invalid_subfolders{ "../../outside", std::filesystem::temp_directory_path().string() };
+    for (const std::string& subfolder : invalid_subfolders)
     {
-        request_called = true;
-        return hermit::Tcp::Response{};
-    } };
-    const hermit::public_api::BinaryStorage stored{ [](std::string_view, std::string_view) {} };
+        const std::vector<hermit::cu::GeneratedFileInfo> files{ { "image.png", subfolder, "output" } };
+        bool request_called{};
+        const hermit::Tcp::RequestExecutor executor{ [&request_called](std::string_view, std::string_view, const hermit::Tcp::Request&)
+        {
+            request_called = true;
+            return hermit::Tcp::Response{};
+        } };
+        const hermit::public_api::BinaryStorage stored{ [](std::string_view, std::string_view) {} };
 
-    EXPECT_THROW(hermit::cu::WriteGeneratedFiles(cfg, files, executor, stored), hermit::ComfyUiGenerationException);
-    EXPECT_FALSE(request_called);
+        EXPECT_THROW(hermit::cu::WriteGeneratedFiles(cfg, files, executor, stored), hermit::ComfyUiGenerationException) << subfolder;
+        EXPECT_FALSE(request_called) << subfolder;
+    }
 }
 
 TEST(cu, generated_file_storage_failure_is_propagated)
@@ -1361,20 +1400,25 @@ TEST(cu, manages_experimental_model_listings_and_webp_previews)
         request_sent = true;
         return hermit::public_api::HttpResponseData{ 200, "RIFF0000WEBP", "image/webp" };
     } };
-    for (const std::string unsafe_path : { "../secret.png", "nested/../secret.png", "/absolute.png", "nested\\secret.png", "nested//secret.png", "nested/" })
+    for (const std::string unsafe_path : { "../secret.png", "nested/../secret.png", "/absolute.png", "nested\\secret.png",
+        "nested//secret.png", "nested/", "nested/\x01model.png", "nested/\x7fmodel.png" })
     {
         cfg.cu.api_model_file = unsafe_path;
         request_sent = false;
         EXPECT_THROW(hermit::cu::ManageApi(cfg, guarded_executor), std::invalid_argument) << unsafe_path;
         EXPECT_FALSE(request_sent) << unsafe_path;
     }
-    for (const std::string unsafe_folder : { ".", "..", "nested/folder", "nested\\folder" })
+    for (const std::string& action : { "models-experimental-folder", "model-preview" })
     {
-        cfg.cu.api_model_file = "model.png";
-        cfg.cu.api_model_folder = unsafe_folder;
-        request_sent = false;
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, guarded_executor), std::invalid_argument) << unsafe_folder;
-        EXPECT_FALSE(request_sent) << unsafe_folder;
+        cfg.cu.api_action = action;
+        for (const std::string unsafe_folder : { ".", "..", "nested/folder", "nested\\folder" })
+        {
+            cfg.cu.api_model_file = "model.png";
+            cfg.cu.api_model_folder = unsafe_folder;
+            request_sent = false;
+            EXPECT_THROW(hermit::cu::ManageApi(cfg, guarded_executor), std::invalid_argument) << action << ": " << unsafe_folder;
+            EXPECT_FALSE(request_sent) << action << ": " << unsafe_folder;
+        }
     }
 
     cfg.cu.api_model_folder = "checkpoints";
@@ -1513,6 +1557,15 @@ TEST(cu, rejects_invalid_asset_export_requests_and_responses)
         ADD_FAILURE() << "Invalid Asset Export input must be rejected before sending an HTTP request";
         return hermit::public_api::HttpResponseData{};
     } };
+    cfg.cu.api_action = "asset-export-status";
+    cfg.cu.api_options.clear();
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
+    cfg.cu.api_task_id = "not-a-uuid";
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
+
+    cfg.cu.api_action = "asset-export";
+    cfg.cu.api_task_id.clear();
+    cfg.cu.api_options = R"({"asset_ids":[]})";
     EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
 
     cfg.cu.api_options = R"({"asset_ids":["not-a-uuid"]})";
@@ -1525,10 +1578,19 @@ TEST(cu, rejects_invalid_asset_export_requests_and_responses)
     } };
     EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response), std::runtime_error);
 
-    cfg.cu.api_action = "asset-export-url";
     cfg.cu.api_options.clear();
-    cfg.cu.api_export_name = "../outside.zip";
-    EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument);
+    const std::vector<std::string> invalid_export_names{
+        "", ".zip", "export.ZIP", "export name.zip", "../outside.zip", "folder/export.zip", "export%2Fname.zip" };
+    for (const std::string& action : { "asset-export-url", "asset-export-download" })
+    {
+        cfg.cu.api_action = action;
+        for (const std::string& export_name : invalid_export_names)
+        {
+            cfg.cu.api_export_name = export_name;
+            EXPECT_THROW(hermit::cu::ManageApi(cfg, unused_executor), std::invalid_argument)
+                << action << ": " << export_name;
+        }
+    }
 }
 
 TEST(cu, keeps_internal_subapp_routes_unprefixed)
@@ -1835,17 +1897,33 @@ TEST(cu, routes_userdata_api_with_binary_bodies_user_header_and_safe_paths)
         EXPECT_EQ(hermit::cu::ApiReturnsBinary(cfg.cu), test_case.action == "userdata-get") << test_case.action;
     }
 
-    hermit::Config unsafe_cfg;
-    unsafe_cfg.cu.api_action = "userdata-get";
-    unsafe_cfg.cu.userdata_path = "nested/../secrets.json";
     bool request_sent{};
     const hermit::public_api::HttpExecutor executor{ [&request_sent](const hermit::public_api::HttpRequestData&)
     {
         request_sent = true;
         return hermit::public_api::HttpResponseData{ 200, "{}" };
     } };
-    EXPECT_THROW(hermit::cu::ManageApi(unsafe_cfg, executor), hermit::CommandLineException);
-    EXPECT_FALSE(request_sent);
+    for (const std::string& unsafe_path : { "/absolute/file", "\\root/file", "nested\\file", "nested//file",
+        "nested/./file", "nested/../file", "C:/file", "nested%2Ffile" })
+    {
+        hermit::Config unsafe_cfg;
+        unsafe_cfg.cu.api_action = "userdata-get";
+        unsafe_cfg.cu.userdata_path = unsafe_path;
+        request_sent = false;
+        EXPECT_THROW(hermit::cu::ManageApi(unsafe_cfg, executor), hermit::CommandLineException) << unsafe_path;
+        EXPECT_FALSE(request_sent) << unsafe_path;
+    }
+    for (const std::string& unsafe_destination : { "/absolute/file", "nested\\file", "nested//file",
+        "nested/./file", "nested/../file", "C:/file", "nested%2Ffile" })
+    {
+        hermit::Config unsafe_cfg;
+        unsafe_cfg.cu.api_action = "userdata-move";
+        unsafe_cfg.cu.userdata_path = "source/file";
+        unsafe_cfg.cu.userdata_destination = unsafe_destination;
+        request_sent = false;
+        EXPECT_THROW(hermit::cu::ManageApi(unsafe_cfg, executor), hermit::CommandLineException) << unsafe_destination;
+        EXPECT_FALSE(request_sent) << unsafe_destination;
+    }
 }
 
 TEST(cu, forwards_text_and_binary_websocket_events)
@@ -1858,6 +1936,9 @@ TEST(cu, forwards_text_and_binary_websocket_events)
     EXPECT_EQ(hermit::cu::MakeWebsocketTarget(cfg.cu), "/ws?clientId=client+one");
     cfg.cu.api_prefix = "api";
     EXPECT_EQ(hermit::cu::MakeWebsocketTarget(cfg.cu), "/api/ws?clientId=client+one");
+    cfg.cu.client_id = "client&one/part";
+    EXPECT_EQ(hermit::cu::MakeWebsocketTarget(cfg.cu), "/api/ws?clientId=client%26one/part");
+    cfg.cu.client_id = "client one";
     std::vector<std::string> output;
     const hermit::cu::WebsocketExecutor executor{ [](std::string_view host, std::string_view port, std::string_view target,
         const hermit::cu::WebsocketEventHandler& handler)
@@ -1932,6 +2013,33 @@ TEST(cu, routes_event_receive_through_shared_session_executor)
     const nlohmann::json binary_event = nlohmann::json::parse(output[1]);
     EXPECT_EQ(binary_event.at("type"), "binary");
     EXPECT_EQ(binary_event.at("data"), "YWJj");
+}
+
+TEST(cu, leaves_comfyui_event_streams_unlimited_when_event_count_is_zero)
+{
+    hermit::Config cfg;
+    std::vector<std::string> output;
+    const hermit::cu::WebsocketEventWriter writer{ [&output](std::string_view message) { output.emplace_back(message); } };
+    const hermit::cu::WebsocketExecutor websocket_executor{ [](std::string_view, std::string_view, std::string_view,
+        const hermit::cu::WebsocketEventHandler& handler)
+    {
+        EXPECT_TRUE(handler("one", false));
+        EXPECT_TRUE(handler("two", false));
+        EXPECT_TRUE(handler("three", true));
+    } };
+    hermit::cu::ReceiveEvents(cfg, websocket_executor, writer);
+    ASSERT_EQ(output.size(), 3U);
+
+    output.clear();
+    const hermit::public_api::WebsocketSessionExecutor session_executor{ [](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::WebsocketMessageSource&, const hermit::public_api::WebsocketMessageHandler& handler)
+    {
+        EXPECT_TRUE(handler({ "one", false }));
+        EXPECT_TRUE(handler({ "two", true }));
+        EXPECT_TRUE(handler({ "three", false }));
+    } };
+    hermit::cu::ReceiveEvents(cfg, session_executor, writer);
+    EXPECT_EQ(output.size(), 3U);
 }
 
 TEST(cu, sends_and_receives_generic_websocket_frames)

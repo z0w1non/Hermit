@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 96" role="img" aria-labelledby="title">
+  <title id="title">Hermit</title>
+  <path d="M48 5 88 28v46L48 97 8 74V28z" transform="translate(0 -3)" fill="#0b1422" stroke="#82d6b0" stroke-width="4" stroke-linejoin="round"/>
+  <path d="m31 34 13 13-13 13m19 0h17m-14-13h15" fill="none" stroke="#d8f5e7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="69" cy="47" r="4" fill="#ffc66d"/>
+  <text x="108" y="67" fill="#d8f5e7" font-family="Segoe UI, Arial, sans-serif" font-size="58" font-weight="650" letter-spacing="-2">hermit</text>
+</svg>

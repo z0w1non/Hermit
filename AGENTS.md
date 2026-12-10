@@ -15,7 +15,7 @@
 - 機能は既存の責務境界に合わせます。分割・依存整理では疎結合、高凝集、情報隠蔽、循環依存の回避を優先し、変更理由とコンパイル単位を対応させます。`Hermit/Hermit.hpp` は互換・集約用入口とし、新しい production source は担当機能の header を使います。依存整理 skill を使う場合は単一ファイルで完了扱いにせず、利点がなくなるか未解決の阻害を記録するまで再走査します。
 - コード変更では人間向けの読みやすさより Codex の変更局所性と差分ビルド時間を優先します。前方宣言、opaque type、Pimpl、型消去、機能別 header、実装 TU の分割、明示的 template instantiation 等を積極的に使い、重い・推移的な include と header 内 template 定義を必要な境界へ閉じ込めます。公開互換入口は維持しつつ production source は最小の担当 header を直接 include します。実行時契約・ABI・必要な診断情報を損なわず、compile-time の効果がある設計を選びます。具体的な規則は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) に従います。
 - 外部依存を追加・更新する場合は `vcpkg.json` と関連設定、および [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) を確認します。
-- 公開 macro は式 placeholder grammar と既存 runtime context の価値を保ち、statement parser の実験を製品 roadmap と混同しません。機能の非推奨化・削除は、必要性・利用状況・移行経路・失われる価値を示す計画とユーザーの明示判断を要します。詳細は [`docs/MACRO_STRATEGY.md`](docs/MACRO_STRATEGY.md) を参照します。無断 telemetry は導入しません。
+- 公開 macro は式 placeholder grammar と既存 runtime context の価値を保ちます。制御構文と statement parser は廃止済みで、再導入しません。その他の公開機能の非推奨化・削除は、必要性・利用状況・移行経路・失われる価値を示す計画とユーザーの明示判断を要します。詳細は [`docs/MACRO_STRATEGY.md`](docs/MACRO_STRATEGY.md) を参照します。無断 telemetry は導入しません。
 - `third_party/` と `vcpkg_installed/` は閲覧・検索・検証・編集・移動・削除の対象外です。生成物やローカル環境設定を依頼なくコミット対象に含めません。
 - ユーザー名、ホームディレクトリ、メールアドレス、マシン名、ローカル SDK/tool 配置、認証情報など開発者の個人情報をソース・資料・ログ・生成物・コミットメッセージへ記録しません。診断ログは Git 管理外へ置くか、個人情報を置換します。新しいローカル生成物は `.gitignore` で管理し、commit 前には `git diff --check` と個人 path・email の検索を行います。
 
@@ -25,6 +25,7 @@
 - 開発継続・要求実現・課題解決では、関連要求と [`docs/ISSUES.md`](docs/ISSUES.md) の依存・状態・直近検証を確認し、変更範囲、完了条件、必要資料、検証を決めます。全課題の再棚卸しは全体監査の依頼時または変更影響が全体へ及ぶ場合に限ります。要求、課題、実装が食い違う場合は矛盾を記録し、要求を勝手に変えず、安全に独立して進められる作業を継続します。
 - 課題ごとの状態・優先度・根拠・次 action・検証結果・解決記録は [`docs/ISSUES.md`](docs/ISSUES.md)、要求横断の進捗と順序は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) のみを正本にします。詳細を他資料へ重複させません。
 - 固定 ID の形式と参照規則は [`docs/IDENTIFIERS.md`](docs/IDENTIFIERS.md) に従います。表の並べ替えを理由に既存 ID を変更・再利用しません。
+- 要求・製品動作の確定にユーザー判断が必要な事項は [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) に集約します。既に明示された判断や再開指示待ちの保留と、新規の確認待ちを区別し、回答後は所管する正本を更新します。
 
 ## 技術資料の同期
 
@@ -41,6 +42,7 @@
 - `ExceptionSafeMain` の HTTP command dispatch condition または handler を変更した場合は、launcher の `check-runtime-dispatch` gate を実行し、全 HTTP handler mode が dispatch condition に含まれることを確認します。
 - Windows の build/test/check launcher は bootstrap で MSYS2 を起動する可能性があるため、対象と操作を確定し、必要権限を分類してから最初の invocation を行います。launcher は `require_escalated` で開始し、MSYS2 起動と project workdir 配下の生成 directory 作成・書き込み権限を含めます。test/smoke の対象が loopback を使う場合は、同じ最初の要求と理由に `127.0.0.1` bind/connect を含めます。standalone CLI smoke も loopback や project-local runtime/file access を初回要求へ反映します。Windows で build directory 内の executable を直接起動する場合は、child process の PATH に project-local `.tools/msys64/ucrt64/bin` と `.tools/msys64/usr/bin` を含め、GCC runtime DLL を解決します。runtime DLL を build output にコピーしません。必要権限を初回 invocation に含められない場合は操作を開始しません。通常権限の probe や、権限不足を見込んだ失敗前提の実行を挟みません。初回要求が拒否された場合、または初回実行が権限不足で失敗した場合は停止して報告します。承認 review が拒否した場合も実行経路を変えず停止します。loopback は `127.0.0.1` に限定します。詳細は [`docs/TESTING.md`](docs/TESTING.md)、恒久許可 command の範囲は [`docs/APPROVED_COMMANDS.md`](docs/APPROVED_COMMANDS.md) に従います。
 - Makefile の build/test 並列数は検出論理 thread 数の整数半分から1を引いた値を上限にし、最低1 job とします。`BUILD_JOBS` 明示値も同じ上限へ clamp します。例: 16 threads なら最大7 jobs。
+- compile-time の確認は同一 build tree の差分 build を反復し、依存範囲と所要時間を記録します。数回の差分 build ごとに clean full build を挟み、累積した変更を統合状態で確認します。変更規模と既存計測を基準に頻度を決め、毎回 full build は行いません。
 - MSYS2 bootstrap の起動障害は `docs/TESTING.md` の診断手順に従い、確認した終了状態と影響を `docs/ISSUES.md` または専門資料へ記録します。
 - 長時間または並列の処理は console/PTY session を保持し、終了コードと最新出力を確認します。切断された非表示 process を放置しません。未検証の Linux/macOS matrix を対応済みと記載しません。
 - skill から build/test を起動するときは、chat に紐づく PTY/console session で実行し、進捗を見られる状態にします。切断された非表示 process として起動しません。
