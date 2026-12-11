@@ -14,7 +14,6 @@ namespace hermit
                 boost::nowide::cout
                     << "使い方:\n"
                     << "  Hermit generate --backend <text-generation-webui|koboldcpp|lm-studio|llama-cpp|vllm|ollama|stable-diffusion-webui|style-bert-vits2|comfyui> [--seed <n>] [options]\n"
-                    << "  Hermit server <start|stop> [options]\n"
                     << "  Hermit server shutdown --backend koboldcpp [options]\n"
                     << "  Hermit server slots --backend llama-cpp [--llama-cpp-fail-on-no-slot] [options]\n"
                     << "  Hermit slot-cache <save|restore|erase> --backend llama-cpp --llama-cpp-slot-id <id> [--llama-cpp-slot-cache-file <name>] [options]\n"
@@ -179,7 +178,6 @@ namespace hermit
                     << "  Hermit tokenize encode --backend <llama-cpp|text-generation-webui|koboldcpp|vllm> [options]\n"
                     << "  Hermit tokenize decode --backend <llama-cpp|text-generation-webui|koboldcpp|vllm> --token-ids <id...> [options]\n"
                     << "  Hermit grammar convert --backend koboldcpp --koboldcpp-json-to-grammar <json> [options]\n"
-                    << "  Hermit png extract [options]\n\n"
                     << "設定ファイルの値よりコマンドラインの値が優先されます。\n\n"
                     << options_description << '\n';
             }

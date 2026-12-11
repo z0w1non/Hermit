@@ -84,7 +84,7 @@ namespace hermit
                 ("logging-file", po::value(&cfg.log_file)->default_value("log"), "ログファイルのパス。空文字列ならファイルへ記録しない (既定値: log)")
                 ("config", po::value(&cfg.config_file)->default_value("config.ini"), "読み込む INI 設定ファイル (既定値: config.ini)")
                 ("logging-console", po::bool_switch(&cfg.verbose)->default_value(false), "ログをコンソールにも出力する (既定値: false)")
-                ("security-allow-process-exec", po::bool_switch(&cfg.allow_process_exec)->default_value(false), "exec マクロから子プロセスを起動することを許可する (既定値: false)")
+                ("macros-enabled", po::value<bool>(&cfg.macros_enabled)->default_value(true), "テンプレート内の macro 展開を有効にする (既定値: true)")
                 ("variable", po::value<std::vector<std::string>>()->multitoken()->notifier(make_unescape_strings_notifier(cfg.user_defined_variables)), "マクロ変数を key=value 形式で定義する。複数指定可")
 
                 ;
@@ -437,26 +437,6 @@ namespace hermit
                 ("api-key", po::value(&cfg.backend_connection.api_key)->default_value(""), "API credential for operations that apply backend authentication")
                 ;
 
-            po::options_description png_options("PNG");
-            png_options.add_options()
-                ("png-file", po::value(&cfg.png.png_file), "png extract で読み込む PNG ファイル")
-
-                ;
-
-            po::options_description process_executable_options("Server process");
-            process_executable_options.add_options()
-                ("executable", po::value(&cfg.proc.server_executable_file)->default_value(""), "Executable file to start or stop")
-                ;
-
-            po::options_description process_start_options("Server startup readiness");
-            process_start_options.add_options()
-                ("arguments", po::value(&cfg.proc.server_arguments), "Arguments passed to the executable on start")
-                ("ready-host", po::value(&cfg.proc.server_host)->default_value("localhost"), "Host to check after starting the server")
-                ("ready-port", po::value(&cfg.proc.server_port)->default_value("5000"), "Port to check after starting the server")
-                ("ready-retry-count", po::value(&cfg.proc.server_max_retries)->default_value(60), "Maximum readiness connection attempts after start")
-                ("ready-retry-delay-ms", po::value(&cfg.proc.server_wait_ms)->default_value(1000), "Delay between readiness attempts in milliseconds")
-
-                ;
 
             po::options_description network_options("ネットワーク");
             network_options.add_options()
@@ -861,8 +841,6 @@ namespace hermit
                 || (command == "server" && action == "abort-token-requests" && backend == "vllm")
                 || (command == "vertex-ai" && action == "predict" && backend == "llama-cpp")
                 };
-            const bool server_start_command{ command == "server" && action == "start" };
-            const bool server_process_command{ server_start_command || (command == "server" && action == "stop") };
 
             options_description.add(general_options);
             if (all_options || command == "generate") options_description.add(iteration_options);
@@ -935,7 +913,7 @@ namespace hermit
             if (command == "videos" && (action == "segment" || action == "depth" || action == "bodies") && backend == "vllm")
                 options_description.add(video_input_options);
             const bool backend_connection_command{ api_backend && !backend.empty()
-                && !(command == "server" && (action == "start" || action == "stop")) };
+                };
             const bool backend_host_port_command{ backend_connection_command
                 && !(command == "generate" && backend == "style-bert-vits2") };
             if (all_options || backend_connection_command
@@ -1101,7 +1079,7 @@ namespace hermit
                     || (command == "server" && (action == "slots" || action == "metrics" || action == "properties") && backend == "llama-cpp")
                     || (command == "slot-cache" && backend == "llama-cpp")
                     || (command == "apply-template" && action == "create" && backend == "llama-cpp")
-                    || (command == "server" && backend == "vllm" && action != "start" && action != "stop")
+                    || (command == "server" && backend == "vllm")
                     || (command == "health" && (action == "check" || action == "ready") && backend == "vllm")
                     || (command == "health" && action == "check"
                         && (backend == "text-generation-webui" || backend == "llama-cpp" || backend == "ollama"))
@@ -1283,15 +1261,6 @@ namespace hermit
             if (stable_diffusion_generation_headers_command) options_description.add(http_headers_options);
             if (comfyui_generation_headers_command) options_description.add(http_headers_options);
             if (style_bert_vits2_http_headers_command) options_description.add(http_headers_options);
-            if (all_options || server_process_command)
-            {
-                options_description.add(process_executable_options);
-            }
-            if (all_options || server_start_command) options_description.add(process_start_options);
-            if (all_options || command == "png")
-            {
-                options_description.add(png_options);
-            }
             if (all_options)
             {
                 options_description.add(output_file_options);

@@ -3,7 +3,9 @@
 #include <gtest/gtest.h>
 
 #include "context.hpp"
+#include "config.hpp"
 #include "errors.hpp"
+#include "public.hpp"
 #include "templates.hpp"
 #include "value.hpp"
 
@@ -19,6 +21,17 @@ TEST(Context, inherited_values_and_override)
     EXPECT_EQ(hermit::ValueToString(*child.get("name")), "child");
     EXPECT_NE(child.get("name"), base.get("name"));
     EXPECT_EQ(child.get("missing"), nullptr);
+}
+
+TEST(macro, global_expansion_toggle_defaults_on_and_preserves_input_when_off)
+{
+    hermit::Config cfg;
+    hermit::Context ctx;
+    EXPECT_TRUE(cfg.macros_enabled);
+    EXPECT_EQ(hermit::ExpandMacro("{{int(1)}}", cfg, ctx), "1");
+
+    cfg.macros_enabled = false;
+    EXPECT_EQ(hermit::ExpandMacro("{{int(1)}}", cfg, ctx), "{{int(1)}}");
 }
 
 TEST(Context, typed_access_and_parent_value_lifetime)

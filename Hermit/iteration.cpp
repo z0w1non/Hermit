@@ -10,7 +10,6 @@
 #include <boost/nowide/args.hpp>
 
 #include "builtin.hpp"
-#include "command_line.hpp"
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "cu_generation_api.hpp"
@@ -20,7 +19,6 @@
 #include "llm_tcp_api.hpp"
 #include "log.hpp"
 #include "lru.hpp"
-#include "platform/platform_process_adapter.hpp"
 #include "public_http_adapter.hpp"
 #include "runtime.hpp"
 
@@ -190,57 +188,6 @@ namespace hermit
                 = cfg.stable_diffusion.common.seed
                 = cfg.seed;
         }
-    }
-
-    static std::string ResolveProcessExecutablePath(const Config& cfg)
-    {
-        const std::filesystem::path configured_path{ cfg.proc.server_executable_file };
-        if (configured_path.is_absolute() || !configured_path.has_parent_path()) return cfg.proc.server_executable_file;
-
-        std::filesystem::path resolved_path{ filesystem::StringToPathByConfig(cfg.proc.server_executable_file, cfg) };
-        if (resolved_path.is_relative()) resolved_path = std::filesystem::absolute(resolved_path);
-        return resolved_path.string();
-    }
-
-    void LaunchProcess(const Config& cfg)
-    {
-        LaunchProcess(cfg, [](std::string_view executable_file, const std::vector<std::string>& arguments)
-        {
-            CreateProcessAsync(executable_file, arguments);
-        });
-    }
-
-    void LaunchProcess(const Config& cfg, const ProcessLauncher& launcher)
-    {
-        if (!cfg.proc.server_executable_file.empty())
-        {
-            const std::vector<std::string> arguments{ command_line::SplitCommandLineArgs(cfg.proc.server_arguments) };
-            CreateProcessAsync(ResolveProcessExecutablePath(cfg), arguments, launcher);
-            if (!WaitForPort(cfg.proc.server_host, cfg.proc.server_port, cfg.proc.server_max_retries, cfg.proc.server_wait_ms))
-            {
-                HERMIT_LOG(warning) << "Connection timed out waiting for server response.";
-            }
-        }
-    }
-
-    void TerminateProcess(const Config& cfg)
-    {
-        if (!cfg.proc.server_executable_file.empty())
-        {
-            if (TerminateProcess(cfg, [](const std::filesystem::path& executable_file_path)
-                {
-                    return platform::TerminateProcessByPath(executable_file_path);
-                }) == 0)
-            {
-                HERMIT_LOG(warning) << "Failed to terminate process by executable file path (" << cfg.proc.server_executable_file << ").";
-            }
-        }
-    }
-
-    std::size_t TerminateProcess(const Config& cfg, const ProcessTerminator& terminator)
-    {
-        if (cfg.proc.server_executable_file.empty()) return 0;
-        return terminator(ResolveProcessExecutablePath(cfg));
     }
 
     void Iterate(Config& cfg)

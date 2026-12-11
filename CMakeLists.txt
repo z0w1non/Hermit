@@ -11,7 +11,7 @@ if(MSVC)
     message(FATAL_ERROR "Use GCC or Clang with a GNU Make generator; Visual Studio/MSVC is not a supported toolchain.")
 endif()
 
-find_package(Boost REQUIRED COMPONENTS program_options url nowide stacktrace log process filesystem)
+find_package(Boost REQUIRED COMPONENTS program_options url nowide stacktrace log filesystem)
 
 file(GLOB_RECURSE HERMIT_LIBRARY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/*.cpp")
 # The legacy app/network/string amalgamation files include other .cpp files; compile their units only once.
@@ -22,29 +22,22 @@ list(REMOVE_ITEM HERMIT_LIBRARY_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/string.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/public_websocket_adapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_winhttp_adapter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/process_control.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_websocket_adapter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_adapter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/process_control.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_adapter.cpp")
 
 add_library(hermit_core STATIC ${HERMIT_LIBRARY_SOURCES})
 if(WIN32)
     target_sources(hermit_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_winhttp_adapter.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_websocket_adapter.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/process_control.cpp")
+        "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_websocket_adapter.cpp")
 else()
     find_package(CURL 7.86 REQUIRED)
     target_sources(hermit_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_websocket_adapter.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_adapter.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/process_control.cpp")
+        "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_adapter.cpp")
     target_link_libraries(hermit_core PUBLIC CURL::libcurl)
-    if(APPLE)
-        target_link_libraries(hermit_core PUBLIC proc)
-    endif()
 endif()
 target_include_directories(hermit_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Hermit" "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_features(hermit_core PUBLIC cxx_std_20)
-target_link_libraries(hermit_core PUBLIC Boost::program_options Boost::url Boost::nowide Boost::stacktrace Boost::log Boost::process Boost::filesystem)
+target_link_libraries(hermit_core PUBLIC Boost::program_options Boost::url Boost::nowide Boost::stacktrace Boost::log Boost::filesystem)
 if(WIN32)
     target_link_libraries(hermit_core PUBLIC ntdll winhttp ws2_32 mswsock bcrypt)
 endif()

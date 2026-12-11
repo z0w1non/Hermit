@@ -42,7 +42,6 @@
 #include "log.hpp"
 #include "media_config.hpp"
 #include "parser.hpp"
-#include "png.hpp"
 #include "runtime.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"
@@ -386,55 +385,6 @@ TEST(ParseCommandLine, configures_koboldcpp_json_to_grammar)
     EXPECT_EQ(cfg.backend_connection.port, "5001");
     EXPECT_EQ(cfg.kc.json_to_grammar_options, R"({"schema":{"type":"object"}})");
     EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"grammar"})");
-}
-
-TEST(ParseCommandLine, explicitly_enables_exec_macro_process_launch)
-{
-    const auto verify_process_runner = [](hermit::Config& cfg)
-    {
-        hermit::Context ctx;
-        const std::vector<hermit::Value> arguments{ std::string{ "tool" }, std::string{ "--flag" } };
-        const hermit::builtin::MacroArgument macro_args{ arguments, cfg, ctx };
-        bool runner_invoked{};
-        EXPECT_EQ(hermit::ValueToString(hermit::builtin::Exec(macro_args,
-            [&runner_invoked](std::string_view executable, const std::vector<std::string>& process_arguments)
-            {
-                runner_invoked = true;
-                EXPECT_EQ(executable, "tool");
-                EXPECT_EQ(process_arguments, (std::vector<std::string>{ "--flag" }));
-                return std::pair<int, std::string>{ 7, "output" };
-            })), "output");
-        EXPECT_TRUE(runner_invoked);
-        ASSERT_NE(ctx.get("exit_code"), nullptr);
-        EXPECT_EQ(hermit::ValueToString(*ctx.get("exit_code")), "7");
-    };
-
-    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--security-allow-process-exec" };
-    hermit::Config cfg;
-    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-    EXPECT_TRUE(cfg.allow_process_exec);
-    verify_process_runner(cfg);
-
-    const std::filesystem::path config_root{ std::filesystem::current_path()
-        / ("security-allow-process-exec-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) };
-    std::filesystem::create_directories(config_root);
-    const std::filesystem::path config_path{ config_root / "settings.ini" };
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ config_root };
-    {
-        std::ofstream config_file{ config_path };
-        ASSERT_TRUE(config_file.is_open());
-        config_file << "security-allow-process-exec=true\n";
-    }
-    CommandLineArgs ini_args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--config",
-        config_path.filename().string(), "--path-base", config_root.string() };
-    hermit::Config ini_cfg;
-    EXPECT_EQ(hermit::command_line::Parse(ini_args.argc(), ini_args.argv(), ini_cfg), hermit::command_line::ParseResult::kSuccess);
-    EXPECT_TRUE(ini_cfg.allow_process_exec);
-    verify_process_runner(ini_cfg);
 }
 
 TEST(ParseCommandLine, configures_sb_audio_file_retrieval_route)

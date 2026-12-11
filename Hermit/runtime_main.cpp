@@ -19,7 +19,6 @@
 #include "llm_tcp_api.hpp"
 #include "log.hpp"
 #include "lru.hpp"
-#include "png.hpp"
 #include "public_http_adapter.hpp"
 #include "public_websocket_adapter.hpp"
 #include "runtime.hpp"
@@ -872,23 +871,6 @@ namespace hermit
                 {
                     boost::nowide::cout << response << '\n' << std::flush;
                 }
-                return 0;
-            }
-
-            if (cfg.command_mode == CommandMode::kExtractPngParameters)
-            {
-                const std::string parameters{ png_text::ExtractParameters(filesystem::ReadBinaryFileToString(cfg.png.png_file, cfg)) };
-                boost::nowide::cout << parameters << std::flush;
-                return 0;
-            }
-            else if (cfg.command_mode == CommandMode::kCreateProcess)
-            {
-                LaunchProcess(cfg);
-                return 0;
-            }
-            else if (cfg.command_mode == CommandMode::kTerminateProcess)
-            {
-                TerminateProcess(cfg);
                 return 0;
             }
 

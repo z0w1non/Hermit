@@ -6,7 +6,6 @@
 #include <vector>
 #include <boost/describe.hpp>
 #include "nlohmann/json.hpp"
-#include "aux_config.hpp"
 #include "tg_kc_config.hpp"
 
 namespace hermit

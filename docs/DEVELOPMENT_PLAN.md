@@ -35,24 +35,25 @@
 | REQ-004 | 継続 | `ISS-027` と `build-profile/` の比較記録。 |
 | REQ-005 | 進行中 | [`ISS-030`](ISSUES.md) を参照。vLLM Responses API はユーザー指示により保留中。保留中も対象範囲として記録し、再開指示まで実装しない。 |
 | REQ-006 | 進行中 | [ISS-038](ISSUES.md) と [CLI_DESIGN.md](CLI_DESIGN.md) に従って全 option を監査・再編します。`--config` の確認事項は [USER_DECISIONS.md](USER_DECISIONS.md) を参照します。現行構文の互換 alias は設けません。 |
+| REQ-007 | 完了 | `png extract` を削除し、`--macros-enabled` による macro 展開の全体切替を実装・検証しました。 |
 
 ## 総作業見積もりと進捗
 
-2026-12-11 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳には固定 ID が545件ありますが、KC-040 は KC-019 の退役重複行として保持する履歴参照であり、独立機能ではないため計上から除外します。現行 API operation 544件と現行 option 348件（launcher gate 実測）の合計 **892単位**を対象にします。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
+2026-12-11 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳には固定 ID が545件ありますが、KC-040 は KC-019 の退役重複行として保持する履歴参照であり、独立機能ではないため計上から除外します。現行 API operation 544件と現行 option 341件（launcher gate 実測）の合計 **885単位**を対象にします。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
 
 | 作業領域 | 対象 | 現在の根拠・監査済み | 残り | 進捗 |
 | --- | ---: | ---: | ---: | ---: |
 | REQ-005 backend API operation の test/evidence 記載 | 544 | 541 | 3 | 99.4% |
-| REQ-006 CLI option の意味・consumer・scope 監査 | 348 | 348 | 0 | 100.0% |
-| 計上作業合計 | 892 | 889 | 3 | 99.7% |
+| REQ-006 CLI option の意味・consumer・scope 監査 | 341 | 341 | 0 | 100.0% |
+| 計上作業合計 | 885 | 882 | 3 | 99.7% |
 
-単位ベースの進捗は889/892（99.7%）です。coverage 台帳には固定 ID が545件ありますが、退役済み重複の KC-040 を除いた現行 operation 544件のうち541件に実装/evidence があり、残り3件はユーザー指示で保留中の vLLM Responses API（VLLM-003/094/095）です。現行公開 option の意味監査348/348件を加算しています。launcher の inventory gate は現行ソース348 options、274 direct Config bindings、689 recognized GTest references、API ID 一意性、退役重複の除外、および backend API operation と CLI option の計画集計を照合します。gate 通過は意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
+単位ベースの進捗は882/885（99.7%）です。coverage 台帳には固定 ID が545件ありますが、退役済み重複の KC-040 を除いた現行 operation 544件のうち541件に実装/evidence があり、残り3件はユーザー指示で保留中の vLLM Responses API（VLLM-003/094/095）です。現行公開 option の意味監査341/341件を加算しています。launcher の inventory gate は現行ソース341 options、267 direct Config bindings、680 recognized GTest references、API ID 一意性、退役重複の除外、および backend API operation と CLI option の計画集計を照合します。gate 通過は意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
 
 未完了事項には、ユーザー指示で保留中の vLLM Responses API operation 3件、UDEC-033 の trusted WSS test fixture、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility が含まれます。現行 option の意味監査に未監査 option はありませんが、これらの未完了事項は単純な option 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、option ごとの根拠と直近 action は [`ISSUES.md`](ISSUES.md) および [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
 
 ## CLI option 意味監査
 
-REQ-006 は現行ソースの公開 option 348件を母数として consumer、command/backend scope、CLI/INI の受理・拒否境界、default、wire effect を監査します。現在の台帳集計は348件完了、未監査 option はありません。option inventory gate と意味監査は別の指標です。採択済み判断は確認待ちに戻さず、未反映の実装・資料同期を [`ISS-038`](ISSUES.md) の次アクションで追跡し、判断の正本は [`USER_DECISIONS.md`](USER_DECISIONS.md) とします。option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) に記録し、本計画に実装ログを複製しません。
+REQ-006 は現行ソースの公開 option 341件を母数として consumer、command/backend scope、CLI/INI の受理・拒否境界、default、wire effect を監査します。現在の台帳集計は341件完了、未監査 option はありません。option inventory gate と意味監査は別の指標です。採択済み判断は確認待ちに戻さず、未反映の実装・資料同期を [`ISS-038`](ISSUES.md) の次アクションで追跡し、判断の正本は [`USER_DECISIONS.md`](USER_DECISIONS.md) とします。option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) に記録し、本計画に実装ログを複製しません。
 
 ## 方針
 

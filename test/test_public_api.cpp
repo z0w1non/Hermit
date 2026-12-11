@@ -23,7 +23,6 @@
 #include "public_websocket_adapter.hpp"
 #include "public_types.hpp"
 #include "llm.hpp"
-#include "platform/platform_process_adapter.hpp"
 #if !defined(_WIN32)
 #include "platform/platform_http_adapter.hpp"
 #endif
@@ -112,13 +111,6 @@ TEST(public_api, https_url_routes_through_injected_secure_transport)
         }) };
     EXPECT_EQ(executor(request).status_code, 200);
     EXPECT_TRUE(secure_executor_called);
-}
-
-TEST(platform_process, nonexistent_executable_path_matches_no_processes)
-{
-    const std::filesystem::path executable_file_path{ std::filesystem::temp_directory_path()
-        / "hermit-test-nonexistent-executable-7f48c19e" };
-    EXPECT_EQ(hermit::platform::TerminateProcessByPath(executable_file_path), 0U);
 }
 
 #if !defined(_WIN32)

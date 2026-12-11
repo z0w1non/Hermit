@@ -213,38 +213,9 @@ TEST(builtin, injects_random_source)
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::Choice(choice_args, [](std::int64_t min, std::int64_t max) { EXPECT_EQ(min, 0); EXPECT_EQ(max, 1); return std::int64_t{ 1 }; })), "second");
 }
 
-TEST(builtin, injects_process_runner)
-{
-    hermit::Config cfg;
-    cfg.allow_process_exec = true;
-    hermit::Context ctx;
-    const std::vector<hermit::Value> arguments{ std::string{"tool"}, std::string{"--flag"}, std::string{"value"} };
-    const hermit::builtin::MacroArgument macro_args{ arguments, cfg, ctx };
-    EXPECT_EQ(hermit::ValueToString(hermit::builtin::Exec(macro_args, [](std::string_view executable, const std::vector<std::string>& process_arguments) { EXPECT_EQ(executable, "tool"); EXPECT_EQ(process_arguments.size(), 2U); EXPECT_EQ(process_arguments[0], "--flag"); EXPECT_EQ(process_arguments[1], "value"); return std::pair<int, std::string>{ 7, "output" }; })), "output");
-    ASSERT_NE(ctx.get("exit_code"), nullptr);
-    EXPECT_EQ(hermit::ValueToString(*ctx.get("exit_code")), "7");
-}
-
-TEST(builtin, blocks_exec_macro_by_default_before_process_launch)
-{
-    hermit::Config cfg;
-    hermit::Context ctx;
-    const std::vector<hermit::Value> arguments{ std::string{ "tool" } };
-    const hermit::builtin::MacroArgument macro_args{ arguments, cfg, ctx };
-    bool runner_invoked{};
-
-    EXPECT_THROW(hermit::builtin::Exec(macro_args,
-        [&runner_invoked](std::string_view, const std::vector<std::string>&)
-        {
-            runner_invoked = true;
-            return std::pair<int, std::string>{ 0, "" };
-        }), hermit::MacroException);
-    EXPECT_FALSE(runner_invoked);
-}
-
 TEST(builtin, registry_exposes_supported_macros_and_rejects_unknown_names)
 {
-    for (const std::string_view name : { "int", "double", "char", "string", "file", "head", "tail", "head_tail", "json_literal", "getenv", "setenv", "generated", "random", "choice", "exec", "code_block", "summary", "root", "parent", "stem", "extension" })
+    for (const std::string_view name : { "int", "double", "char", "string", "file", "head", "tail", "head_tail", "json_literal", "getenv", "setenv", "generated", "random", "choice", "code_block", "summary", "root", "parent", "stem", "extension" })
         EXPECT_TRUE(hermit::builtin::GetMacro(name).has_value()) << name;
     EXPECT_FALSE(hermit::builtin::GetMacro("unknown_macro").has_value());
 }
@@ -292,7 +263,6 @@ TEST(builtin, rejects_missing_required_arguments_before_side_effects)
     EXPECT_THROW(hermit::builtin::GetEnv(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::SetEnv(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::Generated(args), hermit::MacroException);
-    EXPECT_THROW(hermit::builtin::Exec(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::Choice(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::JsonLiteral(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::CodeBlock(args), hermit::MacroException);
@@ -341,17 +311,6 @@ TEST(builtin, rejects_invalid_value_types_before_invoking_injected_boundaries)
         }), std::exception);
     EXPECT_FALSE(setter_invoked);
 
-    const std::vector<hermit::Value> invalid_exec_arguments{ 7 };
-    const hermit::builtin::MacroArgument invalid_exec_args{ invalid_exec_arguments, cfg, ctx };
-    bool runner_invoked{};
-    EXPECT_THROW(hermit::builtin::Exec(invalid_exec_args,
-        [&runner_invoked](std::string_view, const std::vector<std::string>&)
-        {
-            runner_invoked = true;
-            return std::pair<int, std::string>{};
-        }), std::exception);
-    EXPECT_FALSE(runner_invoked);
-
     const std::vector<hermit::Value> invalid_path_arguments{ 7 };
     const hermit::builtin::MacroArgument invalid_path_args{ invalid_path_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::Parent(invalid_path_args), std::exception);
@@ -364,20 +323,21 @@ TEST(builtin, rejects_invalid_value_types_before_invoking_injected_boundaries)
     const hermit::builtin::MacroArgument invalid_code_block_args{ invalid_code_block_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::CodeBlock(invalid_code_block_args), std::exception);
 
-    const hermit::public_api::HttpExecutor executor{ [&runner_invoked](const hermit::public_api::HttpRequestData&)
+    bool executor_invoked{};
+    const hermit::public_api::HttpExecutor executor{ [&executor_invoked](const hermit::public_api::HttpRequestData&)
     {
-        runner_invoked = true;
+        executor_invoked = true;
         return hermit::public_api::HttpResponseData{};
     } };
     const std::vector<hermit::Value> invalid_generated_arguments{ 7 };
     const hermit::builtin::MacroArgument invalid_generated_args{ invalid_generated_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::Generated(invalid_generated_args, executor), std::exception);
-    EXPECT_FALSE(runner_invoked);
+    EXPECT_FALSE(executor_invoked);
 
     const std::vector<hermit::Value> invalid_summary_arguments{ std::string{ "prompt" }, 7, 5 };
     const hermit::builtin::MacroArgument invalid_summary_args{ invalid_summary_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::Summary(invalid_summary_args, executor), std::exception);
-    EXPECT_FALSE(runner_invoked);
+    EXPECT_FALSE(executor_invoked);
 }
 
 TEST(builtin, escapes_json_and_extracts_named_code_blocks)
@@ -534,22 +494,6 @@ TEST(builtin, rejects_injected_random_results_outside_requested_bounds)
         return std::int64_t{ 3 };
     }), std::exception);
     EXPECT_FALSE(source_invoked);
-}
-
-TEST(builtin, propagates_injected_process_runner_failure_without_changing_exit_code)
-{
-    hermit::Config cfg;
-    cfg.allow_process_exec = true;
-    hermit::Context ctx;
-    ctx.set("exit_code", 3);
-    const std::vector<hermit::Value> arguments{ std::string{ "tool" } };
-    const hermit::builtin::MacroArgument macro_args{ arguments, cfg, ctx };
-
-    EXPECT_THROW(hermit::builtin::Exec(macro_args, [](std::string_view, const std::vector<std::string>&) -> std::pair<int, std::string> {
-        throw std::runtime_error{ "runner failed" };
-    }), std::runtime_error);
-    ASSERT_NE(ctx.get("exit_code"), nullptr);
-    EXPECT_EQ(hermit::ValueToString(*ctx.get("exit_code")), "3");
 }
 
 TEST(builtin, truncates_head_tail_macros_using_cached_token_counts)

@@ -163,33 +163,6 @@ namespace hermit::command_line::internal
     ParseResult ConfigureServerCommand(std::string_view action, Config& cfg,
         const boost::program_options::variables_map& vm)
     {
-        const auto backend_option{ vm.find("backend") };
-        if ((action == "start" || action == "stop")
-            && backend_option != vm.end() && !backend_option->second.defaulted())
-        {
-            boost::nowide::cerr << "ローカル process の server start/stop では --backend を指定できません。\n";
-            return ParseResult::kProgramOptionsError;
-        }
-        if (action == "start")
-        {
-            if (cfg.proc.server_executable_file.empty())
-            {
-                boost::nowide::cerr << "server start には --executable が必要です。\n";
-                return ParseResult::kProgramOptionsError;
-            }
-            cfg.command_mode = CommandMode::kCreateProcess;
-            return ParseResult::kSuccess;
-        }
-        if (action == "stop")
-        {
-            if (cfg.proc.server_executable_file.empty())
-            {
-                boost::nowide::cerr << "server stop には --executable が必要です。\n";
-                return ParseResult::kProgramOptionsError;
-            }
-            cfg.command_mode = CommandMode::kTerminateProcess;
-            return ParseResult::kSuccess;
-        }
         if (action == "shutdown" && vm.contains("backend") && vm.at("backend").as<std::string>() == "koboldcpp")
         {
             if (!cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
@@ -267,7 +240,7 @@ namespace hermit::command_line::internal
             return ParseResult::kSuccess;
         }
 
-        boost::nowide::cerr << "server の操作は start、stop、llama-cpp の slots|metrics|properties、または vLLM の version、load、metrics、kv-event-sources、tokenizer-info、info、ping、invocations、run、scale-elastic-ep、is-scaling-elastic-ep、fault-tolerance-apply、fault-tolerance-status、pause、resume、is-paused、weight-info、weight-checker、world-size、is-sleeping、sleep、wake-up、omni-sleep、omni-wake-up、release-kv-cache、reset-prefix-cache、reset-mm-cache、reset-encoder-cache、checkpoint-prepare、checkpoint-status、checkpoint-restore、start-profile、stop-profile、init-weight-transfer、start-weight-update、start-draft-weight-update、update-weights、finish-weight-update、set-weight-version、shutdown-weight-transfer、abort-requests、abort-token-requests、collective-rpc です。\n";
+        boost::nowide::cerr << "server の操作は llama-cpp の slots|metrics|properties、または vLLM の version、load、metrics、kv-event-sources、tokenizer-info、info、ping、invocations、run、scale-elastic-ep、is-scaling-elastic-ep、fault-tolerance-apply、fault-tolerance-status、pause、resume、is-paused、weight-info、weight-checker、world-size、is-sleeping、sleep、wake-up、omni-sleep、omni-wake-up、release-kv-cache、reset-prefix-cache、reset-mm-cache、reset-encoder-cache、checkpoint-prepare、checkpoint-status、checkpoint-restore、start-profile、stop-profile、init-weight-transfer、start-weight-update、start-draft-weight-update、update-weights、finish-weight-update、set-weight-version、shutdown-weight-transfer、abort-requests、abort-token-requests、collective-rpc です。\n";
         return ParseResult::kProgramOptionsError;
     }
 }

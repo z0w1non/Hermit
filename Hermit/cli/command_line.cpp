@@ -609,17 +609,6 @@ namespace hermit
                 cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kConvertKcJsonToGrammar;
             }
-            else if (command == "png" && action_iterator != vm.end()
-                && action_iterator->second.as<std::string>() == "extract")
-            {
-                const auto backend_option{ vm.find("backend") };
-                if (backend_option != vm.end() && !backend_option->second.defaulted())
-                {
-                    boost::nowide::cerr << "png extract は --backend を受け付けません。\n";
-                    return ParseResult::kProgramOptionsError;
-                }
-                cfg.command_mode = CommandMode::kExtractPngParameters;
-            }
             else
             {
                 boost::nowide::cerr << "未対応のコマンドです: " << command << '\n';

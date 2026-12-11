@@ -10,7 +10,6 @@
 - [起動コマンドと設定](#起動コマンドと設定)
 - [マクロ言語](#マクロ言語)
 - [コードブロック・ファイルとログ](#コードブロック抽出とファイル名のパストラバーサル防止)
-- [サーバープロセス制御](#サーバープロセス制御)
 - [関連する正本](#関連する正本)
 
 ## 概要
@@ -19,8 +18,7 @@ Hermit は、ローカルまたはネットワーク上の生成 AI server を C
 
 ## ビルド構成
 
-`CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, 
-owide`, `stacktrace`, `log`, `process`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。vcpkg は任意で、CMake toolchain file を指定して利用できます。
+`CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。vcpkg は任意で、CMake toolchain file を指定して利用できます。
 
 `Makefile` は app と test を同じ CMake build tree に構成し、test executable を通常の app build から除外して `hermit_core` を共有します。Windows toolchain は `bootstrap-toolchain.ps1` が管理します。Debian/Ubuntu と macOS 用 `bootstrap-posix-toolchain.sh` および OS ごとの adapter は source に保持しますが、実行環境の用意と検証は無期限保留です。Windows adapter は `Hermit/platform/windows/`、将来の POSIX adapter は `Hermit/platform/posix/` にあります。POSIX WebSocket/WSS は libcurl を使う設計です。macOS build workflow は Homebrew curl の link 確認を定義していますが、POSIX 実行は現在の検証対象外です。
 
@@ -28,7 +26,7 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 
 ## ファイル構成
 
-`hermit_test_core` は共通 process/context/utility、`hermit_test_core_cli` は CLI/INI、`hermit_test_core_runtime` は backend API dispatch と runtime orchestration の CTest module です。元の Google Test suite/case 名と filter は維持します。各 module の実行方法は [`TESTING.md`](TESTING.md) を参照してください。
+`hermit_test_core` は共通 context/utility、`hermit_test_core_cli` は CLI/INI、`hermit_test_core_runtime` は backend API dispatch と runtime orchestration の CTest module です。元の Google Test suite/case 名と filter は維持します。各 module の実行方法は [`TESTING.md`](TESTING.md) を参照してください。
 
 | ファイル | 概要 |
 | --- | --- |
@@ -37,10 +35,8 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/value.hpp` | 透過コンテナ別名、`StringHash`、`StringMap` / `StringViewMap` / unordered 版の文字列キー用コンテナ。 |
 | `Hermit/platform.hpp` | `BOOST_OS_*` platform detection macros only; Windows SDK headers are excluded. |
 | `Hermit/platform/platform_http_adapter.hpp` | Internal interface for OS-specific secure HTTP executors. |
-| `Hermit/platform/platform_process_adapter.hpp` | Internal interface for OS-specific process enumeration and termination. |
 | `Hermit/platform/windows/windows_api.hpp` | Windows SDK headers and macro isolation for Windows-only translation units. |
 | `Hermit/platform/posix/public_curl_adapter.cpp` | libcurl-based Linux/macOS HTTPS transport with TLS verification and response streaming. |
-| `Hermit/platform/posix/process_control.cpp` | Linux `/proc` and macOS libproc process lookup with POSIX termination signals. |
 | `Hermit/context.hpp` | 値型、マクロ値参照、実行コンテキスト（MakePushed）、GetOrThrow / GetOptional template helper、トークン数結果型。 |
 | `Hermit/llm_types.hpp` | LLM バックエンド共通インターフェース（GetRequestForCompletions / ParseResponseForCompletions / GetRequestForTokenCount / ParseResponseForTokenCount / GetRequestForChatCompletions / ParseResponseForChatCompletions / GetMaxTokens / GetTruncationLength）と生成モード。 |
 | `Hermit/command_line.hpp` | CLI 解析 API と `ParseResult` の軽量宣言。Boost.Program_options/Describe は実装境界へ限定。 |
@@ -54,13 +50,12 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/filesystem.hpp` | `ReadFileToString` / `WriteFile` などのファイル入出力、パス解決、画像 MIME 変換 API。`FileReader` / `FileWriter` callback で読み書きの最終パスと mode を受け取る。 |
 | `Hermit/tcp.hpp` | `Tcp` transport 型と HTTP request/response/callback alias、TCP 接続、HTTP リクエスト、タイムアウト API。注入 transport を含む HTTP response status の検証境界。応答 body は最大128 MiBに制限する。 |
 | `Hermit/types.hpp` | 共通型ヘッダー。例外、値型、コンテキストを束ねる安定した入口。 |
-| `Hermit/aux_config.hpp` | PNG パラメーターとサーバープロセス設定型。 |
 | `Hermit/llm_config.hpp` | 共通 LLM backend 名、生成/会話/task 設定と model/API target、および `OllamaParameters`、`VllmServerParameters`、`VllmOmniVideoParameters`（video job・stream event/control file）、`VllmOmniDuplexParameters`（response count と session resume credentials/cursor）、`LlamaCppParameters` の provider-owned operation 設定型。 |
 | `Hermit/media_config.hpp` | Style-Bert-VITS2 `SbParameters` は server/editor 接続、音声設定、output と editor dictionary word UUID を保持する。ComfyUI `CuParameters` と画像情報型 `ImageInfo` は ComfyUI 設定、filesystem `FileReader` による画像/userdata/API body 読込注入境界、generic HTTP/WebSocket/API path 設定、asset UUID/BLAKE3 hash を保持する。 |
 | `Hermit/stable_diffusion_config.hpp` | Stable Diffusion WebUI の mode、共通、text-to-image、image-to-image 設定型、生成 request の追加 JSON fields、API action/options/response header 表示、Gradio API info/queue status/reset/dependency index/API name/file input/output directory/session/path prefix。image-to-image 専用 seed resize 値は `-1` を既定値とし、未指定時は共通値を使う。 |
 | `Hermit/tg_kc_config.hpp` | Text Generation Web UI / KoboldCpp / OpenAI 互換 LLM server の設定型（`TgParameters`、`KcParameters`、`AdetailerParameters`、`AlwaysOnScripts` など）・要求応答 adapter。provider 固有の管理 credential、billing query、生成設定は各 provider 型が所有する。 |
 | `Hermit/config.hpp` | 全バックエンド設定を束ねる実行時構成型 `Config`。共通 HTTP 接続先/credential は `BackendConnectionParameters`、portable text generation overrides は `TextGenerationOptions`、Ollama/vLLM/llama.cpp 固有設定は各 provider parameters が所有する。vLLM-Omni duplex は `vllm_omni_duplex` に応答数と再接続設定を保持する。ログレベルは Boost.Log 非依存の `log::SeverityLevel` で保持する。 |
-| `Hermit/builtin.hpp` | PascalCase の組み込み macro callback、macro context、file reader / environment / process runner / generated・summary LLM HTTP executor の注入 API。登録される macro key は外部文法として小文字を維持する。 |
+| `Hermit/builtin.hpp` | PascalCase の組み込み macro callback、macro context、file reader / environment / generated・summary LLM HTTP executor の注入 API。登録される macro key は外部文法として小文字を維持する。 |
 | `Hermit/http.hpp` | URL パラメーター設定テンプレート `UrlParamsSetter`。 |
 | `Hermit/llm.hpp` | 互換集約用入口（`llm_api.hpp`、`llm_json_api.hpp`、`llm_tcp_api.hpp` を含む）。 `Completions` / `ChatCompletions`、`ListModels`、OpenAI-compatible `ListOpenaiModels` / `GetOpenaiModel`、llama.cpp / Ollama OpenAI-compatible speech、TG audio transcription、Ollama and KoboldCpp native-compatible chat/generate JSON/NDJSON streaming and System One、Ollama account/cloud-status/model-recommendation/health/blob/web-search/web-fetch operations、llama.cpp chat-template application / completion control / LoRA management / rerank / audio transcription and Realtime transcription, Ollama と vLLM の audio transcription/translation multipart API・Realtime transcription / rerank / pooling / classification / score / generative scoring / renderer / derenderer / LoRA management / Cohere Chat / Embed API、vLLM-Omni full-duplex session、OpenPI binary MessagePack policy session と video streaming input/output、segmentation/depth/bodies result and job lifecycle、embedding・model lifecycle・汎用 HTTP streaming（file reader 注入 overload を含む）・WebSocket handshake/frame/session API、コードブロック処理 API。 |
 | `Hermit/llm_api.hpp` | backend API declarations。`Config`、`Context`、`LlmBackendParameters` と JSON-heavy API declarations を分離し、TCP executor / Boost.Beast/Asio への依存を含めない。 |
@@ -79,12 +74,11 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/sd_tcp_api.cpp` | Stable Diffusion の TCP transport 互換 overload を HTTP API implementation から分離する。 |
 | `Hermit/log.hpp` | `StringToSeverityLevel`、`CreateStream` / `InitLogCout` / `InitLogFile` / `InitLog`、ログマクロ、差し替え可能なログ stream factory。sink・書式実装ヘッダーは `.cpp` に限定。 |
 | `Hermit/log_types.hpp` | Boost.Log に依存しない `SeverityLevel` 型と kPascalCase 列挙子。実行時設定が保持するログレベル境界。 |
-| `Hermit/runtime.hpp` | `Iterate`、seed、process launch/termination、差し替え可能な port connector・process launcher・process terminator・生成物 writer・SD/SB HTTP executor と画像 reader、アプリケーション実行 API。 |
+| `Hermit/runtime.hpp` | iteration、seed、差し替え可能な生成物 writer・HTTP executor・画像 reader とアプリケーション実行 API。 |
 | `Hermit/runtime_kc_image_dispatch.hpp` | KoboldCpp image service CLI dispatch の内部宣言。`Config` を前方宣言し、HTTP executor 型だけを使う。 |
 | `Hermit/runtime_llm_image_dispatch.hpp` | LLM image generation/edit/segmentation CLI dispatch の内部宣言。`Config` は前方宣言し、HTTP/stream executor 型を使う。 |
 | `Hermit/runtime_vllm_omni_video_dispatch.hpp` | vLLM-Omni video CLI dispatch の内部関数宣言。`Config` を前方宣言し、HTTP executor 型だけを公開する。 |
 | `Hermit/core.hpp` | コマンド・モード変換、`ValueToString` / `ValueReferenceToString`、基盤処理の公開宣言。 |
-| `Hermit/png.hpp` | `png_text` 名前空間の PNG tEXt `ExtractParameters` API。 |
 | `Hermit/lru.hpp` | トークン数 LRU キャッシュ型 `LruCache` と `GetTokens` / `ToFile` / `FromFile` API。 |
 | `Hermit/lru_impl.hpp` | LRU のテンプレート実体と CBOR ファイル永続化。設定・filesystem・ログに依存する非公開実装境界。reader/writer callback で保存と復元を差し替え可能。 |
 | `Hermit/templates.hpp` | 乱数、unwrap、値変換、variant 取得の共通テンプレート。 |
@@ -114,26 +108,21 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/public_http_api.hpp` | HTTP request data を使う型消去 adapter 宣言。`public_types.hpp` だけに依存し、TCP/Beast を引き込まない。 |
 | `Hermit/public_http_adapter.hpp` / `.cpp` | 既存 Tcp executor と型消去 HTTP 境界の互換 adapter。`public_http_api.hpp` を含み、TCP overloads はこの入口に残す。EnsureSuccess / MakeHttpRequestData / AddHttpHeaders / MakeHttpRequest / MakeHttpExecutor / MakeHttpStreamExecutor / MakeTcpExecutor が応答と request を変換し、HTTP 追加 header を共通検証して型消去 request または Beast request へ適用し、2xx HTTP status を検証し、逐次 response chunks を伝達する。vLLM の構造化 501 response が未対応の Rust frontend を明示する場合、Python frontend への切替案内を付ける。`http://` / `https://` scheme を接続先から解釈し、HTTPS は secure executor へ振り分ける。 |
 | `Hermit/platform/platform_http_adapter.hpp` | 汎用 HTTP 層と OS ごとの HTTPS executor を結ぶ内部 interface。 |
-| `Hermit/platform/platform_process_adapter.hpp` | runtime orchestration と OS 固有の process control 実装を結ぶ内部 interface。 |
 | `Hermit/platform/windows/public_winhttp_adapter.cpp` | WinHTTP による Windows HTTPS request / streaming transport。OS の既定証明書検証を使う。 |
 | `Hermit/platform/windows/public_websocket_adapter.cpp` | WinHTTP による Windows `ws://` / `wss://` upgrade、text/binary frame、duplex session transport。secure request は Windows の既定証明書検証を使う。 |
 | `Hermit/platform/posix/public_curl_adapter.cpp` | libcurl による Linux/macOS HTTPS request / response streaming。証明書と hostname の検証は libcurl TLS backend が行う。 |
 | `Hermit/platform/posix/public_curl_websocket_adapter.cpp` | libcurl 7.86 以降による Linux/macOS `ws://` / `wss://` handshake、text/binary frame、duplex session transport。TLS certificate verification は選択された libcurl TLS backend が行う。 |
 | `Hermit/platform/posix/curl_runtime.hpp` | POSIX HTTP と WebSocket adapter が共有する libcurl global initialization。 |
-| `Hermit/platform/posix/process_control.cpp` | Linux `/proc` と macOS libproc から実行ファイル path を照合し、SIGTERM を送る process adapter。 |
 | `Hermit/public_websocket_adapter.hpp` | Beast 型を公開せず、handshake-only executor、bounded text-frame executor、text/binary duplex session executor の共通契約を提供する。CMake はWindowsで WinHTTP platform adapter、POSIXでlibcurl adapterを選択する。 |
 | `Hermit/public_websocket_adapter.cpp` | 旧Beast adapter実装。CMake/Makefileのsupported buildでは選択せず、過去のVisual Studio project files用に残す。 |
-| `test/test_public_api.cpp` | 軽量公開 API と型消去契約、HTTP response header 保持、Windows WinHTTP/POSIX libcurl loopback WebSocket Upgrade/frame/fragment/session契約、POSIX HTTPS authority検証、process no-match 契約テスト。 |
 | `Hermit/builtin.cpp` | 組み込みマクロと動的変数の設定。 |
 | `Hermit/builtin_expand.cpp` | parser による macro 展開境界。 |
 | `Hermit/builtin_registry.cpp` | builtin マクロ登録と引数数検証。 |
 | `Hermit/builtin_path.cpp` | `root`、`parent`、`stem`、`extension` のパス操作マクロ。 |
 | `Hermit/builtin_environment.cpp` | `getenv`、`setenv` と環境アクセサー境界。 |
-| `Hermit/builtin_process.cpp` | `exec` と Boost.Process/Asio のプロセス実行境界。 |
 | `Hermit/builtin_input.cpp` | 日時マクロ、対話入力判定、標準入力読み取り。 |
 | `Hermit/builtin_llm.cpp` | `generated`／`summary` の LLM 呼び出しマクロ。 |
-| `Hermit/png.cpp` | PNG署名・IHDR・chunk長を検証してtEXtメタデータを挿入・抽出。 |
-| `Hermit/tcp.cpp` | TCP 接続確認とサーバー待機。 |
+| `Hermit/tcp.cpp` | HTTP 用 TCP 接続と request/response transport。 |
 | `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
 | `Hermit/llm.cpp` | Completions request、token count、通常 completion output。 |
 | `Hermit/llm_chat_output.cpp` | Chat Completions の multimodal message 構築、会話履歴 file read/write、chat output と UUID/file-name generation。 |
@@ -227,12 +216,10 @@ ull` を `false` として扱う。 |
 | `Hermit/cu_output.cpp` | 生成画像の保存先検証と binary response storage。 |
 | `Hermit/cu_websocket.cpp` | ComfyUI `/ws` / `/api/ws` event receive を共通 WebSocket session executor へ接続し、text/binary event を出力する。arbitrary route の generic WebSocket text frame send/receive と route/header/timeout 構築も担当する。 |
 | `Hermit/cu_websocket_api.hpp` | ComfyUI WebSocket 実装に必要な event executor・handler・operation 宣言だけを公開し、generation aggregate と TCP adapter への依存を避ける。 |
-| `Hermit/cli/command_line.cpp` | CLI/INI の parsing、general command routing、設定後処理。generation validation/config dispatch、command-line tokenization、text/media/task、backend management、ComfyUI/backend API option routing は private helper 翻訳単位へ分離する。 |
+| `Hermit/cli/command_line.cpp` | CLI/INI の parsing、general command routing、設定後処理。generation validation/config dispatch、text/media/task、backend management、ComfyUI/backend API option routing は private helper 翻訳単位へ分離する。 |
 | `Hermit/cli/command_line_generation_internal.hpp` | Generation command validation/configuration の private boundary。Config と Boost.Program_options variables_map は forward declaration。 |
 | `Hermit/cli/command_line_generation.cpp` | Generation backend の選択、generation-specific option validation、および Config mapping。 |
-| `Hermit/cli/command_line_tokenize.cpp` | Boost.Tokenizer を使った public command-line argument tokenizer。tokenizer 依存を parser本体から隔離する。 |
 | `Hermit/cli/command_line_generation.cpp` | `command_line_generation_internal.hpp`, `command_line.hpp`, `config.hpp`, `string_utils.hpp`, Boost.Program_options, Boost.Nowide, `<array>`, `<cmath>`, `<exception>`, `<string>`, `<string_view>`, `<vector>` | generation backend validation/config mapping を Parse 本体から切り離し、backend-specific changes の差分再コンパイル範囲を狭める。 |
-| `command_line_tokenize.cpp` | `command_line.hpp`, Boost.Tokenizer, `<string>`, `<string_view>`, `<vector>` | command-line tokenizer dependency を単独 TU に閉じ込める。 |
 | `command_line_text_generation.cpp` | Native/OpenAI-compatible/Responses/Anthropic generation options の CLI validation と request JSON への merge、OpenAI-compatible backend route/date 判定。 |
 | `Hermit/cli/command_line_comfyui.cpp` | ComfyUI API action 群の CLI validation と Config dispatch。 |
 | `Hermit/cli/command_line_comfyui_options_internal.hpp` | ComfyUI option schema と action registration の軽量 private boundary。Config と Boost.Program_options options_description は forward declaration。 |
@@ -261,7 +248,7 @@ ull` を `false` として扱う。 |
 | `Hermit/cli/command_line_models.cpp` | Text Generation Web UI、KoboldCpp、LM Studio、llama.cpp、vLLM、Ollama、Style-Bert-VITS2 の model list/show/lifecycle CLI validation と Config dispatch。 KoboldCpp Admin state actions も構成する。 |
 | `Hermit/cli/command_line_ollama_service.cpp` | Ollama usage/balance, cloud status, account, blob, hosted/local web operations の CLI validation と Config dispatch。 |
 | `Hermit/cli/command_line_sb_editor.cpp` | Style-Bert-VITS2 Editor の version、text、synthesis、dictionary 操作を HTTP request 設定へ変換する private parser helper。 |
-| `Hermit/cli/command_line_server.cpp` | server start/stop、KoboldCpp local shutdown/properties、llama.cpp slots/metrics/properties、vLLM server operations の validation と Config dispatch。 |
+| `Hermit/cli/command_line_server.cpp` | KoboldCpp local shutdown/properties、llama.cpp slots/metrics/properties、vLLM server operations の validation と Config dispatch。 |
 | `Hermit/cli/command_line_stable_diffusion_api.cpp` | Stable Diffusion WebUI API action 群の CLI validation と Config dispatch。全 action と method/path/body rules を保持する。 |
 | `Hermit/cli/command_line_options.cpp` | Boost.Program_options の共通 CLI/INI option schema と command-specific option group の選択。Text Generation Web UI/KoboldCpp generation・vLLM server/readiness・vLLM-Omni video・llama.cpp slot/stream/realtime speech・Ollama native generation・Stable Diffusion/Style-Bert-VITS2 generation・Stable Diffusion API・ComfyUI schema は専用 TU へ委譲する。vLLM-Omni full-duplex は `speech duplex` leaf に WebSocket events と response count を登録し、OpenPI policy session は `robot-policy session` leaf で request JSON と connection headers/auth を受け取る。ComfyUI generic request は `comfyui-api-method/path/options/body-file/content-type/headers/raw-response`、route prefix は `comfyui-api-prefix`。Style-Bert-VITS2 Editor dictionary update/delete は `style-bert-vits2-editor-word-id` を使う。SD の `stable-diffusion-api-show-response-headers` は generic request の応答 header を stderr へ表示する。 |
 | `Hermit/cli/command_line_help_internal.hpp` | CLI usage/help renderer の private declaration。Boost.Program_options options_description は forward declaration。 |
@@ -269,8 +256,8 @@ ull` を `false` として扱う。 |
 | `Hermit/string_utils.cpp` | 文字列変換・分割・URL 関連の共通処理。 |
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
 | `Hermit/log.cpp` | ログ出力とログレベル制御。 |
-| `Hermit/process.cpp` | Cross-platform process launch, port wait, and process-runner injection boundary. |
-| `Hermit/iteration.cpp` | seed 設定、process lifecycle、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
+| `Hermit/runtime_support.cpp` | 標準入力・日時 context の設定、filename sanitization、language identifier の拡張子変換。 |
+| `Hermit/iteration.cpp` | seed 設定、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
 | `Hermit/runtime_main.cpp` | CLI parse 後の dispatch、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。image/video handler 本体は delegated TU に委譲する。 |
 | `Hermit/runtime_kc_image_dispatch.cpp` | KoboldCpp image upscale/batch, interrogation, progress/result/options and sampler/upscaler/model/scheduler listing dispatch. Owns image output filename handling. |
 | `Hermit/runtime_llm_image_dispatch.cpp` | KoboldCpp/vLLM-Omni image generation, editing, segmentation dispatch and generated image output persistence. |
@@ -279,12 +266,11 @@ ull` を `false` として扱う。 |
 | `test/test_main.cpp` | Google Test runner entry point. |
 | `test/test_core.cpp` | CMake module anchor for the `hermit_test_core` executable. |
 | `test/core/foundation_cache.cpp` | LRU cache and persistence contracts in `hermit_test_core`. |
-| `test/core/foundation_cli.cpp` | PNG extraction command integration contract in `hermit_test_core`. |
+| `test/core/foundation_cli.cpp` | CLI parser contracts in `hermit_test_core`. |
 | `test/core/foundation_context.cpp` | Context ownership, inheritance, and typed value contracts in `hermit_test_core`. |
 | `test/core/foundation_media.cpp` | Image loading and log-severity mapping contracts in `hermit_test_core`. |
 | `test/core/foundation_modes.cpp` | Public command/backend mode and request-target conversions in `hermit_test_core`. |
-| `test/core/foundation_process.cpp` | Injected process and port-wait contracts in `hermit_test_core`. |
-| `test/core/foundation_utilities.cpp` | String, value, and PNG utility contracts in `hermit_test_core`. |
+| `test/core/foundation_utilities.cpp` | String and value utility contracts in `hermit_test_core`. |
 | `test/core/config.cpp` | CLI and INI configuration parsing, scoped schema, and configuration precedence contracts. |
 | `test/core/runtime.cpp` | Generation/output orchestration, injected transport/storage boundaries, and loopback runtime integration contracts. |
 | `test/core/cli.cpp` | General CLI parsing, help behavior, and cross-backend command-line configuration contracts. |
@@ -323,15 +309,12 @@ ull` を `false` として扱う。 |
 | `bootstrap-toolchain.ps1` / `bootstrap-posix-toolchain.sh` | Windows またはPOSIXのpackage managerからbuild toolchainと依存を取得し、Makefile targetを呼び出すbootstrap入口。Windows は `pacman -Q` で必要 package の不足を確認してから system update を行い、照会エラーは不足と区別して終了する。POSIXでは `bash` から実行する。 |
 | `Hermit/platform/windows/public_winhttp_adapter.cpp` | Windows HTTPS の WinHTTP platform adapter。 |
 | `Hermit/platform/windows/public_websocket_adapter.cpp` | Windows WebSocket handshake/text-binary frame/session の WinHTTP platform adapter。 |
-| `Hermit/platform/windows/process_control.cpp` | Windows process enumeration and termination adapter. |
 | `Hermit/platform/posix/public_curl_adapter.cpp` | Linux/macOS libcurl HTTPS request and stream adapter. |
-| `Hermit/platform/posix/process_control.cpp` | Linux/macOS process path matching and SIGTERM adapter. |
 
 ## アプリケーション固有用語
 
 | 用語 | 意味 | 関連実装・設定 |
 | --- | --- | --- |
-| command / backend | サブコマンドで操作を選択し、backend 操作では `--backend` で接続先を指定する。`server start\|stop` と `png extract` は backend option を受け付けない。 | `generate --backend <...>`、`server start\|stop`、`server shutdown --backend koboldcpp`、`png extract` |
 | text-generation-webui / koboldcpp / lm-studio / llama-cpp / vllm / ollama | Text Generation Web UI、KoboldCpp、OpenAI 互換 LLM server 3種、Ollama native API と KoboldCpp Ollama-compatible API のテキスト生成モード。 | `CommandMode`、`LlmBackendParameters` |
 | stable-diffusion-webui / style-bert-vits2 / comfyui | Stable Diffusion 画像生成・`stable-diffusion-api` 操作 / Style-Bert-VITS2 / ComfyUI の連携モード。 | `command_mode` |
 | LLM | 大規模言語モデル。テキスト生成の接続先。 | `--backend`, `--model`, `--prompt` |
@@ -345,8 +328,6 @@ ull` を `false` として扱う。 |
 | token count | prompt のトークン数。上限超過時の分割・継続判定に使う。 | `--token-count-target` |
 | LRU cache | 生成済み入力・応答を保存して再利用するキャッシュ。 | backend の server-side 機能。slot cache は `slot-cache` command から操作する。 |
 | base path | 相対パスを解決する基準ディレクトリ。 | `--path-base` |
-| server process command | サーバー実行ファイルを起動して readiness を待つ、または終了する操作。 | `server start`, `server stop` |
-| tEXt parameters | PNG の tEXt チャンクに保存された生成パラメーター。 | `extract-png-parameters` |
 
 ## ヘッダー依存関係
 CMake target は toolchain の既定設定を使用します。compiler 固有の intermediate file、debug information、link settings は CMake generator と toolchain file が管理します。
@@ -365,11 +346,10 @@ templates.hpp: context.hpp templates_core.hpp errors.hpp log.hpp boost/lexical_c
 llm_types.hpp: nlohmann/json.hpp boost/describe.hpp
 llm_config.hpp: llm_types.hpp <cstdint> <string> <vector>
 tg_kc_config.hpp: llm_types.hpp nlohmann/json.hpp boost/describe.hpp
-stable_diffusion_config.hpp: aux_config.hpp tg_kc_config.hpp nlohmann/json.hpp boost/describe.hpp
+stable_diffusion_config.hpp: tg_kc_config.hpp nlohmann/json.hpp boost/describe.hpp
 media_config.hpp: filesystem.hpp <string> <string_view> <vector>
-aux_config.hpp: <string>
 app_types.hpp: <string> <string_view> <vector>
-config.hpp: context.hpp lru.hpp app_types.hpp llm_config.hpp tg_kc_config.hpp stable_diffusion_config.hpp media_config.hpp aux_config.hpp log_types.hpp <optional> <string> <vector>
+config.hpp: context.hpp lru.hpp app_types.hpp llm_config.hpp tg_kc_config.hpp stable_diffusion_config.hpp media_config.hpp log_types.hpp <optional> <string> <vector>
 command_line.hpp: context.hpp <istream> <string> <string_view> <vector>
 command_line_models_internal.hpp: command_line.hpp <string_view> boost/program_options/variables_map forward declaration
 command_line_text_generation_internal.hpp: command_line.hpp <string_view> boost/program_options/variables_map forward declaration
@@ -437,25 +417,20 @@ config.hpp filesystem.hpp media_config.hpp stable_diffusion_config.hpp tcp.hpp p
 builtin.hpp: context.hpp public_types.hpp
 log_types.hpp: （標準 C++ のみ）
 log.hpp: log_types.hpp <filesystem> <functional> <iosfwd> <memory> <optional> <string_view> boost/log/trivial.hpp（`HERMIT_LOGGING_SOURCE_LOCATION` 有効時のみ boost/log/core.hpp 等）
-runtime.hpp: config.hpp filesystem.hpp public_http_adapter.hpp tcp.hpp <filesystem> <functional> <string> <string_view> <vector>
+runtime.hpp: config.hpp filesystem.hpp public_http_adapter.hpp tcp.hpp <string> <string_view>
 platform.hpp: boost/predef.h
 platform/platform_http_adapter.hpp: public_types.hpp
-platform/platform_process_adapter.hpp: <cstddef> <filesystem>
 platform/windows/windows_api.hpp: Windows.h tlhelp32.h
-platform/windows/process_control.cpp: platform/platform_process_adapter.hpp platform/windows/windows_api.hpp boost/algorithm/string.hpp boost/scope/defer.hpp
-platform/posix/process_control.cpp: platform/platform_process_adapter.hpp <charconv> <csignal> <filesystem> <string> <system_error> <vector> unistd.h libproc.h (macOS)
-png.hpp: <string> <string_view>
-Hermit.hpp: types.hpp llm_types.hpp command_line.hpp string_utils.hpp filesystem.hpp aux_config.hpp llm_config.hpp stable_diffusion_config.hpp tg_kc_config.hpp config.hpp app_types.hpp media_config.hpp lru.hpp templates.hpp lru_impl.hpp builtin.hpp http.hpp llm.hpp generation.hpp log.hpp runtime.hpp tcp.hpp png.hpp core.hpp parser_types.hpp parser.hpp boost/spirit/include/qi.hpp
+Hermit.hpp: types.hpp llm_types.hpp command_line.hpp string_utils.hpp filesystem.hpp llm_config.hpp stable_diffusion_config.hpp tg_kc_config.hpp config.hpp app_types.hpp media_config.hpp lru.hpp templates.hpp lru_impl.hpp builtin.hpp http.hpp llm.hpp generation.hpp log.hpp runtime.hpp tcp.hpp core.hpp parser_types.hpp parser.hpp boost/spirit/include/qi.hpp
 ```
 
 実装ファイルの直接依存も次の Make ルールで管理します。
 
 ```make
-png.cpp: png.hpp errors.hpp
 string_utils.cpp: string_utils.hpp config.hpp platform.hpp platform/windows/windows_api.hpp (Windows only) boost/algorithm/string.hpp
 string_extra.cpp: llm_tcp_api.hpp config.hpp filesystem.hpp tcp.hpp public_http_adapter.hpp media_config.hpp string_utils.hpp value.hpp errors.hpp log.hpp
 log.cpp: log.hpp errors.hpp filesystem.hpp value.hpp
-process.cpp: runtime.hpp app_types.hpp value.hpp log.hpp platform.hpp command_line.hpp builtin.hpp boost/algorithm/string.hpp boost/asio/io_context.hpp boost/asio/ip/tcp.hpp boost/process/v2/*.hpp
+runtime_support.cpp: builtin.hpp runtime.hpp value.hpp boost/algorithm/string.hpp <algorithm> <regex> <string> <string_view>
 tcp.cpp: tcp.hpp errors.hpp log.hpp boost/beast/version.hpp
 stable-diffusion-webui.cpp: config.hpp sd_api.hpp filesystem.hpp log.hpp errors.hpp string_utils.hpp public_http_api.hpp sd_api_request_internal.hpp <algorithm> <cctype> <chrono> <filesystem> <ios> <iterator> <sstream> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp
 sd_tcp_api.cpp: config.hpp filesystem.hpp public_http_adapter.hpp sd_api.hpp sd_tcp_api.hpp string_utils.hpp log.hpp errors.hpp <chrono> <filesystem> <ios> <string> <string_view> nlohmann/json.hpp
@@ -498,15 +473,13 @@ command_line_stable_diffusion_api.cpp: command_line_stable_diffusion_api_interna
 command_line_ollama_service.cpp: command_line_ollama_service_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options.hpp <algorithm> <string> <string_view>
 command_line_sb_editor.cpp: command_line_sb_editor_internal.hpp config.hpp filesystem.hpp boost/program_options.hpp boost/nowide/iostream.hpp nlohmann/json.hpp <string>
 command_line_server.cpp: command_line_server_internal.hpp config.hpp boost/nowide/iostream.hpp boost/program_options.hpp <algorithm> <string> <string_view>
-command_line_tokenize.cpp: command_line.hpp boost/tokenizer.hpp <string> <string_view> <vector>
 command_line_generation_internal.hpp: command_line.hpp boost/program_options/variables_map forward declaration
 command_line_generation.cpp: command_line_generation_internal.hpp config.hpp string_utils.hpp boost/program_options.hpp boost/nowide/iostream.hpp <array> <cmath> <exception> <string> <string_view> <vector>
 command_line_options.cpp: command_line.hpp command_line_comfyui_options_internal.hpp command_line_generation_backend_options_internal.hpp command_line_legacy_generation_options_internal.hpp command_line_llamacpp_session_options_internal.hpp command_line_ollama_generation_options_internal.hpp command_line_stable_diffusion_api_options_internal.hpp command_line_vllm_server_options_internal.hpp command_line_vllm_video_options_internal.hpp config.hpp log.hpp string_utils.hpp boost/program_options.hpp nlohmann/json.hpp <string> <vector>
 filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp
 runtime_kc_image_dispatch.hpp: public_types.hpp Config forward declaration
 runtime_vllm_omni_video_dispatch.hpp: public_types.hpp Config forward declaration
-iteration.cpp: runtime.hpp config.hpp filesystem.hpp builtin.hpp llm_tcp_api.hpp cu_generation_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_tcp_api.hpp command_line.hpp log.hpp lru.hpp platform/platform_process_adapter.hpp <filesystem> <iostream> <random> <stdexcept> <string> <string_view> <vector> boost/nowide/args.hpp
-runtime_main.cpp: runtime.hpp runtime_kc_image_dispatch.hpp runtime_llm_image_dispatch.hpp runtime_vllm_omni_video_dispatch.hpp config.hpp filesystem.hpp builtin.hpp llm_tcp_api.hpp cu_generation_api.hpp cu_runtime_api.hpp cu_websocket_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_gradio_api.hpp sd_tcp_api.hpp command_line.hpp png.hpp log.hpp public_http_adapter.hpp public_websocket_adapter.hpp string_utils.hpp boost/exception/diagnostic_information.hpp boost/nowide/iostream.hpp <exception> <iostream> <stdexcept>
+runtime_main.cpp: runtime.hpp runtime_kc_image_dispatch.hpp runtime_llm_image_dispatch.hpp runtime_vllm_omni_video_dispatch.hpp config.hpp filesystem.hpp builtin.hpp llm_tcp_api.hpp cu_generation_api.hpp cu_runtime_api.hpp cu_websocket_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_gradio_api.hpp sd_tcp_api.hpp command_line.hpp log.hpp public_http_adapter.hpp public_websocket_adapter.hpp string_utils.hpp boost/exception/diagnostic_information.hpp boost/nowide/iostream.hpp <exception> <iostream> <stdexcept>
 runtime_kc_image_dispatch.cpp: runtime_kc_image_dispatch.hpp config.hpp filesystem.hpp llm_api.hpp boost/nowide/iostream.hpp <filesystem> <ios> <string> <string_view> <vector>
 runtime_llm_image_dispatch.cpp: runtime_llm_image_dispatch.hpp config.hpp filesystem.hpp llm_api.hpp boost/nowide/iostream.hpp <filesystem> <ios> <string> <string_view> <vector>
 runtime_vllm_omni_video_dispatch.cpp: runtime_vllm_omni_video_dispatch.hpp config.hpp filesystem.hpp llm_api.hpp llm_video_types.hpp public_websocket_adapter.hpp boost/nowide/fstream.hpp boost/nowide/iostream.hpp <filesystem> <ios> <stdexcept> <string> <string_view> <vector>
@@ -572,10 +545,9 @@ llm_video_stream_api.cpp: llm_api.hpp llm_http_api_internal.hpp public_http_api.
 llm_openpi_api.cpp: llm_api.hpp llm_http_api_internal.hpp public_websocket_adapter.hpp config.hpp filesystem.hpp errors.hpp string_utils.hpp nlohmann/json.hpp <cstddef> <cstdint> <limits> <set> <stdexcept> <string> <string_view> <utility> <vector>
 llm_openpi_messagepack_internal.cpp: llm_openpi_messagepack_internal.hpp nlohmann/json.hpp <cstddef> <cstdint> <stdexcept> <string_view> <vector>
 llm_openpi_messagepack_internal.hpp: nlohmann/json.hpp <cstdint> <string_view> <vector>
-builtin.cpp: builtin.hpp config.hpp filesystem.hpp string_utils.hpp llm.hpp parser.hpp templates.hpp errors.hpp boost/asio/error.hpp boost/asio/io_context.hpp boost/asio/read.hpp boost/asio/readable_pipe.hpp boost/date_time/posix_time/posix_time.hpp boost/lexical_cast.hpp boost/nowide/cstdlib.hpp boost/nowide/iostream.hpp boost/process/v2/environment.hpp boost/process/v2/process.hpp boost/process/v2/stdio.hpp
+builtin.cpp: builtin.hpp config.hpp filesystem.hpp string_utils.hpp llm.hpp parser.hpp templates.hpp errors.hpp boost/date_time/posix_time/posix_time.hpp boost/lexical_cast.hpp boost/nowide/cstdlib.hpp boost/nowide/iostream.hpp
 builtin_path.cpp: builtin.hpp templates.hpp
 builtin_environment.cpp: builtin.hpp templates.hpp boost/nowide/cstdlib.hpp
-builtin_process.cpp: builtin.hpp errors.hpp string_utils.hpp templates.hpp boost/asio/error.hpp boost/asio/io_context.hpp boost/asio/read.hpp boost/asio/readable_pipe.hpp boost/process/v2/environment.hpp boost/process/v2/process.hpp boost/process/v2/stdio.hpp
 builtin_input.cpp: builtin.hpp boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp boost/predef.hpp
 builtin_llm.cpp: builtin.hpp llm_api.hpp config.hpp string_utils.hpp templates.hpp
 core.cpp: core.hpp templates.hpp lru_impl.hpp
@@ -589,7 +561,6 @@ main.cpp: runtime.hpp
 | `builtin.cpp` | 機能別ヘッダーと Boost の直接依存 | 組み込みマクロ、parser 評価、LLM 呼び出し、プロセス実行を直接参照し、`Hermit.hpp` 依存を除去済み。 |
 | `command_line.cpp` | `command_line.hpp`, feature internal headers, `config.hpp`, `filesystem.hpp`, `log.hpp`, `string_utils.hpp`, Boost.Program_options, nlohmann/json | CLI/INI parse、Config merge、general routing と validation を担当する。generation、text API、media、LLM task、ComfyUI、generic backend API など command-specific routing は private helper TUs へ分離した。 |
 | `command_line_generation.cpp` | `command_line_generation_internal.hpp`, `command_line.hpp`, `config.hpp`, `string_utils.hpp`, Boost.Program_options, Boost.Nowide, `<array>`, `<cmath>`, `<exception>`, `<string>`, `<string_view>`, `<vector>` | generation backend validation/config mapping を Parse 本体から切り離し、backend-specific changes の差分再コンパイル範囲を狭める。 |
-| `command_line_tokenize.cpp` | `command_line.hpp`, Boost.Tokenizer, `<string>`, `<string_view>`, `<vector>` | command-line tokenizer dependency を単独 TU に閉じ込める。 |
 | `command_line_text_generation.cpp` | `command_line_text_generation_internal.hpp`, `command_line.hpp`, `config.hpp`, Boost.Program_options, Boost.Nowide, nlohmann/json, `<chrono>`, `<cstddef>`, `<string>`, `<string_view>`, `<vector>` | generation options の request mapping を parser本体から隔離し、backend-specific mapping changes の差分再コンパイル範囲を狭める。 |
 | `command_line_comfyui.cpp` | `command_line_comfyui_internal.hpp`, `config.hpp`, Boost.Nowide, nlohmann/json | ComfyUI request options と action-specific validation を parser本体から隔離する。 |
 | `command_line_backend_api.cpp` | `command_line_backend_api_internal.hpp`, `config.hpp`, Boost.Nowide | generic backend API action validation を parser本体から隔離する。 |
@@ -600,7 +571,7 @@ main.cpp: runtime.hpp
 | `command_line_models.cpp` | `command_line_models_internal.hpp`, `config.hpp`, Boost.Nowide, Boost.Program_options | backend ごとの models action validation、既定 port、route/mode dispatch を担当する。全既存 model 操作を保持する。 |
 | `command_line_ollama_service.cpp` | `command_line_ollama_service_internal.hpp`, `config.hpp`, Boost.Program_options | Ollama usage/balance, cloud status, account show/signout/encoded-key disconnect, blobs, hosted/local web operation の option validation と接続先・command mode 設定を担当する。 |
 | `command_line_sb_editor.cpp` | `command_line_sb_editor_internal.hpp`, `config.hpp`, `filesystem.hpp`, Boost.Program_options, nlohmann/json | Style-Bert-VITS2 Editor version/text/synthesis/dictionary operation を method・path・body・port 設定へ変換する。Editor 固有 request rules と汎用 CLI routing を分離する。 |
-| `command_line_server.cpp` | `command_line_server_internal.hpp`, `config.hpp`, Boost.Program_options | server start/stop、llama.cpp server status、vLLM action の option validation と port・command mode 設定を担当する。 |
+| `command_line_server.cpp` | `command_line_server_internal.hpp`, `config.hpp`, Boost.Program_options | llama.cpp server status、vLLM action の option validation と port・command mode 設定を担当する。 |
 | `command_line_stable_diffusion_api.cpp` | `command_line_stable_diffusion_api_internal.hpp`, `config.hpp`, Boost.Nowide, Boost.Program_options, nlohmann/json | Stable Diffusion API action allowlist、option compatibility、request/body validation と command mode dispatch を担当する。 |
 | `core.cpp` | `core.hpp`, `templates.hpp`, `lru_impl.hpp` | 基盤 API、コンテキスト、値変換、モード変換を実装。LRU のテンプレート実体と JSON/filesystem 永続化は専用実装ヘッダーへ分離済み。 |
 | `parser.cpp` | 標準ヘッダー + `parser.hpp` + `parser_internal.hpp` + `parser_grammar_impl.hpp` + `parser_evaluation_internal.hpp` + builtin/errors/log API | Spirit grammar 構築と非テンプレート AST 評価境界を参照する。評価 visitor 実装は別翻訳単位へ分離。 |
@@ -624,7 +595,6 @@ CLI は位置引数のサブコマンドで操作を選択し、生成・モデ�
 
 ```text
 Hermit generate --backend <text-generation-webui|koboldcpp|lm-studio|llama-cpp|vllm|ollama|stable-diffusion-webui|style-bert-vits2|comfyui> [options]
-Hermit server <start|stop> [options]
 Hermit server shutdown --backend koboldcpp [options]
 Hermit server slots --backend llama-cpp [--llama-cpp-fail-on-no-slot] [options]
 Hermit slot-cache <save|restore|erase> --backend llama-cpp --llama-cpp-slot-id <id> [--llama-cpp-slot-cache-file <name>] [options]
@@ -673,7 +643,6 @@ Hermit server <version|load|metrics|kv-event-sources|tokenizer-info|info|fault-t
 Hermit server abort-token-requests --backend vllm --vllm-server-abort-request-ids <request-id...> [options]
 Hermit server abort-token-requests --backend vllm --http-path /abort_requests --vllm-server-abort-request-ids <request-id...> [options] # --tokens-only server only
 Hermit token-generation create --backend vllm --request-json <json> [options]
-Hermit png extract [options]
 Hermit models list --backend <lm-studio|llama-cpp|vllm|ollama|text-generation-webui|koboldcpp> [options]
 Hermit models <load|unload> --backend llama-cpp --model <model> [options]
 Hermit models download --backend llama-cpp --model-action-json <json> [options]
@@ -1079,13 +1048,10 @@ ame` / `src` と任意 dynamic load option を送り、成功 body を出力。�
 | `tokenize encode\|decode --backend koboldcpp` | KoboldCpp の `/api/extra/tokencount` または `/api/extra/detokenize` へ prompt / token ID を送り、応答 JSON を出力。`--http-headers` で追加 HTTP header を指定可能 |
 | `tokenize encode --backend vllm` | vLLM `POST /tokenize` へ text prompt または `--tokenize-json` の chat messages/template/media fields を送り、token/count/model-length response schema を検証。`--http-headers` で追加 HTTP header を指定可能。route は API-key middleware 対象外のため `--api-key` は指定不可 |
 | `tokenize decode --backend vllm` | vLLM `POST /detokenize` へ token ID を送り、`prompt` string response を検証。route は API-key middleware 対象外のため `--api-key` は指定不可 |
-| `grammar convert --backend koboldcpp` | `schema` object を KoboldCpp `/api/extra/json_to_grammar` へ送り、生成 grammar を JSON で出力 | `--http-headers` で追加 header を指定可能
+|
 | `generation stream --backend koboldcpp` | generation JSON を `/api/extra/generate/stream` へ送り、SSE event を逐次標準出力へ出力 |
 | `generation check\|abort\|logprobs --backend koboldcpp` | generation check/abort または `/api/extra/last_logprobs` を呼び出す。`check` / `logprobs` は `--request-json` に空でない string `genkey` を指定すると POST で対象 request を選択し、省略時は GET。`abort` は `--request-json` を省略可能で、指定する場合は JSON object とし `genkey` は空でない string。`logprobs` は object envelope と optional nullable `logprobs` object を検証し、詳細値を保持して JSON を出力する |
-| `server start` | サーバープロセスを起動し、指定 TCP ポートへの接続を待機。`--backend` は指定しない。 |
-| `server stop` | 実行ファイル名またはフルパスに一致するプロセスを終了。`--backend` は指定しない。 |
 | `server shutdown --backend koboldcpp` | KoboldCpp `/api/extra/shutdown` を呼び出す。対象 server は `--singleinstance` で起動し、Hermit は localhost から接続する必要がある。公開 route のため `--api-key` は受け付けない。 |
-| `png extract` | PNG ファイルから生成パラメーターを抽出して標準出力へ出力 |
 
 vLLM の route 登録は対応 task、`VLLM_SERVER_DEV_MODE`、sleep/fault-tolerance flags、FastAPI docs flags で変わる。endpoint plugin は `VLLM_PLUGINS` の明示 allowlist と task 条件を満たすと core route を追加または同じ method/path で置換でき、`--middleware` も認証挙動を変更できる。標準 `--api-key` middleware が保護する path prefix は `/v1`、`/v2`、`/inference`、`/cohere` に限られる。管理 route は専用 command を使う前に接続先の frontend、task、feature flags、plugin/middleware、外部認証を確認する。
 
@@ -1104,11 +1070,10 @@ KoboldCpp の `completions create --http-path` は `/v1/completions` に加え�
 | `--logging-file` | `log`。空文字ならファイルログなし |
 | `--config` | `config.ini` |
 | `--logging-console` | 既定 `false`。true はログを標準エラーへ追加する。生成結果の標準出力には影響しない。generic/API command は各出力契約を維持する。 |
+| `--macros-enabled` | `true`。macro 展開を全体で切り替え、false では placeholder を評価せず入力を保持する。 |
 | `--iteration-count` | `1`。`-1` は無限反復。それ以外は1以上 |
 | `--variable` | `key=value` 形式のマクロ変数を複数指定 |
 | `--random-seed` | `-1` は1..999999から反復ごとに seed を決定 |
-| `--network-connect-timeout` | backend API の接続確立上限秒数。既定 `10`、許容範囲は1..2147483秒。0、負値、上限超過は拒否する。上限は Windows WinHTTP の signed millisecond timeout に合わせる。ローカル process の `server start\|stop` では使用できない。 |
-| `--network-request-timeout` | backend HTTP/TCP request と WebSocket operation に渡す timeout 秒数。既定 `300`、許容範囲1..2147483秒。0、負値、上限超過は拒否する。vLLM `speech duplex` と `robot-policy session` は省略時600秒。実際の適用単位は transport 実装に従い、共通の wall-clock 応答完了期限は保証しない。ローカル process の `server start\|stop` では使用できない。 |
 
 設定ファイルは INI 形式で、`--config` の既定値は `config.ini` です。空文字列を指定すると読み込みを無効化します。初回は CLI または既定の `--config` と `--path-base` で INI を読み、backend selector を取得します。その後、選択した command/backend の strict option schema で CLI と INI を再解析し、適用外の option/key はエラーにします。CLI の明示値が同じ INI key より優先されます。ファイルを開けない場合は読み込みを省略します。初回に読んだ INI の `config` / `path-base` 値は strict schema の再読込先にも使うため、1段階の config path redirect が可能です。起動後に `--variable` の値をマクロ変数として登録します。
 
@@ -1134,12 +1099,15 @@ ative-generate` は Ollama/KoboldCpp に対応する。`completions create` と 
 | `--logging-file` | — | `log` | ログ出力先を指定する。空文字は file sink を無効にする。拡張子がなければ `.txt` を補い、相対 path は `--path-base` から解決して親 directory を作成する。 |
 | `--config` | — | `config.ini` | 設定ファイルを指定する。 |
 | `--logging-console` | — | `false` | ログを標準エラーへ追加する。生成結果の標準出力には影響しない（[UDEC-032](USER_DECISIONS.md)）。 |
-| `--security-allow-process-exec` | — | `false` | `exec(...)` マクロから子プロセスを起動する機能を明示的に許可する。 |
+| `--macros-enabled` | — | `true` | macro 展開の全体切替。false のとき展開対象の入力文字列をそのまま保持する。INI key も同名。 |
 | `--iteration-count` | — | `1` | `generate` の反復回数を指定する。`-1` または1以上を指定する。 |
 | `--variable` | — | — | マクロ変数を key=value 形式で定義する。 |
 | `--random-seed` | — | `-1` | `generate` の反復 seed を指定する。`-1` は反復ごとに1..999999から決定し、明示値は1..999999。 |
-| `--network-connect-timeout` | — | `10` | backend API 接続確立のタイムアウト秒数を指定する (1..2147483)。`server start\|stop` では受け付けない。 |
-| `--network-request-timeout` | — | `300`（vLLM `speech duplex` / `robot-policy session` は省略時600秒） | backend HTTP/TCP request と WebSocket operation に渡す timeout 秒数を指定する (1..2147483)。0、負値、上限超過を拒否する。適用単位は transport 実装に従い、共通の wall-clock 応答完了期限は保証しない。`server start\|stop` では受け付けない。 |
+| `--network-connect-timeout` | — | `10` | backend API 接続確立 timeout。1..2147483 を許可し、0、負値、上限超過を拒否する。 |
+| `--network-request-timeout` | — | `300`（vLLM `speech duplex` / `robot-policy session` は省略時600秒） | backend HTTP/TCP request と WebSocket operation の timeout。1..2147483 を許可し、適用単位は transport に従う。 |
+| `--backend-host` | — | `localhost` | 選択 backend API の host。Ollama hosted API は `https://` scheme も指定できる。Style-Bert-VITS2 generate は専用 host option を使う。 |
+| `--backend-port` | — | command/backend default（schema default `5000`） | backend API の port。明示値は ASCII 数字の1..65535。Style-Bert-VITS2 generate は専用 port option を使う。 |
+| `--api-key` | — | 空 | 対応 backend operation の認証 credential。通常は Bearer Authorization。詳細な scheme 差と route scope は CLI option inventory に記載する。 |
 
 #### 共通テキスト生成値と sampler
 
@@ -1182,25 +1150,10 @@ sigma` に対応する。 |
 
 OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_tokens` を使用する。これはvLLMの現行ChatCompletionRequestがOpenAIの推奨fieldを提供するためである。Completions APIと他の5つのChat Completions backendは `max_tokens` を使用する。
 
-#### PNG / サーバープロセス
-
-| オプション名 | 省略形 | 機能 |
-| --- | --- | --- |
-| `--png-file` | — | パラメーター抽出対象の PNG ファイルを指定する。 |
-| `--executable` | — | `server start\|stop` で起動・終了する実行ファイルまたは実行名を指定する。directory component を持つ相対 path は `--path-base` を基準に解決し、単独の実行名は process/PATH lookup 用にそのまま扱う。 |
-| `--arguments` | — | `server start` 時に実行ファイルへ渡す引数文字列を指定する。 |
-| `--ready-host` | — | `server start` 後の接続確認先 host を指定する。 |
-| `--ready-port` | — | `server start` 後の接続確認先 port を指定する。 |
-| `--ready-retry-count` | — | 接続確認を試行する最大回数を指定する。 |
-| `--ready-retry-delay-ms` | — | 接続確認の試行間隔をミリ秒で指定する。 |
-
 #### バックエンド接続 / 認証
 
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
-| `--backend-host` | — | 選択した backend API の host を指定する。Ollama hosted API では `https://` scheme も指定できる。ローカル process を扱う `server start\|stop` と、専用 `--style-bert-vits2-host/--style-bert-vits2-port` を使う `generate --backend style-bert-vits2` は対象外。 |
-| `--backend-port` | — | 選択した backend API の port を指定する。明示値は CLI/INI とも ASCII 十進数字だけの1〜65535に限定し、service 名、0、範囲外・不正値を拒否する。INI parser は値の前後空白を除去してから検証する。明示値がない場合は command/backend の標準 port を使用する。ローカル process を扱う `server start\|stop` と、専用 `--style-bert-vits2-host/--style-bert-vits2-port` を使う `generate --backend style-bert-vits2` は対象外。 |
-| `--api-key` | — | 認証を適用する backend operation へ credential を送る。provider adapter が認証 header を構成する。通常は Bearer Authorization を使い、Anthropic Messages は Text Generation Web UI / LM Studio で `x-api-key`、KoboldCpp / vLLM / llama.cpp / Ollama で Bearer を使う。vLLM-Omni OpenPI `robot-policy session` は `Api-Key` scheme を使う。ローカル process 操作の `server start\|stop` では backend connection option 群を受け付けない。vLLM `server` actions は upstream middleware の guarded prefix (`/v1`, `/v2`, `/inference`, `/cohere`) にある route のみ `--api-key` を受け付ける。root-level server actions、vLLM health/tokenize、KoboldCpp `health check`、`images` と公開 model/info operations（`models openai-list\|info\|max-length\|max-context-length\|soft-prompt\|soft-prompts-list\|version\|true-max-context-length\|performance\|preloadstory\|show\|running\|ollama-version`、`server properties\|shutdown`）、公開 image catalog、typed Style-Bert-VITS2 operation、Ollama `health check`、`account show\|signout\|disconnect`、`cloud status`、ローカル API の `blobs exists\|create` では受け付けない。KoboldCpp `models model` は部分保護された `/api/v1/model` に key を送る。KoboldCpp reverse proxy header は `--http-headers` を使う。Ollama web の `--ollama-web-target local` と同時指定した場合もエラーにする。 |
 
 #### LLM task 設定
 
@@ -1254,7 +1207,7 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--websocket-send` | — | `backend-api websocket` で送る JSON object text frame。複数指定できる。 |
 | `--websocket-send-binary-file` | — | `backend-api websocket` で raw binary frame として送る file。複数指定可能で、相対 path は `--path-base` 基準で解決し、全 text frames の後に指定順で送る。vLLM `speech duplex` は event protocol が送信内容を管理するためこの option を受け付けない。 |
 | `--websocket-receive-count` | `1` | `backend-api websocket` で受信する message 数の上限。正の `int` が必要で、0以下は parse 時に拒否する。peer が上限より前に close した場合は早期終了する。 |
-| `--http-headers` | `""` | `generate`（全6 text backend）、llama.cpp `completion create`、`infill complete`、`chat-control reasoning-end`、`stream-session resume\|lookup\|cancel`、KoboldCpp `generation stream\|check\|abort\|logprobs` と `grammar convert`、web search（KoboldCpp、Ollama）と web fetch（Ollama）、Text Generation Web UI の `usage show`、`moderations create`、`images generate`、`models info\|load\|unload`、`generation stop`、`logits get`、`chat-prompt create`、`loras list\|load\|unload`、`models list`（全6 text backend）と `models openai-list`（Text Generation Web UI、KoboldCpp、LM Studio、Ollama）、`models recommendations`（Ollama）、`cloud status`（Ollama）、`responses create`（KoboldCpp、LM Studio、llama.cpp、Ollama）、native-chat create（LM Studio、Ollama）、native-generate create（Ollama）、`embeddings create`（Text Generation Web UI、KoboldCpp、LM Studio、llama.cpp、vLLM、Ollama）、typed speech `transcribe`（Text Generation Web UI、KoboldCpp、llama.cpp、vLLM、Ollama）と `translate`（vLLM、Ollama）、KoboldCpp `music prepare\|generate\|transcribe`、llama.cpp `vertex-ai predict`、`backend-api mcp`（KoboldCpp）と Ollama `blobs exists\|create`、vLLM task API `batch-chat\|rerank\|pooling\|classify\|score\|generative-score\|token-generation\|render\|derender\|cohere-embed\|decisions\|systemone`、llama.cpp `rerank`、LLM HTTP操作（KoboldCpp Anthropic `messages create`、`server properties`、画像操作・画像/LoRA catalog、vLLM と llama.cpp の LoRA 操作、vLLM-Omni `images generate\|segment\|edit`、`videos create\|create-sync\|list\|show\|content\|delete\|segment\|depth\|bodies\|stream\|stream-output`、`robot-policy session` を含む）、Ollama `responses compact` と cloud `usage show` / `balance show`、HTTP API の vLLM `server` action（process `start\|stop` を除く）、`backend-api handshake\|websocket`、llama.cpp/vLLM realtime speech、すべての `stable-diffusion-api` HTTP/WebSocket operation と対応するGradio typed operations、ComfyUI の全 typed/generic HTTP・WebSocket operation と `generate --backend comfyui`、LM Studio/Ollama/KoboldCpp/llama.cpp の対応モデル詳細・管理操作の追加headerをJSON string mapで指定する。対象操作だけで利用可能。Cookie等の認証headerを渡せる。Host、Content-Length、Transfer-Encoding、Connection、Content-Type とWebSocket transport-owned handshake headersは指定できない。 |
+| `--http-headers` | `""` | `generate`（全6 text backend）、llama.cpp `completion create`、`infill complete`、`chat-control reasoning-end`、`stream-session resume\|lookup\|cancel`、KoboldCpp `generation stream\|check\|abort\|logprobs` と `grammar convert`、web search（KoboldCpp、Ollama）と web fetch（Ollama）、Text Generation Web UI の `usage show`、`moderations create`、`images generate`、`models info\|load\|unload`、`generation stop`、`logits get`、`chat-prompt create`、`loras list\|load\|unload`、`models list`（全6 text backend）と `models openai-list`（Text Generation Web UI、KoboldCpp、LM Studio、Ollama）、`models recommendations`（Ollama）、`cloud status`（Ollama）、`responses create`（KoboldCpp、LM Studio、llama.cpp、Ollama）、native-chat create（LM Studio、Ollama）、native-generate create（Ollama）、`embeddings create`（Text Generation Web UI、KoboldCpp、LM Studio、llama.cpp、vLLM、Ollama）、typed speech `transcribe`（Text Generation Web UI、KoboldCpp、llama.cpp、vLLM、Ollama）と `translate`（vLLM、Ollama）、KoboldCpp `music prepare\|generate\|transcribe`、llama.cpp `vertex-ai predict`、`backend-api mcp`（KoboldCpp）と Ollama `blobs exists\|create`、vLLM task API `batch-chat\|rerank\|pooling\|classify\|score\|generative-score\|token-generation\|render\|derender\|cohere-embed\|decisions\|systemone`、llama.cpp `rerank`、LLM HTTP操作（KoboldCpp Anthropic `messages create`、`server properties`、画像操作・画像/LoRA catalog、vLLM と llama.cpp の LoRA 操作、vLLM-Omni `images generate\|segment\|edit`、`videos create\|create-sync\|list\|show\|content\|delete\|segment\|depth\|bodies\|stream\|stream-output`、`robot-policy session` を含む）、Ollama `responses compact` と cloud `usage show` / `balance show`、HTTP API の vLLM `server` action、`backend-api handshake\|websocket`、llama.cpp/vLLM realtime speech、すべての `stable-diffusion-api` HTTP/WebSocket operation と対応するGradio typed operations、ComfyUI の全 typed/generic HTTP・WebSocket operation と `generate --backend comfyui`、LM Studio/Ollama/KoboldCpp/llama.cpp の対応モデル詳細・管理操作の追加headerをJSON string mapで指定する。対象操作だけで利用可能。Cookie等の認証headerを渡せる。Host、Content-Length、Transfer-Encoding、Connection、Content-Type とWebSocket transport-owned handshake headersは指定できない。 |
 | `--model` | — | モデルを選択する操作で model ID/name を指定する。6 text backend の `generate`、対応する Responses/Completions/Chat Completions/Messages/native-chat/native-generate/Decisions/System One、vLLM task/batch-chat/render と llama.cpp rerank、vLLM `tokenize encode\|decode`、speech create (llama.cpp JSON request/Ollama/vLLM)、vLLM の speech batch/stream/duplex、llama.cpp/vLLM の realtime-transcribe (llama.cpp は model query、vLLM は session.update)、Text Generation Web UI/vLLM/Ollama speech transcribe、vLLM/Ollama speech translate、vLLM audio generate と images generate/segment/edit、videos create/create-sync/segment/depth/bodies/stream/stream-output に登録する。model management は Text Generation Web UI/Ollama `openai-show`、LM Studio/KoboldCpp/Ollama `show`、llama.cpp `load\|unload\|delete` に限る。Embeddings は Text Generation Web UI を除く KoboldCpp/LM Studio/llama.cpp/vLLM/Ollama が対象。llama.cpp router の slot-cache/LoRA/metrics/properties も対象とし、`chat-control reasoning-end` では `model` query parameter に設定する。各 request create では明示値が JSON `model` field を上書きし、他の field は保持する。KoboldCpp reload-config の server-side filename は `--koboldcpp-config-filename` を使う。 |
 | `--koboldcpp-config-filename` | — | `models reload-config --backend koboldcpp` で切り替える Admin-directory server-side model/config name、または KoboldCpp special target `initial_model` / `unload_model`。server が選択肢を管理する。 |
 | `--completions-target` | — | `generate` で使う Completions API のパスを指定する。LM Studio 0.3.6+ は `/api/v0/completions` に override できる。 |
@@ -1606,7 +1559,7 @@ Chat Completions はプロンプトを user message として追加し、必要�
 
 ## マクロ言語
 
-マクロは `{{...}}` で囲みます。文字列中に変数 `{{name}}`、関数 `{{function(arg, ...)}}` を記述できます。各ファイル内容とファイルパス等、コード上で展開を呼び出す箇所で評価されます。式は Boost.Spirit Qi の AST と visitor で解析・評価され、最大再帰深度は 32 です。placeholder は式のみを受け付けます。制御構文と statement parser の実験経路は廃止され、再有効化可能な AST・rule・visitor は残していません。
+マクロは `{{...}}` で囲みます。文字列中に変数 `{{name}}`、関数 `{{function(arg, ...)}}` を記述できます。各ファイル内容とファイルパス等、コード上で展開を呼び出す箇所で評価されます。`--macros-enabled`（INI key も同名）は既定 true で、false にすると共通展開器は入力文字列をそのまま返し、placeholder 内の式や関数を評価しません。式は Boost.Spirit Qi の AST と visitor で解析・評価され、最大再帰深度は 32 です。placeholder は式のみを受け付けます。制御構文と statement parser の実験経路は廃止され、再有効化可能な AST・rule・visitor は残していません。
 
 ### サポート範囲
 
@@ -1692,7 +1645,6 @@ name                  = identifier ;
 | `summary(prompt, target, max_tokens)` | `target` と `max_tokens` 変数をサブプロンプトに設定し生成。結果を max_tokens 以下に切り詰める |
 | `random(min?, max?)` | 整数乱数。既定範囲は 0 から UINT32_MAX |
 | `choice(value, ...)` | 引数からランダムに一つ選ぶ |
-| `exec(exe, arg, ...)` | `--security-allow-process-exec` が有効な場合に子プロセスを実行し標準出力を返す。既定では拒否し、許可時は終了コードを `{{exit_code}}` に設定 |
 | `code_block(markdown, name)` | Markdown から指定名のコードブロック本文を返す。なければ空 |
 | `root(path)`, `parent(path)`, `stem(path)`, `extension(path)` | パスのルート、親、拡張子を除く名前、拡張子を返す |
 
@@ -1707,13 +1659,8 @@ name                  = identifier ;
 
 ログは `--logging-level` 以上の severity を記録します。`--logging-console` が有効ならログをコンソールへ出力し、`--logging-file` が空でなければファイルにも追記します。ログファイルのパスは `--variable` 登録前に初期化時の macro context で展開され、その後は同じファイルに書き続けます。
 
-テキスト生成結果は出力ファイルに追記し、親ディレクトリがなければ作成します。バイナリ画像・音声結果は対応する出力ファイルへ書き込みます。標準出力は text generation result を出力するほか、PNG パラメーター抽出や `stdout` コードブロックで使用します。
+テキスト生成結果は出力ファイルに追記し、親ディレクトリがなければ作成します。バイナリ画像・音声結果は対応する出力ファイルへ書き込みます。標準出力は text generation result と `stdout` コードブロックに使用します。
 
-## サーバープロセス制御
-
-`server start` は `--executable` と `--arguments` で実行ファイルを非同期起動します。directory component を持つ相対 executable path は `--path-base` を基準に解決し、単独の実行名は process/PATH lookup に渡します。起動後、`--ready-host` (`localhost`)、`--ready-port` (`5000`) に TCP 接続できるまで、`--ready-retry-count` (`60`) 回、`--ready-retry-delay-ms` (`1000`) 間隔で待機します。起動自体に成功して readiness timeout になった場合は warning を記録して正常終了します。process 起動が失敗した場合は command failure です。
-
-`server stop` は `--executable` に指定したフルパスまたはファイル名に一致するプロセスを終了します。Windows、Linux、macOS 用 adapter を実装しています。Linux/macOS の動作検証は ISS-040 により無期限保留です。
 
 ## 関連資料
 

@@ -37,7 +37,6 @@
 #include "log.hpp"
 #include "media_config.hpp"
 #include "parser.hpp"
-#include "png.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"
 #include "tcp.hpp"
@@ -47,16 +46,6 @@
 #include "test_support.hpp"
 
 
-
-TEST(command_line, SplitCommandLineArgs)
-{
-    const auto args{ hermit::command_line::SplitCommandLineArgs("server.exe --model \"model name.gguf\" --flag") };
-    ASSERT_EQ(args.size(), 4U);
-    EXPECT_EQ(args[0], "server.exe");
-    EXPECT_EQ(args[1], "--model");
-    EXPECT_EQ(args[2], "model name.gguf");
-    EXPECT_EQ(args[3], "--flag");
-}
 
 TEST(command_line, parses_user_defined_variables_without_truncating_values)
 {

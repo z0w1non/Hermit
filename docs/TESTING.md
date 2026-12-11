@@ -57,7 +57,7 @@ CLI configuration stream and scoped CLI/INI schema tests live in `test/core/conf
 | Style-Bert-VITS2 files (`Hermit/sb*`, `Hermit/style-bert-vits2.cpp`) | `hermit_test_sb`; `hermit_test_llm_backend` for shared request handling |  |
 | Stable Diffusion WebUI files (`Hermit/stable_diffusion*`) | `hermit_test_stable_diffusion_webui`; `hermit_test_core_cli` and `hermit_test_core_runtime` for command/dispatch mapping |  |
 | TCP/HTTP/WebSocket transport (`Hermit/tcp*`, `Hermit/public_*`, `Hermit/platform/`) | `hermit_test_tcp`, `hermit_test_public_api`, plus affected backend module(s) | Platform or shared transport changes have broad reach; `hermit_test_public_api` includes a POSIX HTTPS authority case that is not executable in the current Windows scope. |
-| Runtime/process/iteration (`Hermit/process.cpp`, `Hermit/iteration.cpp`, `Hermit/platform/*/process_control.cpp`) | `hermit_test_core`, `hermit_test_core_runtime`, `hermit_test_public_api`; relevant backend module(s) | `hermit_test_public_api` covers the no-match process enumeration result; POSIX process behavior remains indefinitely deferred under ISS-040. |
+| Runtime/iteration (`Hermit/runtime_support.cpp`, `Hermit/iteration.cpp`) | `hermit_test_core`, `hermit_test_core_runtime`, `hermit_test_public_api`; relevant backend module(s) | Runtime support coverage is grouped with the affected core and backend modules. |
 
 This mapping is a starting point, not a claim that modules are independent. For common types, configuration, transport, or broad runtime changes, run the launcher `test` target.
 

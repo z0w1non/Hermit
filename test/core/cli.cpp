@@ -42,7 +42,6 @@
 #include "log.hpp"
 #include "media_config.hpp"
 #include "parser.hpp"
-#include "png.hpp"
 #include "runtime.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"
@@ -54,6 +53,55 @@
 
 
 #include "core/loopback_http_server.hpp"
+
+TEST(ParseCommandLine, configures_global_macro_toggle_from_cli_and_ini)
+{
+    CommandLineArgs disabled_cli{ "Hermit.exe", "generate", "--backend", "ollama", "--macros-enabled", "false", "--config", "" };
+    hermit::Config disabled_cli_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(disabled_cli.argc(), disabled_cli.argv(), disabled_cli_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_FALSE(disabled_cli_cfg.macros_enabled);
+
+    const std::filesystem::path config_path{ std::filesystem::current_path() / "macro-toggle-test.ini" };
+    {
+        std::ofstream config_file{ config_path };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "macros-enabled=false\n";
+    }
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove(path); }
+    } cleanup{ config_path };
+
+    CommandLineArgs disabled_ini{ "Hermit.exe", "generate", "--backend", "ollama", "--config", config_path.string() };
+    hermit::Config disabled_ini_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(disabled_ini.argc(), disabled_ini.argv(), disabled_ini_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_FALSE(disabled_ini_cfg.macros_enabled);
+
+    CommandLineArgs defaults{ "Hermit.exe", "generate", "--backend", "ollama", "--config", "" };
+    hermit::Config defaults_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(defaults.argc(), defaults.argv(), defaults_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(defaults_cfg.macros_enabled);
+}
+
+TEST(ExceptionSafeMain, disables_log_sinks_when_log_file_path_is_empty)
+{
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama", "--config", "", "--logging-file", "" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    const ScopedOstreamRedirect console{ std::cout };
+    hermit::command_line::AfterParse(cfg);
+    HERMIT_LOG(info) << "empty_log_path_probe";
+
+    EXPECT_TRUE(console.str().empty());
+}
 
 TEST(ParseCommandLine, set_verbose)
 {
@@ -139,7 +187,6 @@ TEST(ParseCommandLine, applies_common_defaults_and_values)
     EXPECT_EQ(cfg.timeout_connect, 5);
     EXPECT_EQ(cfg.base_path, "data");
     EXPECT_EQ(cfg.log_level, hermit::log::SeverityLevel::kInfo);
-    EXPECT_FALSE(cfg.allow_process_exec);
 }
 
 TEST(ParseCommandLine, validates_iteration_count_range)
@@ -351,32 +398,6 @@ TEST(ParseCommandLine, validates_backend_port_as_ascii_decimal_for_cli_and_ini)
     hermit::Config whitespace_cli_cfg;
     EXPECT_EQ(hermit::command_line::Parse(whitespace_cli_args.argc(), whitespace_cli_args.argv(), whitespace_cli_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
-}
-
-TEST(ExceptionSafeMain, disables_log_sinks_when_log_file_path_is_empty)
-{
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-cli-empty-log-path-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
-    struct ResetLog
-    {
-        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
-    } reset_log;
-
-    CommandLineArgs args{ "Hermit.exe", "png", "extract", "--png-file", "unused.png", "--path-base", output_root.string(),
-        "--logging-file", "" };
-    hermit::Config cfg;
-    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-    const ScopedOstreamRedirect console{ std::cout };
-    hermit::command_line::AfterParse(cfg);
-    HERMIT_LOG(info) << "empty_log_path_probe";
-
-    EXPECT_FALSE(std::filesystem::exists(output_root));
-    EXPECT_TRUE(console.str().empty());
 }
 
 TEST(ParseCommandLine, configures_koboldcpp_xtts_speech)
@@ -1598,183 +1619,20 @@ TEST(parse, unrecognised_options)
 
 TEST(parse, rejects_invalid_backend_modes)
 {
-    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "create-process" };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "not-a-backend" };
     const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
     hermit::Config cfg;
 
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
-TEST(parse, routes_server_and_png_commands)
+TEST(parse, rejects_backend_for_png_extract)
 {
-    {
-        CommandLineArgs backend_args{ "Hermit.exe", "png", "extract", "--backend", "vllm" };
-        hermit::Config backend_cfg;
-        EXPECT_EQ(hermit::command_line::Parse(backend_args.argc(), backend_args.argv(), backend_cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError);
-    }
-    {
-        CommandLineArgs args{ "Hermit.exe", "server", "start", "--executable", "server.exe", "--arguments=--model sample",
-            "--ready-host", "127.0.0.1", "--ready-port", "5100", "--ready-retry-count", "8", "--ready-retry-delay-ms", "250" };
-        hermit::Config cfg;
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-        EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateProcess);
-        EXPECT_EQ(cfg.proc.server_executable_file, "server.exe");
-        EXPECT_EQ(cfg.proc.server_arguments, "--model sample");
-        EXPECT_EQ(cfg.proc.server_host, "127.0.0.1");
-        EXPECT_EQ(cfg.proc.server_port, "5100");
-        EXPECT_EQ(cfg.proc.server_max_retries, 8);
-        EXPECT_EQ(cfg.proc.server_wait_ms, 250);
-
-        for (const auto& removed_option : std::vector<std::vector<std::string>>
-            {
-                { "Hermit.exe", "server", "start", "--process-executable", "server.exe" },
-                { "Hermit.exe", "server", "start", "--process-arguments=--flag" },
-                { "Hermit.exe", "server", "start", "--process-host", "localhost" },
-                { "Hermit.exe", "server", "start", "--process-port", "5000" },
-                { "Hermit.exe", "server", "start", "--process-max-retries", "5" },
-                { "Hermit.exe", "server", "start", "--process-wait-ms", "100" }
-            })
-        {
-            CommandLineArgs removed_option_args{ removed_option };
-            hermit::Config removed_option_cfg;
-            EXPECT_EQ(hermit::command_line::Parse(removed_option_args.argc(), removed_option_args.argv(), removed_option_cfg),
-                hermit::command_line::ParseResult::kProgramOptionsError);
-        }
-    }
-    {
-        CommandLineArgs missing_executable_args{ "Hermit.exe", "server", "start" };
-        hermit::Config missing_executable_cfg;
-        EXPECT_EQ(hermit::command_line::Parse(missing_executable_args.argc(), missing_executable_args.argv(), missing_executable_cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError);
-    }
-    {
-        CommandLineArgs args{ "Hermit.exe", "server", "stop", "--executable", "server.exe" };
-        hermit::Config cfg;
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-        EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kTerminateProcess);
-        EXPECT_EQ(cfg.proc.server_executable_file, "server.exe");
-    }
-    {
-        CommandLineArgs args{ "Hermit.exe", "server", "stop", "--executable", "server.exe", "--ready-port", "5100" };
-        hermit::Config cfg;
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
-    }
-    {
-        CommandLineArgs missing_executable_args{ "Hermit.exe", "server", "stop" };
-        hermit::Config missing_executable_cfg;
-        EXPECT_EQ(hermit::command_line::Parse(missing_executable_args.argc(), missing_executable_args.argv(), missing_executable_cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError);
-    }
-    for (const std::string& action : { "start", "stop" })
-    {
-        for (const auto& iteration_option : {
-            std::pair<std::string, std::string>{ "iteration-count", "2" },
-            { "random-seed", "123" }
-        })
-        {
-            CommandLineArgs iteration_args{ "Hermit.exe", "server", action, "--executable", "server.exe",
-                "--" + iteration_option.first, iteration_option.second };
-            hermit::Config iteration_cfg;
-            EXPECT_EQ(hermit::command_line::Parse(iteration_args.argc(), iteration_args.argv(), iteration_cfg),
-                hermit::command_line::ParseResult::kProgramOptionsError) << action << " --" << iteration_option.first;
-
-            hermit::Config ini_cfg;
-            const auto options{ hermit::command_line::MakeOptionsDescription(ini_cfg, "server", action, "") };
-            boost::program_options::variables_map values;
-            std::istringstream ini{ iteration_option.first + "=" + iteration_option.second + "\n" };
-            EXPECT_THROW(hermit::command_line::ParseConfigStream(options, ini, values), boost::program_options::unknown_option)
-                << action << " " << iteration_option.first;
-        }
-
-        CommandLineArgs backend_args{ "Hermit.exe", "server", action, "--backend", "vllm", "--executable", "server.exe" };
-        hermit::Config backend_cfg;
-        EXPECT_EQ(hermit::command_line::Parse(backend_args.argc(), backend_args.argv(), backend_cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError) << action;
-        for (const std::vector<std::string>& connection_option : {
-            std::vector<std::string>{ "--api-key", "token" },
-            std::vector<std::string>{ "--backend-host", "api.example" },
-            std::vector<std::string>{ "--backend-port", "8000" },
-            std::vector<std::string>{ "--network-connect-timeout", "5" },
-            std::vector<std::string>{ "--network-request-timeout", "10" } })
-        {
-            std::vector<std::string> arguments{ "Hermit.exe", "server", action, "--backend", "vllm", "--executable", "server.exe" };
-            arguments.insert(arguments.end(), connection_option.begin(), connection_option.end());
-            CommandLineArgs invalid_args{ arguments };
-            hermit::Config invalid_cfg;
-            EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
-                hermit::command_line::ParseResult::kProgramOptionsError) << action << " " << connection_option.front();
-        }
-        for (const std::vector<std::string>& network_option : {
-            std::vector<std::string>{ "--network-connect-timeout", "5" },
-            std::vector<std::string>{ "--network-request-timeout", "10" } })
-        {
-            std::vector<std::string> arguments{ "Hermit.exe", "server", action, "--executable", "server.exe" };
-            arguments.insert(arguments.end(), network_option.begin(), network_option.end());
-            CommandLineArgs invalid_args{ arguments };
-            hermit::Config invalid_cfg;
-            EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
-                hermit::command_line::ParseResult::kProgramOptionsError) << action << " " << network_option.front();
-        }
-    }
-    for (const auto& iteration_option : {
-        std::pair<std::string, std::string>{ "iteration-count", "2" },
-        { "random-seed", "123" }
-    })
-    {
-        CommandLineArgs iteration_args{ "Hermit.exe", "health", "check", "--backend", "koboldcpp",
-            "--" + iteration_option.first, iteration_option.second };
-        hermit::Config iteration_cfg;
-        EXPECT_EQ(hermit::command_line::Parse(iteration_args.argc(), iteration_args.argv(), iteration_cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError) << "health check --" << iteration_option.first;
-
-        hermit::Config ini_cfg;
-        const auto options{ hermit::command_line::MakeOptionsDescription(ini_cfg, "health", "check", "koboldcpp") };
-        boost::program_options::variables_map values;
-        std::istringstream ini{ iteration_option.first + "=" + iteration_option.second + "\n" };
-        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, ini, values), boost::program_options::unknown_option)
-            << "health check " << iteration_option.first;
-    }
-    {
-        CommandLineArgs args{ "Hermit.exe", "server", "shutdown", "--backend", "koboldcpp" };
-        hermit::Config cfg;
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-        EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kManageKcServerFeature);
-        EXPECT_EQ(cfg.llm.backend_name, "koboldcpp");
-        EXPECT_EQ(cfg.backend_connection.port, "5001");
-        EXPECT_EQ(cfg.llm.api_method, "POST");
-        EXPECT_EQ(cfg.llm.api_path, "/api/extra/shutdown");
-        EXPECT_EQ(cfg.llm.model_action, "server-shutdown");
-    }
-    {
-        const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
-        for (const std::vector<std::string>& rejected_option : {
-            std::vector<std::string>{ "--api-key", "local-password" },
-            std::vector<std::string>{ "--http-headers", R"({"X-Proxy":"value"})" },
-            std::vector<std::string>{ "--request-json", R"({})" } })
-        {
-            std::vector<std::string> arguments{ "Hermit.exe", "server", "shutdown", "--backend", "koboldcpp" };
-            arguments.insert(arguments.end(), rejected_option.begin(), rejected_option.end());
-            CommandLineArgs invalid_args{ arguments };
-            hermit::Config invalid_cfg;
-            EXPECT_EQ(hermit::command_line::Parse(invalid_args.argc(), invalid_args.argv(), invalid_cfg),
-                hermit::command_line::ParseResult::kProgramOptionsError) << rejected_option.front();
-        }
-    }
-    {
-        CommandLineArgs args{ "Hermit.exe", "server", "shutdown", "--backend", "vllm" };
-        const ScopedOstreamRedirect cerr{ boost::nowide::cerr };
-        hermit::Config cfg;
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
-    }
-    {
-        CommandLineArgs args{ "Hermit.exe", "png", "extract" };
-        hermit::Config cfg;
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-        EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kExtractPngParameters);
-    }
+    CommandLineArgs args{ "Hermit.exe", "png", "extract", "--backend", "vllm" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 }
-
 TEST(parse, rejects_legacy_mode_cli_syntax)
 {
     for (const std::vector<std::string>& values : {

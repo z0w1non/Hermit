@@ -42,7 +42,6 @@
 #include "log.hpp"
 #include "media_config.hpp"
 #include "parser.hpp"
-#include "png.hpp"
 #include "runtime.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"
@@ -85,14 +84,7 @@ TEST(ParseCommandLine, configures_vllm_server_version_and_metrics)
     hermit::Config omni_wake_up_cfg;
     EXPECT_EQ(hermit::command_line::Parse(omni_wake_up.argc(), omni_wake_up.argv(), omni_wake_up_cfg),
         hermit::command_line::ParseResult::kSuccess);
-    for (const std::string action : { "start", "stop" })
-    {
-        CommandLineArgs process_action{ "Hermit.exe", "server", action, "--executable", "vllm.exe", "--http-headers",
-            R"({"X-Proxy-Token":"server"})" };
-        hermit::Config process_action_cfg{};
-        EXPECT_EQ(hermit::command_line::Parse(process_action.argc(), process_action.argv(), process_action_cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError) << action;
-    }
+
     for (const std::string request : { "", "[]", R"({"stage_ids":[]})", R"({"stage_ids":[-1],"level":1})",
         R"({"stage_ids":[2147483648],"level":1})",
         R"({"stage_ids":[0],"level":0})", R"({"stage_ids":[0],"level":3})", R"({"stage_ids":[0],"level":1,"extra":true})" })

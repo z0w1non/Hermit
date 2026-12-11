@@ -9,27 +9,28 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 ## 現状と境界
 
 - 公開 placeholder grammar は式のみです。制御構文、statement parser、statement AST/evaluator の実験経路は廃止済みです。
-- `exec` は既定で拒否され、`--security-allow-process-exec` の明示 opt-in が必要。
-- 組み込みには日時・反復・入力等の実行時値、変換・文字列・パス操作、file/environment/process、LLM 呼び出しが混在している。機能ごとの実利用頻度や外部 script との比較データは未収集であり、直ちに削除対象を決めない。
+- macro 展開は既定で有効。`--macros-enabled false` または同名の INI 設定で全体を無効化でき、無効時はテンプレート文字列をそのまま保持する。
+- 任意の子プロセスを起動する macro は、ユーザーの明示指示により廃止した。
+- 組み込みには日時・反復・入力等の実行時値、変換・文字列・パス操作、file/environment、LLM 呼び出しが混在している。機能ごとの実利用頻度や外部 script との比較データは未収集であり、直ちに削除対象を決めない。
 
-初回の first-party 文書検索では、反復番号・日時の例と `{{tail(file("output"), 1024)}}` の例が日本語/英語 README に見つかった。これは文書化された用途の証拠であり、実利用頻度を示すものではない。`setenv`、`exec`、`generated`、`summary`、path helper などの説明は仕様書にあるが、first-party README の利用例では未確認。
+初回の first-party 文書検索では、反復番号・日時の例と `{{tail(file("output"), 1024)}}` の例が日本語/英語 README に見つかった。これは文書化された用途の証拠であり、実利用頻度を示すものではない。`setenv`、`generated`、`summary`、path helper などの説明は仕様書にあるが、first-party README の利用例では未確認。
 
 コード走査では、展開境界は `filesystem.cpp` の入力/出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request にある。ComfyUI 画像 upload は返されたサーバー側 path を context 変数へ登録し、workflow 展開から参照する。マクロは Hermit の path・会話/生成 context に結び付いている。
 
 | 現行 API / 値 | 主な実装・first-party 根拠 | 戦略上の配置 |
 | --- | --- | --- |
 | 式言語: `int`、`double`、`char`、`string`、四則/比較/論理/条件式 | `builtin.cpp`、公開 parser。個々の関数例は少ない | 小さな prompt 式の基盤として維持。一般制御構文は追加しない。 |
-| `N`、`date`、`time`、`datetime` | `iteration.cpp`、`process.cpp`。README は反復出力名の例を示す | Hermit の実行時状態。維持の中心的な差別化。 |
-| `stdin`、`--variable`、ComfyUI upload 変数 | `Hermit/process.cpp`、`Hermit/cli/command_line.cpp`、`Hermit/comfyui.cpp`。README は upload path 変数の利用を示す | 外部入力を Hermit context に渡す境界。維持する。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
+| `N`、`date`、`time`、`datetime` | `iteration.cpp`、`runtime_support.cpp`。README は反復出力名の例を示す | Hermit の実行時状態。維持の中心的な差別化。 |
+| `stdin`、`--variable`、ComfyUI upload 変数 | `Hermit/runtime_support.cpp`、`Hermit/cli/command_line.cpp`、`Hermit/comfyui.cpp`。README は upload path 変数の利用を示す | 外部入力を Hermit context に渡す境界。維持する。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
 | `file(path)` | filesystem reader、base path と拡張子解決。README の `tail(file("output"), 1024)` 例 | first-party 文書で用途を確認。prompt 内の動的読込と安全な外部移行を比較するまで維持。 |
 | `head`、`tail`、`head_tail` | token-count callback / backend API。README に `tail(file(...))` 例 | backend tokenizer と prompt の近接連携。Hermit 内に残す価値が高い。 |
 | `generated`、`summary` | 現在の LLM backend、context 継承、reasoning 除去、token 切り詰めを利用 | 一般関数としては独自だが、反復中の再帰生成に固有性がある。workflow 全体を置き換えず、context 継承を保持できる外部案ができるまで維持。 |
-| `getenv`、`setenv`、`exec` | environment/process boundary。`exec` は opt-in で終了コードを `exit_code` に設定 | 現行機能として維持。安全性、既定拒否、値のログ、per-expansion/per-iteration timing を改善する。外部 script 連携は任意の追加手段として扱う。 |
+| `getenv`、`setenv` | environment boundary。 | 現行機能として維持。値のログと per-expansion/per-iteration timing を改善する。外部 script 連携は任意の追加手段として扱う。 |
 | `root`、`parent`、`stem`、`extension` | `std::filesystem::path` helper | 汎用 path 操作。外部 script で明快に置き換えられる候補。 |
 | `random`、`choice` | 整数乱数源の注入可能 helper | 汎用機能だが、Hermit の反復ごとの評価タイミングを外へ移すと意味が変わる。用途確認後に判定。 |
 | `json_literal`、`code_block` | JSON escaping、Markdown code block 抽出 | 一般的な変換/抽出。first-party README の利用例は未確認。移行例の簡潔さを比較する候補。 |
 
-展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`process.cpp` の日時/標準入力、`comfyui.cpp` の upload path、`builtin_process.cpp` の `exit_code`。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
+展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`runtime_support.cpp` の日時/標準入力、`comfyui.cpp` の upload path。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
 
 ## 機能配置の原則
 
@@ -38,7 +39,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 | `{{N}}`、日時、入力など Hermit 実行時値の参照 | 維持候補 | CLI や外部 script から同じタイミング・スコープの値を再現しにくい。 |
 | リテラル、変数参照、型変換、単純な式、条件式、文字列展開 | 維持候補 | プロンプト本文の局所的な差し込みを直接簡潔に表せる。 |
 | 汎用制御フロー、代入 statement、複数段の workflow | 公開拡張は価値を検証して判断 | 公開 grammar の式限定を維持しつつ、利用者価値が明確な追加は将来検討できる。 |
-| process、環境変更、ファイルの任意操作、HTTP/LLM 呼び出し | 現行機能を維持し安全性を改善 | 副作用・権限・失敗処理を丁寧に扱い、Hermit runtime 連携を保つ。外部 script は任意の併用手段。 |
+| 環境参照・変更、ファイルの任意操作、HTTP/LLM 呼び出し | 現行機能を維持し安全性を改善 | 副作用・権限・失敗処理を丁寧に扱い、Hermit runtime 連携を保つ。外部 script は任意の併用手段。 |
 | Hermit 内部状態を使う高水準 helper（例: `generated`、`summary`） | 差別化機能として維持・改善 | context 継承や反復履歴との統合は Hermit の製品価値を構成する。 |
 | path・random・JSON・単純な collection/string helper | prompt 展開と runtime 連携を保って維持 | prompt 展開の簡潔さ、決定性、Hermit workflow での有用性を向上させる。 |
 
@@ -52,7 +53,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 - 組み込み macro、動的変数、各展開呼び出し位置、CLI/INI 設定、副作用、first-party の README・test・sample 利用を一覧化する。
 - 使用根拠のない機能を「使われていない」と断定しない。利用者の実利用データが必要なら、プライバシーを損なわない方法を別途決め、無断 telemetry は導入しない。
 
-**完了:** 21 関数 macro、8 built-in context values、`--variable`、ComfyUI upload variables、`exec` の `exit_code`、全コード上の展開境界を registry/source と日本語/英語 README で照合した。公開 grammar は式限定のまま。利用者個人の実利用頻度は収集しておらず、first-party 文書例と実装上の依存のみを根拠にする。
+**完了:** 20 関数 macro、8 built-in context values、`--variable`、ComfyUI upload variables、全コード上の展開境界を registry/source と日本語/英語 README で照合した。公開 grammar は式限定のまま。利用者個人の実利用頻度は収集しておらず、first-party 文書例と実装上の依存のみを根拠にする。
 
 ### 段階 2: 外部 script との移行経路を整える
 
@@ -67,8 +68,8 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 ### 段階 3: Hermit 固有の価値を強化する
 
 - Hermit の反復・会話 context と結び付く prompt helper、利用可能な context の受け渡し、テスト可能性と実行時の明快さを改善する。
-- 外部 script 連携は機能を残したまま利用者の選択肢を広げる方法として検討する。`exec` の既定拒否を含む既存 security boundary を維持する。
-- リファクタリングでは既存の公開機能と振る舞いを維持し、価値のある機能の削除を整理・簡素化の受け入れ条件にしない。
+- 外部 script 連携は機能を残したまま利用者の選択肢を広げる方法として検討する。既存の security boundary を維持する。
+- リファクタリングでは公開機能の変更は明示されたユーザー判断と正本同期に従う。
 
 ### 段階 4: 追加・変更の価値を検証する
 
@@ -99,3 +100,6 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 - 2026-12-02: ユーザーから、縮小を先に置く方針ではプロジェクト固有の価値が失われる懸念が示された。マクロの縮小・外部化を開発目標にせず、既存機能を維持しながら Hermit の実行時 context と生成処理の連携価値を高める方針に変更。公開機能の非推奨化・削除はこの戦略から自動実行せず、必要性・移行経路・失われる価値を示してユーザーが明示判断する別計画に限定する。
 - 2026-12-10: ユーザーの明示指示により、未公開だった制御構文・statement parser の実験実装も削除。式 placeholder、式内条件演算子、既存 builtin/context 機能は維持する。
+
+- 2026-12-11: ユーザーの明示指示により、backend 統合に直接関わらない任意の子プロセス起動 macro を廃止。式 placeholder と残る macro/context 機能は維持する。
+- 2026-12-11: macro 展開を `--macros-enabled` / INI で一括切替可能にする。既定有効、無効時は文字列を未展開のまま保持する。

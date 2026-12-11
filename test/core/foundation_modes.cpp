@@ -10,9 +10,7 @@ TEST(command_mode, string_conversion)
     EXPECT_EQ(hermit::StringToCommandMode("text-generation-webui"), hermit::CommandMode::kTg);
     EXPECT_EQ(hermit::StringToCommandMode("koboldcpp"), hermit::CommandMode::kKc);
     EXPECT_EQ(hermit::StringToCommandMode("comfyui"), hermit::CommandMode::kCu);
-    EXPECT_EQ(hermit::StringToCommandMode("create-process"), hermit::CommandMode::kCreateProcess);
-    EXPECT_EQ(hermit::StringToCommandMode("terminate-process"), hermit::CommandMode::kTerminateProcess);
-    EXPECT_EQ(hermit::StringToCommandMode("extract-png-parameters"), hermit::CommandMode::kExtractPngParameters);
+    EXPECT_THROW(hermit::StringToCommandMode("png"), std::exception);
     EXPECT_THROW(hermit::StringToCommandMode("unknown"), std::exception);
 }
 

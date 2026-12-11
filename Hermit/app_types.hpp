@@ -36,8 +36,7 @@ namespace hermit
         kLlmApiWebSocket,
         kCreateSbEditorSynthesis,
         kCreateEmbeddings, kTokenize, kDetokenize, kConvertKcJsonToGrammar,
-        kStreamKcGeneration, kCheckKcGeneration, kAbortKcGeneration, kGetKcLogprobs,
-        kExtractPngParameters, kCreateProcess, kTerminateProcess
+        kStreamKcGeneration, kCheckKcGeneration, kAbortKcGeneration, kGetKcLogprobs
     };
 
     CommandMode StringToCommandMode(std::string_view name);

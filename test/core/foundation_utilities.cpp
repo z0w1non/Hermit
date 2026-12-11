@@ -9,7 +9,6 @@
 
 #include "errors.hpp"
 #include "log.hpp"
-#include "png.hpp"
 #include "runtime.hpp"
 #include "string_utils.hpp"
 #include "templates.hpp"
@@ -70,32 +69,4 @@ TEST(string_utils, encoding_and_escaping)
     EXPECT_THROW(hermit::string_utils::Base64Decode("!!!!"), std::exception);
     EXPECT_EQ(hermit::string_utils::JsonEscapeString("a\"b\n"), "a\\\"b\\n");
     EXPECT_EQ(hermit::string_utils::UnescapeString("a\\n"), "a\n");
-}
-
-TEST(png, validates_signature_and_bounds_chunk_lengths)
-{
-    std::string image{ "\x89PNG\r\n\x1A\n", 8 };
-    image.append("\0\0\0\x0D", 4);
-    image += "IHDR";
-    image.append(13, '\0');
-    image.append(4, '\0');
-
-    const std::string metadata{ "parameters\0prompt", 17 };
-    image.append("\0\0\0\x11", 4);
-    image += "tEXt";
-    image += metadata;
-    image.append(4, '\0');
-
-    const std::string& with_metadata{ image };
-    EXPECT_EQ(hermit::png_text::ExtractParameters(with_metadata, "parameters"), "prompt");
-    EXPECT_THROW(hermit::png_text::ExtractParameters(with_metadata, "missing"), hermit::PngException);
-
-    std::string invalid_signature{ image };
-    invalid_signature[7] = '\0';
-    EXPECT_THROW(hermit::png_text::ExtractParameters(invalid_signature, "parameters"), std::exception);
-
-    std::string oversized_chunk{ "\x89PNG\r\n\x1A\n", 8 };
-    oversized_chunk.append("\xFF\xFF\xFF\xFFtEXt", 8);
-    oversized_chunk.append(4, '\0');
-    EXPECT_THROW(hermit::png_text::ExtractParameters(oversized_chunk, "parameters"), std::exception);
 }

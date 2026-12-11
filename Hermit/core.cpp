@@ -27,10 +27,7 @@ namespace hermit
             { "ollama", CommandMode::kOllama },
             { "stable-diffusion-webui", CommandMode::kSd },
             { "style-bert-vits2", CommandMode::kSb },
-            { "comfyui", CommandMode::kCu },
-            { "extract-png-parameters", CommandMode::kExtractPngParameters },
-            { "create-process", CommandMode::kCreateProcess },
-            { "terminate-process", CommandMode::kTerminateProcess }
+            { "comfyui", CommandMode::kCu }
         };
 
         if (const Map::const_iterator iter{ macros.find(name) }; iter != macros.end())

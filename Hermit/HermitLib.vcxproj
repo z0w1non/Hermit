@@ -187,7 +187,6 @@
   <ItemGroup>
     <ClInclude Include="..\third_party\nlohmann\json.hpp" />
     <ClInclude Include="app_types.hpp" />
-    <ClInclude Include="aux_config.hpp" />
     <ClInclude Include="builtin.hpp" />
     <ClInclude Include="command_line.hpp" />
     <ClInclude Include="cli\command_line_models_internal.hpp" />
@@ -227,7 +226,6 @@
     <ClInclude Include="platform.hpp" />
     <ClInclude Include="platform\platform_http_adapter.hpp" />
     <ClInclude Include="platform\windows\windows_api.hpp" />
-    <ClInclude Include="png.hpp" />
     <ClInclude Include="public.hpp" />
     <ClInclude Include="public_http_adapter.hpp" />
     <ClInclude Include="public_types.hpp" />
@@ -249,7 +247,6 @@
     <ClCompile Include="builtin_input.cpp" />
     <ClCompile Include="builtin_llm.cpp" />
     <ClCompile Include="builtin_path.cpp" />
-    <ClCompile Include="builtin_process.cpp" />
     <ClCompile Include="builtin_registry.cpp" />
     <ClCompile Include="cli\command_line.cpp" />
     <ClCompile Include="cli\command_line_models.cpp" />
@@ -286,11 +283,9 @@
     <ClCompile Include="log.cpp" />
     <ClCompile Include="parser.cpp" />
     <ClCompile Include="parser_visitors.cpp" />
-    <ClCompile Include="png.cpp" />
-    <ClCompile Include="process.cpp" />
+    <ClCompile Include="runtime_support.cpp" />
     <ClCompile Include="public_http_adapter.cpp" />
     <ClCompile Include="platform\windows\public_winhttp_adapter.cpp" />
-    <ClCompile Include="platform\windows\process_control.cpp" />
     <ClCompile Include="public_websocket_adapter.cpp" />
     <ClCompile Include="sb.cpp" />
     <ClCompile Include="stable_diffusion_webui.cpp" />

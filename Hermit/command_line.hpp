@@ -19,7 +19,6 @@ namespace hermit
     namespace command_line
     {
         void ParseUserDefinedVariables(const std::vector<std::string>& predefined_macros, Context& ctx);
-        std::vector<std::string> SplitCommandLineArgs(std::string_view args);
         enum class ParseResult
         {
             kSuccess,

@@ -42,7 +42,6 @@
 #include "log.hpp"
 #include "media_config.hpp"
 #include "parser.hpp"
-#include "png.hpp"
 #include "runtime.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"

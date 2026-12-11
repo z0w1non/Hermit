@@ -15,7 +15,6 @@ namespace hermit
             { "setenv", Macro{ static_cast<Value(*)(MacroArgument)>(SetEnv) } },
             { "generated", Macro{ static_cast<Value(*)(MacroArgument)>(Generated) } }, { "random", Macro{ static_cast<Value(*)(MacroArgument)>(Random) } },
             { "choice", Macro{ static_cast<Value(*)(MacroArgument)>(Choice) } },
-            { "exec", Macro{ static_cast<Value(*)(MacroArgument)>(Exec) } },
             { "code_block", CodeBlock }, { "summary", Macro{ static_cast<Value(*)(MacroArgument)>(Summary) } }, { "root", Root }, { "parent", Parent },
             { "stem", Stem }, { "extension", Extension }
         };

@@ -12,7 +12,6 @@
 #include "tg_kc_config.hpp"
 #include "stable_diffusion_config.hpp"
 #include "media_config.hpp"
-#include "aux_config.hpp"
 #include "log_types.hpp"
 
 namespace hermit
@@ -51,7 +50,7 @@ namespace hermit
         std::string config_file;
         std::string http_headers;
         bool verbose{};
-        bool allow_process_exec{};
+        bool macros_enabled{ true };
         int number_iterations{ 1 };
         std::vector<std::string> user_defined_variables;
 
@@ -74,8 +73,6 @@ namespace hermit
         StableDiffusionParameters stable_diffusion;
         SbParameters sb;
         CuParameters cu;
-        PngParameters png;
-        ProcessParameters proc;
 
         mutable Cache lru_cache{ MakeLruCacheCallback() };
         Context ctx;

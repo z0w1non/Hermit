@@ -16,6 +16,7 @@
 - include 削減、opaque type、Pimpl、型消去、template の明示的 instantiation、実装 TU 分割は、依存範囲や差分 build の改善が見込め、ABI・runtime 契約を維持できる箇所で選択します。手法の採用自体を目標にせず、不要な抽象化や分割は行いません。具体的な規則は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) に従います。
 - 外部依存を追加・更新する場合は `vcpkg.json` と関連設定、および [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) を確認します。
 - 公開 macro は式 placeholder grammar と既存 runtime context の価値を保ちます。制御構文と statement parser は廃止済みで、再導入しません。その他の公開機能の非推奨化・削除は、必要性・利用状況・移行経路・失われる価値を示す計画とユーザーの明示判断を要します。詳細は [`docs/MACRO_STRATEGY.md`](docs/MACRO_STRATEGY.md) を参照します。無断 telemetry は導入しません。
+- macro 展開は既定で有効とし、`--macros-enabled false` または同名 INI option で全体を無効化できます。無効時は placeholder を含む文字列を保持し、式や macro 関数を評価しません。
 - CLI の既定値・wire effect・併用制約は対象 backend の公式 API/guide を基準にし、Hermit 独自の挙動が異なる場合は上流契約へ合わせます。backend 間で仕様が異なる場合は、情報損失や意図しない副作用を防ぐ安全側の共通動作を選び、適用外・競合入力を明示的に拒否します。根拠不足や安全な選択肢が複数ある場合だけ [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) で確認します。詳細は [`docs/CLI_DESIGN.md`](docs/CLI_DESIGN.md) を参照します。
 - [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) の「採択済み判断」は継続適用する製品方針です。製品動作、CLI/backend option、API request、またはその test・資料を調査/変更する作業では、計画前に同資料を開き、対象範囲に関係する採択済み判断を特定します。表の状態は実装・test・資料への反映状況だけを示し、判断の適用を保留・任意化しません。実装、レビュー、test、資料更新では特定した判断を一貫して適用し、所管する正本と回帰根拠へ反映します。既決判断を再確認待ちに戻したり独自に再解釈したりせず、ユーザーが明示的に方針変更を指示した場合だけ更新します。特に、上流が定義する未指定時の server default/inheritance は field を省略し、効果がない・結果を捨てる・競合する指定は可能なら処理前に拒否し、生成データは stdout、diagnostic/logging は stderr に分離します。test のために OS trust store など外部状態を変更しません。
 - `third_party/` と `vcpkg_installed/` は閲覧・検索・検証・編集・移動・削除の対象外です。生成物やローカル環境設定を依頼なくコミット対象に含めません。
