@@ -8,7 +8,7 @@ curl が確立した転送機能を不必要に捨てたり、Hermit の対象�
 
 curl は URL を介したデータ転送ツールで、HTTP 以外を含む広範なプロトコル、転送制御、複数転送を扱う。[公式の機能一覧](https://curl.se/docs/features.html) と[マニュアル](https://curl.se/docs/manpage.html)がその範囲を示している。この成熟した基盤と競合すること自体を避けるのではなく、Hermit でも利用者価値につながる転送・互換性機能を改善する。Hermit の優位は AI API の意味を理解した操作と、それらを生成 workflow へ直接つなぐことに置く。
 
-Hermit は、複数の AI backend に対する汎用 HTTP request/stream と API 固有の task command の両方を提供する。task 層には prompt 展開、反復と phase、テキスト・画像・音声生成、ComfyUI workflow、生成物保存があり、専用操作がある route と raw request のどちらでも backend を利用できる。汎用 transport は縮小せず、task-specific request/response 契約や workflow を重ねる基盤として育てる。
+Hermit は、複数の AI backend に対する汎用 HTTP request/stream と API 固有の task command の両方を提供する。task 層には prompt 展開、反復、テキスト・画像・音声生成、ComfyUI workflow、生成物保存があり、専用操作がある route と raw request のどちらでも backend を利用できる。汎用 transport は縮小せず、task-specific request/response 契約や workflow を重ねる基盤として育てる。
 
 | 利用者の作業 | 主に使う道具 | 理由 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Hermit は、複数の AI backend に対する汎用 HTTP request/stream と API
 
 1. **使える転送・互換性の幅を伸ばす:** raw request, streaming, WebSocket, binary input/output, timeout/auth 等を AI server の運用に必要な形で広げ、route の直接利用も妨げない。
 2. **AI task を直接表す command:** `generate`, `models`, `embeddings`, `rerank`, `pooling`, `classify`, `comfyui` などで method/path の手組みを減らし、request/response contract と出力を検証する。
-3. **workflow の実行能力:** prompt file、式マクロ、phase、反復番号、出力先、複数 backend/modality をつなぎ、手作業で複製せず生成工程を動かす。
+3. **workflow の実行能力:** prompt file、式マクロ、反復番号、出力先、複数 backend/modality をつなぎ、手作業で複製せず生成工程を動かす。
 4. **backend の広さと深さ:** REQ-005 に従い、対象9 backend の公開 API を網羅し、モデル/機能条件と互換差を明示する。
 
 これらは現行機能に基づく製品方針であり、性能優位、利用者数、他製品にない機能を実証済みと主張するものではない。

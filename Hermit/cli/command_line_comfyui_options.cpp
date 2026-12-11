@@ -27,7 +27,8 @@ namespace hermit
                 };
                 po::options_description connection("ComfyUI connection");
                 connection.add_options()
-                    ("comfyui-host", po::value(&cfg.cu.host)->default_value("localhost"), "Comfy UI host")
+                    ("comfyui-host", po::value(&cfg.cu.host)->default_value("localhost"),
+                        "ComfyUI host (lowercase http:// or https:// scheme optional; port is separate)")
                     ("comfyui-port", po::value(&cfg.cu.port)->default_value("8188")->notifier([](const std::string& value)
                     {
                         unsigned int port{};
@@ -140,8 +141,11 @@ namespace hermit
 
                 po::options_description api("ComfyUI API (comfyui)");
                 api.add_options()
-                    ("comfyui-api-prefix", po::value(&cfg.cu.api_prefix)->default_value("legacy"), "ComfyUI API route prefix: legacy or api")
                     ("comfyui-user-id", po::value(&cfg.cu.api_user_id)->default_value(""), "ComfyUI user ID sent in the comfy-user header");
+
+                po::options_description api_prefix("ComfyUI API route prefix");
+                api_prefix.add_options()
+                    ("comfyui-api-prefix", po::value(&cfg.cu.api_prefix)->default_value("legacy"), "ComfyUI API route prefix: legacy or api");
 
                 po::options_description setting_id("ComfyUI user settings");
                 setting_id.add_options()
@@ -160,6 +164,8 @@ namespace hermit
                 if (all_options || (command == "generate" && backend == "comfyui")
                     || (command == "comfyui" && action == "upload-image")) target.add(image_upload_target);
                 if (all_options || command == "comfyui") target.add(api);
+                if (all_options || (command == "generate" && backend == "comfyui")
+                    || (command == "comfyui" && action != "upload-image" && action != "upload-mask" && action != "websocket")) target.add(api_prefix);
                 if (all_options || (command == "comfyui" && action == "request")) target.add(request);
                 if (all_options || (command == "comfyui" && (action == "settings-get" || action == "settings-set"))) target.add(setting_id);
                 if (all_options || (command == "comfyui" && action == "subgraph")) target.add(subgraph_id);

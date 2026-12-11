@@ -1904,7 +1904,7 @@ TEST(cu, routes_userdata_api_with_binary_bodies_user_header_and_safe_paths)
         return hermit::public_api::HttpResponseData{ 200, "{}" };
     } };
     for (const std::string& unsafe_path : { "/absolute/file", "\\root/file", "nested\\file", "nested//file",
-        "nested/./file", "nested/../file", "C:/file", "nested%2Ffile" })
+        "nested/./file", "nested/../file", "X:/file", "nested%2Ffile" })
     {
         hermit::Config unsafe_cfg;
         unsafe_cfg.cu.api_action = "userdata-get";
@@ -1914,7 +1914,7 @@ TEST(cu, routes_userdata_api_with_binary_bodies_user_header_and_safe_paths)
         EXPECT_FALSE(request_sent) << unsafe_path;
     }
     for (const std::string& unsafe_destination : { "/absolute/file", "nested\\file", "nested//file",
-        "nested/./file", "nested/../file", "C:/file", "nested%2Ffile" })
+        "nested/./file", "nested/../file", "X:/file", "nested%2Ffile" })
     {
         hermit::Config unsafe_cfg;
         unsafe_cfg.cu.api_action = "userdata-move";
@@ -2013,6 +2013,29 @@ TEST(cu, routes_event_receive_through_shared_session_executor)
     const nlohmann::json binary_event = nlohmann::json::parse(output[1]);
     EXPECT_EQ(binary_event.at("type"), "binary");
     EXPECT_EQ(binary_event.at("data"), "YWJj");
+}
+
+TEST(cu, strips_http_scheme_without_enabling_secure_transport_for_events)
+{
+    hermit::Config cfg;
+    cfg.cu.host = "http://comfy.example.test";
+    cfg.cu.port = "8188";
+    cfg.cu.event_count = 1;
+    std::vector<std::string> output;
+    const hermit::public_api::WebsocketSessionExecutor executor{ [](const hermit::public_api::HttpRequestData& request,
+        const hermit::public_api::WebsocketMessageSource&, const hermit::public_api::WebsocketMessageHandler& handler)
+    {
+        EXPECT_EQ(request.host, "comfy.example.test");
+        EXPECT_EQ(request.port, "8188");
+        EXPECT_EQ(request.target, "/ws");
+        EXPECT_FALSE(request.secure_transport);
+        EXPECT_FALSE(handler({ "event", false }));
+    } };
+    const hermit::cu::WebsocketEventWriter writer{ [&output](std::string_view message) { output.emplace_back(message); } };
+
+    hermit::cu::ReceiveEvents(cfg, executor, writer);
+
+    EXPECT_EQ(output, (std::vector<std::string>{ "event" }));
 }
 
 TEST(cu, leaves_comfyui_event_streams_unlimited_when_event_count_is_zero)

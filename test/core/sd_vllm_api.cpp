@@ -66,7 +66,7 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
     } cleanup{ output_root };
     std::filesystem::create_directories(output_root / "inputs");
     for (const auto& [name, bytes] : std::vector<std::pair<std::string, std::string>>{
-        { "source.png", "source-image" }, { "mask.png", "mask-image" }, { "latent.png", "latent-mask" } })
+        { "source.png", "source-image" }, { "mask.png", "mask-image" } })
     {
         std::ofstream input{ output_root / "inputs" / name, std::ios::binary };
         ASSERT_TRUE(input.is_open());
@@ -82,12 +82,11 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
         EXPECT_EQ(body.at("init_images").size(), 1U);
         EXPECT_EQ(body.at("init_images").at(0), "c291cmNlLWltYWdl");
         EXPECT_EQ(body.at("mask"), "bWFzay1pbWFnZQ==");
-        EXPECT_EQ(body.at("latent_mask"), "bGF0ZW50LW1hc2s=");
         EXPECT_EQ(body.at("image_cfg_scale"), 1.4);
         EXPECT_EQ(body.at("resize_mode"), 2);
         EXPECT_EQ(body.at("mask_blur_x"), 9);
         EXPECT_EQ(body.at("mask_blur_y"), 7);
-        EXPECT_EQ(body.at("mask_blur"), 5);
+        EXPECT_FALSE(body.contains("mask_blur"));
         EXPECT_EQ(body.at("mask_round"), false);
         EXPECT_EQ(body.at("inpainting_fill"), 2);
         EXPECT_EQ(body.at("inpainting_mask_invert"), 1);
@@ -110,10 +109,9 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
         "--stable-diffusion-webui-host", "127.0.0.1", "--stable-diffusion-webui-port", server.port(),
         "--stable-diffusion-webui-img2img-target", "/custom/img2img", "--stable-diffusion-webui-prompt", "paint a mountain",
         "--stable-diffusion-webui-negative-prompt", "low detail", "--stable-diffusion-webui-initial-images", "inputs/source.png",
-        "--stable-diffusion-webui-mask", "inputs/mask.png", "--stable-diffusion-webui-latent-mask", "inputs/latent.png",
+        "--stable-diffusion-webui-mask", "inputs/mask.png",
         "--stable-diffusion-webui-image-guidance-scale", "1.4", "--stable-diffusion-webui-resize-mode", "2",
         "--stable-diffusion-webui-mask-blur-x", "9", "--stable-diffusion-webui-mask-blur-y", "7",
-        "--stable-diffusion-webui-mask-blur", "5",
         "--stable-diffusion-webui-mask-round", "false", "--stable-diffusion-webui-inpainting-fill", "2",
         "--stable-diffusion-webui-inpainting-mask-invert", "1", "--stable-diffusion-webui-initial-noise-multiplier", "1.3",
         "--stable-diffusion-webui-denoising-strength", "0.27",
@@ -876,6 +874,35 @@ TEST(ExceptionSafeMain, maps_vllm_embeddings_options_to_cli_request)
         "--backend-port", server.port(), "--model", "embed-model", "--embedding-input", "first input", "second input",
         "--embedding-options", R"({"dimensions":2})", "--api-key", "vllm-embedding-key",
         "--http-headers", R"({"X-Proxy-Token":"vllm-embeddings"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_vllm_multimodal_embedding_input_override_to_cli_request)
+{
+    const nlohmann::json messages = nlohmann::json::parse(
+        R"([{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}},{"type":"text","text":"Describe this image"}]}])");
+    const std::string response_body{
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1,0.2],"index":0}],"model":"embed-model","usage":{"prompt_tokens":3,"total_tokens":3}})" };
+    LoopbackHttpServer server{ [&messages, &response_body](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_EQ(request.target(), "/v1/embeddings");
+        const nlohmann::json body = nlohmann::json::parse(request.body());
+        EXPECT_EQ(body.at("input"), messages);
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("encoding_format"), "float");
+        EXPECT_FALSE(body.contains("messages"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    const std::string options{ nlohmann::json{ { "input", messages }, { "dimensions", 128 } }.dump() };
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--model", "embed-model", "--embedding-options", options, "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
@@ -1689,9 +1716,9 @@ TEST(ExceptionSafeMain, maps_vllm_lora_mutation_options_to_cli_requests)
         std::string response_body;
     };
     const std::vector<TestCase> test_cases{
-        { "load", R"({"lora_name":"sql-adapter","lora_path":"C:/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
+        { "load", R"({"lora_name":"sql-adapter","lora_path":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
             boost::beast::http::verb::post, "/v1/load_lora_adapter",
-            R"({"lora_name":"sql-adapter","lora_path":"C:/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
+            R"({"lora_name":"sql-adapter","lora_path":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
             "Success: LoRA adapter added" },
         { "unload", R"({"lora_name":"sql-adapter"})", boost::beast::http::verb::post, "/v1/unload_lora_adapter",
             R"({"lora_name":"sql-adapter"})", "Success: LoRA adapter removed" },

@@ -62,9 +62,10 @@ TEST(sb, request_url_includes_optional_parameters)
     EXPECT_THAT(url, testing::HasSubstr("reference_audio_path=reference.wav"));
 }
 
-TEST(sb, omits_associated_voice_parameters_when_parent_values_are_empty)
+TEST(sb, omits_optional_voice_parameters_when_unspecified)
 {
     const std::string url{ hermit::sb::MakeRequestUrl("/voice", hermit::SbParameters{}, "hello") };
+    EXPECT_THAT(url, testing::Not(testing::HasSubstr("language=")));
     EXPECT_THAT(url, testing::Not(testing::HasSubstr("assist_text=")));
     EXPECT_THAT(url, testing::Not(testing::HasSubstr("assist_text_weight=")));
     EXPECT_THAT(url, testing::Not(testing::HasSubstr("style=")));

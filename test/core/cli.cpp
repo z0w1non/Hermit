@@ -182,14 +182,6 @@ TEST(ParseCommandLine, validates_max_tokens_as_positive)
     }
 }
 
-TEST(ParseCommandLine, defaults_iteration_phases_to_one_empty_value)
-{
-    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp" };
-    hermit::Config cfg;
-    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-    EXPECT_EQ(cfg.phases, (std::vector<std::string>{ "" }));
-}
-
 TEST(ParseCommandLine, validates_network_request_timeout_positive_range)
 {
     const std::vector<std::pair<std::vector<std::string>, unsigned int>> cases{
@@ -242,10 +234,21 @@ TEST(ParseCommandLine, validates_network_connect_timeout_positive_range)
 
 TEST(ParseCommandLine, applies_explicit_logging_level)
 {
-    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--prompt", "hello", "--logging-level", "debug" };
-    hermit::Config cfg;
-    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-    EXPECT_EQ(cfg.log_level, hermit::log::SeverityLevel::kDebug);
+    const std::vector<std::pair<std::string, hermit::log::SeverityLevel>> levels{
+        { "trace", hermit::log::SeverityLevel::kTrace },
+        { "debug", hermit::log::SeverityLevel::kDebug },
+        { "info", hermit::log::SeverityLevel::kInfo },
+        { "warning", hermit::log::SeverityLevel::kWarning },
+        { "error", hermit::log::SeverityLevel::kError },
+        { "fatal", hermit::log::SeverityLevel::kFatal }
+    };
+    for (const auto& [level, expected] : levels)
+    {
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--prompt", "hello", "--logging-level", level };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess) << level;
+        EXPECT_EQ(cfg.log_level, expected) << level;
+    }
 }
 
 TEST(ParseCommandLine, loads_scoped_config_under_path_base_and_preserves_cli_precedence)
@@ -281,6 +284,73 @@ TEST(ParseCommandLine, loads_scoped_config_under_path_base_and_preserves_cli_pre
     hermit::command_line::ParseUserDefinedVariables(cfg.user_defined_variables, ctx);
     ASSERT_NE(ctx.get("ini_key"), nullptr);
     EXPECT_EQ(hermit::ValueToString(*ctx.get("ini_key")), "ini=value");
+}
+
+TEST(ParseCommandLine, validates_backend_port_as_ascii_decimal_for_cli_and_ini)
+{
+    const std::filesystem::path config_root{ std::filesystem::current_path() / "runtime-backend-port-validation-test" };
+    std::filesystem::remove_all(config_root);
+    std::filesystem::create_directories(config_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ config_root };
+
+    for (const std::string& port : { "1", "65535" })
+    {
+        CommandLineArgs cli_args{ "Hermit.exe", "generate", "--backend", "ollama", "--backend-port", port };
+        hermit::Config cli_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(cli_args.argc(), cli_args.argv(), cli_cfg), hermit::command_line::ParseResult::kSuccess)
+            << "CLI " << port;
+
+        {
+            std::ofstream config_file{ config_root / "settings.ini", std::ios::trunc };
+            ASSERT_TRUE(config_file.is_open());
+            config_file << "backend-port=" << port << '\n';
+        }
+        CommandLineArgs ini_args{ "Hermit.exe", "generate", "--backend", "ollama", "--config", "settings.ini",
+            "--path-base", config_root.string() };
+        hermit::Config ini_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(ini_args.argc(), ini_args.argv(), ini_cfg), hermit::command_line::ParseResult::kSuccess)
+            << "INI " << port;
+    }
+
+    {
+        std::ofstream config_file{ config_root / "settings.ini", std::ios::trunc };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "backend-port= 80 \n";
+    }
+    CommandLineArgs normalized_ini_args{ "Hermit.exe", "generate", "--backend", "ollama", "--config", "settings.ini",
+        "--path-base", config_root.string() };
+    hermit::Config normalized_ini_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(normalized_ini_args.argc(), normalized_ini_args.argv(), normalized_ini_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(normalized_ini_cfg.backend_connection.port, "80");
+
+    for (const std::string& port : { "0", "65536", "http", "-1", "+80", "80x" })
+    {
+        CommandLineArgs cli_args{ "Hermit.exe", "generate", "--backend", "ollama", "--backend-port", port };
+        hermit::Config cli_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(cli_args.argc(), cli_args.argv(), cli_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << "CLI " << port;
+
+        {
+            std::ofstream config_file{ config_root / "settings.ini", std::ios::trunc };
+            ASSERT_TRUE(config_file.is_open());
+            config_file << "backend-port=" << port << '\n';
+        }
+        CommandLineArgs ini_args{ "Hermit.exe", "generate", "--backend", "ollama", "--config", "settings.ini",
+            "--path-base", config_root.string() };
+        hermit::Config ini_cfg;
+        EXPECT_EQ(hermit::command_line::Parse(ini_args.argc(), ini_args.argv(), ini_cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << "INI " << port;
+    }
+
+    CommandLineArgs whitespace_cli_args{ "Hermit.exe", "generate", "--backend", "ollama", "--backend-port", " 80" };
+    hermit::Config whitespace_cli_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(whitespace_cli_args.argc(), whitespace_cli_args.argv(), whitespace_cli_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ExceptionSafeMain, disables_log_sinks_when_log_file_path_is_empty)
@@ -615,11 +685,11 @@ TEST(ParseCommandLine, uses_shared_model_for_text_generation_webui)
 TEST(ParseCommandLine, uses_descriptive_text_generation_webui_count_options)
 {
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
-        "--text-generation-webui-response-count", "3",
+        "--text-generation-webui-response-count", "1",
         "--text-generation-webui-prompt-lookup-token-count", "4" };
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
-    EXPECT_EQ(cfg.tg.completions.n, 3);
+    EXPECT_EQ(cfg.tg.completions.n, 1);
     EXPECT_EQ(cfg.tg.common.prompt_lookup_num_tokens, 4);
 
     for (const auto& args : std::vector<std::vector<std::string>>
@@ -635,18 +705,25 @@ TEST(ParseCommandLine, uses_descriptive_text_generation_webui_count_options)
         EXPECT_EQ(hermit::command_line::Parse(removed_option_args.argc(), removed_option_args.argv(), removed_option_cfg),
             hermit::command_line::ParseResult::kProgramOptionsError);
     }
+
+    CommandLineArgs multiple_args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
+        "--text-generation-webui-response-count", "2" };
+    hermit::Config multiple_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(multiple_args.argc(), multiple_args.argv(), multiple_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
 TEST(ParseCommandLine, maps_text_generation_webui_native_options_to_request)
 {
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
         "--generation-mode", "completions", "--text-generation-webui-echo", "--text-generation-webui-logprobs", "2",
-        "--text-generation-webui-response-count", "3", "--text-generation-webui-suffix", "suffix",
+        "--text-generation-webui-suffix", "suffix",
         "--text-generation-webui-dynamic-temperature-low", "0.7", "--text-generation-webui-dynamic-temperature-high", "1.3",
         "--text-generation-webui-smoothing-curve", "2.5", "--text-generation-webui-epsilon-cutoff", "0.0003",
         "--text-generation-webui-eta-cutoff", "0.0005", "--text-generation-webui-encoder-repetition-penalty", "1.2",
         "--text-generation-webui-no-repeat-ngram-size", "3", "--text-generation-webui-penalty-alpha", "0.6",
         "--text-generation-webui-prompt-lookup-token-count", "4", "--text-generation-webui-max-tokens-per-second", "20",
+        "--text-generation-webui-stream",
         "--text-generation-webui-sampling-enabled", "false", "--text-generation-webui-dynamic-temperature",
         "--text-generation-webui-temperature-last", "--text-generation-webui-auto-max-new-tokens",
         "--text-generation-webui-add-bos-token", "--text-generation-webui-skip-special-tokens", "false",
@@ -658,7 +735,7 @@ TEST(ParseCommandLine, maps_text_generation_webui_native_options_to_request)
     const nlohmann::json request = cfg.llm.backend->GetRequestForCompletions("prompt", cfg.llm.backend->GetMaxTokens());
     EXPECT_TRUE(request.at("echo").get<bool>());
     EXPECT_DOUBLE_EQ(request.at("logprobs").get<double>(), 2.0);
-    EXPECT_EQ(request.at("n").get<int>(), 3);
+    EXPECT_FALSE(request.contains("n"));
     EXPECT_EQ(request.at("suffix"), "suffix");
     EXPECT_DOUBLE_EQ(request.at("dynatemp_low").get<double>(), 0.7);
     EXPECT_DOUBLE_EQ(request.at("dynatemp_high").get<double>(), 1.3);
@@ -699,18 +776,12 @@ TEST(ParseCommandLine, maps_text_generation_webui_native_options_to_request)
     EXPECT_FALSE(stream_request.contains("n"));
 }
 
-TEST(ParseCommandLine, rejects_text_generation_webui_response_count_with_streaming)
+TEST(ParseCommandLine, accepts_one_text_generation_webui_response_with_streaming)
 {
-    for (const std::vector<std::string> arguments : {
-        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
-            "--generation-mode", "completions", "--text-generation-webui-stream", "--text-generation-webui-response-count", "1" }
-    })
-    {
-        CommandLineArgs args{ arguments };
-        hermit::Config cfg{};
-        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
-            hermit::command_line::ParseResult::kProgramOptionsError);
-    }
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
+        "--generation-mode", "completions", "--text-generation-webui-stream", "--text-generation-webui-response-count", "1" };
+    hermit::Config cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
 }
 
 TEST(ParseCommandLine, uses_descriptive_stable_diffusion_iteration_count)
@@ -1599,7 +1670,6 @@ TEST(parse, routes_server_and_png_commands)
     {
         for (const auto& iteration_option : {
             std::pair<std::string, std::string>{ "iteration-count", "2" },
-            { "iteration-phases", "first" },
             { "random-seed", "123" }
         })
         {
@@ -1649,7 +1719,6 @@ TEST(parse, routes_server_and_png_commands)
     }
     for (const auto& iteration_option : {
         std::pair<std::string, std::string>{ "iteration-count", "2" },
-        { "iteration-phases", "first" },
         { "random-seed", "123" }
     })
     {

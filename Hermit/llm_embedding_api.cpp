@@ -114,7 +114,7 @@ namespace hermit::llm
                 || (extra_options.contains("input") && !has_input_override)
                 || (extra_options.contains("content") && !has_input_override)
                 || (has_input_override && !llama_cpp_native_embedding && !llama_cpp_embeddings
-                    && !llama_cpp_openai_embeddings && (!openai_compatible_embeddings || vllm_openai_embeddings)
+                    && !llama_cpp_openai_embeddings && !openai_compatible_embeddings
                     && !ollama_native_embeddings)
                 || (has_input_override && kc_native_embeddings)
                 || (has_input_override && (!cfg.llm.embedding_inputs.empty() || !cfg.llm.prompt.empty()
@@ -158,6 +158,18 @@ namespace hermit::llm
                 else
                 {
                     const nlohmann::json& embedding_input{ extra_options.at(input_key) };
+                    const auto is_valid_content_part = [](const nlohmann::json& part)
+                    {
+                        return part.is_object() && part.contains("type") && part.at("type").is_string();
+                    };
+                    const auto is_valid_vllm_message = [&is_valid_content_part](const nlohmann::json& message)
+                    {
+                        if (!message.is_object() || !message.contains("role") || !message.at("role").is_string()
+                            || !message.contains("content")) return false;
+                        const nlohmann::json& content{ message.at("content") };
+                        return content.is_string() || (content.is_array() && !content.empty()
+                            && std::all_of(content.begin(), content.end(), is_valid_content_part));
+                    };
                     const bool valid_multimodal_input{ embedding_input.is_array() && !embedding_input.empty()
                         && std::all_of(embedding_input.begin(), embedding_input.end(), [](const nlohmann::json& item)
                         {
@@ -168,10 +180,15 @@ namespace hermit::llm
                                     return part.is_object() && part.contains("type") && part.at("type").is_string();
                                 });
                         }) };
-                    if (!valid_multimodal_input)
+                    const bool valid_vllm_chat_input{ vllm_openai_embeddings && embedding_input.is_array()
+                        && !embedding_input.empty()
+                        && std::all_of(embedding_input.begin(), embedding_input.end(), is_valid_vllm_message) };
+                    if (!valid_multimodal_input && !valid_vllm_chat_input)
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "embedding input override must be a non-empty array of content-part objects" });
+                            vllm_openai_embeddings
+                                ? "embedding input override must be a non-empty array of vLLM chat messages with a role and string or typed content"
+                                : "embedding input override must be a non-empty array of content-part objects" });
                     }
                     body[input_key] = embedding_input;
                 }

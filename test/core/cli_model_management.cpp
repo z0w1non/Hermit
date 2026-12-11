@@ -550,7 +550,7 @@ TEST(ParseCommandLine, configures_vllm_lora_list_load_and_unload)
     EXPECT_EQ(list_cfg.http_headers, R"({"X-Proxy-Token":"lora-list"})");
 
     CommandLineArgs load_args{ "Hermit.exe", "loras", "load", "--backend", "vllm",
-        "--model-action-json", R"({"lora_name":"sql-adapter","lora_path":"C:/models/sql","load_inplace":true})" };
+        "--model-action-json", R"({"lora_name":"sql-adapter","lora_path":"/models/sql","load_inplace":true})" };
     hermit::Config load_cfg;
     EXPECT_EQ(hermit::command_line::Parse(load_args.argc(), load_args.argv(), load_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(load_cfg.command_mode, hermit::CommandMode::kManageVllmLora);
@@ -564,7 +564,7 @@ TEST(ParseCommandLine, configures_vllm_lora_list_load_and_unload)
     EXPECT_EQ(unload_cfg.llm.model_action, "unload");
 
     CommandLineArgs sagemaker_load_args{ "Hermit.exe", "loras", "sagemaker-load", "--backend", "vllm",
-        "--model-action-json", R"({"lora_name":"sql-adapter","lora_path":"C:/models/sql"})" };
+        "--model-action-json", R"({"lora_name":"sql-adapter","lora_path":"/models/sql"})" };
     hermit::Config sagemaker_load_cfg;
     EXPECT_EQ(hermit::command_line::Parse(sagemaker_load_args.argc(), sagemaker_load_args.argv(), sagemaker_load_cfg),
         hermit::command_line::ParseResult::kSuccess);

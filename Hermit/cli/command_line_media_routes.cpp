@@ -73,8 +73,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             const bool no_voice_fields{ cfg.vllm_omni_voice.name.empty() && cfg.vllm_omni_voice.consent_record_id.empty()
-                && cfg.vllm_omni_voice.reference_text.empty() && cfg.vllm_omni_voice.description.empty()
-                && !cfg.vllm_omni_voice.replace_existing };
+                && cfg.vllm_omni_voice.reference_text.empty() && cfg.vllm_omni_voice.description.empty() };
             const bool common_invalid{ !cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty()
                 || !cfg.llm.api_content_type.empty() || !cfg.llm.image_file.empty() || !cfg.llm.video_file.empty()
                 || cfg.llm.api_path != "/" };
@@ -82,8 +81,7 @@ namespace hermit::command_line::internal
                 : action == "upload" ? !cfg.llm.audio_file.empty() && !cfg.vllm_omni_voice.name.empty()
                     && !cfg.vllm_omni_voice.consent_record_id.empty()
                 : cfg.llm.audio_file.empty() && !cfg.vllm_omni_voice.name.empty() && cfg.vllm_omni_voice.consent_record_id.empty()
-                    && cfg.vllm_omni_voice.reference_text.empty() && cfg.vllm_omni_voice.description.empty()
-                    && !cfg.vllm_omni_voice.replace_existing };
+                    && cfg.vllm_omni_voice.reference_text.empty() && cfg.vllm_omni_voice.description.empty() };
             if (common_invalid || !valid_action_input)
             {
                 boost::nowide::cerr << "voices list は追加入力なし、upload は --input-audio --voice-name --consent-record-id、delete は --voice-name が必要です。\n";
@@ -338,8 +336,7 @@ namespace hermit::command_line::internal
             if (action == "realtime-transcribe" && (cfg.llm.audio_file.empty()
                 || (llama_cpp_backend && (cfg.llama_cpp.realtime_sample_rate < 8000
                     || cfg.llama_cpp.realtime_sample_rate > 192000))
-                || (vllm_backend && ((cfg.llama_cpp.realtime_sample_rate != 0
-                    && cfg.llama_cpp.realtime_sample_rate != 16000) || cfg.llm.model.empty()))
+                || (vllm_backend && cfg.llm.model.empty())
                 || !cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
                 || !cfg.llm.video_file.empty() || !cfg.llm.image_file.empty()
                 || (cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/realtime")))

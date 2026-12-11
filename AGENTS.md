@@ -16,6 +16,8 @@
 - コード変更では人間向けの読みやすさより Codex の変更局所性と差分ビルド時間を優先します。前方宣言、opaque type、Pimpl、型消去、機能別 header、実装 TU の分割、明示的 template instantiation 等を積極的に使い、重い・推移的な include と header 内 template 定義を必要な境界へ閉じ込めます。公開互換入口は維持しつつ production source は最小の担当 header を直接 include します。実行時契約・ABI・必要な診断情報を損なわず、compile-time の効果がある設計を選びます。具体的な規則は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) に従います。
 - 外部依存を追加・更新する場合は `vcpkg.json` と関連設定、および [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) を確認します。
 - 公開 macro は式 placeholder grammar と既存 runtime context の価値を保ちます。制御構文と statement parser は廃止済みで、再導入しません。その他の公開機能の非推奨化・削除は、必要性・利用状況・移行経路・失われる価値を示す計画とユーザーの明示判断を要します。詳細は [`docs/MACRO_STRATEGY.md`](docs/MACRO_STRATEGY.md) を参照します。無断 telemetry は導入しません。
+- CLI の既定値・wire effect・併用制約は対象 backend の公式 API/guide を基準にし、Hermit 独自の挙動が異なる場合は上流契約へ合わせます。backend 間で仕様が異なる場合は、情報損失や意図しない副作用を防ぐ安全側の共通動作を選び、適用外・競合入力を明示的に拒否します。根拠不足や安全な選択肢が複数ある場合だけ [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) で確認します。詳細は [`docs/CLI_DESIGN.md`](docs/CLI_DESIGN.md) を参照します。
+- [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) の「採択済み判断」は継続適用する製品方針です。製品動作、CLI/backend option、API request、またはその test・資料を調査/変更する作業では、計画前に同資料を開き、対象範囲に関係する採択済み判断を特定します。表の状態は実装・test・資料への反映状況だけを示し、判断の適用を保留・任意化しません。実装、レビュー、test、資料更新では特定した判断を一貫して適用し、所管する正本と回帰根拠へ反映します。既決判断を再確認待ちに戻したり独自に再解釈したりせず、ユーザーが明示的に方針変更を指示した場合だけ更新します。特に、上流が定義する未指定時の server default/inheritance は field を省略し、効果がない・結果を捨てる・競合する指定は可能なら処理前に拒否し、生成データは stdout、diagnostic/logging は stderr に分離します。test のために OS trust store など外部状態を変更しません。
 - `third_party/` と `vcpkg_installed/` は閲覧・検索・検証・編集・移動・削除の対象外です。生成物やローカル環境設定を依頼なくコミット対象に含めません。
 - ユーザー名、ホームディレクトリ、メールアドレス、マシン名、ローカル SDK/tool 配置、認証情報など開発者の個人情報をソース・資料・ログ・生成物・コミットメッセージへ記録しません。診断ログは Git 管理外へ置くか、個人情報を置換します。新しいローカル生成物は `.gitignore` で管理し、commit 前には `git diff --check` と個人 path・email の検索を行います。
 
@@ -25,7 +27,7 @@
 - 開発継続・要求実現・課題解決では、関連要求と [`docs/ISSUES.md`](docs/ISSUES.md) の依存・状態・直近検証を確認し、変更範囲、完了条件、必要資料、検証を決めます。全課題の再棚卸しは全体監査の依頼時または変更影響が全体へ及ぶ場合に限ります。要求、課題、実装が食い違う場合は矛盾を記録し、要求を勝手に変えず、安全に独立して進められる作業を継続します。
 - 課題ごとの状態・優先度・根拠・次 action・検証結果・解決記録は [`docs/ISSUES.md`](docs/ISSUES.md)、要求横断の進捗と順序は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) のみを正本にします。詳細を他資料へ重複させません。
 - 固定 ID の形式と参照規則は [`docs/IDENTIFIERS.md`](docs/IDENTIFIERS.md) に従います。表の並べ替えを理由に既存 ID を変更・再利用しません。
-- 要求・製品動作の確定にユーザー判断が必要な事項は [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) に集約します。既に明示された判断や再開指示待ちの保留と、新規の確認待ちを区別し、回答後は所管する正本を更新します。
+- 新しいユーザー判断が必要な事項は [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) に集約します。同資料の採択済み判断は上記の作業開始時確認に従って適用します。既に明示された判断や再開指示待ちの保留と、新規の確認待ちを区別し、回答後は同資料と所管する正本を更新します。
 
 ## 技術資料の同期
 
@@ -38,7 +40,9 @@
 
 ## Build と test
 
-- `CMakeLists.txt` が build configuration の正本です。Make/CMake/CTest/compiler を起動する操作は常に project launcher 経由にし、host PATH の tool を使いません。各 launcher invocation が toolchain を選択するため、作業開始・再開時の単独 `toolchain-info` は不要です。導入・更新後、または path/version の診断時に限り実行します。手順と target の選び方は [`docs/TESTING.md`](docs/TESTING.md) を参照します。
+- 現在の開発・検証対象は Windows x64/MSYS2/GCC です。Linux/macOS 向けの source、bootstrap、CI 定義は保持しますが、ユーザー指示により非 Windows 環境の用意と実測を無期限保留とします。明示的な再開指示があるまで非 Windows toolchain を導入せず、POSIX build/runtime を現行の対応済み範囲として扱いません。所管は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) と [`docs/ISSUES.md`](docs/ISSUES.md) です。
+- `CMakeLists.txt` が build configuration の正本です。Make/CMake/CTest/compiler を起動する操作は常に project launcher 経由にし、host PATH の tool を使いません。各 launcher invocation が toolchain を選択するため、作業開始・再開時の単独 `toolchain-info` は不要です。導入・更新後、または path/version の診断時に限り実行します。POSIX bootstrap は必須 package の不足時だけ package manager の更新・導入を行います。手順と target の選び方は [`docs/TESTING.md`](docs/TESTING.md) を参照します。
+- `check-cli-option-inventory` は現行 CLI option・直接 Config binding・認識済み test 参照に加え、backend API operation ID の一意性、退役重複行を除いた現行 operation 数、DEVELOPMENT_PLAN の作業単位集計を照合します。option/API 台帳または作業見積もりを変更した場合はこの gate を実行します。
 - `ExceptionSafeMain` の HTTP command dispatch condition または handler を変更した場合は、launcher の `check-runtime-dispatch` gate を実行し、全 HTTP handler mode が dispatch condition に含まれることを確認します。
 - Windows の build/test/check launcher は bootstrap で MSYS2 を起動する可能性があるため、対象と操作を確定し、必要権限を分類してから最初の invocation を行います。launcher は `require_escalated` で開始し、MSYS2 起動と project workdir 配下の生成 directory 作成・書き込み権限を含めます。test/smoke の対象が loopback を使う場合は、同じ最初の要求と理由に `127.0.0.1` bind/connect を含めます。standalone CLI smoke も loopback や project-local runtime/file access を初回要求へ反映します。Windows で build directory 内の executable を直接起動する場合は、child process の PATH に project-local `.tools/msys64/ucrt64/bin` と `.tools/msys64/usr/bin` を含め、GCC runtime DLL を解決します。runtime DLL を build output にコピーしません。必要権限を初回 invocation に含められない場合は操作を開始しません。通常権限の probe や、権限不足を見込んだ失敗前提の実行を挟みません。初回要求が拒否された場合、または初回実行が権限不足で失敗した場合は停止して報告します。承認 review が拒否した場合も実行経路を変えず停止します。loopback は `127.0.0.1` に限定します。詳細は [`docs/TESTING.md`](docs/TESTING.md)、恒久許可 command の範囲は [`docs/APPROVED_COMMANDS.md`](docs/APPROVED_COMMANDS.md) に従います。
 - Makefile の build/test 並列数は検出論理 thread 数の整数半分から1を引いた値を上限にし、最低1 job とします。`BUILD_JOBS` 明示値も同じ上限へ clamp します。例: 16 threads なら最大7 jobs。

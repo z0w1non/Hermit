@@ -6,7 +6,6 @@
 
 #include "config.hpp"
 #include "command_line_stable_diffusion_api_options_internal.hpp"
-#include "string_utils.hpp"
 
 namespace hermit
 {
@@ -32,56 +31,56 @@ namespace hermit
 
                 po::options_description stable_diffusion_api_method_options("Stable Diffusion API method");
                 stable_diffusion_api_method_options.add_options()
-                    ("stable-diffusion-api-method", po::value(&cfg.stable_diffusion.api_method)->default_value("GET"), "HTTP method for stable-diffusion-api request: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS")
+                    ("stable-diffusion-api-method", po::value(&cfg.stable_diffusion.api_method)->default_value("GET"), "Uppercase HTTP method for stable-diffusion-api request/stream: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS; websocket is GET only")
                     ;
 
                 po::options_description stable_diffusion_api_path_options("Stable Diffusion API path");
                 stable_diffusion_api_path_options.add_options()
-                    ("stable-diffusion-api-path", po::value(&cfg.stable_diffusion.api_path)->default_value("/openapi.json"), "Absolute local API path for stable-diffusion-api request")
+                    ("stable-diffusion-api-path", po::value(&cfg.stable_diffusion.api_path)->default_value("/openapi.json"), "Absolute local API path for stable-diffusion-api request/stream/websocket")
                     ;
 
                 po::options_description stable_diffusion_api_body_options("Stable Diffusion API request body");
                 stable_diffusion_api_body_options.add_options()
-                    ("stable-diffusion-api-body-file", po::value(&cfg.stable_diffusion.api_body_file)->default_value(""), "Binary request body file for stable-diffusion-api request")
-                    ("stable-diffusion-api-content-type", po::value(&cfg.stable_diffusion.api_content_type)->default_value(""), "Content-Type for stable-diffusion-api request body")
+                    ("stable-diffusion-api-body-file", po::value(&cfg.stable_diffusion.api_body_file)->default_value(""), "Binary request body file for stable-diffusion-api request/stream")
+                    ("stable-diffusion-api-content-type", po::value(&cfg.stable_diffusion.api_content_type)->default_value(""), "Content-Type override for stable-diffusion-api request/stream; control characters are rejected")
                     ;
 
                 po::options_description stable_diffusion_api_response_options("Stable Diffusion API response headers");
                 stable_diffusion_api_response_options.add_options()
-                    ("stable-diffusion-api-show-response-headers", po::bool_switch(&cfg.stable_diffusion.api_show_response_headers)->default_value(false), "Print stable-diffusion-api response headers to stderr for request")
+                    ("stable-diffusion-api-show-response-headers", po::bool_switch(&cfg.stable_diffusion.api_show_response_headers)->default_value(false), "Print successful stable-diffusion-api request response headers to stderr (may expose credentials)")
                     ;
 
                 po::options_description stable_diffusion_api_websocket_options("Stable Diffusion API WebSocket");
                 stable_diffusion_api_websocket_options.add_options()
-                    ("stable-diffusion-api-websocket-send", po::value<std::vector<std::string>>()->multitoken()->notifier([&cfg](const auto& messages) { cfg.stable_diffusion.api_websocket_messages = string_utils::UnescapeStrings(messages); }), "JSON text messages to send over stable-diffusion-api websocket")
+                    ("stable-diffusion-api-websocket-send", po::value<std::vector<std::string>>()->multitoken()->notifier([&cfg](const auto& messages) { cfg.stable_diffusion.api_websocket_messages = messages; }), "JSON object text messages to send over stable-diffusion-api websocket; JSON escapes are preserved")
                     ("stable-diffusion-api-websocket-send-binary-file", po::value<std::vector<std::string>>()->multitoken()->notifier([&cfg](const auto& files)
                     {
                         cfg.stable_diffusion.api_websocket_binary_files.insert(cfg.stable_diffusion.api_websocket_binary_files.end(), files.begin(), files.end());
-                    }), "Raw binary frame file(s) to send over stable-diffusion-api websocket after text messages")
-                    ("stable-diffusion-api-websocket-receive-count", po::value(&cfg.stable_diffusion.api_websocket_receive_count)->default_value(0), "Number of stable-diffusion-api websocket messages to receive")
+                    }), "Raw binary frame file(s), resolved from path macros/config base, sent after text messages")
+                    ("stable-diffusion-api-websocket-receive-count", po::value(&cfg.stable_diffusion.api_websocket_receive_count)->default_value(0), "Maximum WebSocket messages to receive (1..INT_MAX; peer may close earlier)")
                     ;
 
                 po::options_description stable_diffusion_api_gradio_options("Gradio invocation");
                 stable_diffusion_api_gradio_options.add_options()
-                    ("stable-diffusion-api-gradio-function-index", po::value(&cfg.stable_diffusion.api_gradio_fn_index)->default_value(-1), "Gradio API dependency index to invoke")
+                    ("stable-diffusion-api-gradio-function-index", po::value(&cfg.stable_diffusion.api_gradio_fn_index)->default_value(-1), "Non-negative Gradio /config dependency index to invoke; -1 means unset")
                     ;
 
                 po::options_description stable_diffusion_api_gradio_files_options("Gradio file inputs");
                 stable_diffusion_api_gradio_files_options.add_options()
                     ("stable-diffusion-api-gradio-files", po::value(&cfg.stable_diffusion.api_gradio_files)->default_value(""),
-                        "Gradio file inputs as a JSON object mapping data indexes to local file paths")
+                        "Optional JSON object mapping Gradio input indexes to local file path(s); paths use macros and --path-base")
                     ;
 
                 po::options_description stable_diffusion_api_gradio_common_options("Gradio invocation");
                 stable_diffusion_api_gradio_common_options.add_options()
-                    ("stable-diffusion-api-gradio-api-name", po::value(&cfg.stable_diffusion.api_gradio_api_name)->default_value(""), "Named Gradio API endpoint to invoke")
-                    ("stable-diffusion-api-gradio-session-hash", po::value(&cfg.stable_diffusion.api_gradio_session_hash)->default_value(""), "Optional Gradio state session identifier")
-                    ("stable-diffusion-api-gradio-output-dir", po::value(&cfg.stable_diffusion.api_gradio_output_dir)->default_value(""), "Directory for deserialized Gradio output files")
+                    ("stable-diffusion-api-gradio-api-name", po::value(&cfg.stable_diffusion.api_gradio_api_name)->default_value(""), "Gradio API name; legacy gradio matches /config, gradio-call uses an unprefixed name")
+                    ("stable-diffusion-api-gradio-session-hash", po::value(&cfg.stable_diffusion.api_gradio_session_hash)->default_value(""), "Optional Gradio session ID (letters, digits, hyphen, underscore); legacy gradio generates one, gradio-call omits it")
+                    ("stable-diffusion-api-gradio-output-dir", po::value(&cfg.stable_diffusion.api_gradio_output_dir)->default_value(""), "Directory for deserialized Gradio output files; relative paths use macros and --path-base")
                     ;
 
                 po::options_description stable_diffusion_api_gradio_path_options("Gradio route");
                 stable_diffusion_api_gradio_path_options.add_options()
-                    ("stable-diffusion-api-gradio-path-prefix", po::value(&cfg.stable_diffusion.api_gradio_path_prefix)->default_value(""), "Path prefix for mounted Gradio API routes, including API info, queue status, startup events, and reset")
+                    ("stable-diffusion-api-gradio-path-prefix", po::value(&cfg.stable_diffusion.api_gradio_path_prefix)->default_value(""), "Local absolute path prefix for Gradio routes; trailing slashes are removed")
                     ;
                 const bool api_command{ command == "stable-diffusion-api" };
                 if (all_options || api_command || (command == "generate" && backend == "stable-diffusion-webui"))

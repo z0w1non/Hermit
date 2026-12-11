@@ -54,7 +54,6 @@ namespace hermit
         bool allow_process_exec{};
         int number_iterations{ 1 };
         std::vector<std::string> user_defined_variables;
-        std::vector<std::string> phases;
 
         int seed{ -1 };
 

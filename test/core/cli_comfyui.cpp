@@ -1052,6 +1052,36 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, scopes_comfyui_api_prefix_to_route_selecting_actions)
+{
+    for (const std::string& action : { "upload-image", "upload-mask", "websocket" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "comfyui", action, "--comfyui-api-prefix", "api" };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError)
+            << action;
+
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "comfyui", action, "") };
+        boost::program_options::variables_map values;
+        std::istringstream ini{ "comfyui-api-prefix=api\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, ini, values), boost::program_options::unknown_option) << action;
+    }
+
+    CommandLineArgs typed_route_args{ "Hermit.exe", "comfyui", "system-stats", "--comfyui-api-prefix", "api" };
+    hermit::Config typed_route_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(typed_route_args.argc(), typed_route_args.argv(), typed_route_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(typed_route_cfg.cu.api_prefix, "api");
+
+    hermit::Config ini_cfg;
+    const auto typed_route_options{ hermit::command_line::MakeOptionsDescription(ini_cfg, "comfyui", "system-stats", "") };
+    boost::program_options::variables_map ini_values;
+    std::istringstream ini{ "comfyui-api-prefix=api\n" };
+    ASSERT_NO_THROW(hermit::command_line::ParseConfigStream(typed_route_options, ini, ini_values));
+    boost::program_options::notify(ini_values);
+    EXPECT_EQ(ini_cfg.cu.api_prefix, "api");
+}
+
 TEST(ParseCommandLine, configures_comfyui_request_method_scope_and_values)
 {
     const std::vector<std::string> methods{ "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
@@ -1095,6 +1125,12 @@ TEST(ParseCommandLine, configures_comfyui_request_method_scope_and_values)
 
 TEST(ParseCommandLine, configures_comfyui_host_for_api_and_generate_scopes)
 {
+    CommandLineArgs api_args{ "Hermit.exe", "comfyui", "queue", "--comfyui-host", "https://comfy.example.test" };
+    hermit::Config api_cli_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(api_args.argc(), api_args.argv(), api_cli_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(api_cli_cfg.cu.host, "https://comfy.example.test");
+    EXPECT_EQ(api_cli_cfg.cu.port, "8188");
+
     hermit::Config api_cfg;
     const auto api_options{ hermit::command_line::MakeOptionsDescription(api_cfg, "comfyui", "queue", "") };
     boost::program_options::variables_map api_values;

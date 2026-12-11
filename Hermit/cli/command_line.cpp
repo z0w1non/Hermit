@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -40,6 +41,13 @@ namespace hermit
 {
     namespace command_line
     {
+        static bool IsValidPort(std::string_view value)
+        {
+            unsigned int port{};
+            const auto [end, error]{ std::from_chars(value.data(), value.data() + value.size(), port) };
+            return error == std::errc{} && end == value.data() + value.size() && port >= 1 && port <= 65535;
+        }
+
         void ParseUserDefinedVariables(const std::vector<std::string>& user_defined_variables, Context& ctx)
         {
             for (const std::string& key_value_pair : user_defined_variables)
@@ -288,6 +296,11 @@ namespace hermit
                     boost::nowide::cerr << "未対応の生成バックエンドです: " << backend << '\n';
                     return ParseResult::kProgramOptionsError;
                 }
+                if (backend == "style-bert-vits2" && (cfg.sb.model_id < 0 || cfg.sb.speaker_id < 0))
+                {
+                    boost::nowide::cerr << "--style-bert-vits2-model-id と --style-bert-vits2-speaker-id は0以上で指定してください。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
                 const auto is_explicit_option = [&vm](const char* option_name)
                 {
                     const auto option{ vm.find(option_name) };
@@ -299,6 +312,18 @@ namespace hermit
                     boost::nowide::cerr << "--generation-prefix と --generation-suffix は --generation-mode completions でのみ使えます。\n";
                     return ParseResult::kProgramOptionsError;
                 }
+                if (cfg.llm.mode == LlmMode::kChatCompletions
+                    && (is_explicit_option("min-completion-tokens") || is_explicit_option("max-completion-iterations")))
+                {
+                    boost::nowide::cerr << "--min-completion-tokens と --max-completion-iterations は --generation-mode completions でのみ使えます。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
+                if ((is_explicit_option("min-completion-tokens") && cfg.llm.min_completion_tokens < 0)
+                    || (is_explicit_option("max-completion-iterations") && cfg.llm.max_completion_iterations < 0))
+                {
+                    boost::nowide::cerr << "--min-completion-tokens と --max-completion-iterations は0以上で指定してください。\n";
+                    return ParseResult::kProgramOptionsError;
+                }
                 if (cfg.llm.mode == LlmMode::kCompletions && is_explicit_option("chat-file"))
                 {
                     boost::nowide::cerr << "--chat-file は --generation-mode chat-completions でのみ使えます。\n";
@@ -306,7 +331,8 @@ namespace hermit
                 }
                 if (backend == "koboldcpp")
                 {
-                    if (cfg.kc.common.max_context_length < 1)
+                    cfg.kc.common.max_context_length_explicit = is_explicit_option("koboldcpp-max-context-length");
+                    if (cfg.kc.common.max_context_length_explicit && cfg.kc.common.max_context_length < 1)
                     {
                         boost::nowide::cerr << "--koboldcpp-max-context-length は1以上で指定してください。\n";
                         return ParseResult::kProgramOptionsError;
@@ -358,6 +384,34 @@ namespace hermit
                 }
                 else if (backend == "text-generation-webui")
                 {
+                    if (cfg.tg.common.mirostat_mode != 0 && cfg.tg.common.dynamic_temperature)
+                    {
+                        boost::nowide::cerr << "Text Generation Web UI では --mirostat-mode と --text-generation-webui-dynamic-temperature を併用できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (is_explicit_option("text-generation-webui-max-tokens-per-second")
+                        && (cfg.llm.mode != LlmMode::kCompletions || !cfg.tg.common.stream))
+                    {
+                        boost::nowide::cerr << "--text-generation-webui-max-tokens-per-second は Text Generation Web UI の completions streaming でのみ有効です。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.tg.completions.n != 1)
+                    {
+                        boost::nowide::cerr << "Text Generation Web UI の複数候補は Hermit の単一テキスト出力契約では扱えないため --text-generation-webui-response-count は1にしてください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    const int configured_generation_tokens{ cfg.text_generation.max_tokens.value_or(cfg.tg.common.max_tokens) };
+                    if (!cfg.tg.common.auto_max_new_tokens && configured_generation_tokens <= 0)
+                    {
+                        boost::nowide::cerr << "Text Generation Web UI の生成 token 数は1以上で指定してください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    const int minimum_generation_tokens{ cfg.tg.common.auto_max_new_tokens ? 1 : configured_generation_tokens };
+                    if (cfg.tg.common.truncation_length <= minimum_generation_tokens)
+                    {
+                        boost::nowide::cerr << "--text-generation-webui-truncation-length は生成 token 数より大きくし、prompt 用 context を1 token 以上確保してください。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
                     if (cfg.llm.mode == LlmMode::kChatCompletions)
                     {
                         if (is_explicit_option("text-generation-webui-echo")
@@ -379,26 +433,39 @@ namespace hermit
                         boost::nowide::cerr << "--text-generation-webui-negative-prompt は Text Generation Web UI の --generation-mode chat-completions でのみ使えます。\n";
                         return ParseResult::kProgramOptionsError;
                     }
-                    if (cfg.tg.common.stream && is_explicit_option("text-generation-webui-response-count"))
-                    {
-                        boost::nowide::cerr << "--text-generation-webui-response-count は Text Generation Web UI streaming と併用できません。\n";
-                        return ParseResult::kProgramOptionsError;
-                    }
                 }
                 else if (backend == "stable-diffusion-webui")
                 {
+                    if (!cfg.stable_diffusion.common.send_images)
+                    {
+                        boost::nowide::cerr << "Hermit の Stable Diffusion generate は画像を保存するため --stable-diffusion-webui-send-images=false を使用できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (cfg.stable_diffusion.img2img.mask_blur
+                        && (cfg.stable_diffusion.img2img.mask_blur_x || cfg.stable_diffusion.img2img.mask_blur_y))
+                    {
+                        boost::nowide::cerr << "--stable-diffusion-webui-mask-blur は axis blur options と同時に指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    const bool sampler_name_explicit = is_explicit_option("stable-diffusion-webui-sampler-name");
+                    const bool sampler_index_explicit = is_explicit_option("stable-diffusion-webui-sampler-index");
+                    if (sampler_name_explicit && sampler_index_explicit)
+                    {
+                        boost::nowide::cerr << "--stable-diffusion-webui-sampler-name と --stable-diffusion-webui-sampler-index は同時に指定できません。\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (sampler_index_explicit)
+                    {
+                        cfg.stable_diffusion.common.sampler_name.clear();
+                    }
                     static constexpr std::array txt2img_only_options{
                         "stable-diffusion-webui-txt2img-target",
                         "stable-diffusion-webui-enable-high-resolution",
-                        "stable-diffusion-webui-first-pass-image",
-                        "stable-diffusion-webui-first-phase-width",
-                        "stable-diffusion-webui-first-phase-height",
                         "stable-diffusion-webui-high-resolution-scale",
                         "stable-diffusion-webui-high-resolution-upscaler",
                         "stable-diffusion-webui-high-resolution-second-pass-steps",
                         "stable-diffusion-webui-high-resolution-resize-width",
                         "stable-diffusion-webui-high-resolution-resize-height",
-                        "stable-diffusion-webui-high-resolution-checkpoint-name"
                     };
                     static constexpr std::array img2img_only_options{
                         "stable-diffusion-webui-img2img-target",
@@ -417,7 +484,6 @@ namespace hermit
                         "stable-diffusion-webui-inpaint-full-resolution-padding",
                         "stable-diffusion-webui-inpainting-mask-invert",
                         "stable-diffusion-webui-initial-noise-multiplier",
-                        "stable-diffusion-webui-latent-mask"
                     };
                     std::string_view unsupported_option;
                     if (cfg.stable_diffusion.mode == StableDiffusionMode::kTxt2img)
@@ -940,6 +1006,12 @@ namespace hermit
             else
             {
                 boost::nowide::cerr << "未対応のコマンドです: " << command << '\n';
+                return ParseResult::kProgramOptionsError;
+            }
+
+            if (!IsValidPort(cfg.backend_connection.port))
+            {
+                boost::nowide::cerr << "--backend-port は10進数の1から65535で指定してください。\n";
                 return ParseResult::kProgramOptionsError;
             }
 

@@ -91,7 +91,7 @@ namespace hermit
         std::string suffix;
         bool echo{};
         int n{};
-        double logprobs{};
+        int logprobs{};
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
@@ -133,6 +133,7 @@ namespace hermit
     struct KcCommonParameters
     {
         int max_context_length{};
+        bool max_context_length_explicit{};
         int max_length{ 512 };
 
         double temperature{ 1.0 };

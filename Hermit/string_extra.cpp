@@ -279,6 +279,14 @@ namespace hermit
         }
         nlohmann::json json = nlohmann::json::object();
         json.update(nlohmann::json(common));
+        if (common.sampler_order.empty())
+        {
+            json.erase("sampler_order");
+        }
+        if (common.genkey.empty())
+        {
+            json.erase("genkey");
+        }
         json.erase("frequency_penalty");
         json.update(nlohmann::json(completions));
 
@@ -345,6 +353,14 @@ namespace hermit
         }
         nlohmann::json json = nlohmann::json::object();
         json.update(nlohmann::json(common));
+        if (common.sampler_order.empty())
+        {
+            json.erase("sampler_order");
+        }
+        if (common.genkey.empty())
+        {
+            json.erase("genkey");
+        }
         json.erase("frequency_penalty");
 
         //json["max_length"] = max_tokens;

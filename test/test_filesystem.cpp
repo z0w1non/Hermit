@@ -19,8 +19,8 @@ TEST(filesystem, pure_path_helpers)
 
 TEST(filesystem, resolves_relative_and_absolute_paths)
 {
-    EXPECT_EQ(hermit::filesystem::StringToPathByBasePath("file.txt", "C:/base"), std::filesystem::path{"C:/base/file.txt"});
-    EXPECT_EQ(hermit::filesystem::StringToPathByBasePath("C:/absolute.txt", "C:/base"), std::filesystem::path{"C:/absolute.txt"});
+    EXPECT_EQ(hermit::filesystem::StringToPathByBasePath("file.txt", "X:/base"), std::filesystem::path{"X:/base/file.txt"});
+    EXPECT_EQ(hermit::filesystem::StringToPathByBasePath("X:/absolute.txt", "X:/base"), std::filesystem::path{"X:/absolute.txt"});
 }
 
 TEST(filesystem, resolves_config_path_macros_and_preserves_absolute_paths)

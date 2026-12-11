@@ -75,7 +75,7 @@ namespace hermit
                     << "  Hermit speech stream --backend vllm (--prompt <text>|--prompt-file <file>) [--model <id>] [options]\n"
                     << "  Hermit speech speakers --backend koboldcpp [options]\n"
                     << "  Hermit voices list --backend vllm [options]\n"
-                    << "  Hermit voices upload --backend vllm --input-audio <file> --voice-name <name> --consent-record-id <id> [--voice-reference-text <text>] [--voice-description <text>] [--replace-voice] [options]\n"
+                    << "  Hermit voices upload --backend vllm --input-audio <file> --voice-name <name> --consent-record-id <id> [--voice-reference-text <text>] [--voice-description <text>] [options]\n"
                     << "  Hermit voices delete --backend vllm --voice-name <name> [options]\n"
                     << "  Hermit music prepare --backend koboldcpp --request-json <json> [options]\n"
                     << "  Hermit music generate --backend koboldcpp (--request-json <json>|--request-body-file <plan.json>) [options]\n"

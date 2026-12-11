@@ -197,10 +197,7 @@ namespace hermit
                 filesystem::WriteFile(cfg, response, cfg.llm.output_file, std::ios_base::app);
             }
 
-            if (!cfg.verbose)
-            {
-                boost::nowide::cout << response << std::flush;
-            }
+            boost::nowide::cout << response << std::flush;
 
             if (writer)
             {

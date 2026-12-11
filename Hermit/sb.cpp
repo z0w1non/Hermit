@@ -251,7 +251,7 @@ namespace hermit
                 ("noise", params.noise)
                 ("noisew", params.noisew)
                 ("length", params.length)
-                ("language", params.language)
+                .set_if(!params.language.empty(), "language", params.language)
                 ("auto_split", params.auto_split)
                 ("split_interval", params.split_interval)
                 .set_if_else(!params.model_name.empty(),
@@ -266,7 +266,7 @@ namespace hermit
                     "assist_text_weight", params.assist_text_weight)
                 .set_if(!params.style.empty(),
                     "style", params.style)
-                .set_if(!params.style.empty(),
+                .set_if(!params.style.empty() || !params.reference_audio_path.empty(),
                     "style_weight", params.style_weight)
                 .set_if(!params.reference_audio_path.empty(),
                     "reference_audio_path", params.reference_audio_path);

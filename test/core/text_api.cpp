@@ -106,7 +106,7 @@ TEST(ExceptionSafeMain, configures_log_sinks_and_severity_from_cli)
         "--backend-port", server.port(), "--http-method", "GET", "--http-path", "/health", "--path-base", output_root.string(),
         "--logging-file", "logs/hermit", "--logging-console", "--variable", "logging_probe=enabled" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    const ScopedOstreamRedirect console{ std::cout };
+    const ScopedOstreamRedirect console{ std::cerr };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
 
@@ -2188,7 +2188,7 @@ TEST(ExceptionSafeMain, maps_realtime_transcription_options_to_cli_websocket_ses
             "--path-base", input_root.string(), "--logging-file", "" };
         if (backend == "llama-cpp") arguments.insert(arguments.end(),
             { "--model", "realtime-router", "--llama-cpp-realtime-sample-rate", "8000" });
-        else arguments.insert(arguments.end(), { "--model", "realtime-asr", "--llama-cpp-realtime-sample-rate", "16000" });
+        else arguments.insert(arguments.end(), { "--model", "realtime-asr" });
         std::vector<char*> argv;
         argv.reserve(arguments.size());
         for (std::string& argument : arguments) argv.push_back(argument.data());

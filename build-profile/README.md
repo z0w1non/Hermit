@@ -67,6 +67,19 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 計測も必ず project launcher から開始します。launcher が選択したツールの path/version は `toolchain-info` で確認できます。専用 build directory を指定し、通常 build tree と分けて計測してください。Windows GCC の例:
 
+### Windows GCC production build baseline（2026-12-11）
+
+同じ Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe` / 7 jobs で、専用 clean tree の初回 production build と単一 TU 差分 build を測定した。時間はすべて launcher/bootstrap を含む wall time。clean build は新規 configure を含むため、その時間を compiler/linker のみの所要時間とはみなさない。
+
+| 操作 | Build tree / ccache | 対象と結果 | Wall time |
+| --- | --- | --- | ---: |
+| Clean production build | `build-profile-output/clean-production-2026-12-11` / 無効 | 全 production TU と `hermit.exe` の build 成功。新規 configure を含む。 | 161.86 s |
+| 単一 TU 差分 build | 同上 / 無効 | `Hermit/main.cpp` だけ再 compile し、`hermit.exe` を再 link。成功。 | 10.56 s |
+| Incremental production build | 既存 `build-network` / ccache 有効 | `Hermit/main.cpp` compile と app link。成功。 | 38.43 s |
+| No-op production build | 既存 `build-network` | compile/link なし。成功。 | 3.50 s |
+
+単一 TU の比較は同じ clean tree・同じ compiler 設定で実施し、source の内容は変更せず timestamp のみ更新した。既存 tree の incremental build は ccache 有効のため、ccache 無効の single-TU 値と直接比較しない。clean build と single-TU rebuild は今後の差分 build の基準値として利用し、変更量・依存再 compile 数も併記する。
+
 ### Windows GCC no-op build（2026-12-09）
 
 header dependency split と対象 test build 後、Windows launcher の `build` target を既存 `build-network` に対して実行した。CMake は `hermit_core` と `hermit` を既存成果物として扱い、compile/link を行わず成功した。launcher/bootstrap を含む wall time は **3.41 秒**。この値は no-op build の基準であり、変更後の compile 時間改善を示す比較値ではない。clean build と単一 TU rebuild の同条件計測は未実施。

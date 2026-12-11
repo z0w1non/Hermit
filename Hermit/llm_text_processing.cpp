@@ -1,12 +1,8 @@
 #include <regex>
-#include <ios>
 #include <ostream>
-#include <sstream>
 #include <string>
 #include <string_view>
-#include <vector>
 
-#include <boost/algorithm/string.hpp>
 #include <boost/nowide/iostream.hpp>
 
 #include "config.hpp"
@@ -20,63 +16,6 @@ namespace hermit
 {
     namespace llm
     {
-        std::vector<Item> ParseItemList(std::string_view str)
-        {
-            std::vector<Item> result;
-
-            const std::regex item_regex{ R"(^(?:[-*+]|[0-9a-zA-Z]+[.\)]) (.+))", std::regex_constants::ECMAScript };
-            const std::regex sub_item_regex{ R"(^(?:[ \t]+)(?:[-*+]|[0-9a-zA-Z]+[.\)]) (.+))", std::regex_constants::ECMAScript };
-
-            std::istringstream iss{ std::string{ str } };
-            std::string line;
-            bool is_prev_line_item{};
-            while (std::getline(iss, line))
-            {
-                if (line.empty())
-                {
-                    continue;
-                }
-                if (std::smatch match; std::regex_match(line, match, item_regex))
-                {
-                    const std::string trimmed{ boost::trim_copy(match[1].str()) };
-                    if (!trimmed.empty())
-                    {
-                        result.push_back({ trimmed });
-                        is_prev_line_item = true;
-                    }
-                }
-                else if (std::smatch match; is_prev_line_item && std::regex_match(line, match, sub_item_regex))
-                {
-                    const std::string trimmed{ boost::trim_copy(match[1].str()) };
-                    if (!trimmed.empty())
-                    {
-                        result.back().descriptions.push_back(trimmed);
-                    }
-                }
-                else
-                {
-                    is_prev_line_item = false;
-                }
-            }
-
-            return result;
-        }
-
-        void WriteItemList(const Config& cfg, std::string_view task)
-        {
-            const std::vector<Item> items{ ParseItemList(task) };
-
-            for (const Item& item : items)
-            {
-                std::string descriptions;
-                for (const std::string& description : item.descriptions)
-                {
-                    descriptions += description;
-                }
-                filesystem::WriteFile(cfg, descriptions, item.head, std::ios::binary);
-            }
-        }
-
         static void WriteCodeBlockImpl(const Config& cfg, std::string_view markdown,
             const filesystem::FileWriter* writer)
         {

@@ -25,17 +25,10 @@ TEST(llm, parses_markdown_code_blocks_and_removes_reasoning)
     ASSERT_EQ(windows_unsafe_name.size(), 1U);
     EXPECT_EQ(windows_unsafe_name.begin()->first, "....outside");
     EXPECT_EQ(hermit::llm::RemoveReasoning("before<think>internal</think>after", "<think>", "</think>"), "beforeafter");
+    EXPECT_EQ(hermit::llm::RemoveReasoning(
+        "a<think>first</think>b<think>second</think>c", "<think>", "</think>"), "abc");
     EXPECT_EQ(hermit::llm::RemoveReasoning("unchanged", "", "</think>"), "unchanged");
-}
-
-TEST(llm, parses_item_list_with_nested_descriptions)
-{
-    const std::vector<hermit::Item> items{ hermit::llm::ParseItemList("- first\n  - detail one\n  * detail two\n2. second\n") };
-    ASSERT_EQ(items.size(), 2U);
-    EXPECT_EQ(items[0].head, "first");
-    ASSERT_EQ(items[0].descriptions.size(), 2U);
-    EXPECT_EQ(items[0].descriptions[1], "detail two");
-    EXPECT_EQ(items[1].head, "second");
+    EXPECT_EQ(hermit::llm::RemoveReasoning("unchanged", "<think>", ""), "unchanged");
 }
 
 TEST(llm, sends_named_code_blocks_to_injected_writer)

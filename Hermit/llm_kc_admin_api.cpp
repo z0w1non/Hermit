@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -17,7 +18,8 @@
 
 namespace hermit::llm
 {
-    std::string GetKcInfo(const Config& cfg, const public_api::HttpExecutor& executor)
+    static std::string GetKcInfoForAction(const Config& cfg, std::string_view action,
+        const public_api::HttpExecutor& executor)
         {
             static const std::map<std::string, std::string> targets{
                 { "info", "/api/extra/version" }, { "model", "/api/v1/model" },
@@ -26,7 +28,7 @@ namespace hermit::llm
                 { "version", "/api/v1/info/version" }, { "true-max-context-length", "/api/extra/true_max_context_length" },
                 { "performance", "/api/extra/perf" }, { "preloadstory", "/api/extra/preloadstory" }
             };
-            const auto target{ targets.find(cfg.llm.model_action) };
+            const auto target{ targets.find(std::string{ action }) };
             if (target == targets.end())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unsupported KoboldCpp info action" });
@@ -34,7 +36,7 @@ namespace hermit::llm
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty() && cfg.llm.model_action == "model")
+            if (!cfg.backend_connection.api_key.empty() && action == "model")
                 options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target->second, {}, std::move(options)) };
@@ -50,6 +52,46 @@ namespace hermit::llm
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return response.body;
+        }
+
+        std::string GetKcInfo(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            return GetKcInfoForAction(cfg, cfg.llm.model_action, executor);
+        }
+
+        int GetKcMaxContextLength(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const std::string response_body{ GetKcInfoForAction(cfg, "max-context-length", executor) };
+            try
+            {
+                const nlohmann::json response = nlohmann::json::parse(response_body);
+                if (!response.is_object() || !response.contains("value") || !response.at("value").is_number_integer())
+                {
+                    throw std::invalid_argument{ "response must contain an integer value" };
+                }
+                const nlohmann::json& value{ response.at("value") };
+                std::uint64_t context_length{};
+                if (value.is_number_unsigned())
+                {
+                    context_length = value.get<std::uint64_t>();
+                }
+                else
+                {
+                    const std::int64_t signed_value{ value.get<std::int64_t>() };
+                    if (signed_value < 8) throw std::invalid_argument{ "value must be at least 8" };
+                    context_length = static_cast<std::uint64_t>(signed_value);
+                }
+                if (context_length < 8 || context_length > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                {
+                    throw std::invalid_argument{ "value is outside the supported context length range" };
+                }
+                return static_cast<int>(context_length);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    std::string{ "Invalid KoboldCpp /api/v1/config/max_context_length response: " } + error.what() });
+            }
         }
 
         std::string GetKcProperties(const Config& cfg, const public_api::HttpExecutor& executor)

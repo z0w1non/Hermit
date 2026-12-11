@@ -1,3 +1,4 @@
+#include <chrono>
 #include <iostream>
 #include <random>
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include "log.hpp"
 #include "lru.hpp"
 #include "platform/platform_process_adapter.hpp"
+#include "public_http_adapter.hpp"
 #include "runtime.hpp"
 
 namespace hermit
@@ -243,6 +245,19 @@ namespace hermit
 
     void Iterate(Config& cfg)
     {
+        if (cfg.command_mode == CommandMode::kKc && cfg.llm.backend_name == "koboldcpp"
+            && !cfg.kc.common.max_context_length_explicit)
+        {
+            Tcp transport;
+            const public_api::HttpExecutor executor{ public_api::MakeHttpExecutor(
+                [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
+                {
+                    transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                    return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request, false);
+                }) };
+            cfg.kc.common.max_context_length = llm::GetKcMaxContextLength(cfg, executor);
+        }
+
         if (IsLlmBackend(cfg.command_mode))
         {
             cfg.lru_cache.FromFile(cfg);
@@ -255,11 +270,7 @@ namespace hermit
             SetDynamicBuiltinVariables(cfg);
             cfg.ctx.set("N", std::to_string(iteration_count + 1));
 
-            for (std::size_t phase_index{}; phase_index < cfg.phases.size(); ++phase_index)
-            {
-                SetPhaseVariables(cfg.phases, phase_index, cfg.ctx);
-                GenerateAndOutput(cfg);
-            }
+            GenerateAndOutput(cfg);
 
             if (IsLlmBackend(cfg.command_mode))
             {

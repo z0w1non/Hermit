@@ -38,6 +38,22 @@ TEST(sd, builds_txt2img_request_with_optional_scripts)
     EXPECT_EQ(request.at("script_name"), "abg remover");
 }
 
+TEST(sd, rejects_disabled_image_return_in_request_configuration)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.common.send_images = false;
+    EXPECT_THROW(hermit::sd::MakeRequest(cfg, "prompt", "negative"), std::invalid_argument);
+}
+
+TEST(sd, rejects_disabled_image_return_from_generation_options)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.generation_options = R"({"send_images":false})";
+    EXPECT_THROW(hermit::sd::MakeRequest(cfg, "prompt", "negative"), std::invalid_argument);
+}
+
 TEST(sd, serializes_shared_generation_seed_for_txt2img_and_img2img)
 {
     hermit::Config cfg;
@@ -958,6 +974,28 @@ TEST(sd, rejects_non_object_generation_options)
     EXPECT_THROW(hermit::sd::MakeRequest(cfg, "prompt", "negative"), std::invalid_argument);
 }
 
+TEST(sd, forwards_one_sided_high_resolution_resize_dimensions_and_rejects_negative_values)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.txt2img.hr_resize_x = 1001;
+    const nlohmann::json width_only = hermit::sd::MakeRequest(cfg, "prompt", "negative");
+    EXPECT_EQ(width_only.at("hr_resize_x"), 1001);
+    EXPECT_EQ(width_only.at("hr_resize_y"), 0);
+
+    cfg.stable_diffusion.txt2img.hr_resize_x = 0;
+    cfg.stable_diffusion.txt2img.hr_resize_y = 901;
+    const nlohmann::json height_only = hermit::sd::MakeRequest(cfg, "prompt", "negative");
+    EXPECT_EQ(height_only.at("hr_resize_x"), 0);
+    EXPECT_EQ(height_only.at("hr_resize_y"), 901);
+
+    cfg.stable_diffusion.txt2img.hr_resize_x = -1;
+    EXPECT_THROW(hermit::sd::MakeRequest(cfg, "prompt", "negative"), std::invalid_argument);
+    cfg.stable_diffusion.txt2img.hr_resize_x = 0;
+    cfg.stable_diffusion.txt2img.hr_resize_y = -1;
+    EXPECT_THROW(hermit::sd::MakeRequest(cfg, "prompt", "negative"), std::invalid_argument);
+}
+
 TEST(sd, injects_request_executor)
 {
     hermit::Config cfg;
@@ -1595,19 +1633,56 @@ TEST(sd, builds_img2img_request_with_init_images_and_masks)
     const std::string image{ "image" };
     const std::string second_image{ "second" };
     const std::string mask{ "mask" };
-    const std::string latent_mask{ "latent" };
     hermit::filesystem::WriteFile(cfg, image, "init.png", std::ios::binary);
     hermit::filesystem::WriteFile(cfg, second_image, "second.png", std::ios::binary);
     hermit::filesystem::WriteFile(cfg, mask, "mask.png", std::ios::binary);
-    hermit::filesystem::WriteFile(cfg, latent_mask, "latent.png", std::ios::binary);
     cfg.stable_diffusion.img2img.init_images = { "init.png", "second.png" };
     cfg.stable_diffusion.img2img.mask = "mask.png";
-    cfg.stable_diffusion.img2img.latent_mask = "latent.png";
 
     const nlohmann::json request = hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative") ;
     EXPECT_EQ(request.at("init_images"), nlohmann::json::array({ "aW1hZ2U=", "c2Vjb25k" }));
     EXPECT_EQ(request.at("mask"), "bWFzaw==");
-    EXPECT_EQ(request.at("latent_mask"), "bGF0ZW50");
+
+    cfg.stable_diffusion.img2img.mask_blur = 5;
+    const nlohmann::json scalar_blur_request = hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative");
+    EXPECT_EQ(scalar_blur_request.at("mask_blur"), 5);
+    EXPECT_FALSE(scalar_blur_request.contains("mask_blur_x"));
+    EXPECT_FALSE(scalar_blur_request.contains("mask_blur_y"));
+    std::filesystem::remove_all(base_path);
+}
+
+TEST(sd, omits_unconfigured_img2img_mask)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_sd_img2img_empty_mask_test" };
+    std::filesystem::remove_all(base_path);
+    std::filesystem::create_directories(base_path);
+    cfg.base_path = base_path.string();
+    hermit::filesystem::WriteFile(cfg, "image", "init.png", std::ios::binary);
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
+
+    const nlohmann::json request = hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative");
+    EXPECT_EQ(request.at("init_images"), nlohmann::json::array({ "aW1hZ2U=" }));
+    EXPECT_FALSE(request.contains("mask"));
+    EXPECT_FALSE(request.contains("image_cfg_scale"));
+    EXPECT_FALSE(request.contains("mask_blur_x"));
+    EXPECT_FALSE(request.contains("mask_blur_y"));
+    EXPECT_FALSE(request.contains("mask_blur"));
+    EXPECT_FALSE(request.contains("initial_noise_multiplier"));
+
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode)
+    {
+        EXPECT_EQ(path.filename(), "init.png");
+        return std::string{ "image" };
+    } };
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const nlohmann::json body = nlohmann::json::parse(request.body);
+        EXPECT_FALSE(body.contains("mask"));
+        return hermit::public_api::HttpResponseData{ 200, R"({"images":["bW9ja19pbWFnZQ=="]})" };
+    } };
+    EXPECT_EQ(hermit::sd::SendRequest(cfg, "prompt", "negative", executor, reader), "mock_image");
     std::filesystem::remove_all(base_path);
 }
 
@@ -1615,12 +1690,12 @@ TEST(sd, img2img_seed_resize_uses_common_values_unless_overridden)
 {
     hermit::Config cfg;
     cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
     cfg.stable_diffusion.common.seed_resize_from_h = 512;
     cfg.stable_diffusion.common.seed_resize_from_w = 768;
     const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
     {
-        ADD_FAILURE() << "No image file should be read";
-        return std::string{};
+        return std::string{ "image" };
     } };
 
     const nlohmann::json common_values = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader) ;
@@ -1643,15 +1718,12 @@ TEST(sd, rejects_missing_img2img_input_files)
     cfg.base_path = base_path.string();
     cfg.stable_diffusion.img2img.init_images = { "missing.png" };
     cfg.stable_diffusion.img2img.mask = "missing-mask.png";
-    cfg.stable_diffusion.img2img.latent_mask = "missing-latent.png";
 
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
     hermit::filesystem::WriteFile(cfg, "mask", "mask.png", std::ios::binary);
     cfg.stable_diffusion.img2img.init_images.clear();
     cfg.stable_diffusion.img2img.mask = "mask.png";
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
-    hermit::filesystem::WriteFile(cfg, "latent", "latent.png", std::ios::binary);
-    cfg.stable_diffusion.img2img.latent_mask = "latent.png";
     cfg.stable_diffusion.img2img.mask = "missing-mask.png";
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
     std::filesystem::remove_all(base_path);

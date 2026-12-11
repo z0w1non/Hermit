@@ -439,3 +439,4 @@ FodyWeavers.xsd
 /build-toolchain/
 /build-network/
 /build-profile-output/
+/log.txt

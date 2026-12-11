@@ -68,6 +68,8 @@ if(HERMIT_BUILD_TESTS)
     file(GLOB HERMIT_CORE_CLI_TEST_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/test/core/cli*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/test/core/config.cpp")
+    file(GLOB HERMIT_CORE_FOUNDATION_TEST_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/core/foundation_*.cpp")
     file(GLOB HERMIT_CORE_RUNTIME_TEST_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/test/core/*_api.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/test/core/text_media.cpp"
@@ -80,7 +82,8 @@ if(HERMIT_BUILD_TESTS)
         string(REGEX REPLACE "^test_" "" test_module "${test_name}")
         set(test_target "hermit_test_${test_module}")
         if(test_module STREQUAL "core")
-            add_executable(${test_target} EXCLUDE_FROM_ALL "${test_source}" $<TARGET_OBJECTS:hermit_test_main>)
+            add_executable(${test_target} EXCLUDE_FROM_ALL
+                "${test_source}" ${HERMIT_CORE_FOUNDATION_TEST_SOURCES} $<TARGET_OBJECTS:hermit_test_main>)
             add_executable(hermit_test_core_cli EXCLUDE_FROM_ALL
                 ${HERMIT_CORE_CLI_TEST_SOURCES} $<TARGET_OBJECTS:hermit_test_main>)
             add_executable(hermit_test_core_runtime EXCLUDE_FROM_ALL

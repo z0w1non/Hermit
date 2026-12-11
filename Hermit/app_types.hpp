@@ -1,18 +1,10 @@
 #ifndef HERMIT_APP_TYPES_HPP
 #define HERMIT_APP_TYPES_HPP
 
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace hermit
 {
-    struct Item
-    {
-        std::string head;
-        std::vector<std::string> descriptions;
-    };
-
     enum class CommandMode
     {
         kTg, kKc, kLmStudio, kLlamaCpp, kVllm, kOllama, kSd, kSb, kCu, kListModels, kListRunningModels, kShowModel, kGetOllamaVersion,

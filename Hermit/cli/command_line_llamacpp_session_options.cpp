@@ -67,7 +67,8 @@ namespace hermit
 
                 po::options_description stream_options("llama.cpp stream session");
                 stream_options.add_options()
-                    ("llama-cpp-conversation-id", po::value(&cfg.llama_cpp.conversation_id)->default_value(""), "llama.cpp resumable stream conversation ID");
+                ("llama-cpp-conversation-id", po::value(&cfg.llama_cpp.conversation_id)->default_value(""),
+                    "llama.cpp resumable stream conversation ID (treat as secret on shared servers)");
 
                 po::options_description stream_offset_options("llama.cpp stream resume");
                 stream_offset_options.add_options()
@@ -95,7 +96,7 @@ namespace hermit
                     if (command == "slot-cache" && (action == "save" || action == "restore")) target.add(slot_file_options);
                     if (command == "stream-session" && action == "resume") target.add(stream_offset_options);
                 }
-                if ((backend == "llama-cpp" || backend == "vllm") && command == "speech" && action == "realtime-transcribe")
+                if (backend == "llama-cpp" && command == "speech" && action == "realtime-transcribe")
                     target.add(realtime_options);
             }
         }

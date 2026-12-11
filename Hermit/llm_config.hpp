@@ -47,7 +47,6 @@ namespace hermit
     struct VllmOmniVoiceParameters
     {
         std::string name, consent_record_id, reference_text, description;
-        bool replace_existing{};
     };
 
     struct VllmOmniVideoParameters
@@ -83,7 +82,7 @@ namespace hermit
     struct LlmParameters
     {
         std::string prompt, prompt_file, output_file, chat_file;
-        std::string generation_prefix, generation_suffix, paragraphs_file, image_file, image_mask_file;
+        std::string generation_prefix, generation_suffix, image_file, image_mask_file;
         std::string web_query;
         std::vector<std::string> image_files;
         std::string audio_file, video_file;

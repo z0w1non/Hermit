@@ -93,29 +93,6 @@ namespace hermit
             return request;
         }
 
-        void ReadParagraphsFile(Config& cfg)
-        {
-            if (!cfg.llm.paragraphs_file.empty())
-            {
-                cfg.phases.clear();
-                const std::string content{ filesystem::ReadTextFileToString(cfg.llm.paragraphs_file, cfg) };
-                std::vector<Item> paragraphs{ ParseItemList(content) };
-                SetParagraphsToPhases(paragraphs, cfg.phases);
-            }
-        }
-
-        void InitChatMode(Config& cfg)
-        {
-            if (cfg.phases.empty())
-            {
-                cfg.phases = { "{{user}}", "{{char}}" };
-            }
-            if (cfg.llm.generation_prefix.empty())
-            {
-                cfg.llm.generation_prefix = "\\n{{phase}}: ";
-            }
-        }
-
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens)
         {
             if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
@@ -383,10 +360,7 @@ namespace hermit
                 filesystem::WriteFile(cfg, response, cfg.llm.output_file, std::ios_base::app);
             }
 
-            if (!cfg.verbose)
-            {
-                boost::nowide::cout << response << std::flush;
-            }
+            boost::nowide::cout << response << std::flush;
 
             if (writer)
             {

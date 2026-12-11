@@ -75,16 +75,323 @@ TEST(command_line, reads_config_stream_and_notifies_kebab_case_llm_options)
     hermit::Config cfg;
     const boost::program_options::options_description options{ hermit::command_line::MakeOptionsDescription(cfg) };
     boost::program_options::variables_map variables;
-    std::istringstream config_stream{ "backend=koboldcpp\ngeneration-mode=chat-completions\nbackend-host=config.example\nmax-completion-iterations=7\n" };
+    std::istringstream config_stream{ "backend=koboldcpp\ngeneration-mode=completions\nbackend-host=config.example\nmax-completion-iterations=7\n" };
 
     hermit::command_line::ParseConfigStream(options, config_stream, variables);
     boost::program_options::notify(variables);
 
     EXPECT_EQ(variables.at("backend").as<std::string>(), "koboldcpp");
-    EXPECT_EQ(cfg.llm.mode, hermit::LlmMode::kChatCompletions);
+    EXPECT_EQ(cfg.llm.mode, hermit::LlmMode::kCompletions);
     EXPECT_EQ(cfg.backend_connection.host, "config.example");
     EXPECT_EQ(cfg.llm.max_completion_iterations, 7);
     EXPECT_EQ(variables.at("backend").as<std::string>(), "koboldcpp");
+}
+
+TEST(command_line, reads_generation_mode_from_text_backend_scoped_ini)
+{
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
+    {
+        {
+            hermit::Config cfg;
+            const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+            boost::program_options::variables_map values;
+            std::istringstream config;
+
+            hermit::command_line::ParseConfigStream(options, config, values);
+            boost::program_options::notify(values);
+
+            EXPECT_EQ(cfg.llm.mode, hermit::LlmMode::kCompletions) << backend;
+        }
+        for (const auto& [mode, expected] : std::vector<std::pair<std::string, hermit::LlmMode>>{
+            { "completions", hermit::LlmMode::kCompletions }, { "chat-completions", hermit::LlmMode::kChatCompletions } })
+        {
+            hermit::Config cfg;
+            const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+            boost::program_options::variables_map values;
+            std::istringstream config{ "generation-mode=" + mode + "\n" };
+
+            hermit::command_line::ParseConfigStream(options, config, values);
+            boost::program_options::notify(values);
+
+            EXPECT_EQ(cfg.llm.mode, expected) << backend << ": " << mode;
+        }
+    }
+}
+
+TEST(command_line, reads_shared_dry_strength_controls_from_backend_scoped_ini)
+{
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp" })
+    {
+        hermit::Config defaults;
+        const auto default_options{ hermit::command_line::MakeOptionsDescription(defaults, "generate", "", backend) };
+        boost::program_options::variables_map default_values;
+        std::istringstream default_config;
+
+        hermit::command_line::ParseConfigStream(default_options, default_config, default_values);
+        boost::program_options::notify(default_values);
+
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_DOUBLE_EQ(defaults.tg.common.dry_multiplier, 0.0);
+            EXPECT_DOUBLE_EQ(defaults.tg.common.dry_base, 1.75);
+        }
+        else
+        {
+            EXPECT_DOUBLE_EQ(defaults.kc.common.dry_multiplier, 0.0);
+            EXPECT_DOUBLE_EQ(defaults.kc.common.dry_base, 1.75);
+        }
+
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "dry-multiplier=0.8\ndry-base=1.9\n" };
+
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_DOUBLE_EQ(cfg.tg.common.dry_multiplier, 0.8);
+            EXPECT_DOUBLE_EQ(cfg.tg.common.dry_base, 1.9);
+        }
+        else
+        {
+            EXPECT_DOUBLE_EQ(cfg.kc.common.dry_multiplier, 0.8);
+            EXPECT_DOUBLE_EQ(cfg.kc.common.dry_base, 1.9);
+        }
+    }
+
+    hermit::Config unsupported_cfg;
+    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(unsupported_cfg, "generate", "", "ollama") };
+    boost::program_options::variables_map unsupported_values;
+    std::istringstream unsupported_config{ "dry-multiplier=0.8\ndry-base=1.9\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options, unsupported_config, unsupported_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_tail_free_sampling_from_backend_scoped_ini)
+{
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp" })
+    {
+        hermit::Config defaults;
+        const auto default_options{ hermit::command_line::MakeOptionsDescription(defaults, "generate", "", backend) };
+        boost::program_options::variables_map default_values;
+        std::istringstream default_config;
+        hermit::command_line::ParseConfigStream(default_options, default_config, default_values);
+        boost::program_options::notify(default_values);
+        EXPECT_DOUBLE_EQ(backend == "text-generation-webui" ? defaults.tg.common.tfs : defaults.kc.common.tfs, 1.0);
+
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "tail-free-sampling=0.65\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_DOUBLE_EQ(backend == "text-generation-webui" ? cfg.tg.common.tfs : cfg.kc.common.tfs, 0.65);
+    }
+
+    hermit::Config unsupported_cfg;
+    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(unsupported_cfg, "generate", "", "ollama") };
+    boost::program_options::variables_map unsupported_values;
+    std::istringstream unsupported_config{ "tail-free-sampling=0.65\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options, unsupported_config, unsupported_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_repetition_penalty_range_from_backend_scoped_ini)
+{
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp" })
+    {
+        hermit::Config defaults;
+        const auto default_options{ hermit::command_line::MakeOptionsDescription(defaults, "generate", "", backend) };
+        boost::program_options::variables_map default_values;
+        std::istringstream default_config;
+        hermit::command_line::ParseConfigStream(default_options, default_config, default_values);
+        boost::program_options::notify(default_values);
+
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_EQ(defaults.tg.common.repetition_penalty_range, 0);
+        }
+        else
+        {
+            EXPECT_EQ(defaults.kc.common.rep_pen_range, 0);
+        }
+
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "repetition-penalty-range=256\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_EQ(cfg.tg.common.repetition_penalty_range, 256);
+        }
+        else
+        {
+            EXPECT_EQ(cfg.kc.common.rep_pen_range, 256);
+        }
+
+        hermit::Config zero_cfg;
+        const auto zero_options{ hermit::command_line::MakeOptionsDescription(zero_cfg, "generate", "", backend) };
+        boost::program_options::variables_map zero_values;
+        std::istringstream zero_config{ "repetition-penalty-range=0\n" };
+        hermit::command_line::ParseConfigStream(zero_options, zero_config, zero_values);
+        boost::program_options::notify(zero_values);
+        EXPECT_EQ(backend == "text-generation-webui" ? zero_cfg.tg.common.repetition_penalty_range : zero_cfg.kc.common.rep_pen_range, 0);
+
+        hermit::Config invalid_cfg;
+        const auto invalid_options{ hermit::command_line::MakeOptionsDescription(invalid_cfg, "generate", "", backend) };
+        boost::program_options::variables_map invalid_values;
+        std::istringstream invalid_config{ "repetition-penalty-range=-1\n" };
+        hermit::command_line::ParseConfigStream(invalid_options, invalid_config, invalid_values);
+        EXPECT_THROW(boost::program_options::notify(invalid_values), boost::program_options::validation_error) << backend;
+    }
+
+    hermit::Config unsupported_cfg;
+    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(unsupported_cfg, "generate", "", "ollama") };
+    boost::program_options::variables_map unsupported_values;
+    std::istringstream unsupported_config{ "repetition-penalty-range=256\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options, unsupported_config, unsupported_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_dry_sequence_breakers_from_backend_scoped_ini)
+{
+    const std::vector<std::string> expected{ "STOP", "END" };
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp" })
+    {
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "dry-sequence-breakers=STOP\ndry-sequence-breakers=END\n" };
+
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_EQ(nlohmann::json::parse(cfg.tg.common.dry_sequence_breakers).get<std::vector<std::string>>(), expected);
+        }
+        else
+        {
+            EXPECT_EQ(cfg.kc.common.dry_sequence_breakers, expected);
+        }
+    }
+}
+
+TEST(command_line, reads_shared_guidance_scale_from_backend_scoped_ini)
+{
+    for (const auto& [backend, expected] : std::vector<std::pair<std::string, double>>{
+        { "text-generation-webui", 1.5 }, { "stable-diffusion-webui", 8.0 } })
+    {
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "guidance-scale=" + std::to_string(expected) + "\n" };
+
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_DOUBLE_EQ(cfg.tg.common.guidance_scale, expected);
+        }
+        else
+        {
+            EXPECT_DOUBLE_EQ(cfg.stable_diffusion.common.cfg_scale, expected);
+        }
+    }
+
+    hermit::Config unsupported_cfg;
+    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(
+        unsupported_cfg, "generate", "", "koboldcpp") };
+    boost::program_options::variables_map unsupported_values;
+    std::istringstream unsupported_config{ "guidance-scale=1.5\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options,
+        unsupported_config, unsupported_values), boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_reasoning_markers_from_text_backend_scoped_ini)
+{
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
+    {
+        hermit::Config default_cfg;
+        const auto default_options{ hermit::command_line::MakeOptionsDescription(default_cfg, "generate", "", backend) };
+        boost::program_options::variables_map default_values;
+        std::istringstream empty_config;
+        hermit::command_line::ParseConfigStream(default_options, empty_config, default_values);
+        boost::program_options::notify(default_values);
+        EXPECT_TRUE(default_cfg.llm.reasoning_prefix.empty()) << backend;
+        EXPECT_TRUE(default_cfg.llm.reasoning_suffix.empty()) << backend;
+
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "reasoning-prefix=<think>\nreasoning-suffix=</think>\n" };
+
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+
+        EXPECT_EQ(cfg.llm.reasoning_prefix, "<think>") << backend;
+        EXPECT_EQ(cfg.llm.reasoning_suffix, "</think>") << backend;
+    }
+
+    hermit::Config unsupported_cfg;
+    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(
+        unsupported_cfg, "generate", "", "comfyui") };
+    boost::program_options::variables_map unsupported_values;
+    std::istringstream unsupported_config{ "reasoning-prefix=<think>\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options,
+        unsupported_config, unsupported_values), boost::program_options::unknown_option);
+
+    hermit::Config unsupported_action_cfg;
+    const auto unsupported_action_options{ hermit::command_line::MakeOptionsDescription(
+        unsupported_action_cfg, "models", "list", "text-generation-webui") };
+    boost::program_options::variables_map unsupported_action_values;
+    std::istringstream unsupported_action_config{ "reasoning-suffix=</think>\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_action_options,
+        unsupported_action_config, unsupported_action_values), boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_code_block_extraction_from_text_backend_scoped_ini)
+{
+    for (const std::string& backend : { "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
+    {
+        hermit::Config default_cfg;
+        const auto default_options{ hermit::command_line::MakeOptionsDescription(default_cfg, "generate", "", backend) };
+        boost::program_options::variables_map default_values;
+        std::istringstream empty_config;
+        hermit::command_line::ParseConfigStream(default_options, empty_config, default_values);
+        boost::program_options::notify(default_values);
+        EXPECT_FALSE(default_cfg.llm.code_block_extract) << backend;
+
+        hermit::Config cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "code-block-extract=true\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_TRUE(cfg.llm.code_block_extract) << backend;
+    }
+
+    hermit::Config unsupported_cfg;
+    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(
+        unsupported_cfg, "generate", "", "comfyui") };
+    boost::program_options::variables_map unsupported_values;
+    std::istringstream unsupported_config{ "code-block-extract=true\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options,
+        unsupported_config, unsupported_values), boost::program_options::unknown_option);
+
+    hermit::Config unsupported_action_cfg;
+    const auto unsupported_action_options{ hermit::command_line::MakeOptionsDescription(
+        unsupported_action_cfg, "models", "list", "text-generation-webui") };
+    boost::program_options::variables_map unsupported_action_values;
+    std::istringstream unsupported_action_config{ "code-block-extract=true\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_action_options,
+        unsupported_action_config, unsupported_action_values), boost::program_options::unknown_option);
 }
 
 TEST(command_line, scoped_ini_schema_matches_command_backend_options)
@@ -808,6 +1115,237 @@ TEST(command_line, scoped_ini_schema_matches_command_backend_options)
     boost::program_options::variables_map tg_image_output_values;
     EXPECT_THROW(hermit::command_line::ParseConfigStream(
         tg_image_options, tg_image_output_config, tg_image_output_values), boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_sb_reference_audio_path_only_from_generation_ini_scope)
+{
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "style-bert-vits2-reference-audio-path=remote/voices/reference.wav\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    boost::program_options::notify(values);
+    EXPECT_EQ(cfg.sb.reference_audio_path, "remote/voices/reference.wav");
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-reference-audio-path=remote/voices/reference.wav\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values), boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_sb_text_only_from_generation_ini_scope)
+{
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "style-bert-vits2-text=inline voice\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    boost::program_options::notify(values);
+    EXPECT_EQ(cfg.sb.text, "inline voice");
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(
+        editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-text=inline voice\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_sb_encoding_only_from_generation_ini_scope)
+{
+    hermit::Config defaults{};
+    const auto default_options{ hermit::command_line::MakeOptionsDescription(defaults, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map default_values;
+    std::istringstream default_config;
+    hermit::command_line::ParseConfigStream(default_options, default_config, default_values);
+    boost::program_options::notify(default_values);
+    EXPECT_TRUE(defaults.sb.encoding.empty());
+
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "style-bert-vits2-encoding=shift_jis\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    boost::program_options::notify(values);
+    EXPECT_EQ(cfg.sb.encoding, "shift_jis");
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(
+        editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-encoding=shift_jis\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_sb_model_and_speaker_selectors_only_from_generation_ini_scope)
+{
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "style-bert-vits2-model-name=demo-model\nstyle-bert-vits2-model-id=7\n"
+        "style-bert-vits2-speaker-name=demo-speaker\nstyle-bert-vits2-speaker-id=9\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    boost::program_options::notify(values);
+    EXPECT_EQ(cfg.sb.model_name, "demo-model");
+    EXPECT_EQ(cfg.sb.model_id, 7);
+    EXPECT_EQ(cfg.sb.speaker_name, "demo-speaker");
+    EXPECT_EQ(cfg.sb.speaker_id, 9);
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-model-name=demo-model\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, reads_sb_sampler_parameters_only_from_generation_ini_scope)
+{
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "style-bert-vits2-stochastic-duration-predictor-ratio=0.35\n"
+        "style-bert-vits2-noise=0.45\n"
+        "style-bert-vits2-stochastic-duration-predictor-noise-scale=0.55\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    boost::program_options::notify(values);
+    EXPECT_DOUBLE_EQ(cfg.sb.sdp_ratio, 0.35);
+    EXPECT_DOUBLE_EQ(cfg.sb.noise, 0.45);
+    EXPECT_DOUBLE_EQ(cfg.sb.noisew, 0.55);
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(
+        editor_cfg, "editor", "version", "style-bert-vits2") };
+    for (const std::string key : { "style-bert-vits2-stochastic-duration-predictor-ratio",
+             "style-bert-vits2-noise", "style-bert-vits2-stochastic-duration-predictor-noise-scale" })
+    {
+        boost::program_options::variables_map editor_values;
+        std::istringstream editor_config{ key + "=0.5\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values),
+            boost::program_options::unknown_option) << key;
+    }
+}
+
+TEST(command_line, reads_sb_auto_split_only_from_generation_ini_scope)
+{
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "style-bert-vits2-auto-split=true\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    boost::program_options::notify(values);
+    EXPECT_TRUE(cfg.sb.auto_split);
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-auto-split=true\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, validates_sb_split_interval_from_generation_ini)
+{
+    for (const std::string value : { "0", "0.25", "600" })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "style-bert-vits2-split-interval=" + value + "\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_DOUBLE_EQ(cfg.sb.split_interval, std::stod(value));
+    }
+
+    for (const std::string value : { "-0.25", "nan", "inf", "-inf" })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "style-bert-vits2-split-interval=" + value + "\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        EXPECT_THROW(boost::program_options::notify(values), boost::program_options::validation_error) << value;
+    }
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-split-interval=0.25\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values),
+        boost::program_options::unknown_option);
+}
+
+TEST(command_line, validates_sb_language_from_generation_ini)
+{
+    for (const std::string value : { "JP", "EN", "ZH" })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "style-bert-vits2-language=" + value + "\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_EQ(cfg.sb.language, value);
+    }
+
+    for (const std::string value : { "jp", "KR", "mix" })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", {}, "style-bert-vits2") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "style-bert-vits2-language=" + value + "\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        EXPECT_THROW(boost::program_options::notify(values), boost::program_options::validation_error) << value;
+    }
+}
+
+TEST(command_line, reads_sb_output_file_from_generation_and_editor_synthesis_ini_scopes)
+{
+    for (const auto& [command, action] : std::vector<std::pair<std::string, std::string>>{
+        { "generate", "" }, { "editor", "synthesis" }, { "editor", "multi-synthesis" } })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, command, action, "style-bert-vits2") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "style-bert-vits2-output-file=custom/speech.wav\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        boost::program_options::notify(values);
+        EXPECT_EQ(cfg.sb.output_file, "custom/speech.wav") << command << ' ' << action;
+    }
+
+    hermit::Config editor_cfg{};
+    const auto editor_options{ hermit::command_line::MakeOptionsDescription(editor_cfg, "editor", "version", "style-bert-vits2") };
+    boost::program_options::variables_map editor_values;
+    std::istringstream editor_config{ "style-bert-vits2-output-file=custom/speech.wav\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(editor_options, editor_config, editor_values), boost::program_options::unknown_option);
+}
+
+TEST(command_line, rejects_nonpositive_stable_diffusion_batch_size_from_ini)
+{
+    for (const std::string value : { "0", "-1" })
+    {
+        hermit::Config cfg{};
+        const auto options{ hermit::command_line::MakeOptionsDescription(
+            cfg, "generate", {}, "stable-diffusion-webui") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "stable-diffusion-webui-batch-size=" + value + "\n" };
+        hermit::command_line::ParseConfigStream(options, config, values);
+        EXPECT_THROW(boost::program_options::notify(values), boost::program_options::validation_error);
+    }
+}
+
+TEST(command_line, rejects_negative_stable_diffusion_high_resolution_second_pass_steps_from_ini)
+{
+    hermit::Config cfg{};
+    const auto options{ hermit::command_line::MakeOptionsDescription(
+        cfg, "generate", {}, "stable-diffusion-webui") };
+    boost::program_options::variables_map values;
+    std::istringstream config{ "stable-diffusion-webui-high-resolution-second-pass-steps=-1\n" };
+    hermit::command_line::ParseConfigStream(options, config, values);
+    EXPECT_THROW(boost::program_options::notify(values), boost::program_options::validation_error);
 }
 
 TEST(command_line, rejects_dotted_option_names)

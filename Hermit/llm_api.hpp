@@ -21,7 +21,6 @@ namespace hermit
         struct VllmOmniVideoDepthResult;
         struct VllmOmniVideoBodiesResult;
 
-        void ReadParagraphsFile(Config& cfg);
         std::string ListModels(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ListVllmLoras(const Config&, const public_api::HttpExecutor&);
         std::string ManageVllmLora(const Config&, const public_api::HttpExecutor&);
@@ -35,6 +34,7 @@ namespace hermit
         std::string ListOpenaiModels(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetOpenaiModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetKcInfo(const Config& cfg, const public_api::HttpExecutor& executor);
+        int GetKcMaxContextLength(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetKcProperties(const Config&, const public_api::HttpExecutor&);
         std::string ListKcAdminOptions(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string ReloadKcConfig(const Config& cfg, const public_api::HttpExecutor& executor);
@@ -233,9 +233,6 @@ namespace hermit
         public_api::HttpStreamResponseData StreamKcGeneration(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler);
         std::string ManageKcGeneration(const Config& cfg, const public_api::HttpExecutor& executor);
-        void InitChatMode(Config& cfg);
-        std::vector<Item> ParseItemList(std::string_view str);
-        void WriteItemList(const Config& cfg, std::string_view task);
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens);
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const public_api::HttpExecutor& executor);
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const public_api::HttpStreamExecutor& executor);

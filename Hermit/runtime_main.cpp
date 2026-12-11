@@ -892,11 +892,6 @@ namespace hermit
                 return 0;
             }
 
-            if (IsLlmBackend(cfg.command_mode))
-            {
-                llm::ReadParagraphsFile(cfg);
-            }
-
             SetStaticBuiltinVariables(cfg);
 
             if (cfg.command_mode == CommandMode::kCu)

@@ -30,7 +30,9 @@ KoboldCpp の `--koboldcpp-memory` と `--koboldcpp-replace-instruct-placeholder
 
 Text Generation Web UI の `--text-generation-webui-echo`、`--text-generation-webui-logprobs`、`--text-generation-webui-response-count`、`--text-generation-webui-suffix` と `--text-generation-webui-stream` は completions request 専用です。`--text-generation-webui-negative-prompt` は chat-completions request 専用です。serializer が選択中 mode の parameter group だけを送るため、反対側 mode の明示指定は CLI/INI の両方で拒否します。upstream completions API の `best_of` は現在未使用のため typed option として公開せず、`stream:true` は SSE completion を検証して生成テキストへ集約します。
 
-共有 text-generation input の `--generation-prefix` / `--generation-suffix` は completions 専用、`--chat-file` は chat-completions 専用です。反対側 mode の明示指定は CLI/INI の両方で拒否し、`--paragraphs-file` は両 mode で利用できます。
+共有 text-generation input の `--generation-prefix` / `--generation-suffix` は completions 専用、`--chat-file` は chat-completions 専用です。反対側 mode の明示指定は CLI/INI の両方で拒否します。
+
+`--min-completion-tokens` と `--max-completion-iterations` は6つの text backend の completions mode 専用です。completion 継続要求を制御する client-side option であり、chat-completions mode での明示指定は CLI/INI とも拒否します。値は0以上で、0は completion 生成 request を行わない設定です（token-count preflight は行います）。
 
 Ollama の typed `generate` は既定の native `/api/generate`・`/api/chat` route では `--request-json` を受け付けません。`--completions-target /v1/completions` または `--chat-completions-target /v1/chat/completions` で OpenAI-compatible route を選ぶ場合に限り、mode と一致する route の追加 field を `--request-json` で指定できます。completion/chat それぞれの許可 field と型は adapter が検証し、native route や mode と一致しない route では CLI が拒否します。
 
@@ -71,6 +73,8 @@ vLLM-Omni 画像生成は `images generate --backend vllm` から `POST /v1/imag
 
 Style-Bert-VITS2 の `generate`、全 typed `editor` action、`models editor-list` は追加 HTTP header を受け付け、FastAPI または Editor API request に転送する。INI の `http-headers` も同じ scope を使う。
 
+Style-Bert-VITS2 の `--style-bert-vits2-model-name` / `--style-bert-vits2-model-id` と `--style-bert-vits2-speaker-name` / `--style-bert-vits2-speaker-id` は `generate` 専用です。name が非空なら対応する ID より優先し、空の場合は既定 `0` を含む ID を使います。ID は0以上です。
+
 llama.cpp の native `completion create`、`infill complete`、`chat-control reasoning-end`、`stream-session resume|lookup|cancel` と KoboldCpp の `generation stream|check|abort|logprobs` も追加 header を受け付け、各 HTTP request に転送する。
 
 llama.cpp の `responses count-tokens` と `chat-completions count-tokens` も `--http-headers` を受け付け、専用 token-count request に転送する。CLI と scoped INI は同じ leaf scope を使う。
@@ -85,20 +89,20 @@ Text Generation Web UI の `usage show`、`moderations create`、`images generat
 
 vLLM `render create` は request JSON に `model` を持てるため、`--model` を受け付けて明示値で body field を上書きする。`derender` と token-generation は model を選ぶ request field を持たないため対象外とする。
 
-vLLM-Omni voice registry は `voices list|upload|delete --backend vllm` に集約する。upload/delete は mutation 前に一覧を取得し、built-in voice との衝突、上書き許可、削除対象の存在を確認する。voice 名は path traversal を避ける ASCII identifier に制限し、既存 uploaded voice の上書きには明示的な `--replace-voice` を要求する。ただしこれは registry preflight 後の client-side guard であり、upstream POST は既定 overwrite のため concurrent upload race を防げない。公開動作を upstream default と合わせるかの確認事項は [`USER_DECISIONS.md`](USER_DECISIONS.md) UDEC-008 に記録する。
+vLLM-Omni voice registry は `voices list|upload|delete --backend vllm` に集約する。upload/delete は mutation 前に registry を取得して built-in voice との衝突と削除対象の存在を確認する。voice 名は path traversal を避ける ASCII identifier に制限する。同名 uploaded voice の upload は upstream default に従い置換する。上書きを禁止する運用では server の `VLLM_OMNI_SPEAKER_REGISTRATION_POLICY=immutable` を設定する。
 
 vLLM の Cohere Chat v2 は `cohere-chat create|stream --backend vllm` として独立させる。Cohere request JSON と vLLM response envelope を扱い、明示 `--model` は body の model を上書きする。Typed streaming は Cohere v2 event lifecycle を検証しながら元の SSE chunk を保つ。server 側の任意 Cohere SDK / `VLLM_ENABLE_COHERE_API=1` と route prefix 認証を資料に明記する。Cohere render は typed `render create` に統合する。
 
 ## option namespace inventory
 
-`Hermit/cli/command_line_options.cpp` には `--help` を含む359件の long option が登録されている（通常 option は358件。短縮 alias を除く）。宣言行を基準に prefix ごとに数えた構成は次のとおりである。prefix は現行登録名の分類であり、全てが共通性・適用 scope の正しさを意味しない。
+`Hermit/cli/command_line_options.cpp` と command/backend-scoped schema TU 群には348件の long option が登録されている（通常 option 347件と `--help`）。以下は canonical [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) の現行 option 名を prefix/group で分類した件数である。prefix は現行登録名の分類であり、共通性・適用 scope の正しさを単独で示さない。
 
 | 現行 prefix/group | 件数 | 現在の主な owner |
 | --- | ---: | --- |
 | `llm-*` | 0 | namespace を廃止。HTTP/task/backend owner へ移行済み |
 | `text-generation-webui-*` | 30 | Text Generation Web UI provider fields/admin key/billing usage filters |
 | `koboldcpp-*` | 17 | KoboldCpp provider generation/Admin fields |
-| `stable-diffusion-webui-*` | 78 | Stable Diffusion WebUI generation fields |
+| `stable-diffusion-webui-*` | 70 | Stable Diffusion WebUI generation fields |
 | `stable-diffusion-api-*` | 15 | Stable Diffusion API / Gradio operations |
 | `comfyui-*` | 39 | ComfyUI prompt/API/asset/userdata fields |
 | `style-bert-vits2-*` | 26 | Style-Bert-VITS2 / Editor fields |
@@ -107,12 +111,12 @@ vLLM の Cohere Chat v2 は `cohere-chat create|stream --backend vllm` として
 | `llama-cpp-*` | 6 | llama.cpp stream/slot/realtime options。`--llama-cpp-realtime-sample-rate` は vLLM realtime transcription にも登録される（[UDEC-004](USER_DECISIONS.md)） |
 | `backend-*` | 2 | LLM系HTTP backendの共通接続先 host/port |
 | `api-key` | 1 | 認証を適用する operation のみで共有。backend/provider が認証方式を決める |
-| application/task/transport/other | 103 | help、logging、iteration、process、network、HTTP/request/task、embedding/tokenization、shared generation behavior、vLLM-Omni voice registry options 等 |
+| application/task/transport/other | 100 | help、logging、iteration、process、network、HTTP/request/task、embedding/tokenization、shared generation behavior、vLLM-Omni voice registry options 等 |
 
 旧 `--llm-*` namespace の後継名は以下の option inventory と各 option group に記録する。sourceと台帳のoption名集合は Windows では `./build.ps1 check-cli-option-inventory`、POSIX では `bash ./bootstrap-posix-toolchain.sh check-cli-option-inventory` で検証する。移行先は実際の reader/command/backend と意味を照合して決め、旧名は受け付けない。
 
 ```text
-text-generation-webui-admin-key, request-body-file, request-content-type, http-headers, http-method, request-json, http-path, websocket-receive-count, websocket-send, websocket-send-binary-file, comfyui-api-websocket-send-binary-file, stable-diffusion-api-websocket-send-binary-file, input-audio, chat-completions-target, chat-file, code-block-extract, completions-target, detokenize-target, embedding-input, embedding-options, embedding-target, embedding-token-ids, generation-prefix, generation-suffix, input-image, input-images, input-mask, koboldcpp-json-to-grammar, max-completion-iterations, min-completion-tokens, generation-mode, model, model-action-json, ollama-model-action-target, ollama-model-info-json, ollama-model-info-target, models-target, output-file, paragraphs-file, prompt, prompt-file, reasoning-prefix, reasoning-suffix, ollama-running-models-target, token-count-target, token-ids, tokenize-json, tokenize-target, input-video
+text-generation-webui-admin-key, request-body-file, request-content-type, http-headers, http-method, request-json, http-path, websocket-receive-count, websocket-send, websocket-send-binary-file, comfyui-api-websocket-send-binary-file, stable-diffusion-api-websocket-send-binary-file, input-audio, chat-completions-target, chat-file, code-block-extract, completions-target, detokenize-target, embedding-input, embedding-options, embedding-target, embedding-token-ids, generation-prefix, generation-suffix, input-image, input-images, input-mask, koboldcpp-json-to-grammar, max-completion-iterations, min-completion-tokens, generation-mode, model, model-action-json, ollama-model-action-target, ollama-model-info-json, ollama-model-info-target, models-target, output-file, prompt, prompt-file, reasoning-prefix, reasoning-suffix, ollama-running-models-target, token-count-target, token-ids, tokenize-json, tokenize-target, input-video
 ```
 ## 設計原則
 
@@ -124,11 +128,13 @@ text-generation-webui-admin-key, request-body-file, request-content-type, http-h
 6. typed backend command は共通の backend selection、endpoint override、credential input を使い、各 provider の既定 endpoint と auth scheme は adapter が扱う。
 7. option と INI key は小文字 kebab-case。command/task/backend の意味順で命名し、同義語と無用な領域 prefix を重ねない。`ws` など機能名の略記を避け、`websocket` のように読み下せる語を使う。
 8. option 整理を理由に既存の API operation、task、stream/WebSocket、media、model/server 管理機能を削除しない。
-9. Sampler option はbackend間で意味が一致する場合に共有する。DRY (Don't Repeat Yourself)、XTC (Exclude Top Choices)、Min-P、Top-K、Mirostatのような上流が定める手法名はCLI名に残せるが、helpとguideには略称の展開と役割を記載する。API field名はwire mapping用の識別子であり、利用者向けoption名の規範にはしない。
+9. Sampler option はbackend間で意味が一致する場合に共有する。DRY (Don't Repeat Yourself)、XTC (Exclude Top Choices)、Min-P、Top-K、Mirostatのような上流が定める手法名はCLI名に残せるが、helpとguideには略称の展開と役割を記載する。Text Generation Web UI では guide に従い、Mirostat と Dynamic Temperature の同時指定を拒否する。API field名はwire mapping用の識別子であり、利用者向けoption名の規範にはしない。
 
 ## 仕様差のある backend 機能を統合する手順
 
 複数 backend に似た機能があることだけを理由に、同一の公開契約へまとめない。統合企画では対象 backend と API/version、公式根拠、operation、入力・出力 schema、単位と値域、既定値、endpoint の選択、認証、streaming、エラー、availability 条件を先に列挙し、差異を確認できる形で [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) に記録する。未確認事項は推測で埋めず、未確認として扱う。
+
+公開 option の既定値、効果、併用制約は対象 backend の公式 API・guide を基準にし、Hermit 独自の挙動がそれと食い違う場合は backend 契約へ合わせる。backend 間で対応範囲、値域、上書き・保存などの副作用が異なる場合は、情報損失・意図しない変更・危険な入力を避ける安全側の共通動作を選ぶ。安全な共通動作が明確なら適用外指定や競合値を拒否し、暗黙の無視・切り詰め・別動作への fallback をしない。公式資料自体に複数の選択肢がある場合だけ、判断事項として残す。
 
 各差異は次の結果のいずれかに分類する。
 
@@ -194,7 +200,7 @@ Web search は共通の `web search --backend <id> --query <text>` を使う。p
 - `--llm-*` は登録しない。接続、HTTP transport、task/media input、embedding/tokenization、provider-specific option を、それぞれ owner を示す名前へ移行した。
 - vLLM `--vllm-server-*` と llama.cpp `--llama-cpp-*` は owner namespace へ移行済み。残る provider option も所有 command/backend group に整理する。
 - `--request-json` は command/backend ごとに異なる request JSON を渡す。raw API、typed task の拡張 body、provider operation body の scope と validation を call site ごとに限定する。
-- `--text-generation-webui-*` / `--koboldcpp-*` generation options は意味・範囲・既定値を比較し、portable adapter が成立したものだけ共通化する。`--min-p` は `generate` の Text Generation Web UI / KoboldCpp / Ollama native route で共有し、最有力 token に対する相対確率として 0..1 の有限値を受け付ける。明示値はそれぞれ `min_p` / `options.min_p` に写す。未指定時は Text Generation Web UI と KoboldCpp が 0 を送り cutoff を無効にする一方、Ollama は field を省略して model/server default を保つ。明示した 0 は Ollama にも送る。Ollama OpenAI-compatible route では受け付けない。`--typical-p` は同じ sampling 機能と 0..1 の有限範囲で `generate` の Text Generation Web UI / KoboldCpp / Ollama native route に共有する。Text Generation Web UI/KoboldCpp は1.0を送り、Ollamaは省略時に field を送らない。Ollama では `typical_p` が現行 request schema に残り per-request 指定は可能だが deprecated で、明示すると server warning の対象になるため help と資料で明示する。現行 schema にあるため typed option は維持し、Ollama OpenAI-compatible route では拒否する。`--mirostat-tau` / `--mirostat-eta` は非負有限値として共有するが、既定値はTGで5/0.1、KoboldCppで0/0を保つ。DRY multiplier/base/allowed-lengthは同じAPI field、意味、0/1.75/2既定値、非負範囲であるため共有する。XTC threshold/probabilityもfield、意味、0.1/0既定値が一致するため共有し、両値を0..1で検証する。Smoothing Factorも両APIで同field・意味・0既定値・0以上の範囲を持つため共有する。Tail-Free Samplingも両APIで同field・意味・1既定値・0..1範囲を持つ。Top-AとTop-N-Sigmaもfieldとsampling semanticsが一致するため共通optionにする。Top-Aの既定値はTGの0/KoboldCppの1を保ち、Top-N-Sigmaは両backendで0（無効）とする。両方で有限・非負を検証する。
+- `--text-generation-webui-*` / `--koboldcpp-*` generation options は意味・範囲・既定値を比較し、portable adapter が成立したものだけ共通化する。`--min-p` は `generate` の Text Generation Web UI / KoboldCpp / Ollama native route で共有し、最有力 token に対する相対確率として 0..1 の有限値を受け付ける。明示値はそれぞれ `min_p` / `options.min_p` に写す。未指定時は Text Generation Web UI と KoboldCpp が 0 を送り cutoff を無効にする一方、Ollama は field を省略して model/server default を保つ。明示した 0 は Ollama にも送る。Ollama OpenAI-compatible route では受け付けない。`--typical-p` は同じ sampling 機能と 0..1 の有限範囲で `generate` の Text Generation Web UI / KoboldCpp / Ollama native route に共有する。Text Generation Web UI/KoboldCpp は1.0を送り、Ollamaは省略時に field を送らない。Ollama では `typical_p` が現行 request schema に残り per-request 指定は可能だが deprecated で、明示すると server warning の対象になるため help と資料で明示する。現行 schema にあるため typed option は維持し、Ollama OpenAI-compatible route では拒否する。`--mirostat-tau` / `--mirostat-eta` は非負有限値として共有するが、既定値はTGで5/0.1、KoboldCppで0/0を保つ。DRY multiplier/base/allowed-lengthは同じAPI field、意味、0/1.75/2既定値、非負範囲であるため共有する。DRY sequence breakers はどちらも文字列列だが、既定はTextGenの改行/コロン/引用符/アスタリスクとKoboldCppの空配列で異なり、wire型もTextGenのJSON配列文字列とKoboldCppのJSON配列に分かれる。CLIは複数値、INIは同一keyの反復で値列を指定する。XTC threshold/probabilityもfield、意味、0.1/0既定値が一致するため共有し、両値を0..1で検証する。Smoothing Factorも両APIで同field・意味・0既定値・0以上の範囲を持つため共有する。Tail-Free Samplingも両APIで同field・意味・1既定値・0..1範囲を持つ。Top-AとTop-N-Sigmaもfieldとsampling semanticsが一致するため共通optionにする。Top-Aの既定値はTGの0/KoboldCppの1を保ち、Top-N-Sigmaは両backendで0（無効）とする。両方で有限・非負を検証する。
 - 旧 option 名と INI key は受け付けない。help、README、設定例、仕様書を同じ変更単位で更新する。
 
 ## 実装順
@@ -222,7 +228,7 @@ Web search は共通の `web search --backend <id> --query <text>` を使う。p
 - Provider-only configuration is stored in the owning `TgParameters`, `KcParameters`, `OllamaParameters`, `VllmServerParameters`, `VllmOmniVoiceParameters`, or `LlamaCppParameters` type; the generic `LlmParameters` contains shared task, model selection, and transport state.
 - Local process control is exposed only as `server start|stop`. The required executable is named `--executable`; start-only arguments and readiness-check settings use `--arguments`, `--ready-host`, `--ready-port`, `--ready-retry-count`, and `--ready-retry-delay-ms`. Starting or stopping without an executable is rejected. If launch succeeds but the readiness check times out, the command logs a warning and returns success; process-launch errors fail the command.
 - Text Generation Web UI の generation field `n` / `prompt_lookup_num_tokens` は公開 option 名に露出させず、`--text-generation-webui-response-count` / `--text-generation-webui-prompt-lookup-token-count` で意味を表す。Completions API の `best_of` は upstream で未使用のため typed option を設けない。Stable Diffusion WebUI の `n_iter` も `--stable-diffusion-webui-iteration-count` とし、provider API の短縮 field は adapter 側だけに置く。
-- `--request-json` は操作 allowlist で schema に登録し、固定 body/status-only 操作では parse 時に拒否する。`http-method`、`http-path`、generation/model endpoint target も使用する operation にだけ登録する。媒体 input、prompt/generation input、generated output、raw body/content-type/header、model selection、text generation behavior を consumer に沿って分割した。inventory は全359 long option（通常 option は358、`--help` を含む）の宣言 default、直接設定 binding、source registration gate を記録し、INI key は同一 long option name と確認済み。Text Generation Web UI と Stable Diffusion WebUI の Classifier-Free Guidanceを `--guidance-scale` に統合し、img2img の image guidance scale は別optionとした。条件変数の command/backend/action 展開、全 consumer の意味・既定値・adapter mapping、README/API coverage の機能説明の全体同期は継続中。Style-Bert-VITS2 の SDP/noise scale option は公開名を正式名称に変更した。ISSUES/DEVELOPMENT_PLAN の過去の作業記録にある旧名は記録当時の CLI を指す。
+- `--request-json` は操作 allowlist で schema に登録し、固定 body/status-only 操作では parse 時に拒否する。`http-method`、`http-path`、generation/model endpoint target も使用する operation にだけ登録する。媒体 input、prompt/generation input、generated output、raw body/content-type/header、model selection、text generation behavior を consumer に沿って分割した。inventory は全348 long option（通常 option は347、`--help` を含む）の宣言 default、直接設定 binding、source registration gate を記録し、INI key は同一 long option name と確認済み。Text Generation Web UI と Stable Diffusion WebUI の Classifier-Free Guidanceを `--guidance-scale` に統合し、img2img の image guidance scale は別optionとした。条件変数の command/backend/action 展開、全 consumer の意味・既定値・adapter mapping、README/API coverage の機能説明の全体同期は継続中。Style-Bert-VITS2 の SDP/noise scale option は公開名を正式名称に変更した。ISSUES/DEVELOPMENT_PLAN の過去の作業記録にある旧名は記録当時の CLI を指す。
 - Stable Diffusion WebUI generation の txt2img-only high-resolution/input-target と img2img-only input/mask/inpainting option は選択中 mode で消費するものに限定し、反対 mode で明示した CLI/INI value は拒否する。mode-independent generation fields と JSON extension override は両 mode 共通とする。
 - `generate` では Text Generation Web UI と KoboldCpp が同じ「EOS tokenの生成抑止」を使うため、`--ban-end-of-sequence-token` に統一する。Config の既定値 `false` をTGの `ban_eos_token` またはKoboldCppの `use_default_badwordsids` として通常のrequest bodyに送り、明示した true/false は同じfieldを上書きする。両APIの現在の既定もfalseであり、trueはEOS tokenの生成を抑止する。
 - KoboldCpp `rep_pen_range` と Text Generation Web UI `repetition_penalty_range` は、対象にする直近 token 数（`0` は全 context）という意味・既定値・非負整数範囲が一致するため、`generate` 限定の `--repetition-penalty-range` に統合した。各 backend の API field へ対応付ける。係数 `rep_pen` / `repetition_penalty` は `--repetition-penalty` に統合する。既定値は両backendで1.0（反復抑制なし）とし、Text Generation Web UIの公式[既定preset](https://github.com/oobabooga/textgen/blob/main/modules/presets.py)とKoboldCppの[API既定](https://koboldcpp.dev/samplers/)に合わせる。Text Generation Web UI は0より大きい有限値を受け付け、1未満は反復を促す。KoboldCpp はAPI下限に合わせ1以上の有限値を受け付ける。
@@ -241,3 +247,6 @@ Web search は共通の `web search --backend <id> --query <text>` を使う。p
 | provider/subsystem option prefix | `--text-generation-webui-*`, `--koboldcpp-*`, `--stable-diffusion-webui-*`, `--stable-diffusion-api-*`, `--style-bert-vits2-*`, `--comfyui-*`, `--ollama-*`, `--vllm-*`, `--llama-cpp-*` |
 
 アプリケーション内の backend 設定識別子は正式名称を使い、公開 parser schema や INI key に実装構造を流出させない。外部 API が規定する route/header/body 名はそのまま保持する。
+
+Text Generation Web UI の `--text-generation-webui-max-tokens-per-second` は upstream が streaming 時のみ適用するため、completions streaming の組合せに限定する。sampler priority の既定順序も upstream preset に合わせる。
+Stable Diffusion WebUI の sampler selector は upstream の `sampler_name or sampler_index` に合わせ、sampler-index の明示時は既定 sampler-name を省略し、両 selector の明示指定は拒否する。

@@ -14,10 +14,8 @@
 
 namespace hermit
 {
-    void SetPhaseVariables(const std::vector<std::string>& phases, std::size_t phase_index, Context& ctx);
     void SetStaticBuiltinVariables(Config& cfg);
     void SetDynamicBuiltinVariables(Config& cfg);
-    void SetParagraphsToPhases(const std::vector<Item>& paragraphs, std::vector<std::string>& phases);
     std::string SanitizeAsFilename(std::string_view name);
     std::string_view LanguageIdentifierToExtension(std::string_view language_identifier);
     bool WaitForPort(const std::string& host, const std::string& port, unsigned int max_retries, unsigned int wait_ms);

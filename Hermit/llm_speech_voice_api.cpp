@@ -143,14 +143,9 @@ namespace hermit::llm
             throw std::invalid_argument{ "voice upload requires --voice-name, --consent-record-id, and --input-audio; voice names may contain only ASCII letters, digits, dot, underscore, and hyphen" };
 
         const nlohmann::json registry = nlohmann::json::parse(ListVllmOmniVoices(cfg, executor));
-        const bool already_uploaded{ IsUploadedVllmVoice(registry, cfg.vllm_omni_voice.name) };
         const bool collides_with_builtin{ std::any_of(registry.at("voices").begin(), registry.at("voices").end(),
             [&cfg](const nlohmann::json& voice) { return voice.get_ref<const std::string&>() == cfg.vllm_omni_voice.name; }) };
-        if (already_uploaded && !cfg.vllm_omni_voice.replace_existing)
-            throw std::invalid_argument{ "voice already exists; pass --replace-voice to overwrite it" };
-        if (!already_uploaded && cfg.vllm_omni_voice.replace_existing)
-            throw std::invalid_argument{ "--replace-voice requires an existing uploaded voice with the same name" };
-        if (collides_with_builtin && !already_uploaded)
+        if (collides_with_builtin)
             throw std::invalid_argument{ "voice name conflicts with a built-in voice" };
 
         const std::filesystem::path audio_path{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg) };

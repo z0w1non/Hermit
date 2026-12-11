@@ -10,16 +10,16 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 - 公開 placeholder grammar は式のみです。制御構文、statement parser、statement AST/evaluator の実験経路は廃止済みです。
 - `exec` は既定で拒否され、`--security-allow-process-exec` の明示 opt-in が必要。
-- 組み込みには日時・反復・phase・入力等の実行時値、変換・文字列・パス操作、file/environment/process、LLM 呼び出しが混在している。機能ごとの実利用頻度や外部 script との比較データは未収集であり、直ちに削除対象を決めない。
+- 組み込みには日時・反復・入力等の実行時値、変換・文字列・パス操作、file/environment/process、LLM 呼び出しが混在している。機能ごとの実利用頻度や外部 script との比較データは未収集であり、直ちに削除対象を決めない。
 
-初回の first-party 文書検索では、反復番号・日時・phase の例と `{{tail(file("output"), 1024)}}` の例が日本語/英語 README に見つかった。これは文書化された用途の証拠であり、実利用頻度を示すものではない。`setenv`、`exec`、`generated`、`summary`、path helper などの説明は仕様書にあるが、first-party README の利用例では未確認。
+初回の first-party 文書検索では、反復番号・日時の例と `{{tail(file("output"), 1024)}}` の例が日本語/英語 README に見つかった。これは文書化された用途の証拠であり、実利用頻度を示すものではない。`setenv`、`exec`、`generated`、`summary`、path helper などの説明は仕様書にあるが、first-party README の利用例では未確認。
 
-コード走査では、展開境界は `filesystem.cpp` の入力/出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request にある。ComfyUI 画像 upload は返されたサーバー側 path を context 変数へ登録し、workflow 展開から参照する。マクロは Hermit の path・phase・会話/生成 context に結び付いている。
+コード走査では、展開境界は `filesystem.cpp` の入力/出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request にある。ComfyUI 画像 upload は返されたサーバー側 path を context 変数へ登録し、workflow 展開から参照する。マクロは Hermit の path・会話/生成 context に結び付いている。
 
 | 現行 API / 値 | 主な実装・first-party 根拠 | 戦略上の配置 |
 | --- | --- | --- |
 | 式言語: `int`、`double`、`char`、`string`、四則/比較/論理/条件式 | `builtin.cpp`、公開 parser。個々の関数例は少ない | 小さな prompt 式の基盤として維持。一般制御構文は追加しない。 |
-| `N`、`date`、`time`、`datetime`、`phase`、`prev_phase`、`next_phase` | `iteration.cpp`、`process.cpp`。README は反復出力名と phase の例を示す | Hermit の実行時状態。維持の中心的な差別化。 |
+| `N`、`date`、`time`、`datetime` | `iteration.cpp`、`process.cpp`。README は反復出力名の例を示す | Hermit の実行時状態。維持の中心的な差別化。 |
 | `stdin`、`--variable`、ComfyUI upload 変数 | `Hermit/process.cpp`、`Hermit/cli/command_line.cpp`、`Hermit/comfyui.cpp`。README は upload path 変数の利用を示す | 外部入力を Hermit context に渡す境界。維持する。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
 | `file(path)` | filesystem reader、base path と拡張子解決。README の `tail(file("output"), 1024)` 例 | first-party 文書で用途を確認。prompt 内の動的読込と安全な外部移行を比較するまで維持。 |
 | `head`、`tail`、`head_tail` | token-count callback / backend API。README に `tail(file(...))` 例 | backend tokenizer と prompt の近接連携。Hermit 内に残す価値が高い。 |
@@ -29,13 +29,13 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 | `random`、`choice` | 整数乱数源の注入可能 helper | 汎用機能だが、Hermit の反復ごとの評価タイミングを外へ移すと意味が変わる。用途確認後に判定。 |
 | `json_literal`、`code_block` | JSON escaping、Markdown code block 抽出 | 一般的な変換/抽出。first-party README の利用例は未確認。移行例の簡潔さを比較する候補。 |
 
-展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`process.cpp` の日時/標準入力/phase、`comfyui.cpp` の upload path、`builtin_process.cpp` の `exit_code`。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
+展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`process.cpp` の日時/標準入力、`comfyui.cpp` の upload path、`builtin_process.cpp` の `exit_code`。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
 
 ## 機能配置の原則
 
 | 機能領域 | 基本方針 | 判断理由 |
 | --- | --- | --- |
-| `{{N}}`、phase、日時、入力など Hermit 実行時値の参照 | 維持候補 | CLI や外部 script から同じタイミング・スコープの値を再現しにくい。 |
+| `{{N}}`、日時、入力など Hermit 実行時値の参照 | 維持候補 | CLI や外部 script から同じタイミング・スコープの値を再現しにくい。 |
 | リテラル、変数参照、型変換、単純な式、条件式、文字列展開 | 維持候補 | プロンプト本文の局所的な差し込みを直接簡潔に表せる。 |
 | 汎用制御フロー、代入 statement、複数段の workflow | 公開拡張は価値を検証して判断 | 公開 grammar の式限定を維持しつつ、利用者価値が明確な追加は将来検討できる。 |
 | process、環境変更、ファイルの任意操作、HTTP/LLM 呼び出し | 現行機能を維持し安全性を改善 | 副作用・権限・失敗処理を丁寧に扱い、Hermit runtime 連携を保つ。外部 script は任意の併用手段。 |
@@ -66,7 +66,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 ### 段階 3: Hermit 固有の価値を強化する
 
-- Hermit の反復・phase・会話 context と結び付く prompt helper、利用可能な context の受け渡し、テスト可能性と実行時の明快さを改善する。
+- Hermit の反復・会話 context と結び付く prompt helper、利用可能な context の受け渡し、テスト可能性と実行時の明快さを改善する。
 - 外部 script 連携は機能を残したまま利用者の選択肢を広げる方法として検討する。`exec` の既定拒否を含む既存 security boundary を維持する。
 - リファクタリングでは既存の公開機能と振る舞いを維持し、価値のある機能の削除を整理・簡素化の受け入れ条件にしない。
 
@@ -80,7 +80,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 機能ごとに次を確認して、維持・改善・追加連携を決める。非推奨化・削除はこの判定ゲートの通常の結論に含めない。
 
-1. **Hermit 固有性:** 反復番号、phase、会話 context、生成中の値など、外部 script が自然に取得できない状態を直接参照するか。
+1. **Hermit 固有性:** 反復番号、会話 context、生成中の値など、外部 script が自然に取得できない状態を直接参照するか。
 2. **局所展開の利点:** プロンプト内の小さな置換として読め、workflow を別言語で書くより認知負荷が小さいか。
 3. **外部代替:** 標準 shell/Python と既存 Hermit CLI の組み合わせで、同じ処理を短く・明瞭に・安全に行えるか。
 4. **リスクと保守:** 副作用、権限、エラー伝播、依存性注入、テスト、独自構文の保守コストに見合う利点があるか。

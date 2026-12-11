@@ -813,6 +813,24 @@ TEST(ParseCommandLine, rejects_invalid_koboldcpp_generation_values)
     EXPECT_EQ(hermit::command_line::Parse(valid_args.argc(), valid_args.argv(), valid_cfg), hermit::command_line::ParseResult::kSuccess);
 }
 
+TEST(ParseCommandLine, uses_server_default_for_unspecified_koboldcpp_context_length)
+{
+    CommandLineArgs default_args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--prompt", "hello" };
+    hermit::Config default_cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(default_args.argc(), default_args.argv(), default_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_FALSE(default_cfg.kc.common.max_context_length_explicit);
+    EXPECT_EQ(default_cfg.kc.common.max_context_length, 0);
+
+    CommandLineArgs explicit_args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--prompt", "hello",
+        "--koboldcpp-max-context-length", "8192" };
+    hermit::Config explicit_cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(explicit_args.argc(), explicit_args.argv(), explicit_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(explicit_cfg.kc.common.max_context_length_explicit);
+    EXPECT_EQ(explicit_cfg.kc.common.max_context_length, 8192);
+}
+
 TEST(ParseCommandLine, rejects_koboldcpp_completion_only_options_from_ini_in_chat_completions_mode)
 {
     const std::filesystem::path config_path{ std::filesystem::current_path() / "koboldcpp_chat_mode_scope_test.ini" };
@@ -861,6 +879,14 @@ TEST(ParseCommandLine, rejects_shared_text_generation_inputs_outside_their_mode)
             "--prompt", "hello", "--generation-prefix", "prefix" },
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "chat-completions",
             "--prompt", "hello", "--generation-suffix", "suffix" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "chat-completions",
+            "--prompt", "hello", "--min-completion-tokens", "100" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "chat-completions",
+            "--prompt", "hello", "--max-completion-iterations", "3" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "completions",
+            "--prompt", "hello", "--min-completion-tokens", "-1" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "completions",
+            "--prompt", "hello", "--max-completion-iterations", "-1" },
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "completions",
             "--prompt", "hello", "--chat-file", "chat.json" }
     })
@@ -875,7 +901,9 @@ TEST(ParseCommandLine, rejects_shared_text_generation_inputs_outside_their_mode)
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "completions",
             "--prompt", "hello", "--generation-prefix", "prefix", "--generation-suffix", "suffix" },
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "chat-completions",
-            "--prompt", "hello", "--chat-file", "chat.json" }
+            "--prompt", "hello", "--chat-file", "chat.json" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--generation-mode", "completions",
+            "--prompt", "hello", "--max-completion-iterations", "0" }
     })
     {
         CommandLineArgs args{ arguments };
@@ -890,6 +918,10 @@ TEST(ParseCommandLine, rejects_shared_text_generation_inputs_outside_their_mode_
     for (const std::string config_contents : {
         "generation-mode=chat-completions\ngeneration-prefix=prefix\n",
         "generation-mode=chat-completions\ngeneration-suffix=suffix\n",
+        "generation-mode=chat-completions\nmin-completion-tokens=100\n",
+        "generation-mode=chat-completions\nmax-completion-iterations=3\n",
+        "generation-mode=completions\nmin-completion-tokens=-1\n",
+        "generation-mode=completions\nmax-completion-iterations=-1\n",
         "generation-mode=completions\nchat-file=chat.json\n" })
     {
         {
@@ -903,15 +935,60 @@ TEST(ParseCommandLine, rejects_shared_text_generation_inputs_outside_their_mode_
             hermit::command_line::ParseResult::kProgramOptionsError);
     }
     std::filesystem::remove(config_path);
+
+    {
+        std::ofstream config_file{ config_path };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "generation-mode=completions\nmin-completion-tokens=0\nmax-completion-iterations=0\n";
+    }
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--config", config_path.string() };
+    hermit::Config cfg{};
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.llm.min_completion_tokens, 0);
+    EXPECT_EQ(cfg.llm.max_completion_iterations, 0);
+    std::filesystem::remove(config_path);
+}
+
+TEST(ParseCommandLine, rejects_negative_style_bert_vits2_model_and_speaker_ids)
+{
+    for (const std::vector<std::string> arguments : {
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-model-id", "-1" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-speaker-id", "-1" } })
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+
+    const std::filesystem::path config_path{ std::filesystem::current_path() / "sb_negative_id_test.ini" };
+    for (const std::string config_contents : {
+        "style-bert-vits2-model-id=-1\n",
+        "style-bert-vits2-speaker-id=-1\n" })
+    {
+        {
+            std::ofstream config_file{ config_path };
+            ASSERT_TRUE(config_file.is_open());
+            config_file << config_contents;
+        }
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--config", config_path.string() };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+    std::filesystem::remove(config_path);
+
+    CommandLineArgs zero_ids{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-model-id", "0",
+        "--style-bert-vits2-speaker-id", "0" };
+    hermit::Config cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(zero_ids.argc(), zero_ids.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
 }
 
 TEST(ParseCommandLine, rejects_text_generation_webui_mode_specific_options_from_ini)
 {
     for (const std::string config_contents : {
         "generation-mode=chat-completions\ntext-generation-webui-response-count=2\n",
+        "generation-mode=completions\ntext-generation-webui-response-count=2\n",
         "generation-mode=chat-completions\ntext-generation-webui-stream=true\n",
-        "generation-mode=completions\ntext-generation-webui-negative-prompt=avoid\n",
-        "generation-mode=completions\ntext-generation-webui-stream=true\ntext-generation-webui-response-count=1\n" })
+        "generation-mode=completions\ntext-generation-webui-negative-prompt=avoid\n" })
     {
         const std::filesystem::path config_path{ std::filesystem::current_path() / "text_generation_webui_mode_scope_test.ini" };
         {
@@ -926,6 +1003,93 @@ TEST(ParseCommandLine, rejects_text_generation_webui_mode_specific_options_from_
             hermit::command_line::ParseResult::kProgramOptionsError);
         std::filesystem::remove(config_path);
     }
+
+    const std::filesystem::path config_path{ std::filesystem::current_path() / "text_generation_webui_mode_scope_test.ini" };
+    {
+        std::ofstream config_file{ config_path };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "generation-mode=completions\ntext-generation-webui-stream=true\ntext-generation-webui-response-count=1\n";
+    }
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--config", config_path.string() };
+    hermit::Config cfg{};
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    std::filesystem::remove(config_path);
+}
+
+TEST(ParseCommandLine, validates_text_generation_webui_truncation_budget_in_cli_and_ini)
+{
+    for (const std::vector<std::string>& arguments : {
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "100",
+            "--text-generation-webui-truncation-length", "100" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "100",
+            "--text-generation-webui-truncation-length", "99" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "600",
+            "--text-generation-webui-truncation-length", "600" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "0",
+            "--text-generation-webui-truncation-length", "1" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "-1",
+            "--text-generation-webui-truncation-length", "1" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
+            "--text-generation-webui-truncation-length", "1" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
+            "--text-generation-webui-truncation-length", "0" } })
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError);
+    }
+
+    for (const std::vector<std::string>& arguments : {
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "100",
+            "--text-generation-webui-truncation-length", "101" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "600",
+            "--text-generation-webui-truncation-length", "601" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
+            "--text-generation-webui-truncation-length", "2" } })
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    }
+
+    const std::filesystem::path config_path{ std::filesystem::current_path() / "text_generation_webui_truncation_budget_test.ini" };
+    for (const std::string& config_contents : {
+        "max-tokens=100\ntext-generation-webui-truncation-length=100\n",
+        "max-tokens=100\ntext-generation-webui-truncation-length=99\n",
+        "max-tokens=600\ntext-generation-webui-truncation-length=600\n",
+        "max-tokens=0\ntext-generation-webui-truncation-length=1\n",
+        "max-tokens=-1\ntext-generation-webui-truncation-length=1\n",
+        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=1\n",
+        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=0\n" })
+    {
+        {
+            std::ofstream config_file{ config_path, std::ios::trunc };
+            ASSERT_TRUE(config_file.is_open());
+            config_file << config_contents;
+        }
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--config", config_path.string() };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << config_contents;
+    }
+
+    for (const std::string& config_contents : {
+        "max-tokens=100\ntext-generation-webui-truncation-length=101\n",
+        "max-tokens=600\ntext-generation-webui-truncation-length=601\n",
+        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=2\n" })
+    {
+        {
+            std::ofstream config_file{ config_path, std::ios::trunc };
+            ASSERT_TRUE(config_file.is_open());
+            config_file << config_contents;
+        }
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--config", config_path.string() };
+        hermit::Config cfg{};
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kSuccess) << config_contents;
+    }
+    std::filesystem::remove(config_path);
 }
 
 TEST(ParseCommandLine, maps_shared_end_of_sequence_suppression_to_supported_backends)
@@ -1945,6 +2109,21 @@ TEST(ParseCommandLine, configures_vllm_omni_video_segmentation)
         nlohmann::json::parse(R"({"prompt":"person","prompts":["bicycle"],"mask_video":true,"model":"facebook/sam3"})"));
     EXPECT_EQ(cfg.backend_connection.port, "8000");
     EXPECT_EQ(cfg.http_headers, R"({"X-Proxy-Token":"video-token"})");
+
+    hermit::Config ini_input_cfg;
+    const auto ini_input_options{ hermit::command_line::MakeOptionsDescription(ini_input_cfg, "videos", "segment", "vllm") };
+    boost::program_options::variables_map ini_input_values;
+    std::istringstream ini_input_stream{ "input-video=clip-from-ini.mp4\n" };
+    EXPECT_NO_THROW(hermit::command_line::ParseConfigStream(ini_input_options, ini_input_stream, ini_input_values));
+    boost::program_options::notify(ini_input_values);
+    EXPECT_EQ(ini_input_cfg.llm.video_file, "clip-from-ini.mp4");
+
+    hermit::Config wrong_input_scope_cfg;
+    const auto wrong_input_scope_options{ hermit::command_line::MakeOptionsDescription(wrong_input_scope_cfg, "videos", "list", "vllm") };
+    boost::program_options::variables_map wrong_input_scope_values;
+    std::istringstream wrong_input_scope_stream{ "input-video=not-accepted.mp4\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_input_scope_options, wrong_input_scope_stream,
+        wrong_input_scope_values), boost::program_options::unknown_option);
 
     CommandLineArgs missing_input{ "Hermit.exe", "videos", "segment", "--backend", "vllm",
         "--request-json", R"({"prompt":"person"})" };

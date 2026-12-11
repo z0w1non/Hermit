@@ -14,7 +14,6 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include <boost/exception/diagnostic_information.hpp>
@@ -383,9 +382,6 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request
             EXPECT_TRUE(body.at("dry_sequence_breakers").is_string());
             EXPECT_EQ(nlohmann::json::parse(body.at("dry_sequence_breakers").get<std::string>()),
                 nlohmann::json::array({ "STOP", "END" }));
-            EXPECT_EQ(body.at("mirostat_mode"), 2);
-            EXPECT_DOUBLE_EQ(body.at("mirostat_tau").get<double>(), 4.5);
-            EXPECT_DOUBLE_EQ(body.at("mirostat_eta").get<double>(), 0.2);
             EXPECT_TRUE(body.at("ban_eos_token").get<bool>());
             EXPECT_DOUBLE_EQ(body.at("guidance_scale").get<double>(), 1.3);
             EXPECT_TRUE(body.at("echo").get<bool>());
@@ -401,7 +397,6 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request
             EXPECT_EQ(body.at("no_repeat_ngram_size"), 3);
             EXPECT_DOUBLE_EQ(body.at("penalty_alpha").get<double>(), 0.6);
             EXPECT_EQ(body.at("prompt_lookup_num_tokens"), 4);
-            EXPECT_EQ(body.at("max_tokens_second"), 20);
             EXPECT_FALSE(body.at("do_sample").get<bool>());
             EXPECT_TRUE(body.at("dynamic_temperature").get<bool>());
             EXPECT_TRUE(body.at("temperature_last").get<bool>());
@@ -423,8 +418,7 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request
         "--top-n-sigma", "0.6", "--repetition-penalty", "1.2", "--repetition-penalty-range", "32",
         "--dynamic-temperature-exponent", "1.4", "--smoothing-factor", "0.3", "--min-p", "0.12", "--typical-p", "0.9",
         "--xtc-threshold", "0.5", "--xtc-probability", "0.25", "--dry-multiplier", "0.9", "--dry-allowed-length", "4",
-        "--dry-base", "1.8", "--dry-sequence-breakers", "STOP", "END", "--mirostat-mode", "2", "--mirostat-tau", "4.5",
-        "--mirostat-eta", "0.2", "--ban-end-of-sequence-token", "--guidance-scale", "1.3",
+        "--dry-base", "1.8", "--dry-sequence-breakers", "STOP", "END", "--ban-end-of-sequence-token", "--guidance-scale", "1.3",
         "--stop-sequence", "END", "<DONE>", "--frequency-penalty", "0.3", "--presence-penalty", "-0.2",
         "--text-generation-webui-echo", "--text-generation-webui-logprobs", "2", "--text-generation-webui-response-count", "1",
         "--text-generation-webui-suffix", "suffix", "--text-generation-webui-dynamic-temperature-low", "0.7",
@@ -432,7 +426,7 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request
         "--text-generation-webui-smoothing-curve", "2.5", "--text-generation-webui-epsilon-cutoff", "0.0003",
         "--text-generation-webui-eta-cutoff", "0.0005", "--text-generation-webui-encoder-repetition-penalty", "1.1",
         "--text-generation-webui-no-repeat-ngram-size", "3", "--text-generation-webui-penalty-alpha", "0.6",
-        "--text-generation-webui-prompt-lookup-token-count", "4", "--text-generation-webui-max-tokens-per-second", "20",
+        "--text-generation-webui-prompt-lookup-token-count", "4",
         "--text-generation-webui-dynamic-temperature", "--text-generation-webui-temperature-last",
         "--text-generation-webui-auto-max-new-tokens", "--text-generation-webui-add-bos-token",
         "--text-generation-webui-static-cache", "--text-generation-webui-truncation-length", "2048",
@@ -461,11 +455,6 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
         ~Cleanup() { std::filesystem::remove_all(path); }
     } cleanup{ output_root };
     std::filesystem::create_directories(output_root);
-    {
-        std::ofstream paragraphs{ output_root / "paragraphs.md", std::ios::binary };
-        ASSERT_TRUE(paragraphs.is_open());
-        paragraphs << "- prompt\n";
-    }
     std::size_t token_count_requests{};
     std::size_t stream_requests{};
     LoopbackHttpServer server{ [&token_count_requests, &stream_requests](const LoopbackHttpServer::Request& request)
@@ -488,7 +477,7 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_TRUE(body.at("stream").get<bool>());
         EXPECT_FALSE(body.contains("n"));
-        EXPECT_EQ(body.at("prompt"), "prompt prompt<prefix>");
+        EXPECT_EQ(body.at("prompt"), "prompt<prefix>");
         EXPECT_EQ(body.at("max_tokens"), 8);
         response.set(boost::beast::http::field::content_type, "text/event-stream");
         response.body() = "data: {\"id\":\"cmpl-1\",\"object\":\"text_completion\",\"created\":1,\"model\":\"loaded\","
@@ -497,8 +486,7 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
         return response;
     } };
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--backend-host", "127.0.0.1",
-        "--backend-port", server.port(), "--prompt", "{{phase}} {{label}}", "--paragraphs-file", "paragraphs.md",
-        "--iteration-phases", "ignored-by-paragraphs-file",
+        "--backend-port", server.port(), "--prompt", "{{label}}",
         "--variable", "label=prompt",
         "--max-tokens", "8", "--text-generation-webui-stream",
         "--token-count-target", "/custom-token-count",
@@ -520,44 +508,6 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
     std::ifstream extracted{ output_root / "snippet.py", std::ios::binary };
     ASSERT_TRUE(extracted.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ extracted }, std::istreambuf_iterator<char>{} }), "print('answer')\r\n");
-}
-
-TEST(ExceptionSafeMain, maps_iteration_phases_to_multiple_backend_requests)
-{
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-iteration-phases-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
-    std::vector<std::string> prompts;
-    LoopbackHttpServer server{ [&prompts](const LoopbackHttpServer::Request& request)
-    {
-        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
-        EXPECT_EQ(request.target(), "/v1/chat/completions");
-        const nlohmann::json body = nlohmann::json::parse(request.body());
-        prompts.push_back(body.at("messages").at(0).at("content").at(0).at("text"));
-        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
-        response.set(boost::beast::http::field::content_type, "application/json");
-        response.body() = R"({"choices":[{"message":{"content":"answer"}}]})";
-        return response;
-    } };
-    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--iteration-count", "2",
-        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--generation-mode", "chat-completions",
-        "--prompt", "{{phase}}|{{prev_phase}}|{{next_phase}}",
-        "--iteration-phases", "first", "second", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
-    const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
-    server.Finish();
-    ASSERT_EQ(prompts.size(), 4U);
-    EXPECT_EQ(prompts[0], "first||second");
-    EXPECT_EQ(prompts[1], "second|first|");
-    EXPECT_EQ(prompts[2], "first||second");
-    EXPECT_EQ(prompts[3], "second|first|");
-    std::ifstream output{ output_root / "answer.txt", std::ios::binary };
-    ASSERT_TRUE(output.is_open());
-    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answeransweransweranswer");
 }
 
 TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
@@ -593,9 +543,6 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
         EXPECT_DOUBLE_EQ(body.at("smoothing_factor").get<double>(), 0.3);
         EXPECT_DOUBLE_EQ(body.at("min_p").get<double>(), 0.12);
         EXPECT_DOUBLE_EQ(body.at("typical_p").get<double>(), 0.9);
-        EXPECT_EQ(body.at("mirostat_mode"), 2);
-        EXPECT_DOUBLE_EQ(body.at("mirostat_tau").get<double>(), 4.5);
-        EXPECT_DOUBLE_EQ(body.at("mirostat_eta").get<double>(), 0.2);
         EXPECT_DOUBLE_EQ(body.at("xtc_threshold").get<double>(), 0.5);
         EXPECT_DOUBLE_EQ(body.at("xtc_probability").get<double>(), 0.25);
         EXPECT_DOUBLE_EQ(body.at("dry_multiplier").get<double>(), 0.9);
@@ -614,7 +561,6 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
         EXPECT_EQ(body.at("no_repeat_ngram_size"), 3);
         EXPECT_DOUBLE_EQ(body.at("penalty_alpha").get<double>(), 0.6);
         EXPECT_EQ(body.at("prompt_lookup_num_tokens"), 4);
-        EXPECT_EQ(body.at("max_tokens_second"), 20);
         EXPECT_FALSE(body.at("do_sample").get<bool>());
         EXPECT_TRUE(body.at("dynamic_temperature").get<bool>());
         EXPECT_TRUE(body.at("temperature_last").get<bool>());
@@ -640,7 +586,7 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
         "--frequency-penalty", "0.3", "--presence-penalty", "-0.2", "--tail-free-sampling", "0.8", "--top-a", "0.4",
         "--top-k", "40", "--top-n-sigma", "0.6", "--repetition-penalty", "1.2", "--repetition-penalty-range", "32",
         "--dynamic-temperature-exponent", "1.4", "--smoothing-factor", "0.3", "--min-p", "0.12", "--typical-p", "0.9",
-        "--mirostat-mode", "2", "--mirostat-tau", "4.5", "--mirostat-eta", "0.2", "--xtc-threshold", "0.5",
+        "--xtc-threshold", "0.5",
         "--xtc-probability", "0.25", "--dry-multiplier", "0.9", "--dry-allowed-length", "4", "--dry-base", "1.8",
         "--dry-sequence-breakers", "STOP", "END", "--ban-end-of-sequence-token", "--guidance-scale", "1.3",
         "--text-generation-webui-dynamic-temperature-low", "0.7", "--text-generation-webui-dynamic-temperature-high", "1.3",
@@ -648,7 +594,7 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
         "--text-generation-webui-epsilon-cutoff", "0.0003", "--text-generation-webui-eta-cutoff", "0.0005",
         "--text-generation-webui-encoder-repetition-penalty", "1.1", "--text-generation-webui-no-repeat-ngram-size", "3",
         "--text-generation-webui-penalty-alpha", "0.6", "--text-generation-webui-prompt-lookup-token-count", "4",
-        "--text-generation-webui-max-tokens-per-second", "20", "--text-generation-webui-dynamic-temperature",
+        "--text-generation-webui-dynamic-temperature",
         "--text-generation-webui-temperature-last", "--text-generation-webui-auto-max-new-tokens", "--text-generation-webui-add-bos-token",
         "--text-generation-webui-skip-special-tokens", "false", "--text-generation-webui-static-cache",
         "--text-generation-webui-truncation-length", "2048", "--text-generation-webui-sampler-priority", "top_p", "temperature",
@@ -689,7 +635,7 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
         {
             std::ofstream prompt{ output_root / "prompt.txt", std::ios::binary };
             ASSERT_TRUE(prompt.is_open());
-            prompt << "{{phase}} {{label}}";
+            prompt << "{{N}} {{label}}";
         }
         {
             std::ofstream chat{ output_root / "chat-history.txt", std::ios::binary };
@@ -711,7 +657,7 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
             if (request_count > 0U)
                 EXPECT_EQ(body.at("messages").at(2).at("content"), "image described\n```snippet.py\nprint('image')\n```") << backend;
             const nlohmann::json& content{ body.at("messages").back().at("content") };
-            EXPECT_EQ(content.at(0).at("text"), request_count == 0U ? "describe known" : "image known") << backend;
+            EXPECT_EQ(content.at(0).at("text"), request_count == 0U ? "1 known" : "2 known") << backend;
             ++request_count;
             EXPECT_EQ(content.at(1).at("type"), "image_url") << backend;
             EXPECT_EQ(content.at(1).at("image_url").at("url"), "data:image/png;base64,cG5nLWJ5dGVz") << backend;
@@ -720,15 +666,16 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
             response.body() = R"({"choices":[{"message":{"content":"<think>hidden</think>image described\n```snippet.py\nprint('image')\n```"}}]})";
             return response;
         } };
-        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
+        std::vector<std::string> arguments{ "Hermit.exe", "generate", "--backend", backend, "--iteration-count", "2", "--backend-host", "127.0.0.1",
             "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt-file", "prompt.txt",
-            "--iteration-phases", "describe", "image",
-            "--variable", "label=known", "phase=user_override",
+            "--variable", "label=known", "N=user_override",
             "--input-image", "input.png", "--seed", "42", "--chat-completions-target", chat_target,
             "--api-key", "shared-image-key", "--http-headers", R"({"X-Proxy-Token":"shared-image-options"})",
             "--reasoning-prefix", "<think>", "--reasoning-suffix", "</think>",
             "--code-block-extract",
             "--chat-file", "chat-history", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+        if (backend == "koboldcpp") arguments.insert(arguments.end(), { "--koboldcpp-max-context-length", "8192" });
+        CommandLineArgs args{ arguments };
         const ScopedOstreamRedirect cout{ boost::nowide::cout };
         EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
         server.Finish();
@@ -782,11 +729,13 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_audio_to_chat_requests_for_suppor
             response.body() = R"({"choices":[{"message":{"content":"audio transcribed"}}]})";
             return response;
         } };
-        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
+        std::vector<std::string> arguments{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
             "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "transcribe audio",
             "--input-audio", "input.wav", "--chat-completions-target", "/v1/chat/completions",
             "--api-key", "shared-audio-key", "--http-headers", R"({"X-Proxy-Token":"shared-audio-options"})",
             "--chat-file", "chat.json", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
+        if (backend == "koboldcpp") arguments.insert(arguments.end(), { "--koboldcpp-max-context-length", "8192" });
+        CommandLineArgs args{ arguments };
         const ScopedOstreamRedirect cout{ boost::nowide::cout };
         EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
         server.Finish();
@@ -1014,11 +963,63 @@ TEST(ExceptionSafeMain, maps_koboldcpp_native_generation_options_to_cli_request)
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
+    EXPECT_EQ(cout.str(), "answer");
     EXPECT_EQ(generation_requests, 1U);
     EXPECT_GT(token_count_requests, 0U);
     const std::filesystem::path output_path{ output_root / "answers" / "result.txt" };
     std::ifstream output{ output_path, std::ios::binary };
     ASSERT_TRUE(output.is_open()) << output_path;
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answer");
+}
+
+TEST(ExceptionSafeMain, discovers_koboldcpp_context_length_before_generation_when_unspecified)
+{
+    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-context-test" };
+    std::filesystem::remove_all(output_root);
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ output_root };
+    std::size_t token_count_requests{};
+    bool discovered_context{};
+    LoopbackHttpServer server{ [&token_count_requests, &discovered_context](const LoopbackHttpServer::Request& request)
+    {
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        if (request.method() == boost::beast::http::verb::get)
+        {
+            EXPECT_EQ(request.target(), "/api/v1/config/max_context_length");
+            discovered_context = true;
+            response.body() = R"({"value":12288})";
+        }
+        else if (request.target() == "/api/extra/tokencount")
+        {
+            ++token_count_requests;
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            response.body() = body.at("prompt") == "prompt" ? R"({"value":1})" : R"({"value":2})";
+        }
+        else
+        {
+            EXPECT_TRUE(discovered_context) << "context must be discovered before generation";
+            EXPECT_EQ(request.target(), "/api/v1/generate");
+            const nlohmann::json body = nlohmann::json::parse(request.body());
+            EXPECT_EQ(body.at("max_context_length"), 12288);
+            EXPECT_EQ(body.at("prompt"), "prompt");
+            response.body() = R"({"results":[{"text":"answer"}]})";
+        }
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--prompt", "prompt", "--output-file", "answer.txt", "--max-tokens", "8",
+        "--min-completion-tokens", "1", "--path-base", output_root.string(), "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_TRUE(discovered_context);
+    EXPECT_EQ(token_count_requests, 3U);
+    std::ifstream output{ output_root / "answer.txt", std::ios::binary };
+    ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), "answer");
 }
 
@@ -1056,7 +1057,7 @@ TEST(ExceptionSafeMain, maps_koboldcpp_chat_images_to_cli_request)
     } };
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "look",
-        "--koboldcpp-images", "iVBORw0KGgo=", "--api-key", "kobold-image-key",
+        "--koboldcpp-max-context-length", "8192", "--koboldcpp-images", "iVBORw0KGgo=", "--api-key", "kobold-image-key",
         "--http-headers", R"({"X-Proxy-Token":"kobold-image-options"})", "--chat-file", "chat.json",
         "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
@@ -1180,12 +1181,6 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
     } cleanup{ output_root };
     std::filesystem::create_directories(output_root / "inputs");
     {
-        const std::string bytes{ "first-pass" };
-        std::ofstream input{ output_root / "inputs" / "first-pass.png", std::ios::binary };
-        ASSERT_TRUE(input.is_open());
-        input.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    }
-    {
         std::ofstream prompt{ output_root / "inputs" / "prompt.txt" };
         ASSERT_TRUE(prompt.is_open());
         prompt << "a blue square";
@@ -1204,7 +1199,6 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         EXPECT_EQ(body.at("styles"), (nlohmann::json::array({ "cinematic", "soft light" })));
         EXPECT_EQ(body.at("cfg_scale"), 7.5);
         EXPECT_EQ(body.at("steps"), 23);
-        EXPECT_EQ(body.at("sampler_name"), "Euler");
         EXPECT_EQ(body.at("width"), 640);
         EXPECT_EQ(body.at("height"), 768);
         EXPECT_EQ(body.at("seed"), 1234);
@@ -1222,8 +1216,6 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         EXPECT_EQ(body.at("s_noise"), 2);
         EXPECT_EQ(body.at("restore_faces"), true);
         EXPECT_EQ(body.at("tiling"), true);
-        EXPECT_EQ(body.at("do_not_save_samples"), true);
-        EXPECT_EQ(body.at("do_not_save_grid"), true);
         EXPECT_EQ(body.at("eta"), 0);
         EXPECT_EQ(body.at("denoising_strength"), 0.42);
         EXPECT_EQ(body.at("override_settings"), (nlohmann::json{ { "sd_model_checkpoint", "test-model.safetensors" } }));
@@ -1231,7 +1223,6 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         EXPECT_EQ(body.at("refiner_checkpoint"), "refiner.safetensors");
         EXPECT_EQ(body.at("refiner_switch_at"), 0.65);
         EXPECT_EQ(body.at("disable_extra_networks"), true);
-        EXPECT_EQ(body.at("comments"), "CLI option coverage");
         EXPECT_EQ(body.at("force_task_id"), "forced-txt2img-task");
         EXPECT_EQ(body.at("sampler_index"), "Euler");
         EXPECT_EQ(body.at("script_name"), "custom script");
@@ -1239,16 +1230,12 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         EXPECT_EQ(body.at("save_images"), true);
         EXPECT_EQ(body.at("send_images"), true);
         EXPECT_EQ(body.at("infotext"), "coverage metadata");
-        EXPECT_EQ(body.at("firstpass_image"), "Zmlyc3QtcGFzcw==");
         EXPECT_EQ(body.at("enable_hr"), true);
-        EXPECT_EQ(body.at("firstphase_width"), 320);
-        EXPECT_EQ(body.at("firstphase_height"), 384);
         EXPECT_EQ(body.at("hr_scale"), 2.0);
         EXPECT_EQ(body.at("hr_upscaler"), "Latent");
         EXPECT_EQ(body.at("hr_second_pass_steps"), 12);
         EXPECT_EQ(body.at("hr_resize_x"), 1000);
         EXPECT_EQ(body.at("hr_resize_y"), 900);
-        EXPECT_EQ(body.at("hr_checkpoint_name"), "hires-model.safetensors");
         EXPECT_EQ(body.at("custom_extension_field"), true);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
@@ -1265,21 +1252,19 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
         "--stable-diffusion-webui-negative-guidance-minimum-sigma", "1", "--stable-diffusion-webui-sigma-churn", "1",
         "--stable-diffusion-webui-sigma-maximum", "40", "--stable-diffusion-webui-sigma-minimum", "2",
         "--stable-diffusion-webui-sigma-noise", "2",
-        "--stable-diffusion-webui-restore-faces", "--stable-diffusion-webui-tiling", "--stable-diffusion-webui-do-not-save-samples",
-        "--stable-diffusion-webui-do-not-save-grid", "--stable-diffusion-webui-eta", "0", "--stable-diffusion-webui-denoising-strength",
+        "--stable-diffusion-webui-restore-faces", "--stable-diffusion-webui-tiling", "--stable-diffusion-webui-eta", "0", "--stable-diffusion-webui-denoising-strength",
         "0.42", "--stable-diffusion-webui-override-settings", R"({"sd_model_checkpoint":"test-model.safetensors"})",
         "--stable-diffusion-webui-override-settings-restore-afterwards", "false", "--stable-diffusion-webui-refiner-checkpoint",
         "refiner.safetensors", "--stable-diffusion-webui-refiner-switch-fraction", "0.65", "--stable-diffusion-webui-disable-extra-networks",
-        "--stable-diffusion-webui-comments", "CLI option coverage", "--stable-diffusion-webui-sampler-index", "Euler",
+        "--stable-diffusion-webui-sampler-index", "Euler",
         "--stable-diffusion-webui-script-name", "custom script", "--stable-diffusion-webui-script-args", R"(["arg",3])",
         "--stable-diffusion-webui-save-images", "--stable-diffusion-webui-send-images", "--stable-diffusion-webui-infotext", "coverage metadata", "--guidance-scale", "7.5",
-        "--stable-diffusion-webui-steps", "23", "--stable-diffusion-webui-sampler-name",
-        "Euler", "--stable-diffusion-webui-width", "640", "--stable-diffusion-webui-height", "768",
-        "--stable-diffusion-webui-enable-high-resolution", "--stable-diffusion-webui-first-pass-image", "inputs/first-pass.png",
-        "--stable-diffusion-webui-first-phase-width", "320", "--stable-diffusion-webui-first-phase-height", "384",
+        "--stable-diffusion-webui-steps", "23",
+        "--stable-diffusion-webui-width", "640", "--stable-diffusion-webui-height", "768",
+        "--stable-diffusion-webui-enable-high-resolution",
         "--stable-diffusion-webui-high-resolution-scale", "2", "--stable-diffusion-webui-high-resolution-upscaler", "Latent",
         "--stable-diffusion-webui-high-resolution-second-pass-steps", "12", "--stable-diffusion-webui-high-resolution-resize-width", "1000",
-        "--stable-diffusion-webui-high-resolution-resize-height", "900", "--stable-diffusion-webui-high-resolution-checkpoint-name", "hires-model.safetensors",
+        "--stable-diffusion-webui-high-resolution-resize-height", "900",
         "--stable-diffusion-webui-force-task-id", "forced-txt2img-task",
         "--seed", "1234", "--stable-diffusion-webui-generation-options",
         R"({"custom_extension_field":true})", "--http-headers", R"({"X-Proxy-Token":"sd-webui"})",
@@ -1371,6 +1356,7 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
     LoopbackHttpServer server{ [&wav](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
+        EXPECT_TRUE(request.body().empty());
         const std::string target{ request.target() };
         EXPECT_THAT(target, testing::StartsWith("/voice?"));
         EXPECT_THAT(target, testing::HasSubstr("text=speaker+phrase"));
@@ -1386,7 +1372,7 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
         EXPECT_THAT(target, testing::HasSubstr("speaker_name=speaker+one"));
         EXPECT_THAT(target, testing::HasSubstr("assist_text=blue+sky"));
         EXPECT_THAT(target, testing::HasSubstr("assist_text_weight=0.6"));
-        EXPECT_THAT(target, testing::HasSubstr("style=happy"));
+        EXPECT_THAT(target, testing::HasSubstr("style=calm"));
         EXPECT_THAT(target, testing::HasSubstr("style_weight=1.4"));
         EXPECT_THAT(target, testing::HasSubstr("reference_audio_path=refs/reference.wav"));
         EXPECT_EQ(request["X-Proxy-Token"], "sb-generation");
@@ -1402,13 +1388,52 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
         "--style-bert-vits2-stochastic-duration-predictor-noise-scale", "0.9", "--style-bert-vits2-length", "1.25",
         "--style-bert-vits2-language", "JP", "--style-bert-vits2-auto-split", "false", "--style-bert-vits2-split-interval", "0.25",
         "--style-bert-vits2-assist-text", "blue sky", "--style-bert-vits2-assist-text-weight", "0.6",
-        "--style-bert-vits2-style", "happy", "--style-bert-vits2-style-weight", "1.4", "--style-bert-vits2-reference-audio-path",
+        "--style-bert-vits2-style", "calm", "--style-bert-vits2-style-weight", "1.4", "--style-bert-vits2-reference-audio-path",
         "refs/reference.wav", "--http-headers", R"({"X-Proxy-Token":"sb-generation"})", "--path-base", output_root.string(),
-        "--style-bert-vits2-output-file", "speech/voice.wav", "--logging-file", "" };
+        "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
-    std::ifstream output{ output_root / "speech" / "voice.wav", std::ios::binary };
+    std::filesystem::path output_path;
+    for (const auto& entry : std::filesystem::directory_iterator{ output_root })
+    {
+        if (entry.path().extension() != ".wav") continue;
+        EXPECT_TRUE(output_path.empty());
+        output_path = entry.path();
+    }
+    ASSERT_FALSE(output_path.empty());
+    const std::string output_stem{ output_path.stem().string() };
+    ASSERT_EQ(output_stem.size(), 14U);
+    for (const char character : output_stem) EXPECT_TRUE(character >= '0' && character <= '9');
+    std::ifstream output{ output_path, std::ios::binary };
+    ASSERT_TRUE(output.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), wav);
+}
+
+TEST(ExceptionSafeMain, prefers_style_bert_vits2_inline_text_over_text_file)
+{
+    const auto output_root = std::filesystem::current_path() / "runtime-style-bert-vits2-inline-text-test";
+    std::filesystem::remove_all(output_root);
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const std::string wav{ "RIFFxxxxWAVE" };
+    LoopbackHttpServer server{ [&wav](const LoopbackHttpServer::Request& request)
+    {
+        const std::string target{ request.target() };
+        EXPECT_THAT(target, testing::StartsWith("/voice?"));
+        EXPECT_THAT(target, testing::HasSubstr("text=inline+voice"));
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "audio/wav");
+        response.body() = wav;
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-host", "127.0.0.1",
+        "--style-bert-vits2-port", server.port(), "--style-bert-vits2-text", "inline voice", "--style-bert-vits2-text-file",
+        "missing-input-file", "--style-bert-vits2-output-file", "output/speech.wav", "--path-base", output_root.string(),
+        "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    std::ifstream output{ output_root / "output" / "speech.wav", std::ios::binary };
     ASSERT_TRUE(output.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }), wav);
 }
@@ -2746,7 +2771,7 @@ TEST(ExceptionSafeMain, maps_vllm_omni_voice_upload_options_to_cli_requests)
     CommandLineArgs args{ "Hermit.exe", "voices", "upload", "--backend", "vllm", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
         "--api-key", "loopback-key", "--http-headers", R"({"X-Proxy-Token":"vllm-voice"})", "--input-audio", "inputs/sample.wav",
         "--voice-name", "custom_voice", "--consent-record-id", "consent-1", "--voice-reference-text", "hello there",
-        "--voice-description", "warm voice", "--replace-voice", "--path-base", output_root.string(), "--logging-file", "" };
+        "--voice-description", "warm voice", "--path-base", output_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
     server.Finish();
@@ -3063,4 +3088,3 @@ TEST(ExceptionSafeMain, maps_vllm_omni_video_bodies_to_cli_request_and_vertices_
     response_body["vertices_file"] = "outputs/body-result.npz";
     EXPECT_EQ(nlohmann::json::parse(cout.str()), response_body);
 }
-

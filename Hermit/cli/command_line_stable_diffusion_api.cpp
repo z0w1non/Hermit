@@ -112,7 +112,8 @@ namespace hermit::command_line::internal
         }
         if (action == "gradio")
         {
-            if (cfg.stable_diffusion.api_method != "GET" || (cfg.stable_diffusion.api_gradio_fn_index < 0) == cfg.stable_diffusion.api_gradio_api_name.empty() || cfg.stable_diffusion.api_options.empty()
+            if (cfg.stable_diffusion.api_method != "GET" || cfg.stable_diffusion.api_gradio_fn_index < -1
+                || (cfg.stable_diffusion.api_gradio_fn_index < 0) == cfg.stable_diffusion.api_gradio_api_name.empty() || cfg.stable_diffusion.api_options.empty()
                 || !cfg.stable_diffusion.api_body_file.empty() || !cfg.stable_diffusion.api_content_type.empty()
                 || !cfg.stable_diffusion.api_websocket_messages.empty() || !cfg.stable_diffusion.api_websocket_binary_files.empty()
                 || cfg.stable_diffusion.api_websocket_receive_count != 0)

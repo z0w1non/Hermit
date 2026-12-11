@@ -20,13 +20,25 @@ jobs:
       - name: Check CLI option inventory
         run: bash ./bootstrap-posix-toolchain.sh check-cli-option-inventory
 
+      - name: Check runtime dispatch coverage
+        run: bash ./bootstrap-posix-toolchain.sh check-runtime-dispatch
+
       - name: Bootstrap toolchain, build, and test
         run: bash ./bootstrap-posix-toolchain.sh verify
 
-      - name: Record linked runtime libraries
+      - name: Verify and record linked runtime libraries
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            ldd build-posix/hermit
+            libraries=$(ldd build-posix/hermit)
+            printf '%s\n' "$libraries"
+            if grep -Fq 'not found' <<< "$libraries"; then
+              printf 'Hermit has an unresolved runtime library.\n' >&2
+              exit 1
+            fi
+            if ! grep -Eq 'libcurl\.so([[:space:].]|$)' <<< "$libraries"; then
+              printf 'Hermit is not linked to the bootstrapped POSIX libcurl.\n' >&2
+              exit 1
+            fi
           else
             libraries=$(otool -L build-posix/hermit)
             printf '%s\n' "$libraries"

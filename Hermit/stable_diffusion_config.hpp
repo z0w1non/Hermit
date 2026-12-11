@@ -2,6 +2,7 @@
 #define HERMIT_STABLE_DIFFUSION_CONFIG_HPP
 
 #include <string>
+#include <optional>
 #include <vector>
 #include <boost/describe.hpp>
 #include "nlohmann/json.hpp"
@@ -37,26 +38,23 @@ namespace hermit
         int height{};
         bool restore_faces{};
         bool tiling{};
-        bool do_not_save_samples{};
-        bool do_not_save_grid{};
-        int eta{};
+        double eta{};
         double denoising_strength{};
-        int s_min_uncond{};
-        int s_churn{};
-        int s_tmax{};
-        int s_tmin{};
-        int s_noise{};
+        double s_min_uncond{};
+        double s_churn{};
+        double s_tmax{};
+        double s_tmin{};
+        double s_noise{};
         nlohmann::json override_settings;
         bool override_settings_restore_afterwards{};
         std::string refiner_checkpoint;
         double refiner_switch_at{};
         bool disable_extra_networks{};
-        std::string comments;
         std::string force_task_id;
         std::string sampler_index;
         std::string script_name;
         nlohmann::json script_args;
-        bool send_images{};
+        bool send_images{ true };
         bool save_images{};
         std::string infotext;
         AlwaysOnScripts alwayson_scripts;
@@ -83,8 +81,6 @@ namespace hermit
         height,
         restore_faces,
         tiling,
-        do_not_save_samples,
-        do_not_save_grid,
         eta,
         denoising_strength,
         s_min_uncond,
@@ -97,7 +93,6 @@ namespace hermit
         refiner_checkpoint,
         refiner_switch_at,
         disable_extra_networks,
-        comments,
         force_task_id,
         /*sampler_index,*/
         /*script_name,*/
@@ -113,15 +108,11 @@ namespace hermit
         std::string target;
 
         bool enable_hr{};
-        std::string firstpass_image;
-        int firstphase_width{};
-        int firstphase_height{};
         double hr_scale{};
         std::string hr_upscaler;
         int hr_second_pass_steps{};
         int hr_resize_x{};
         int hr_resize_y{};
-        std::string hr_checkpoint_name;
         std::string hr_sampler_name;
         std::string hr_scheduler;
         std::string hr_prompt;
@@ -132,15 +123,11 @@ namespace hermit
     (
         StableDiffusionTextToImageParameters,
         enable_hr,
-        /*firstpass_image,*/
-        firstphase_width,
-        firstphase_height,
         hr_scale,
         hr_upscaler,
         hr_second_pass_steps,
         hr_resize_x,
         hr_resize_y,
-        hr_checkpoint_name,
         hr_sampler_name,
         hr_scheduler,
         hr_prompt,
@@ -154,18 +141,17 @@ namespace hermit
         int seed_resize_from_h{ -1 };
         int seed_resize_from_w{ -1 };
         int resize_mode{};
-        double image_cfg_scale{};
+        std::optional<double> image_cfg_scale;
         std::string mask;
-        int mask_blur_x{};
-        int mask_blur_y{};
-        int mask_blur{};
+        std::optional<int> mask_blur_x;
+        std::optional<int> mask_blur_y;
+        std::optional<int> mask_blur;
         bool mask_round{};
         int inpainting_fill{};
         bool inpaint_full_res{};
         int inpaint_full_res_padding{};
         int inpainting_mask_invert{};
-        double initial_noise_multiplier{};
-        std::string latent_mask;
+        std::optional<double> initial_noise_multiplier;
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE
@@ -186,8 +172,7 @@ namespace hermit
         inpaint_full_res,
         inpaint_full_res_padding,
         inpainting_mask_invert,
-        initial_noise_multiplier,
-        latent_mask
+        initial_noise_multiplier
     );
 
     struct StableDiffusionParameters

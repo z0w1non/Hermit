@@ -47,30 +47,45 @@ namespace hermit
             return oss.str();
         }
 
+        static void ValidateTxt2ImgRequestDimensions(const Config& cfg)
+        {
+            const auto& parameters{ cfg.stable_diffusion.txt2img };
+            if (parameters.hr_resize_x < 0 || parameters.hr_resize_y < 0)
+            {
+                throw std::invalid_argument{
+                    "--stable-diffusion-webui-high-resolution-resize-width and --stable-diffusion-webui-high-resolution-resize-height must be zero or positive" };
+            }
+        }
+
         nlohmann::json MakeTxt2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
+            ValidateTxt2ImgRequestDimensions(cfg);
             nlohmann::json json(cfg.stable_diffusion.txt2img);
-            if (!cfg.stable_diffusion.txt2img.firstpass_image.empty())
-            {
-                json["firstpass_image"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.txt2img.firstpass_image, cfg);
-            }
+            if (cfg.stable_diffusion.txt2img.hr_upscaler.empty()) json.erase("hr_upscaler");
             return json;
         }
 
         static nlohmann::json MakeTxt2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
+            ValidateTxt2ImgRequestDimensions(cfg);
             nlohmann::json json(cfg.stable_diffusion.txt2img);
-            if (!cfg.stable_diffusion.txt2img.firstpass_image.empty())
-            {
-                const auto image{ ImageInfo::FromFile(cfg.stable_diffusion.txt2img.firstpass_image, cfg, reader) };
-                json["firstpass_image"] = image.base64_image;
-            }
+            if (cfg.stable_diffusion.txt2img.hr_upscaler.empty()) json.erase("hr_upscaler");
             return json;
+        }
+
+        static void ValidateImg2ImgInitialImages(const Config& cfg)
+        {
+            if (cfg.stable_diffusion.img2img.init_images.empty())
+            {
+                throw std::invalid_argument{ "img2img requires at least one --stable-diffusion-webui-initial-images file" };
+            }
         }
 
         nlohmann::json MakeImg2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt)
         {
+            ValidateImg2ImgInitialImages(cfg);
             nlohmann::json json(cfg.stable_diffusion.img2img);
+            json.erase("target");
             if (cfg.stable_diffusion.img2img.seed_resize_from_h == -1)
             {
                 json["seed_resize_from_h"] = cfg.stable_diffusion.common.seed_resize_from_h;
@@ -79,15 +94,31 @@ namespace hermit
             {
                 json["seed_resize_from_w"] = cfg.stable_diffusion.common.seed_resize_from_w;
             }
+            if (!cfg.stable_diffusion.img2img.image_cfg_scale)
+            {
+                json.erase("image_cfg_scale");
+            }
+            if (!cfg.stable_diffusion.img2img.mask_blur_x) json.erase("mask_blur_x");
+            if (!cfg.stable_diffusion.img2img.mask_blur_y) json.erase("mask_blur_y");
+            if (!cfg.stable_diffusion.img2img.mask_blur) json.erase("mask_blur");
+            if (!cfg.stable_diffusion.img2img.initial_noise_multiplier) json.erase("initial_noise_multiplier");
             json["init_images"] = filesystem::ImagePathsToBase64EncodedStrings(cfg.stable_diffusion.img2img.init_images, cfg);
-            json["mask"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.img2img.mask, cfg);
-            json["latent_mask"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.img2img.latent_mask, cfg);
+            if (cfg.stable_diffusion.img2img.mask.empty())
+            {
+                json.erase("mask");
+            }
+            else
+            {
+                json["mask"] = filesystem::ImagePathToBase64EncodedString(cfg.stable_diffusion.img2img.mask, cfg);
+            }
             return json;
         }
 
         static nlohmann::json MakeImg2ImgRequest(const Config& cfg, std::string_view prompt, std::string_view negative_prompt, const filesystem::FileReader& reader)
         {
+            ValidateImg2ImgInitialImages(cfg);
             nlohmann::json json(cfg.stable_diffusion.img2img);
+            json.erase("target");
             if (cfg.stable_diffusion.img2img.seed_resize_from_h == -1)
             {
                 json["seed_resize_from_h"] = cfg.stable_diffusion.common.seed_resize_from_h;
@@ -96,14 +127,28 @@ namespace hermit
             {
                 json["seed_resize_from_w"] = cfg.stable_diffusion.common.seed_resize_from_w;
             }
+            if (!cfg.stable_diffusion.img2img.image_cfg_scale)
+            {
+                json.erase("image_cfg_scale");
+            }
+            if (!cfg.stable_diffusion.img2img.mask_blur_x) json.erase("mask_blur_x");
+            if (!cfg.stable_diffusion.img2img.mask_blur_y) json.erase("mask_blur_y");
+            if (!cfg.stable_diffusion.img2img.mask_blur) json.erase("mask_blur");
+            if (!cfg.stable_diffusion.img2img.initial_noise_multiplier) json.erase("initial_noise_multiplier");
             nlohmann::json images = nlohmann::json::array();
             for (const auto& path : cfg.stable_diffusion.img2img.init_images)
             {
                 images.push_back(ImageInfo::FromFile(path, cfg, reader).base64_image);
             }
             json["init_images"] = std::move(images);
-            json["mask"] = cfg.stable_diffusion.img2img.mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.stable_diffusion.img2img.mask, cfg, reader).base64_image;
-            json["latent_mask"] = cfg.stable_diffusion.img2img.latent_mask.empty() ? std::string{} : ImageInfo::FromFile(cfg.stable_diffusion.img2img.latent_mask, cfg, reader).base64_image;
+            if (cfg.stable_diffusion.img2img.mask.empty())
+            {
+                json.erase("mask");
+            }
+            else
+            {
+                json["mask"] = ImageInfo::FromFile(cfg.stable_diffusion.img2img.mask, cfg, reader).base64_image;
+            }
             return json;
         }
 
@@ -116,6 +161,14 @@ namespace hermit
                 throw std::invalid_argument{ "--stable-diffusion-webui-generation-options requires a JSON object" };
             }
             request.update(options);
+        }
+
+        static void ValidateReturnedImages(const nlohmann::json& request)
+        {
+            if (request.contains("send_images") && request["send_images"].is_boolean() && !request["send_images"].get<bool>())
+            {
+                throw std::invalid_argument{ "Stable Diffusion WebUI generate requires send_images=true to retrieve and save the generated image" };
+            }
         }
 
         nlohmann::json MakeAdetailerRequest(const Config& cfg)
@@ -137,6 +190,28 @@ namespace hermit
             alwayson_scripts["ADetailer"] = adetailer;
             json["alwayson_scripts"] = alwayson_scripts;
             return json;
+        }
+
+        static void ApplyRefinerOptions(const Config& cfg, nlohmann::json& request)
+        {
+            if (cfg.stable_diffusion.common.refiner_checkpoint.empty()) return;
+
+            nlohmann::json& alwayson_scripts = request["alwayson_scripts"];
+            if (alwayson_scripts.is_null())
+            {
+                alwayson_scripts = nlohmann::json::object();
+            }
+            if (!alwayson_scripts.is_object())
+            {
+                throw std::invalid_argument{ "alwayson_scripts must be a JSON object when --stable-diffusion-webui-refiner-checkpoint is set" };
+            }
+
+            alwayson_scripts["Refiner"]["args"] =
+            {
+                true,
+                cfg.stable_diffusion.common.refiner_checkpoint,
+                cfg.stable_diffusion.common.refiner_switch_at
+            };
         }
 
         nlohmann::json MakeAbgRemoverRequest()
@@ -205,8 +280,10 @@ namespace hermit
             }
 
             ApplyScriptOptions(cfg, json);
+            ApplyRefinerOptions(cfg, json);
 
             ApplyGenerationOptions(cfg, json);
+            ValidateReturnedImages(json);
 
             return json;
         }
@@ -231,7 +308,9 @@ namespace hermit
                 json.update(MakeAdetailerRequest(cfg));
             }
             ApplyScriptOptions(cfg, json);
+            ApplyRefinerOptions(cfg, json);
             ApplyGenerationOptions(cfg, json);
+            ValidateReturnedImages(json);
             return json;
         }
 

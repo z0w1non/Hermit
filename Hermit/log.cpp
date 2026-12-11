@@ -88,8 +88,8 @@ namespace hermit
 
         boost::shared_ptr<SynchronousSink> CreateCoutSink()
         {
-            const boost::shared_ptr<std::ostream> cout_stream{ &std::cout, boost::null_deleter{} };
-            return CreateStreamSink(cout_stream);
+            const boost::shared_ptr<std::ostream> cerr_stream{ &std::cerr, boost::null_deleter{} };
+            return CreateStreamSink(cerr_stream);
         }
 
         void InitLogCout()

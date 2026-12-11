@@ -3,9 +3,9 @@ set -euo pipefail
 
 target=${1:-build}
 case "$target" in
-    build|test|test-affected|check-cli-option-inventory|toolchain-info|verify|clean) ;;
+    build|test|test-affected|check-cli-option-inventory|check-runtime-dispatch|toolchain-info|verify|clean) ;;
     *)
-        printf 'Usage: %s [build|test|test-affected|check-cli-option-inventory|toolchain-info|verify|clean]\n' "$0" >&2
+        printf 'Usage: %s [build|test|test-affected|check-cli-option-inventory|check-runtime-dispatch|toolchain-info|verify|clean]\n' "$0" >&2
         exit 2
         ;;
 esac
@@ -23,18 +23,31 @@ if [[ "$(uname -s)" == Linux ]]; then
         printf 'Automatic POSIX toolchain bootstrap currently requires apt-get on Linux.\n' >&2
         exit 1
     fi
-    if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
-        apt=(apt-get)
-    elif command -v sudo >/dev/null 2>&1; then
-        apt=(sudo apt-get)
-    else
-        printf 'Install packages with apt-get as root, or provide sudo access.\n' >&2
-        exit 1
-    fi
     packages=(cmake g++ make ccache libboost-all-dev libcurl4-openssl-dev)
     packages+=(libgtest-dev)
-    "${apt[@]}" update
-    "${apt[@]}" install --yes "${packages[@]}"
+    if ! installed_packages=$(dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n'); then
+        printf 'Could not query installed dpkg packages.\n' >&2
+        exit 1
+    fi
+    installed_package_status=$'\n'"$installed_packages"$'\n'
+    missing_packages=()
+    for package in "${packages[@]}"; do
+        if [[ "$installed_package_status" != *$'\n'"$package ii "* ]]; then
+            missing_packages+=("$package")
+        fi
+    done
+    if ((${#missing_packages[@]} > 0)); then
+        if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+            apt=(apt-get)
+        elif command -v sudo >/dev/null 2>&1; then
+            apt=(sudo apt-get)
+        else
+            printf 'Install missing packages with apt-get as root, or provide sudo access.\n' >&2
+            exit 1
+        fi
+        "${apt[@]}" update
+        "${apt[@]}" install --yes "${missing_packages[@]}"
+    fi
     make_command=/usr/bin/make
     cmake_command=/usr/bin/cmake
     compiler=${CXX:-/usr/bin/g++}
@@ -47,7 +60,20 @@ elif [[ "$(uname -s)" == Darwin ]]; then
     fi
     packages=(boost ccache cmake curl llvm make)
     packages+=(googletest)
-    brew install "${packages[@]}"
+    if ! installed_formulae=$(brew list --formula); then
+        printf 'Could not query installed Homebrew formulae.\n' >&2
+        exit 1
+    fi
+    installed_formulae=$'\n'"$installed_formulae"$'\n'
+    missing_packages=()
+    for package in "${packages[@]}"; do
+        if [[ "$installed_formulae" != *$'\n'"$package"$'\n'* ]]; then
+            missing_packages+=("$package")
+        fi
+    done
+    if ((${#missing_packages[@]} > 0)); then
+        brew install "${missing_packages[@]}"
+    fi
     prefix=$(brew --prefix)
     curl_root=$(brew --prefix curl)
     make_command="$(brew --prefix make)/libexec/gnubin/make"

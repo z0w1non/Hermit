@@ -9,23 +9,22 @@
 - [ヘッダー依存関係](#ヘッダー依存関係)
 - [起動コマンドと設定](#起動コマンドと設定)
 - [マクロ言語](#マクロ言語)
-- [phase と段落ファイル](#phase-と段落ファイル)
 - [コードブロック・ファイルとログ](#コードブロック抽出とファイル名のパストラバーサル防止)
 - [サーバープロセス制御](#サーバープロセス制御)
 - [関連する正本](#関連する正本)
 
 ## 概要
 
-Hermit は、ローカルまたはネットワーク上の生成 AI server を CLI から利用する C++20 アプリケーションです。テキスト・画像・音声の生成、macro 評価、反復・段階生成、HTTP API と成果物保存を提供します。Windows、Linux、macOS 向けの実行時 platform adapter を実装していますが、Linux/macOS の build・runtime matrix は未検証です。
+Hermit は、ローカルまたはネットワーク上の生成 AI server を CLI から利用する C++20 アプリケーションです。テキスト・画像・音声の生成、macro 評価、反復・段階生成、HTTP API と成果物保存を提供します。現在の開発・検証対象は Windows x64 です。Linux/macOS 向け adapter と bootstrap は source に残していますが、環境準備および build/runtime 検証はユーザー指示により無期限保留です。詳細は [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) と [`ISSUES.md`](ISSUES.md) の ISS-040 を参照してください。
 
 ## ビルド構成
 
 `CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, 
 owide`, `stacktrace`, `log`, `process`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。vcpkg は任意で、CMake toolchain file を指定して利用できます。
 
-`Makefile` は app と test を同じ CMake build tree に構成し、test executable を通常の app build から除外して `hermit_core` を共有します。Windows toolchain は `bootstrap-toolchain.ps1`、Debian/Ubuntu と macOS の toolchain は `bootstrap-posix-toolchain.sh` が管理します。OS ごとの process/HTTPS/WebSocket adapter は `Hermit/platform/windows/` と `Hermit/platform/posix/` にあります。POSIX WebSocket/WSS は libcurl を使います。macOS build は Homebrew curl の `CURL_ROOT` を使い、CI で link 先を確認します。
+`Makefile` は app と test を同じ CMake build tree に構成し、test executable を通常の app build から除外して `hermit_core` を共有します。Windows toolchain は `bootstrap-toolchain.ps1` が管理します。Debian/Ubuntu と macOS 用 `bootstrap-posix-toolchain.sh` および OS ごとの adapter は source に保持しますが、実行環境の用意と検証は無期限保留です。Windows adapter は `Hermit/platform/windows/`、将来の POSIX adapter は `Hermit/platform/posix/` にあります。POSIX WebSocket/WSS は libcurl を使う設計です。macOS build workflow は Homebrew curl の link 確認を定義していますが、POSIX 実行は現在の検証対象外です。
 
-Visual Studio solution は削除済みです。残存する Visual Studio project files と `.vsconfig` は supported workflow では使いません。Linux/macOS の compiler/build/runtime matrix は未検証です。依存と license は [`DEPENDENCIES.md`](DEPENDENCIES.md)、build/test の実行方法は [`TESTING.md`](TESTING.md)、性能計測の方法と結果は [`../build-profile/README.md`](../build-profile/README.md) を参照してください。
+Visual Studio solution は削除済みです。残存する Visual Studio project files と `.vsconfig` は supported workflow では使いません。Windows x64/MSYS2/GCC の build/test が現行の検証経路です。POSIX の compiler/build/runtime matrix は無期限保留です。依存と license は [`DEPENDENCIES.md`](DEPENDENCIES.md)、build/test の実行方法は [`TESTING.md`](TESTING.md)、性能計測の方法と結果は [`../build-profile/README.md`](../build-profile/README.md) を参照してください。
 
 ## ファイル構成
 
@@ -50,7 +49,7 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/cli/command_line_sb_editor_internal.hpp` | Style-Bert-VITS2 Editor parser helper の private 宣言。 |
 | `Hermit/cli/command_line_server_internal.hpp` | server action parser helper の private 宣言。 |
 | `Hermit/cli/command_line_stable_diffusion_api_internal.hpp` | Stable Diffusion API command parser helper の private 宣言。 |
-| `Hermit/app_types.hpp` | 実行モード `CommandMode` と共通 `Item` / paragraph data を定義する。command/action と公開 option の対応は本書の CLI 仕様を参照する。 |
+| `Hermit/app_types.hpp` | 実行モード `CommandMode` を定義する。command/action と公開 option の対応は本書の CLI 仕様を参照する。 |
 | `Hermit/string_utils.hpp` | `Base64Encode` / `UnescapeString` など文字列、Base64、エスケープ、トークン処理 API。prompt truncation は token-count callback を受け取れる。 |
 | `Hermit/filesystem.hpp` | `ReadFileToString` / `WriteFile` などのファイル入出力、パス解決、画像 MIME 変換 API。`FileReader` / `FileWriter` callback で読み書きの最終パスと mode を受け取る。 |
 | `Hermit/tcp.hpp` | `Tcp` transport 型と HTTP request/response/callback alias、TCP 接続、HTTP リクエスト、タイムアウト API。注入 transport を含む HTTP response status の検証境界。応答 body は最大128 MiBに制限する。 |
@@ -63,7 +62,7 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/config.hpp` | 全バックエンド設定を束ねる実行時構成型 `Config`。共通 HTTP 接続先/credential は `BackendConnectionParameters`、portable text generation overrides は `TextGenerationOptions`、Ollama/vLLM/llama.cpp 固有設定は各 provider parameters が所有する。vLLM-Omni duplex は `vllm_omni_duplex` に応答数と再接続設定を保持する。ログレベルは Boost.Log 非依存の `log::SeverityLevel` で保持する。 |
 | `Hermit/builtin.hpp` | PascalCase の組み込み macro callback、macro context、file reader / environment / process runner / generated・summary LLM HTTP executor の注入 API。登録される macro key は外部文法として小文字を維持する。 |
 | `Hermit/http.hpp` | URL パラメーター設定テンプレート `UrlParamsSetter`。 |
-| `Hermit/llm.hpp` | 互換集約用入口（`llm_api.hpp`、`llm_json_api.hpp`、`llm_tcp_api.hpp` を含む）。 `Completions` / `ChatCompletions`、`ListModels`、OpenAI-compatible `ListOpenaiModels` / `GetOpenaiModel`、llama.cpp / Ollama OpenAI-compatible speech、TG audio transcription、Ollama and KoboldCpp native-compatible chat/generate JSON/NDJSON streaming and System One、Ollama account/cloud-status/model-recommendation/health/blob/web-search/web-fetch operations、llama.cpp chat-template application / completion control / LoRA management / rerank / audio transcription and Realtime transcription, Ollama と vLLM の audio transcription/translation multipart API・Realtime transcription / rerank / pooling / classification / score / generative scoring / renderer / derenderer / LoRA management / Cohere Chat / Embed API、vLLM-Omni full-duplex session、OpenPI binary MessagePack policy session と video streaming input/output、segmentation/depth/bodies result and job lifecycle、embedding・model lifecycle・汎用 HTTP streaming（file reader 注入 overload を含む）・WebSocket handshake/frame/session API、段落、コードブロック処理 API。 |
+| `Hermit/llm.hpp` | 互換集約用入口（`llm_api.hpp`、`llm_json_api.hpp`、`llm_tcp_api.hpp` を含む）。 `Completions` / `ChatCompletions`、`ListModels`、OpenAI-compatible `ListOpenaiModels` / `GetOpenaiModel`、llama.cpp / Ollama OpenAI-compatible speech、TG audio transcription、Ollama and KoboldCpp native-compatible chat/generate JSON/NDJSON streaming and System One、Ollama account/cloud-status/model-recommendation/health/blob/web-search/web-fetch operations、llama.cpp chat-template application / completion control / LoRA management / rerank / audio transcription and Realtime transcription, Ollama と vLLM の audio transcription/translation multipart API・Realtime transcription / rerank / pooling / classification / score / generative scoring / renderer / derenderer / LoRA management / Cohere Chat / Embed API、vLLM-Omni full-duplex session、OpenPI binary MessagePack policy session と video streaming input/output、segmentation/depth/bodies result and job lifecycle、embedding・model lifecycle・汎用 HTTP streaming（file reader 注入 overload を含む）・WebSocket handshake/frame/session API、コードブロック処理 API。 |
 | `Hermit/llm_api.hpp` | backend API declarations。`Config`、`Context`、`LlmBackendParameters` と JSON-heavy API declarations を分離し、TCP executor / Boost.Beast/Asio への依存を含めない。 |
 | `Hermit/llm_json_api.hpp` | JSON 型を引数・戻り値に持つ chat completion API 宣言。nlohmann JSON を必要とする利用側だけが include する。 |
 | `Hermit/llm_video_types.hpp` | JSON metadata を値保持する vLLM-Omni video result types。video API 実装と互換 aggregate header だけが完全定義を必要とする。 |
@@ -80,7 +79,7 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/sd_tcp_api.cpp` | Stable Diffusion の TCP transport 互換 overload を HTTP API implementation から分離する。 |
 | `Hermit/log.hpp` | `StringToSeverityLevel`、`CreateStream` / `InitLogCout` / `InitLogFile` / `InitLog`、ログマクロ、差し替え可能なログ stream factory。sink・書式実装ヘッダーは `.cpp` に限定。 |
 | `Hermit/log_types.hpp` | Boost.Log に依存しない `SeverityLevel` 型と kPascalCase 列挙子。実行時設定が保持するログレベル境界。 |
-| `Hermit/runtime.hpp` | `SetPhaseVariables` / `Iterate`、seed、process launch/termination、差し替え可能な port connector・process launcher・process terminator・生成物 writer・SD/SB HTTP executor と画像 reader、アプリケーション実行 API。 |
+| `Hermit/runtime.hpp` | `Iterate`、seed、process launch/termination、差し替え可能な port connector・process launcher・process terminator・生成物 writer・SD/SB HTTP executor と画像 reader、アプリケーション実行 API。 |
 | `Hermit/runtime_kc_image_dispatch.hpp` | KoboldCpp image service CLI dispatch の内部宣言。`Config` を前方宣言し、HTTP executor 型だけを使う。 |
 | `Hermit/runtime_llm_image_dispatch.hpp` | LLM image generation/edit/segmentation CLI dispatch の内部宣言。`Config` は前方宣言し、HTTP/stream executor 型を使う。 |
 | `Hermit/runtime_vllm_omni_video_dispatch.hpp` | vLLM-Omni video CLI dispatch の内部関数宣言。`Config` を前方宣言し、HTTP executor 型だけを公開する。 |
@@ -136,9 +135,9 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/png.cpp` | PNG署名・IHDR・chunk長を検証してtEXtメタデータを挿入・抽出。 |
 | `Hermit/tcp.cpp` | TCP 接続確認とサーバー待機。 |
 | `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
-| `Hermit/llm.cpp` | Completions request、token count、段落 file loading、通常 completion output。 |
+| `Hermit/llm.cpp` | Completions request、token count、通常 completion output。 |
 | `Hermit/llm_chat_output.cpp` | Chat Completions の multimodal message 構築、会話履歴 file read/write、chat output と UUID/file-name generation。 |
-| `Hermit/llm_text_processing.cpp` | 段落項目 list、Markdown code block、reasoning marker の parse・出力・除去。 |
+| `Hermit/llm_text_processing.cpp` | Markdown code block、reasoning marker の parse・出力・除去。 |
 | `Hermit/llm_model_api.cpp` | backend model list/detail、served-model list・dynamic LoRA list/load/unload、KoboldCpp properties、Ollama model detail、LM Studio model lifecycle API. |
 | `Hermit/llm_llamacpp_model_api.cpp` | llama.cpp router model load/unload, download, and delete operations with action-specific success validation. |
 | `Hermit/llm_ollama_model_api.cpp` | Ollama version and cloud status, blob existence/create, experimental model recommendations, and model lifecycle actions. |
@@ -264,14 +263,21 @@ ull` を `false` として扱う。 |
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
 | `Hermit/log.cpp` | ログ出力とログレベル制御。 |
 | `Hermit/process.cpp` | Cross-platform process launch, port wait, and process-runner injection boundary. |
-| `Hermit/iteration.cpp` | seed 設定、process lifecycle、generation/output、phase iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
+| `Hermit/iteration.cpp` | seed 設定、process lifecycle、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
 | `Hermit/runtime_main.cpp` | CLI parse 後の dispatch、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。image/video handler 本体は delegated TU に委譲する。 |
 | `Hermit/runtime_kc_image_dispatch.cpp` | KoboldCpp image upscale/batch, interrogation, progress/result/options and sampler/upscaler/model/scheduler listing dispatch. Owns image output filename handling. |
 | `Hermit/runtime_llm_image_dispatch.cpp` | KoboldCpp/vLLM-Omni image generation, editing, segmentation dispatch and generated image output persistence. |
 | `Hermit/runtime_vllm_omni_video_dispatch.cpp` | vLLM-Omni video command dispatch、streaming output, depth/body result persistence, and video file output. Keeps video result types and Nowide file stream implementation out of the runtime coordinator. |
 | `Hermit/main.cpp` | Windows エントリーポイント。 |
 | `test/test_main.cpp` | Google Test runner entry point. |
-| `test/test_core.cpp` | Shared process, context, and utility contracts. |
+| `test/test_core.cpp` | CMake module anchor for the `hermit_test_core` executable. |
+| `test/core/foundation_cache.cpp` | LRU cache and persistence contracts in `hermit_test_core`. |
+| `test/core/foundation_cli.cpp` | PNG extraction command integration contract in `hermit_test_core`. |
+| `test/core/foundation_context.cpp` | Context ownership, inheritance, and typed value contracts in `hermit_test_core`. |
+| `test/core/foundation_media.cpp` | Image loading and log-severity mapping contracts in `hermit_test_core`. |
+| `test/core/foundation_modes.cpp` | Public command/backend mode and request-target conversions in `hermit_test_core`. |
+| `test/core/foundation_process.cpp` | Injected process and port-wait contracts in `hermit_test_core`. |
+| `test/core/foundation_utilities.cpp` | String, value, and PNG utility contracts in `hermit_test_core`. |
 | `test/core/config.cpp` | CLI and INI configuration parsing, scoped schema, and configuration precedence contracts. |
 | `test/core/runtime.cpp` | Generation/output orchestration, injected transport/storage boundaries, and loopback runtime integration contracts. |
 | `test/core/cli.cpp` | General CLI parsing, help behavior, and cross-backend command-line configuration contracts. |
@@ -304,7 +310,8 @@ ull` を `false` として扱う。 |
 | `test/test_tcp.cpp` | TCP transport 注入・Content-Type からの text/binary response 判定テスト。 |
 | `test/test_llm_backend.cpp` | TG／Kobold backend と OpenAI-compatible API の要求・応答、KoboldCpp native/XTTS/OpenAI-compatible TTS の request schema と WAV/MP3 binary response、vLLM-Omni OpenPI MessagePack policy session と advertised action capability/shape、Style-Bert-VITS2 Editor route forwarding/response schemas、Chat/tool-call delta 形式、音声 multipart / SSE、共通モック契約のテスト。 |
 | `CMakeLists.txt` | C++20 library/application target と個別 test module target を定義するビルド構成。 |
-| `scripts/check_cli_option_inventory.cmake` | source option 名と `CLI_OPTION_INVENTORY.md` の一致、source 宣言と inventory の重複名を検査する launcher 用 CMake script。 |
+| `scripts/check_cli_option_inventory.cmake` | source option 名と `CLI_OPTION_INVENTORY.md`、source 宣言と inventory の重複名、直接 Config binding、認識済み test reference を検査し、backend API 台帳と DEVELOPMENT_PLAN の件数 gate を読み込む launcher 用 CMake script。 |
+| `scripts/check_backend_api_inventory.cmake` | backend API operation ID の重複を拒否し、退役重複行を除いた現行 operation 数・保留数と、API/CLI別・合計の作業 unit 数が DEVELOPMENT_PLAN と一致するか検査する。 |
 | `Makefile` | Unix Makefiles または MinGW Makefiles generator を指定する入口。検出論理 thread 数の整数半分−1（最低1 job）を上限に並列化し、ccache launcher と既存 CMake build tree の差分依存判定を利用する。MSYS2 の launcher path は CMake cache と同じ形式に正規化し、設定不一致による不要な再configureを避ける。 |
 | `bootstrap-toolchain.ps1` / `bootstrap-posix-toolchain.sh` | Windows またはPOSIXのpackage managerからbuild toolchainと依存を取得し、Makefile targetを呼び出すbootstrap入口。Windows は `pacman -Q` で必要 package の不足を確認してから system update を行い、照会エラーは不足と区別して終了する。POSIXでは `bash` から実行する。 |
 | `Hermit/platform/windows/public_winhttp_adapter.cpp` | Windows HTTPS の WinHTTP platform adapter。 |
@@ -325,8 +332,6 @@ ull` を `false` として扱う。 |
 | Chat Completions | messages 配列と会話履歴を使う生成 API。 | `--generation-mode chat-completions` |
 | prompt | 生成要求としてバックエンドへ渡す入力文。 | `--prompt`, `--stable-diffusion-webui-prompt` など |
 | generation prefix / suffix | 生成前後に自動付加する文字列。 | `--generation-prefix`, `--generation-suffix` |
-| phase | 反復ごとに順番に実行する入力段階。 | `--iteration-phases`, `context` |
-| paragraph | 段落ファイルから読み込む phase 用の入力単位。 | `--paragraphs-file` |
 | macro | prompt 内で展開される変数記法。 | `--variable`, 組み込みマクロ |
 | context | マクロ名と値を保持する実行時環境。 | `context`, `cfg.ctx` |
 | N | 現在の反復番号（1 始まり）。 | 組み込み変数 `N` |
@@ -587,9 +592,9 @@ main.cpp: runtime.hpp
 | `parser.cpp` | 標準ヘッダー + `parser.hpp` + `parser_internal.hpp` + `parser_grammar_impl.hpp` + `parser_evaluation_internal.hpp` + builtin/errors/log API | Spirit grammar 構築と非テンプレート AST 評価境界を参照する。評価 visitor 実装は別翻訳単位へ分離。 |
 | `parser_visitors.cpp` | `parser_visitor_types.hpp`, `parser_evaluation_internal.hpp`, `builtin.hpp`, `log.hpp` | AST node・placeholder・macro evaluation visitor。演算子 template 実装を include せず、真偽評価と operator dispatch は専用 TU に委譲する。`templates_core.hpp` は visitor type header の内部依存。 |
 | `parser_expression_operators.cpp` | `parser_visitor_impl.hpp`, `parser_evaluation_internal.hpp`, `<limits>`, `<vector>` | 代入・論理・比較・算術・prefix/suffix operator の式評価と Boost.Variant visitor instantiation、および visitor が共有する operator implementation を所有する。 |
-| `llm.cpp` | `llm_http_api_internal.hpp`, `llm_tcp_api.hpp`, `public_http_adapter.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `tcp.hpp`, `log.hpp`, `runtime.hpp`, Boost.Beast, Boost.Nowide, nlohmann/json | Completion request、token count、paragraph file loading and TCP compatibility executor. |
+| `llm.cpp` | `llm_http_api_internal.hpp`, `llm_tcp_api.hpp`, `public_http_adapter.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `tcp.hpp`, `log.hpp`, `runtime.hpp`, Boost.Beast, Boost.Nowide, nlohmann/json | Completion request、token count、TCP compatibility executor. |
 | `llm_chat_output.cpp` | `llm_api.hpp`, `llm_json_api.hpp`, `llm_tcp_api.hpp`, `config.hpp`, `filesystem.hpp`, `builtin.hpp`, `string_utils.hpp`, `log.hpp`, `errors.hpp`, `templates.hpp`, Boost.DateTime/Nowide, nlohmann/json | Multimodal chat message construction, conversation history persistence and chat output. |
-| `llm_text_processing.cpp` | `llm_api.hpp`, `config.hpp`, `filesystem.hpp`, `log.hpp`, `runtime.hpp`, `string_utils.hpp`, Boost.Algorithm/Nowide | Paragraph item lists, Markdown code blocks and reasoning marker processing. |
+| `llm_text_processing.cpp` | `llm_api.hpp`, `config.hpp`, `filesystem.hpp`, `log.hpp`, `runtime.hpp`, `string_utils.hpp`, Boost.Nowide | Markdown code blocks and reasoning marker processing. |
 | `stable-diffusion-webui.cpp` | `config.hpp`, `sd_api.hpp`, `filesystem.hpp`, `log.hpp`, `errors.hpp`, `string_utils.hpp`, `public_http_api.hpp`, Boost.URL | Stable Diffusion request composition と typed/raw HTTP execution を担当する。Generic API request builder、Gradio execution、従来 TCP compatibility overload は各専用 TU へ分け、aggregate `generation.hpp` と Beast/TCP transport adapter を実装依存から除外する。 |
 | `sd_tcp_api.cpp` | `config.hpp`, `filesystem.hpp`, `sd_api.hpp`, `sd_tcp_api.hpp`, `tcp.hpp`, `log.hpp`, `errors.hpp`, `string_utils.hpp`, nlohmann/json | Stable Diffusion の旧 TCP request executor overload と既定 TCP transport adapter を担当する。 |
 
@@ -768,7 +773,7 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `stable-diffusion-api routes` | A1111 FastAPI の `GET /openapi.json` から実行中 API schema を取得 |
 | `stable-diffusion-api request` | 任意 A1111 route に HTTP method/path/body/header を指定。JSON object/array body は `--stable-diffusion-api-options`、raw/binary body は `--stable-diffusion-api-body-file`、Content-Type は `--stable-diffusion-api-content-type`、追加 headers は JSON map の `--http-headers`。非 text/JSON/XML 応答は bytes を stdout へ出力し、`--stable-diffusion-api-show-response-headers` 指定時は response headers を stderr に出力 |
 | `stable-diffusion-api stream` | 同じ任意 HTTP request 設定を使用し、応答 body chunk を解析せず stdout へ逐次出力。SSE 等に対応 |
-| `stable-diffusion-api websocket` | 任意 path に WebSocket 接続し、`--stable-diffusion-api-websocket-send` の JSON object text frames と `--stable-diffusion-api-websocket-send-binary-file` の raw binary file frames を順に送信し、`--stable-diffusion-api-websocket-receive-count` 件の text/binary frame を stdout へ出力 |
+| `stable-diffusion-api websocket` | 任意 path に WebSocket 接続し、`--stable-diffusion-api-websocket-send` の JSON object text frames と `--stable-diffusion-api-websocket-send-binary-file` の raw binary file frames を順に送信し、最大 `--stable-diffusion-api-websocket-receive-count` 件の text/binary frame を stdout へ出力。peer が早期 close すればそこで終了する。text frame の JSON escape は CLI/INI から受け取ったまま保持し、制御文字を含む JSON string を壊さない。 |
 | `stable-diffusion-api gradio-info` | Gradio `/info` の named/unnamed endpoint schema を取得し、`serialize` boolean を query option として指定できる。reverse proxy path prefix に対応 |
 | `stable-diffusion-api gradio-queue-status` | GET `/queue/status` の queue size、推定 wait time、任意 metrics を取得し schema を検証する。reverse proxy path prefix に対応 |
 | `stable-diffusion-api gradio-startup-events` | GET `/startup-events` を呼び、startup callback を今回実行したかを boolean で返す。未実行の場合は callback を起動する。reverse proxy path prefix に対応 |
@@ -900,7 +905,7 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `speech realtime-transcribe --backend llama-cpp` | llama.cpp WebSocket `/v1/realtime?intent=transcription` へ rate を指定した PCM16 mono 音声 file を約100 ms単位で送る。`--llama-cpp-realtime-sample-rate` は必須で 8000〜192000 Hz。`session.created` 後に `session.update` で設定し、acknowledgement 後に音声を開始する。現行 server docs は異なる model rate への server-side resampling を記載する。`--model` は任意で、指定時は router `model` query に設定し、省略時は接続先の選択済み model を使う。transcript delta を標準出力へ逐次出力し completion event まで受信する |
 | `speech realtime-transcribe --backend vllm` | vLLM WebSocket `/v1/realtime` へ Realtime 対応 model を設定し、PCM16 mono 16 kHz 音声 file を送る。server に `vllm[audio]` extra が必要。`session.created` 後に session.update と初期 commit を送り、最後の commit の後に `transcription.done` を受信するまで transcript delta を標準出力へ逐次出力する |
 | `chat-control reasoning-end --backend llama-cpp` | llama.cpp `POST /v1/chat/completions/control` に in-flight chat `id` と `reasoning_end` action、任意 router model を送り、`success` と optional `message` を検証する。対象 completion は開始時に `reasoning_control:true` を指定している必要がある |
-| `stream-session resume\|lookup\|cancel --backend llama-cpp` | native streaming completion に `--llama-cpp-conversation-id` を付けて開始し、`X-Conversation-Id` で同じ ID を登録する。resume は `GET /v1/stream` へ `conv_id` と byte `from` offset を送り SSE を逐次出力。lookup は `POST /v1/streams/lookup`、cancel は `DELETE /v1/stream` を使う |
+| `stream-session resume\|lookup\|cancel --backend llama-cpp` | native streaming completion に `--llama-cpp-conversation-id` を付けて開始し、`X-Conversation-Id` で同じ ID を登録する。resume は `GET /v1/stream` へ `conv_id` と byte `from` offset を送り SSE を逐次出力。lookup は `POST /v1/streams/lookup`、cancel は `DELETE /v1/stream` を使う。ID は session の resume/cancel capability として秘匿し、信頼できない利用者が共有する server では server 側認証と利用者間の session 分離を必須とする |
 | `loras list\|set --backend llama-cpp` | `GET /lora-adapters` から loaded adapter と global scale を取得し、`POST /lora-adapters` で adapter ID ごとの global scale を更新。POST 応答の `success:true` を検証する。router mode の list は `--model` で対象を選択できる。set は `--request-json` で `{id,scale}` object array を送り、router の POST body routing と array body が両立しないため single-model server のみ対応。`ExceptionSafeMain.maps_llama_cpp_lora_list_and_set_cli_requests` は CLI→loopback で model query、array body、auth/proxy headers、応答を確認する。reverse proxy 等の追加 header は両操作で `--http-headers` を指定できる |
 | `loras list\|load\|unload\|sagemaker-load\|sagemaker-unload --backend vllm` | vLLM の `/v1/models`、`/v1/load_lora_adapter`、`/v1/unload_lora_adapter` と SageMaker alias `/adapters` を使う。`load` は `--model-action-json` に非空 `lora_name` / `lora_path` と任意 boolean `load_inplace` / `is_3d_lora_weight` を取り、native route へ保持して送る。`unload` は非空 `lora_name` を送る。SageMaker `load` は `lora_name` / `lora_path` を 
 ame` / `src` へ変換し、任意 boolean を保持する。SageMaker `unload` は `lora_name` を URL path segment として percent-encode した `DELETE /adapters/{name}` を空 body で送る。全 action で `--http-headers` による reverse proxy header を指定でき、設定済み `--api-key` は Bearer header として転送する。SageMaker alias 自体は vLLM の組み込み API key 保護対象外 |
@@ -923,10 +928,10 @@ ame` / `src` へ変換し、任意 boolean を保持する。SageMaker `unload` 
 | `speech create --backend koboldcpp` | 既定では KoboldCpp native `POST /api/extra/tts` へ JSON `input` と voice/language/seed options を送信する。native/OpenAI-compatible TTS は起動時に TTS model (`--ttsmodel`) を必要とする。Qwen3TTS と OuteTTS は追加で WavTokenizer model (`--ttswavtokenizer`) が必要。voice cloning は speaker encoder 対応の Qwen3TTS と `--ttsdir` に配置した音声に依存する。`--http-headers` は各 speech route に追加 header を渡す。`--http-path /v1/audio/speech\|/audio/speech` は OpenAI-compatible endpoint/alias を使い Bearer password を送る。`--http-path /tts_to_audio` では XTTS `POST /tts_to_audio` へ JSON `text`、optional `speaker_wav`/`language` を送信し、Bearer password を使わず `--api-key` を拒否する。各経路で WAV/MP3 content type の非空 binary response を検証し `--output-file` へ保存。native 経路のみ `use_mp3` alias を受け付ける。既定 port は 5001 |
 | `speech speakers --backend koboldcpp` | KoboldCpp `GET /api/extra/speakers_list` を既定で呼び出し、または `--http-path /v1/audio/voices\|/audio/voices\|/speakers_list\|/speakers` で OpenAI/XTTS 互換 route を選択する。ネイティブ/XTTS speaker-list JSON string array、OpenAI 互換 `{status:"ok",voices:string[]}`、XTTS `/speakers` JSON object array を検証し、応答 JSON を標準出力へ返す。endpoint は公開され API password 不要のため `--api-key` を拒否し、reverse proxy header は `--http-headers` で指定できる。既定 port は 5001 |
 | `voices list --backend vllm` | vLLM-Omni `GET /v1/audio/voices` を呼び出し、built-in voice string array と uploaded voice metadata array の schema を検証して JSON を標準出力へ返す。`--api-key` による Bearer auth と `--http-headers` による追加 header に対応。既定 port は 8000 |
-| `voices upload --backend vllm` | `--input-audio`、`--voice-name`、`--consent-record-id` を multipart `POST /v1/audio/voices` へ送る。対応拡張子と10 MiB上限を検証し、先に registry を取得して built-in 名との衝突と既存 upload を確認する。Hermit は既存 upload の上書きに `--replace-voice` を要求するが、flag は POST に送られず client-side preflight を通すだけで、check と POST の競合は防がない。upstream default overwrite と異なる公開契約の確認待ちは [`USER_DECISIONS.md`](USER_DECISIONS.md) UDEC-008 を参照する。任意の `--voice-reference-text` と `--voice-description`、Bearer auth と `--http-headers` に対応 |
+| `voices upload --backend vllm` | `--input-audio`、`--voice-name`、`--consent-record-id` を multipart `POST /v1/audio/voices` へ送る。対応拡張子と10 MiB上限を検証し、先に registry を取得して built-in 名との衝突を拒否する。同名 uploaded voice は upstream default に従って置換する。上書き禁止は server の immutable registration policy で設定する。任意の `--voice-reference-text` と `--voice-description`、Bearer auth と `--http-headers` に対応。 |
 | `voices delete --backend vllm` | `--voice-name` の upload 済み存在を先に registry で確認してから `DELETE /v1/audio/voices/{name}` を呼び出す。built-in voice は削除対象にできない。Bearer auth と `--http-headers` に対応 |
 | `music prepare\|generate\|transcribe --backend koboldcpp` | KoboldCpp native `/api/extra/music/prepare` は JSON options を送り plan object を出力。`/api/extra/music/generate` は `--request-json` または JSON `--request-body-file` から plan を読み、requested WAV/MP3 binary response を `--output-file` に保存。`/api/extra/music/transcribe` は `--input-audio` の multipart `file` または `--request-json` の base64/data-URL `audio_data` を受け付け、`text` と `abc` を含む JSON を出力する。両入力方式は併用できない。JSON options で MP3 を選べる。既定 port は 5001 |
-| `--llama-cpp-realtime-sample-rate` | llama.cpp Realtime transcription の PCM16 mono sample rate。`speech realtime-transcribe --backend llama-cpp` では 8000〜192000 Hz を必須とする。vLLM は 16000 Hz 固定のため省略でき、指定する場合は16000のみ受け付ける。入力 file に WAV header は含めない |
+| `--llama-cpp-realtime-sample-rate` | llama.cpp Realtime transcription の PCM16 mono sample rate。`speech realtime-transcribe --backend llama-cpp` でのみ登録し、8000〜192000 Hz を必須とする。vLLM は 16000 Hz 固定のためこの option を登録せず、CLI/INI で指定すると unknown option として拒否する。入力 file に WAV header は含めない |
 | `responses create --backend koboldcpp\|lm-studio\|llama-cpp\|ollama` | OpenAI Responses `POST /v1/responses` へ model/input を含む JSON を送り、通常は response object、`stream:true` では受信 SSE event の JSON `type` と event 名を照合し、terminal event の欠落・後続 event・失敗 event を検出してから受信 chunk bytes を逐次標準出力へ出力。SSE の空行 delimiter 前に EOF となった trailing frame は dispatch せず、terminal event 欠落として扱う。追加 request header は `--http-headers` で指定でき、`stream:true` の request にも転送する。明示した `--max-tokens` / `--temperature` / `--top-p` は対応する JSON field を上書きし、ほかの field は保持する。token 上限は KoboldCpp の `max_tokens`、他3 backend の `max_output_tokens` へ mapping する。KoboldCpp は既定 port 5001 で `--http-path /responses` により documented alias を選択可能。llama.cpp は既定 port 9931 で同 alias を選択可能、Responses input を Chat Completions request に変換する。Ollama は v0.13.3+ の stateless API のみ対応し、`previous_response_id` と `conversation` を拒否 |
 | `responses compact --backend ollama` | Ollama v0.34.0+ の `POST /v1/responses/compact` へ stateless `model`/`input` を送り、`response.compaction` envelope と compaction item / usage を検証して `encrypted_content` を保持した JSON を出力。任意の `--http-headers` を proxy 等の追加 header として送信 |
 | `responses count-tokens --backend llama-cpp` | `POST /v1/responses/input_tokens` へ Responses input を送り、`response.input_tokens` object と非負の `input_tokens` を検証して出力。追加 proxy header は `--http-headers` で指定できる。`--http-path /responses/input_tokens` で route alias を選択可能 |
@@ -957,7 +962,7 @@ ull` または空 body を検証。サーバーに保持された account を Ol
 | `web search --backend koboldcpp --query <text>` | `POST /api/extra/websearch` に `{"q":"<text>"}` を送信し、Bearer API key があれば認証に使い、JSON 配列を検証して応答をそのまま出力。機能無効時は空配列が返る。 |
 | `web fetch --backend ollama` | `--ollama-web-target hosted`（既定）は `POST https://ollama.com/api/web_fetch`、`local` は v0.18.0 以降の Ollama server に `POST /api/experimental/web_fetch` を送る。local route は experimental で、Ollama server 自身が hosted route へ署名付きで中継するため、server の sign-in と cloud enabled が必要（`OLLAMA_NO_CLOUD=1` では 403）。client の `--api-key` は local target で禁止。`--ollama-web-url` の URL を送り、任意の title/content/links を存在時に型検証し、JSON を出力。 |
 | `embeddings create --backend ollama\|koboldcpp` | Native `/api/embed` を既定で使い、入力数と一致する同一次元ベクトルを検証。KC は既定 port 5001、Ollama は 11434。KC は `--embedding-target /v1/embeddings` で OpenAI-compatible route、`/api/extra/embeddings` で native route を選択できる。後者は単一の非空 `input` 文字列と任意の boolean `truncate` を送り、OpenAI-style records/model/usage response を検証する。`--embedding-target /api/embeddings` では `--prompt` に単一の非空入力を要求し、deprecated な旧形式の `embedding` vector を扱う。`/v1/embeddings` では OpenAI-compatible の data record/index/model/usage schema を検証し、`encoding_format` が `float` の場合は数値 vector、KoboldCpp で `base64` の場合は文字列 vector を受け付けます。 |
-| `embeddings create --backend vllm` | OpenAI-compatible `/v1/embeddings` に text input/batch、model、`encoding_format`、追加の `--embedding-options` fields を送り、input 件数に対応する record、index、model、non-negative usage を検証する。`encoding_format:float` は numeric vector、`base64` は non-empty string vector を受け付ける。vLLM API の token-ID input は現行 CLI option で指定できない。利用可能性は embedding model/task に依存する。 |
+| `embeddings create --backend vllm` | OpenAI-compatible `/v1/embeddings` に text input/batch、token-ID array、または `--embedding-options` の `input` override として messages-shaped multimodal input を送り、input 件数に対応する record、index、model、non-negative usage を検証する。override は typed `--prompt`、`--embedding-input`、`--embedding-token-ids` と併用できない。`encoding_format:float` は numeric vector、`base64` は non-empty string vector を受け付ける。利用可能性は embedding model/task/server chat template に依存する。 |
 | `generate --backend ollama` with OpenAI completion target override | `/v1/completions` または `/v1/chat/completions` を選択すると OpenAI-compatible request/response path を使う。片方だけを指定したときはもう片方も compatibility endpoint を既定にする。OpenAI-compatible route を使う typed `generate` は、選択中 mode に対応した route の場合に限り `--request-json` で completion の suffix/best_of/echo/logit_bias/user/n:1 と chat の response_format/reasoning_effort/reasoning を追加できる。native `/api/generate` / `/api/chat` では `--request-json` を拒否する。generated fields は override 不可。native routes は default。 |
 | `decisions create --backend lm-studio` | LM Studio `POST /v1/decisions` へ model/input/questions JSON を送り、answers を含む response JSON を標準出力へ出力。`--http-headers` で追加 header を指定可能 |
 | `decisions create --backend vllm` | vLLM `POST /v1/decisions` へ text input と predicate/choice/score questions を送り、1質問ごとの answers と optional usage を検証して response JSON を出力。`--http-headers` で追加 header を指定可能 |
@@ -1002,7 +1007,7 @@ eed_inner_model` の型を検証して出力。認証を要求せず `--api-key`
 | `health check --backend koboldcpp` | KoboldCpp v1.97 以降の公開 `GET /ping` を呼び、2xx を healthy として応答本文を標準出力へ出力。既定 port は 5001。reverse proxy 用の追加 header は `--http-headers` で指定でき、`--api-key` は受け付けない |
 | `health check --backend ollama` | Ollama の `GET /` を呼び、HTTP 成功と本文 `Ollama is running` を検証して出力。`--http-method HEAD` は空本文の HEAD request を実行し、HTTP 成功を検証する。指定可能な method は GET/HEAD。`--http-headers` で reverse proxy 用の追加 header を送信できる。既定 port は `11434` |
 | `health check --backend vllm` | vLLM `GET /health` liveness probe を呼び、2xx 応答を成功として body を標準出力へ出力。reverse proxy 等の追加 header は `--http-headers` で指定できる |
-| `health ready --backend vllm [--vllm-server-health-timeout-seconds <seconds>]` | vLLM `GET /health_generate` readiness probe を呼ぶ。`timeout_s` は各 engine rank の readiness probe 応答待ち時間で、正の有限秒数を指定できる。省略時は server default 20 s。これは HTTP client deadline ではない。client 側は別途 `--network-request-timeout` の制約を受け、小さい値が先に満了すると server probe 完了前に接続を終了する場合がある。`--http-headers` で追加 header を指定できる。2xx 応答を成功、HTTP 503 等を失敗として扱う |
+| `health ready --backend vllm [--vllm-server-health-timeout-seconds <seconds>]` | vLLM `GET /health_generate` generation-readiness probe を呼ぶ。`timeout_s` は各 engine rank の probe 応答待ち時間で、正の有限秒数を指定できる。省略時は server default 20 s。endpoint は sleeping/paused、engine dead、probe timeout/failure 等で503となり得るため、liveness 判定には `health check` (`/health`) を使う。これは HTTP client deadline ではない。client 側は別途 `--network-request-timeout` の制約を受け、小さい値が先に満了すると server probe 完了前に接続を終了する場合がある。`--http-headers` で追加 header を指定でき、readiness endpoint は API-key 認証対象外。2xx 応答を成功、HTTP 503 等を失敗として扱う |
 | `server version --backend vllm` | vLLM `GET /version` を呼び、`version` が空でない文字列の JSON object を検証 |
 | `server load --backend vllm` | vLLM `GET /load` を呼び、非負整数 `server_load` を含む JSON object を検証 |
 | `server metrics --backend vllm` | vLLM `GET /metrics` を呼び、Prometheus HELP/TYPE records を含む body を標準出力へ出力 |
@@ -1011,12 +1016,11 @@ eed_inner_model` の型を検証して出力。認証を要求せず `--api-key`
 | `server pause --backend vllm` | vLLM `POST /pause?mode=<abort\|wait\|keep>` で generation を pause。`--vllm-server-pause-mode` の既定 `abort` は実行中 request を中断する。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
 | `server checkpoint-prepare\|checkpoint-status\|checkpoint-restore --backend vllm` | vLLM process checkpoint lifecycle を実行・照会する。prepare は POST で `--vllm-server-checkpoint-mode` (`abort`/`wait`/`keep`、既定 `wait`) を渡し、status は GET で200/503/500の state response を返し、restore は POST で復帰する。server 起動時に `--enable-sleep-mode` が必要 |
 | `server ping --backend vllm` / `server invocations --backend vllm` | SageMaker health check は GET (任意 `--http-method POST`) で空応答、invocations は JSON `--request-json` を POST し model task に応じた inference response をそのまま返す。どちらも `--api-key` で保護されない |
-| `server scale-elastic-ep --backend vllm` / `is-scaling-elastic-ep` | POST `/scale_elastic_ep` に `--vllm-server-elastic-ep-options` (
-ew_data_parallel_size` 必須正整数、`drain_timeout` 任意正整数) を送り、POST `/is_scaling_elastic_ep` で status metadata を取得する。API key 保護外。Elastic EP/EPLB runtime configuration が必要 |
+| `server scale-elastic-ep --backend vllm` / `is-scaling-elastic-ep` | `--vllm-server-elastic-ep-options` の JSON body を POST `/scale_elastic_ep` へ送り、POST `/is_scaling_elastic_ep` で scaling status を取得する。必要な server configuration は `enable_expert_parallel`、`enable_elastic_ep`、`enable_eplb`、Ray data-parallel backend、および目標以上の `elastic_ep_max_dp_size`。scale route は `--api-key` の認証対象外で、Rust frontend では HTTP 501。 |
 | `server resume --backend vllm` | vLLM `POST /resume` で generation を再開。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
 | `server is-paused --backend vllm` | vLLM `GET /is_paused` から pause 状態の boolean を取得。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
 | `server weight-info --backend vllm` | vLLM `GET /weight_info` から最新の確定済み weight version JSON object を取得。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
-| `server world-size --backend vllm` | vLLM `GET /get_world_size?include_dp=true` から data parallelism を含む positive integer `world_size` を取得。`--vllm-server-world-size-include-data-parallelism false` で data parallelism を除外。server 起動時の `VLLM_SERVER_DEV_MODE=1` が必要 |
+| `server world-size --backend vllm` | vLLM `GET /get_world_size?include_dp=true` から data parallelism を含む positive integer `world_size` を取得。`include_dp=true` は TP × PP × DP、`--vllm-server-world-size-include-data-parallelism false` は TP × PP を返す。server は `VLLM_SERVER_DEV_MODE=1` が必要で、この endpoint は API-key 認証対象外 |
 | `server is-sleeping --backend vllm` | vLLM `GET /is_sleeping` から boolean `is_sleeping` を取得。server 起動時の `VLLM_SERVER_DEV_MODE=1` と `--enable-sleep-mode` が必要 |
 | `server sleep --backend vllm` | vLLM `POST /sleep` で level 0〜2 の sleep と既存 request の処理 mode を指定 |
 | `server wake-up --backend vllm` | vLLM `POST /wake_up` で engine を復帰。`--vllm-server-wake-up-tags` により weights、KV cache、scheduling を選択可能 |
@@ -1029,13 +1033,12 @@ ew_data_parallel_size` 必須正整数、`drain_timeout` 任意正整数) を送
 | `server reset-encoder-cache --backend vllm` | vLLM `POST /reset_encoder_cache` で encoder output cache を reset。weight update 後の stale encoder output invalidation に使う。`VLLM_SERVER_DEV_MODE=1` が必要 |
 | `server kv-event-sources --backend vllm` | vLLM `GET /kv_event_sources` から DP rank ごとの KV event publisher 設定 object を取得する。engine core のない render-only server では空 object を返す。internal endpoint の情報を含む場合があり、API key 保護対象外 |
 | `server fault-tolerance-apply --backend vllm` / `fault-tolerance-status` | vLLM `POST /v1/fault_tolerance/apply` で retry/scale_down を各 engine に指示し、`GET /v1/fault_tolerance/status` で `schema_version`、engine count、rank status を取得する。apply body は `--request-json` で渡し、`--http-headers` で追加 header を指定できる。両 operation は `--enable-fault-tolerance`、`--enable-expert-parallel`、FT 対応 all2all backend が必要で、scale_down は EPLB/redundant experts と checkpoint へのアクセスも必要 |
-| `server start-profile --backend vllm` / `stop-profile` | vLLM `POST /start_profile` / `POST /stop_profile` で profiler を開始・停止。開始時は `--vllm-server-profile-options` に任意の JSON object を指定可能 |
-| `server init-weight-transfer\|start-weight-update\|start-draft-weight-update\|update-weights\|finish-weight-update\|set-weight-version\|shutdown-weight-transfer --backend vllm` | vLLM `POST /init_weight_transfer_engine`、`/start_weight_update`、`/start_draft_weight_update`、`/update_weights`、`/finish_weight_update`、`/update_weight_version`、`/shutdown_weight_transfer_engine` の control plane lifecycle。init/update には `init_info` / `update_info`、set-version には 
-ew_version` を `--vllm-server-weight-transfer-options` で指定 |
-| `server abort-requests --backend vllm` | vLLM `POST /abort_requests` で request を中断。`--vllm-server-abort-request-ids` を省略すると全 in-flight request を対象とする |
-| `server abort-token-requests --backend vllm` | vLLM `POST /inference/v1/abort_requests` で token-generation request ID を非同期中断。`--vllm-server-abort-request-ids` は必須で、`/inference` の API-key 認証を適用する。`--tokens-only` server では `--http-path /abort_requests` で非認証 alias を明示できる。この alias と `--api-key` は併用不可 |
+| `server start-profile --backend vllm` / `stop-profile` | vLLM `POST /start_profile` / `POST /stop_profile` で profiler を開始・停止する。開始には server 起動時の profiler configuration が必要で、trace は server 側に保存される。用途は local development/profiling で、推論に大きな overhead が加わる。開始時の任意 JSON body は `--vllm-server-profile-options` で渡す |
+| `server init-weight-transfer\|start-weight-update\|start-draft-weight-update\|update-weights\|finish-weight-update\|set-weight-version\|shutdown-weight-transfer --backend vllm` | vLLM の weight-transfer control-plane lifecycle。`--vllm-server-weight-transfer-options` は JSON object を各 action の body として送る。init は `init_info` object、update は `update_info` object、finish は任意の `weight_version` non-empty string、set-version は必須の `new_version` non-empty string。その他の lifecycle action は空 body を既定とする |
+| `server abort-requests --backend vllm` | vLLM `POST /abort_requests` で in-flight request を中断。`--vllm-server-abort-request-ids` を省略すると全件を対象とする。開発 endpoint は `VLLM_SERVER_DEV_MODE=1` が必要で、API key 認証対象外 |
+| `server abort-token-requests --backend vllm` | vLLM `POST /inference/v1/abort_requests` で token-generation request を非同期中断。server が返す `request_id`（`generate-tokens-` prefix 付き）を `--vllm-server-abort-request-ids` で1件以上指定する。`/inference` の API-key 認証を適用する。`--tokens-only` server では `--http-path /abort_requests` で alias を明示できるが、この alias は API-key を受け付けない |
 | `server collective-rpc --backend vllm` | vLLM `POST /collective_rpc` を実行し、all worker の result array を受け取る。CLI/INI は `VLLM_SERVER_DEV_MODE=1` の開発 endpoint が必要。任意 worker method を実行できるため信頼できる server に限定する。upstream は data-plane data ではなく control message のみを送ることを推奨する。 |
-| `server weight-checker --backend vllm` | vLLM `POST /weight_checker` に `action=checksum\|reset\|compare` を送り、checksum map、reset status、または baseline 比較結果を検証する。`reset` は全 model weight をゼロにする |
+| `server weight-checker --backend vllm` | vLLM `POST /weight_checker` に `action=checksum\|reset\|compare` を送り、checksum map、reset status、または baseline 比較結果を検証する。`reset` は checker 対象の model parameter をゼロ化する（buffer、draft model、LoRA adapter は対象外）。操作中は inference を pause し、weight restore と compare 完了まで resume しない |
 | `token-generation create --backend vllm` | token ID prompt と `sampling_params` を vLLM `POST /inference/v1/generate` へ渡す。`output_mode` に応じ token IDs、text、または `parse_context` を使った assistant message/delta を検証する。`stream:true` では SSE choices、usage chunk、`[DONE]` を検証し、raw bytes を逐次出力する。route は `--enable-scale-out` または `--tokens-only` で利用可能 |
 | `generation stop --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/stop-generation` を呼び、JSON string `"OK"` を受け取る |
 | `logits get --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/logits` へ prompt/options を送り、logits JSON を出力 |
@@ -1086,10 +1089,9 @@ KoboldCpp の `completions create --http-path` は `/v1/completions` に加え�
 | `--logging-level` | `info`。`trace`, `debug`, `info`, `warning`, `error`, `fatal` |
 | `--logging-file` | `log`。空文字ならファイルログなし |
 | `--config` | `config.ini` |
-| `--logging-console` | 既定 `false`。true の場合はログをコンソールにも出力。false の場合、生成結果を標準出力へ出力 |
+| `--logging-console` | 既定 `false`。true はログを標準エラーへ追加する。生成結果の標準出力には影響しない。generic/API command は各出力契約を維持する。 |
 | `--iteration-count` | `1`。`-1` は無限反復。それ以外は1以上 |
 | `--variable` | `key=value` 形式のマクロ変数を複数指定 |
-| `--iteration-phases` | 既定は空文字列 1 件。複数指定可 |
 | `--random-seed` | `-1` は1..999999から反復ごとに seed を決定 |
 | `--network-connect-timeout` | backend API の接続確立上限秒数。既定 `10`、許容範囲は1..2147483秒。0、負値、上限超過は拒否する。上限は Windows WinHTTP の signed millisecond timeout に合わせる。ローカル process の `server start\|stop` では使用できない。 |
 | `--network-request-timeout` | backend HTTP/TCP request と WebSocket operation に渡す timeout 秒数。既定 `300`、許容範囲1..2147483秒。0、負値、上限超過は拒否する。vLLM `speech duplex` と `robot-policy session` は省略時600秒。実際の適用単位は transport 実装に従い、共通の wall-clock 応答完了期限は保証しない。ローカル process の `server start\|stop` では使用できない。 |
@@ -1112,16 +1114,15 @@ ative-chat` は LM Studio/Ollama/KoboldCpp、
 ative-generate` は Ollama/KoboldCpp に対応する。`completions create` と `chat-completions create` は6つの OpenAI-compatible backend に対応し、`count-tokens` は llama.cpp のみ対応する。`decisions create` は LM Studio と vLLM をサポートし、backend 別の request validation を行う。 |
 | `--vllm-server-collective-rpc-options` | `""` | `server collective-rpc --backend vllm` 専用で、空 default。必須の非空 `method` string、任意の JSON value array `args`、任意の JSON value object `kwargs`、任意の非負数 seconds `timeout` を含む JSON object。`args`/`kwargs` の値は scalar、array、object、null を許可する。`timeout` の null または省略は server default（無期限待機）を使う。未知の field も body に保持して upstream へ送る。 |
 | `--vllm-server-health-timeout-seconds` | — | vLLM `health ready` の `/health_generate?timeout_s=...` query を指定する正の有限秒数。各 engine rank の probe wait に適用し、省略時は server default 20 s。HTTP client の `--network-request-timeout` とは別であり、client timeout が短い場合は server の probe timeout より前に接続が切れる。`health check` では使用できない。 |
-| `--vllm-server-weight-checker-options` | — | vLLM weight checker の action と optional baseline を JSON object で指定する。compare baseline は tensor name から64桁 SHA-256 hex への object。reset は全 model weight をゼロにする破壊的操作。 |
+| `--vllm-server-weight-checker-options` | — | vLLM weight checker の action と baseline を JSON object で指定する。`checksum`/`reset`/`compare` を受け付け、compare baseline は tensor name から64桁 SHA-256 hex への object。reset は checker 対象 parameter をゼロ化する破壊的操作で、buffer/draft model/LoRA adapter は対象外。pause 中に実行し、weight restore と compare 完了まで resume しない。checksum は weights を CPU へコピーするため高 latency path で実行しない。HTTP endpoint は `VLLM_SERVER_DEV_MODE=1` が必要で API-key 保護外。 |
 | `--path-base` | — | `.` | 相対パスの基準ディレクトリを指定する。 |
-| `--logging-level` | — | `info` | 記録する最低ログレベルを指定する。 |
-| `--logging-file` | — | `log` | ログファイルを指定する。 |
+| `--logging-level` | — | `info` | `trace`、`debug`、`info`、`warning`、`error`、`fatal` から記録する最低ログレベルを指定する。 |
+| `--logging-file` | — | `log` | ログ出力先を指定する。空文字は file sink を無効にする。拡張子がなければ `.txt` を補い、相対 path は `--path-base` から解決して親 directory を作成する。 |
 | `--config` | — | `config.ini` | 設定ファイルを指定する。 |
-| `--logging-console` | — | `false` | ログのコンソール出力を有効にする。 |
+| `--logging-console` | — | `false` | ログを標準エラーへ追加する。生成結果の標準出力には影響しない（[UDEC-032](USER_DECISIONS.md)）。 |
 | `--security-allow-process-exec` | — | `false` | `exec(...)` マクロから子プロセスを起動する機能を明示的に許可する。 |
 | `--iteration-count` | — | `1` | `generate` の反復回数を指定する。`-1` または1以上を指定する。 |
 | `--variable` | — | — | マクロ変数を key=value 形式で定義する。 |
-| `--iteration-phases` | — | 空文字列 1 件 | `generate` の各反復で処理する phase 値を指定する。複数指定時は順番に実行する。 |
 | `--random-seed` | — | `-1` | `generate` の反復 seed を指定する。`-1` は反復ごとに1..999999から決定し、明示値は1..999999。 |
 | `--network-connect-timeout` | — | `10` | backend API 接続確立のタイムアウト秒数を指定する (1..2147483)。`server start\|stop` では受け付けない。 |
 | `--network-request-timeout` | — | `300`（vLLM `speech duplex` / `robot-policy session` は省略時600秒） | backend HTTP/TCP request と WebSocket operation に渡す timeout 秒数を指定する (1..2147483)。0、負値、上限超過を拒否する。適用単位は transport 実装に従い、共通の wall-clock 応答完了期限は保証しない。`server start\|stop` では受け付けない。 |
@@ -1142,7 +1143,7 @@ um_predict` に変換する。Responses create では KoboldCpp は `max_tokens`
 | `--top-p` | `generate`: `1.0`; request create: なし | nucleus sampling 値。0から1の有限値。 |
 | `--presence-penalty` | なし（`generate` のゼロは request へ出力しない） | Presence penalty を有限値 -2..2 で指定する。6 text backend の `generate` と OpenAI-compatible create、および Ollama/KoboldCpp native-compatible chat/generate create に対応する。Responses、Messages、LM Studio native-chat には登録しない。 |
 | `--frequency-penalty` | なし（`generate` のゼロは request へ出力しない） | Frequency penalty を有限値 -2..2 で指定する。5 text backend (Text Generation Web UI、LM Studio、llama.cpp、vLLM、Ollama) の `generate` と OpenAI-compatible create、および Ollama native-compatible chat/generate create に対応する。KoboldCpp native-compatible API は同名 field が presence penalty の alias なので typed option を登録しない。 |
-| `--tail-free-sampling` | `generate`: `1` | Text Generation Web UI / KoboldCppのTail-Free Sampling値。0..1。両APIの`tfs` fieldへ対応する。 |
+| `--tail-free-sampling` | `generate`: `1` | Text Generation Web UI / KoboldCpp の Tail-Free Sampling 値。有限値0..1を受け付け、1でsamplingを無効化する。両backendの `tfs` fieldへ対応する。 |
 | `--top-a` | TG `0`, KoboldCpp `1` | Top-A cutoff係数。0以上の有限値。両backendのAPI field `top_a` に対応する。 |
 | `--top-n-sigma` | `generate`: `0` | 平均log probabilityからの標準偏差数に基づき候補tokenを制限する。0以上の有限値。0は無効。TG `top_n_sigma`、KoboldCpp 
 sigma` に対応する。 |
@@ -1151,10 +1152,10 @@ sigma` に対応する。 |
 | `--smoothing-factor` | `generate`: `0` | Text Generation Web UI / KoboldCppでQuadratic/Smoothing samplingを指定する。0以上の有限値。0で無効。API field `smoothing_factor` に対応する。 |
 | `--xtc-threshold` | `generate`: `0.1` | Text Generation Web UI / KoboldCppのExclude Top Choices (XTC)で候補tokenを除外する確率threshold。0から1の有限値。API field `xtc_threshold` に対応する。 |
 | `--xtc-probability` | `generate`: `0` | threshold成立時にXTCを適用する確率。0から1の有限値。API field `xtc_probability` に対応する。 |
-| `--dry-multiplier` | `generate`: `0` | Text Generation Web UI / KoboldCppでDRY repetition penaltyの強度を指定する。0以上の有限値。0で無効。API field `dry_multiplier` に対応する。 |
+| `--dry-multiplier` | `generate`: `0` | Text Generation Web UI / KoboldCppでDRY repetition penaltyの強度を指定する。0以上の有限値。0で無効。両backendの completions/chat request field `dry_multiplier` に対応する。 |
 | `--dry-allowed-length` | `generate`: `2` | DRYでpenaltyを適用せず繰り返せる最長sequence長。0以上の整数。API field `dry_allowed_length` に対応する。 |
-| `--dry-base` | `generate`: `1.75` | DRY penalty増加率のbase。0以上の有限値。API field `dry_base` に対応する。 |
-| `--dry-sequence-breakers` | Text Generation Web UI: newline, colon, quote, asterisk; KoboldCpp: empty array | DRY matchingを区切る文字列列を複数指定する。既定列はbackendごとに異なる。TextGenにはJSON配列表記の文字列、KoboldCppには文字列配列を送る。 |
+| `--dry-base` | `generate`: `1.75` | Text Generation Web UI / KoboldCppでDRY penalty増加率のbaseを指定する。0以上の有限値。両backendの completions/chat request field `dry_base` に対応する。 |
+| `--dry-sequence-breakers` | Text Generation Web UI: newline, colon, quote, asterisk; KoboldCpp: empty array | DRY matchingを区切る文字列列を複数指定する。CLIでは複数値、INIでは同じ key を各 breaker に1回ずつ記述する。既定列はbackendごとに異なる。TextGenにはJSON配列表記の文字列、KoboldCppには文字列配列を送る。 |
 | `--mirostat-tau` | TG `5`, KoboldCpp `0` | Mirostatのtarget perplexity。0以上の有限値。API field `mirostat_tau` に対応し、各backendの既定値は維持する。 |
 | `--mirostat-eta` | TG `0.1`, KoboldCpp `0` | Mirostatのlearning rate。0以上の有限値。API field `mirostat_eta` に対応し、各backendの既定値は維持する。 |
 | `--mirostat-mode` | `generate`: `0` | Text Generation Web UI / KoboldCpp のMirostat mode。0で無効、1/2でversionを指定する。整数0..2。API field `mirostat_mode` / `mirostat` に対応する。 |
@@ -1162,7 +1163,7 @@ sigma` に対応する。 |
 | `--min-p` | Text Generation Web UI / KoboldCpp `generate`: 未指定時は `0` を送信。Ollama native `generate`: 未指定時は省略 | 3 backend で最有力 token に対する相対確率閾値を指定する。0から1の有限値で、明示した0は cutoff を無効にする。Text Generation Web UI / KoboldCpp は `min_p`、Ollama native は `options.min_p` へ写す。Ollama で未指定なら model/server の値を維持する。Ollama の OpenAI-compatible route では登録しない。 |
 | `--typical-p` | TG/KoboldCpp `1.0` を送信; Ollama は省略 | Text Generation Web UI / KoboldCpp / Ollama native generate の Typical-P sampling 値。0から1の有限値。Ollama では明示値を `options.typical_p` に送り、deprecated request option warning の対象になる。 |
 | `--stop-sequence` | backend 既定値 | `generate` と text API create で停止文字列を指定する。Text Generation Web UI/LM Studio/llama.cpp/vLLM は `stop`、KoboldCpp generate は `stop_sequence`、Ollama generate/native create は `options.stop`、Anthropic Messages create は `stop_sequences` に変換する。OpenAI-compatible completions/chat create は最大4件、Messages/native create は件数無制限。省略時は backend の既定動作を保つ。Text Generation Web UI generate は省略時に従来の既定値 `\n\n`、`:`、`***` を使う。現状 `generate` では CLI escape (`\n` 等) を unescape し、API create では入力文字列をそのまま送る。KoboldCpp の `--koboldcpp-trim-stop` は停止文字列を出力へ含めるかを個別に制御する。
-| `--ban-end-of-sequence-token` | `false` | `generate --backend text-generation-webui\|koboldcpp` でEOS tokenの生成を抑止する。Text Generation Web UI の `ban_eos_token` と KoboldCpp の `use_default_badwordsids` に対応する。true/falseを指定できる。option省略時もConfig既定のfalseを両fieldへ送る。 |
+| `--ban-end-of-sequence-token` | `false` | `generate --backend text-generation-webui\|koboldcpp` でEOS/end-of-text token の出力を抑止する。Text Generation Web UI は `ban_eos_token`、KoboldCpp は `use_default_badwordsids` に対応する。true/falseを指定でき、省略時も Config 既定の false を送る。他の stop condition と最大 token 数は引き続き適用される。 |
 | `--repetition-penalty-range` | `generate`: `0` | `generate --backend text-generation-webui\|koboldcpp` で反復ペナルティ対象の直近 token 数を指定する。0 は全contextを対象とし、1以上は最近のtoken数を制限する。 |
 
 OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_tokens` を使用する。これはvLLMの現行ChatCompletionRequestがOpenAIの推奨fieldを提供するためである。Completions APIと他の5つのChat Completions backendは `max_tokens` を使用する。
@@ -1184,7 +1185,7 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
 | `--backend-host` | — | 選択した backend API の host を指定する。Ollama hosted API では `https://` scheme も指定できる。ローカル process を扱う `server start\|stop` と、専用 `--style-bert-vits2-host/--style-bert-vits2-port` を使う `generate --backend style-bert-vits2` は対象外。 |
-| `--backend-port` | — | 選択した backend API の port を指定する。明示値がない場合は command/backend の標準 port を使用する。ローカル process を扱う `server start\|stop` と、専用 `--style-bert-vits2-host/--style-bert-vits2-port` を使う `generate --backend style-bert-vits2` は対象外。 |
+| `--backend-port` | — | 選択した backend API の port を指定する。明示値は CLI/INI とも ASCII 十進数字だけの1〜65535に限定し、service 名、0、範囲外・不正値を拒否する。INI parser は値の前後空白を除去してから検証する。明示値がない場合は command/backend の標準 port を使用する。ローカル process を扱う `server start\|stop` と、専用 `--style-bert-vits2-host/--style-bert-vits2-port` を使う `generate --backend style-bert-vits2` は対象外。 |
 | `--api-key` | — | 認証を適用する backend operation へ credential を送る。provider adapter が認証 header を構成する。通常は Bearer Authorization を使い、Anthropic Messages は Text Generation Web UI / LM Studio で `x-api-key`、KoboldCpp / vLLM / llama.cpp / Ollama で Bearer を使う。vLLM-Omni OpenPI `robot-policy session` は `Api-Key` scheme を使う。ローカル process 操作の `server start\|stop` では backend connection option 群を受け付けない。vLLM `server` actions は upstream middleware の guarded prefix (`/v1`, `/v2`, `/inference`, `/cohere`) にある route のみ `--api-key` を受け付ける。root-level server actions、vLLM health/tokenize、KoboldCpp `health check`、`images` と公開 model/info operations（`models openai-list\|info\|max-length\|max-context-length\|soft-prompt\|soft-prompts-list\|version\|true-max-context-length\|performance\|preloadstory\|show\|running\|ollama-version`、`server properties\|shutdown`）、公開 image catalog、typed Style-Bert-VITS2 operation、Ollama `health check`、`account show\|signout\|disconnect`、`cloud status`、ローカル API の `blobs exists\|create` では受け付けない。KoboldCpp `models model` は部分保護された `/api/v1/model` に key を送る。KoboldCpp reverse proxy header は `--http-headers` を使う。Ollama web の `--ollama-web-target local` と同時指定した場合もエラーにする。 |
 
 #### LLM task 設定
@@ -1197,13 +1198,12 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--chat-file` | — | `generate --generation-mode chat-completions` の会話履歴 JSON 入出力先を指定する。相対 path は `--path-base` 基準で解決する。extensionless path は read/write の両方で `.txt` を補完し、指定済み拡張子は保持する。既存の JSON message array を読み、missing/empty file では新規 history から開始し、応答後に user/assistant turn を含む history を同じ path へ保存する。省略時は入力 history なしで日時・UUID付き JSON file を生成する。completions mode では CLI/INI とも受け付けない。 |
 | `--generation-prefix` | — | `generate --generation-mode completions` で、入力 prompt の後ろに追加する文字列を指定する。runtime macro を展開し、追加後の prompt を token count と backend request に使う。chat-completions mode では CLI/INI とも受け付けない。 |
 | `--generation-suffix` | — | `generate --generation-mode completions` で、生成結果の後ろに追加する文字列を指定する。backend request/token count に含まず、runtime macro を展開しない。chat-completions mode では CLI/INI とも受け付けない。 |
-| `--paragraphs-file` | — | `generate` の6 text backendで phase を読み込む Markdown file を指定する。top-level `-` / `*` / `+` / ordered list item が phase になり、直後の indented child list text は改行連結する。指定すると `--iteration-phases` を置き換える。空または有効 item がない file は0 phasesとなり、生成 request は行わない。 |
 | `--input-image` | — | `generate` では `--generation-mode chat-completions` を指定して LLM に送る画像ファイル。画像操作では操作の主画像。 |
 | `--input-images` | — | `images edit --backend koboldcpp\|vllm` に追加画像を指定する。`images upscale-batch --backend koboldcpp` では batch 対象を指定し、任意の `--input-image` と併用する場合は1件以上、単独では2件以上が必要。 |
 | `--input-mask` | — | `images edit --backend koboldcpp\|vllm` に使う mask image を指定する。 |
 | `--input-audio` | — | `generate --backend koboldcpp\|llama-cpp\|ollama\|vllm` では `--generation-mode chat-completions` の multimodal request に追加する。KoboldCpp と llama.cpp は base64 `input_audio.data`、Ollama は OpenAI-compatible route の base64 `input_audio.data`、vLLM は base64 data とファイル拡張子由来の `input_audio.format` を使う。Ollama は `/v1/chat/completions` へ自動 routing し、native `/api/chat` を明示した場合は拒否する。speech `transcribe` は Text Generation Web UI、KoboldCpp、vLLM、Ollama、`translate` は vLLM/Ollama、`realtime-transcribe` は llama.cpp/vLLM、vLLM-Omni `voices upload` の sample にも使う。llama.cpp の通常 transcription は caller が multipart body 全体を `--request-body-file` で渡す。 |
-| `--llama-cpp-realtime-sample-rate` | `0` | `speech realtime-transcribe` の PCM16 mono input rate (Hz)。llama.cpp CLI では必須で 8000〜192000、vLLM では省略または16000のみ受理し、16 kHz固定のため adapter は値を wire に送らない。0 は内部 Config default/sentinel であり、llama.cpp CLI の有効な実行値ではない。 |
-| `--input-video` | — | `generate --backend llama-cpp\|vllm --generation-mode chat-completions` の user message に追加する。llama.cpp は base64 `input_video.data`、vLLM は `video_url` 内の MIME type 付き base64 data URL を使う。`videos segment\|depth\|bodies --backend vllm` では multipart の `video` file として upload する。 |
+| `--llama-cpp-realtime-sample-rate` | `0` | `speech realtime-transcribe --backend llama-cpp` の PCM16 mono input rate (Hz)。llama.cpp では必須で 8000〜192000。vLLM scope には登録せず、CLI/INI で指定すると拒否する。0 は内部 Config default/sentinel であり、llama.cpp CLI の有効な実行値ではない。 |
+| `--input-video` | `""` | `generate --backend llama-cpp\|vllm --generation-mode chat-completions` で user message に追加する動画 file。path は macro と `--path-base` で解決する。llama.cpp は binary を Base64 化して `input_video.data` に入れ、vLLM は拡張子を小文字化して `.avi` / `.m4v` / `.mkv` / `.mov` / `.mp4` / `.webm` を MIME-bearing `video_url` data URL にする（その他は拒否）。`videos segment\|depth\|bodies --backend vllm` では必須 multipart `video` file として送信し、空 file または512 MiB超は拒否する。`videos create\|create-sync` の job upload は `--video-upload` を使う。モデルと video decoder の availability は server/runtime に依存する。 |
 | `--video-id` | `""` | vLLM-Omni `videos show\|content\|delete` の job ID。 |
 | `--video-variant` | `video` | vLLM-Omni `videos content` のみ。`video` は既定 MP4 route を使って query を省略し、`lidar` は `variant=lidar` を指定する。他の値は拒否する。LiDAR が個別 job で利用可能かは server-side descriptor に依存する。受信 content の MIME/signature を検証し、extensionless output に `.mp4` / `.npz` を補う。 |
 | `--video-upload` | — | vLLM-Omni `videos create\|create-sync` 専用。`field=path` を繰り返し、最初の `=` で file role と path を分ける。role は `input_reference`、`input_references`、`guide_files`、`control_reference`、`source_reference`、`mask_reference`、`source_video`、`source_audio`、`video_noise_mask`、`audio_noise_mask` に限定する。path は macro 展開と `--path-base` で解決し、binary read 後に multipart file として送る。empty file、未対応 role、malformed syntax、`--request-json` との role 重複は拒否する。filename を安全な文字に正規化し、拡張子から Content-Type を設定する。CLI/INI で複数指定可能。 |
@@ -1211,11 +1211,10 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--video-intrinsics-file` | `""` | `videos bodies` の任意 camera intrinsics JSON を multipart `intrinsics` file part として送る。inline `request-json.intrinsics` と排他的。JSON は全 frame 共通の3×3行列、frame index 順の行列配列、または frame index 文字列を key とする行列 object。要求対象 frame ごとに行列を持ち、`fx == fy`、焦点距離は1..10^7、主点の絶対値は10^7以下。file は非空・有効 JSON で最大32 MiB、path は macro 展開と `--path-base` で解決する。省略時は vLLM-Omni の画像対角線由来 default intrinsics を使う。 |
 | `--video-output-controls-file` | `""` | `videos stream-output` の 任意 JSON array（空配列可）。各項目は finite・非負かつ非減少の `at` 秒と object `event` を持つ。playback は非負 finite の `position_seconds`、interaction は object の `interaction.event`、ping/stop は `type` のみ。stop は末尾に限り、pacing 有効なら playback を含める。 |
 | `--video-stream-events-file` | `""`（`videos stream` では必須） | 非空 JSON array file。入力 order の `video.frame` と `video.query` を各1件以上含め、`video.query` より前に frame が必要。`audio.chunk` は任意。frame/audio の `data` は非空 Base64 形式を検証するが、frame が JPEG/PNG、audio が PCM16 16 kHz mono であることはローカル decode せず、server 側の検証に委ねる。event は `session.config` の後、記載順に送信し、末尾に `video.done` を送る。file path は macro 展開と `--path-base` で解決する。 |
-| `--voice-name` | `""` | vLLM-Omni `voices upload\|delete` の registry voice 名。upload では必須で、delete では削除対象を指定する。 |
-| `--consent-record-id` | `""` | vLLM-Omni `voices upload` で必須の consent record ID。 |
-| `--voice-reference-text` | `""` | vLLM-Omni `voices upload` の sample audio に対応する任意の reference text。 |
-| `--voice-description` | `""` | vLLM-Omni `voices upload` に付ける任意の説明。 |
-| `--replace-voice` | `false` | vLLM-Omni `voices upload` で既存の user voice を置き換えることを許可する。 |
+| `--voice-name` | `""`（upload/delete では必須） | vLLM-Omni `voices upload\|delete` の registry voice 名。ASCII letter/digit/underscore/hyphen/dot のみを許可し `.` / `..` は拒否する。upload は multipart `name` field、delete は validated name を URL path に使う。upload/delete 前に registry を取得し、built-in voice の上書き・削除を拒否する。同名 uploaded voice の upload は upstream default で置換する。 |
+| `--consent-record-id` | `""` | vLLM-Omni `voices upload` で必須の non-empty consent record ID。multipart string field `consent` に値を変更せず渡す。upstream schema は string を要求するが format / length は定義せず、Hermit も空値以外を制約しない。 |
+| `--voice-reference-text` | `""` | vLLM-Omni `voices upload` の音声 sample transcript。任意の文字列を multipart `ref_text` に変更せず渡し、空なら field を省略する。upstream は指定時に in-context voice cloning（higher quality）を有効にする。 |
+| `--voice-description` | `""` | vLLM-Omni `voices upload` に付ける任意の free-form metadata。文字列は multipart `speaker_description` に変更せず渡し、空なら field を省略する。upstream は metadata として保存し、voices list の uploaded voice record で返す。 |
 | `--ollama-usage-range` | `7d` | `usage show --backend ollama` の期間。`24h`、`7d`、`30d` を指定する。 |
 | `--text-generation-webui-usage-start-date` | `""` | `usage show --backend text-generation-webui` の `start_date` query 値。指定時は実在する暦日を `YYYY-MM-DD` で指定する。 |
 | `--text-generation-webui-usage-end-date` | `""` | `usage show --backend text-generation-webui` の `end_date` query 値。指定時は実在する暦日を `YYYY-MM-DD` で指定する。 |
@@ -1231,10 +1230,10 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--http-method` | `GET` | 大文字の operation-specific allowlist 値のみ受理し、大小文字は正規化しない。`backend-api request\|stream` は GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS、vLLM server ping は GET/POST、Ollama health check は GET/HEAD。handshake/WebSocket は GET 固定で登録せず、MCP は POST 固定。 |
 | `--http-path` | `/` | `backend-api request\|stream\|handshake\|websocket` と、documented endpoint alias を持つ typed operation のみで登録する。fixed route 操作と `mcp` では受け付けない。authority、fragment、traversal、空白を含められない。 |
 | `--request-json` | — | `backend-api request\|stream\|mcp`、admin-state save/load、shared-story set と任意 status body、server-saves load/save、対応 typed request と vLLM server invocations/run/fault-tolerance-apply の operation-specific JSON body/input。vLLM-Omni server sleep は `{"stage_ids":[0],"level":1}` または level 2、wake-up は `{"stage_ids":[0]}`、run は object `stage_input` と任意の非負整数 `replica_id` を指定する。run は experimental endpoint 用で upstream flag と trusted caller が必要。vLLM-Omni `videos create\|create-sync\|segment\|depth\|bodies` は multipart の JSON fields として送信し、`videos stream` は session.config、`videos stream-output` は `prompt` を含む session.start の設定を指定する。bodies では frames/intrinsics JSON を inline 指定できる。KoboldCpp `images cached-result` は `genkey` のみを受け付ける。固定 body/status-only operation では受け付けない。Ollama の OpenAI-compatible `generate` target では限定された追加 generation fields を指定できる。 |
-| `--llama-cpp-conversation-id` | `""` | llama.cpp native completion stream の再接続 ID。`stream:true` の開始時に `X-Conversation-Id` として送信する。`stream-session resume\|cancel` では `conv_id` query に使う。lookup は `--request-json` の `conversation_ids` を使う。control character と non-streaming completion との併用は拒否する。共有 server 上の session 分離に関する upstream の未検証報告と確認待ちは [UDEC-003](USER_DECISIONS.md) を参照する。 |
+| `--llama-cpp-conversation-id` | `""` | llama.cpp native completion stream の再接続 ID。`stream:true` の開始時に `X-Conversation-Id` として送信する。`stream-session resume\|cancel` では `conv_id` query に使う。lookup は `--request-json` の `conversation_ids` を使う。control character と non-streaming completion との併用は拒否する。ID は session capability として秘匿する。信頼できない利用者が同じ server を共有する場合は server 側認証と利用者間の session 分離を構成する。client-side restriction は upstream semantics を変えるため設けない。 |
 | `--llama-cpp-stream-offset` | `0` | `stream-session resume` の `from` query に送る `uint64_t` SSE byte offset。範囲外・保持済み buffer より古い位置の可否は server が判断する。 |
-| `--llama-cpp-slot-id` | `-1` | llama.cpp `slot-cache save\|restore\|erase` の対象 slot ID。0以上を指定する。 |
-| `--llama-cpp-slot-cache-file` | `""` | 既定は空。llama.cpp `slot-cache save\|restore` では非空必須の server-side filename string をJSON `filename` fieldへ送る。ローカル file pathではなく、server が起動時の `--slot-save-path` を基準に解決する。`erase` では受け付けない。 |
+| `--llama-cpp-slot-id` | `-1` | llama.cpp `slot-cache save\|restore\|erase` の対象 slot ID。0以上を指定する。slot の存在と実際の上限は接続先 server が判断する。 |
+| `--llama-cpp-slot-cache-file` | `""` | 既定は空。llama.cpp `slot-cache save\|restore` では非空必須の server-side filename string を JSON `filename` field へそのまま送る。ローカル file path として展開・読み書きせず、接続先 server が `--slot-save-path` を基準に解決する。この server setting は upstream で既定無効。`erase` の strict schema では受け付けない。 |
 | `--llama-cpp-fail-on-no-slot` | `false` | `server slots --backend llama-cpp` で `GET /slots?fail_on_no_slot=1` を要求し、空き slot がない場合に upstream の HTTP 503 を返す。 |
 | `--request-body-file` | — | Ollama blobs create と `backend-api request\|stream` は raw file bytes、llama.cpp speech create/transcribe は multipart bytes、KoboldCpp music generate は JSON plan file を受け取る。各 file は `--path-base` を基準に解決する。KoboldCpp music と backend-api では `--request-json` と併用できない。 |
 | `--request-content-type` | — | llama.cpp speech create の `/tts` multipart mode と speech transcribe は multipart Content-Type と非空 boundary が必須。Vertex AI predict は省略時 `application/json`、明示値は `application/json` または `+json` media type。`backend-api request\|stream` は任意 Content-Type を受け取り、未指定なら POST/PUT/PATCH は HTTP adapter が `application/json` を付ける。MCP はこの option を受け付けず `application/json` 固定。 |
@@ -1258,94 +1257,92 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--token-ids` | — | `tokenize decode` に渡す CLI `int` 型で表現可能な0以上の整数 token ID を1件以上指定する。全 backend の公開入力値域を共通化し、負値は parse 時に拒否する。adapter は KoboldCpp の `{ids}`、他3 backend の `{tokens}` へ変換し、vLLM では任意の `--model` を加える。 |
 | `--koboldcpp-json-to-grammar` | — | KoboldCpp `grammar convert` に渡す `schema` object を含む JSON request body を指定する。 |
 | `--ollama-running-models-target` | `/api/ps` | `models running --backend ollama` 専用の GET path override。上書き後も Ollama running-model response schema を検証する。 |
-| `--ollama-model-info-target` | — | Ollama のモデル詳細 API path を上書きする。 |
-| `--ollama-model-info-json` | — | `/api/show` の追加 field を JSON object で指定する。`model` は予約 field。Ollama v0.40.0+ の全 manifest 詳細は `{"all_manifests":true}` を指定する。 |
-| `--ollama-model-action-target` | pull: `/api/pull`; push: `/api/push` | `models pull` / `models push --backend ollama` 専用の POST path override。body は共通 `--model-action-json` で指定し、override 後も進捗 response を検証する。 |
+| `--ollama-model-info-target` | — | `models show --backend ollama` の POST target を上書きする。既定 `/api/show`。custom target も Ollama model-info response schema 検証を受けるため、同等の応答を返す proxy route に使う。request body、API-key、追加 HTTP headers の契約は変更しない。 |
+| `--ollama-model-info-json` | `""` | 空なら追加 field なし。指定値は JSON object に限り、必須 `model` field を含む request body に shallow merge する。`model` key は予約済みで上書き不可。他の field は backend へ転送する。Ollama response は既知 metadata field の型を検証する。`{"verbose":true}` は詳細情報、`{"all_manifests":true}` は対応する Ollama server の全 manifest 情報を要求する。 |
+| `--ollama-model-action-target` | pull: `/api/pull`; push: `/api/push` | `models pull` / `models push --backend ollama` 専用の POST path override。空値なら action ごとの既定 path を使い、指定値は正規化せず request target に設定する。body は共通 `--model-action-json`、API key/追加 headers、action 別 success・NDJSON progress response validation は維持する。create/copy/delete では受け付けない。 |
 | `--model-action-json` | — | Ollama `models create\|copy\|delete\|pull\|push`、LM Studio `models load\|unload\|download\|download-status`、Text Generation Web UI `models load` / `loras load`、vLLM `loras load\|unload\|sagemaker-load\|sagemaker-unload`、llama.cpp router `models download` の必須 JSON body と `models delete` の任意 JSON body、および任意の KoboldCpp `models reload-config` JSON body を指定する。KoboldCpp `reload-config` は `baseconfig` string だけを受け付ける。llama.cpp `models delete` では任意の `sidecar` string だけを指定する。LM Studio `download-status` は `job_id` のみを指定する。 |
 | `--vllm-server-pause-mode` | `abort` | `server pause --backend vllm` 専用。`abort` は実行中 request を中断、`wait` は実行中 request の完了を待機、`keep` は request を queue に保持して resume 後に再開する。`POST /pause?mode=...` の query に設定する。vLLM server で開発用 endpoint が有効 (`VLLM_SERVER_DEV_MODE=1`) である必要がある。mode の意味は [vLLM pause API](https://docs.vllm.ai/en/latest/api/vllm/entrypoints/rl/online/api_router/) を参照。 |
-| `--vllm-server-checkpoint-mode` | `wait` | vLLM `server checkpoint-prepare` が checkpoint 前に request を drain する方法 (`abort`、`wait`、`keep`) を選択する。 |
-| `--vllm-server-elastic-ep-options` | — | vLLM `server scale-elastic-ep` request fields (
-ew_data_parallel_size` と任意 `drain_timeout`) を JSON object で指定する。 |
+| `--vllm-server-checkpoint-mode` | `wait` | `server checkpoint-prepare --backend vllm` のみ。`abort` は進行中の request を中断し、`wait` は完了まで処理して drain、`keep` は処理を凍結し restore 後に再開する。値は `abort`/`wait`/`keep` に制限し、`POST /checkpoint/prepare?mode=...` に送る。利用には vLLM server の sleep mode が必要。 |
+| `--vllm-server-elastic-ep-options` | — | `server scale-elastic-ep --backend vllm` 専用で必須。JSON object の `new_data_parallel_size` は正整数の DP target、任意 `drain_timeout` は正整数の秒数。省略時、現行 upstream Python route は120秒を使う。Hermit は target 上限や追加 key を検証せず、server が runtime config と target capacity を確認する。詳細な前提は vLLM [Elastic Expert Parallel Deployment](https://docs.vllm.ai/en/stable/serving/expert_parallel_deployment/) を参照。 |
 | `--vllm-server-sleep-level` | `1` | `server sleep --backend vllm` 専用の整数（0–2）。`POST /sleep?level=...` に設定する。level 0 は scheduling を停止するが GPU memory を解放しない。level 1 は weights を CPU に退避して KV cache を破棄する。level 2 は model parameters と KV cache を破棄し、残りの GPU state を CPU に退避する。server 側で `VLLM_SERVER_DEV_MODE=1` が必要。詳細は [vLLM Sleep Mode](https://docs.vllm.ai/en/latest/features/sleep_mode/) を参照。 |
 | `--vllm-server-sleep-mode` | `abort` | `server sleep --backend vllm` 専用。`abort` は in-flight request を中断し、`wait` は完了を待ち、`keep` は queue に保持して wake-up 後に処理する。`POST /sleep?mode=...` に設定する。server 側で `VLLM_SERVER_DEV_MODE=1` が必要。mode の意味は [vLLM sleep API](https://docs.vllm.ai/en/latest/api/vllm/entrypoints/llm/) を参照。 |
 | `--vllm-server-sleep-reset-connector` | `true` | `server sleep` と `server release-kv-cache` 専用。`reset_connector` query に反映し、true では KV connector cache（CPU offload または外部 store 上の block cache など）も破棄する。false は保持した cache を再利用するが、weight が変わる可能性がある場合は古い weight で計算した block の再利用を避けるため true のままにする。sleep level 0 では無視される。`release-kv-cache` は `sleep(level=0)` 完了後、executor memory が resident の場合に使う。その他 action では CLI/INI に登録しない。詳細は [vLLM Sleep Mode](https://docs.vllm.ai/en/latest/features/sleep_mode/) を参照。 |
-| `--vllm-server-wake-up-tags` | すべて | vLLM wake-up で再確保する `weights`、`kv_cache`、`scheduling` tag を指定する。省略時はすべて復帰する。 |
-| `--vllm-server-abort-request-ids` | vLLM `server abort-requests` または `abort-token-requests` | 開発用 abort は省略時に全件を対象とし、token-generation abort は対象 ID が必須。 |
+| `--vllm-server-wake-up-tags` | 無指定 | vLLM wake-up で再確保する `weights`、`kv_cache`、`scheduling` tag を複数指定し、反復 query parameter として送る。省略時はすべての memory allocation を復帰する。部分 wake は scheduling を自動再開せず、推論前に必要な全 tag を復帰させる。level 0 pause の再開には `scheduling` を指定する。server は `VLLM_SERVER_DEV_MODE=1` と `--enable-sleep-mode` が必要。 |
+| `--vllm-server-abort-request-ids` | `—` | vLLM `server abort-requests` または `abort-token-requests` 用の複数 request ID。開発用 abort は省略時に全件を対象とする。token-generation abort は server が返す `generate-tokens-` prefix 付き request ID が1件以上必須で、標準 `/inference` route は API-key を適用する。 |
 | `--vllm-server-reset-running-requests` | `false` | `server reset-prefix-cache --backend vllm` 専用。`reset_running_requests` query に設定する。true の場合は実行中 request を preempt して待機 queue に戻し、KV prefix cache を reset する。false の場合は KV cache を使用中の request がないときだけ reset し、稼働中 request がある場合は reset できないことがある。既定 false は稼働中 request を中断しない。詳細は [vLLM reset_prefix_cache API](https://docs.vllm.ai/en/latest/api/vllm/v1/core/sched/scheduler/) を参照。 |
 | `--vllm-server-reset-external-cache` | `false` | `server reset-prefix-cache --backend vllm` 専用。`reset_external` query に設定する。true なら local KV prefix cache と共に external connector が管理する prefix cache も reset する。false は external cache を変更せず、local cache だけを対象にする。`--vllm-server-reset-running-requests` とは独立して指定できる。connector 実装によっては in-flight KV block が残ると reset が失敗し、API の `success` が false になる。詳細は [vLLM reset_prefix_cache endpoint](https://docs.vllm.ai/en/v0.34.0/api/vllm/entrypoints/serve/dev/cache/api_router/) を参照。 |
-| `--vllm-server-profile-options` | — | vLLM `server start-profile` の optional request body を JSON object で指定する。`profiler_kwargs` を含む。 |
-| `--vllm-server-weight-transfer-options` | — | vLLM weight-transfer action の JSON request body。init は `init_info`、update は `update_info` object、set-version は 
-ew_version` string を必須とし、finish は optional `weight_version` を受け付ける。 |
-| `--vllm-omni-duplex-response-count` | `speech duplex --backend vllm` | 自動的に `session.close` するまでに待つ `response.done` 数。正の整数を指定する（既定 `1`）。 |
-| `--vllm-omni-duplex-session-id` | `speech duplex --backend vllm` | 再接続する既存 duplex session の server-assigned ID。resume の3 option をすべて指定する。 |
-| `--vllm-omni-duplex-resume-token` | `speech duplex --backend vllm` | `session.created` または `session.resumed` event の最新 `resume_token`。resume 成功時は server が token を rotation し、その event を出力する。 |
-| `--vllm-omni-duplex-last-server-event-seq` | `speech duplex --backend vllm` | 切断前に最後まで受信した `server_event_seq`。resume handshake の replay cursor として使う。 |
-| `--websocket-send` | `backend-api websocket`、`speech duplex --backend vllm` | Generic WebSocket operation の text frame、または vLLM-Omni duplex session で `session.created` 後に順序送信する JSON event を指定する。duplex では複数回指定でき、`session.close` 等の lifecycle event は Hermit が管理する。 |
-| `--vllm-server-world-size-include-data-parallelism` | `true` | vLLM `server world-size` の `include_dp` query を指定し、false の場合 data parallelism を除外する。 |
-| `--min-completion-tokens` | — | 継続生成を終了する最小追加トークン数を指定する。 |
-| `--max-completion-iterations` | — | Completions の最大継続回数を指定する。 |
-| `--reasoning-prefix` | — | 除去対象 reasoning の開始文字列を指定する。 |
-| `--reasoning-suffix` | — | 除去対象 reasoning の終了文字列を指定する。 |
-| `--code-block-extract` | — | コードブロック抽出とファイル名のパストラバーサル防止を有効にする。 |
+| `--vllm-server-profile-options` | — | vLLM `server start-profile` 専用。空の既定値は body を省略し、server 側 profiler configuration を使う。明示値は JSON object でなければならず、object 全体を `POST /start_profile` body として転送する。現行 upstream の session fields は `profile_prefix`、`delay_iterations`、`max_iterations`、`profiler_kwargs`。`profile_prefix`/iteration bounds の妥当性や profiler 固有 kwargs は server が検証し、trace は server 側へ出力する。endpoint は profiling が server 起動時に有効な場合だけ利用できる。 |
+| `--vllm-server-weight-transfer-options` | — | weight-transfer action 専用の JSON object request body。init は `init_info` object、update は `update_info` object、finish は任意の `weight_version` non-empty string、set-version は必須の `new_version` non-empty string。backend 固有 schema の検証・tensor transfer は vLLM 側が担当し、HTTP control endpoint は `VLLM_SERVER_DEV_MODE=1` で有効になる |
+| `--vllm-omni-duplex-response-count` | `speech duplex --backend vllm` | 1回の CLI 実行内で数える terminal `response.done` event 数。既定 `1`、範囲は1..`INT_MAX`。event の `response.status` にかかわらず数え、指定数の event を ACK した後に Hermit が `session.close` を送る。request field ではなく client-side の終了条件。CLI/INI は当該 command/backend scope のみで受理する。 |
+| `--vllm-omni-duplex-session-id` | `speech duplex --backend vllm` | `session.created` / `session.resumed` が返した server-assigned session ID。resume は session ID、resume token、受信 cursor の3 option をすべて指定する。 |
+| `--vllm-omni-duplex-resume-token` | `speech duplex --backend vllm` | `session.created` または最新 `session.resumed` event の `resume_token`。再接続 capability を持つ secret として扱い、保護する。resume 成功時に server が token を rotation し、その event に新 token を出力する。 |
+| `--vllm-omni-duplex-last-server-event-seq` | `speech duplex --backend vllm` | 切断前に最後まで受信した `server_event_seq` を示す0以上の符号なし整数（既定値なし）。resume handshake の replay cursor として送り、上流はこれより大きい sequence の event を再送する。session ID と最新 resume token とともに指定する。CLI/INI の両方で使える。 |
+| `--websocket-send` | `backend-api websocket`、`speech duplex --backend vllm` | JSON object event を複数回指定し、入力順に text frame として送る。JSON 内の escape (`\\n`、`\\"` 等) は変更せず保持する。Generic WebSocket は object であることだけを検証する。vLLM-Omni duplex は新規 session で `session.created` 後に送信し、各 event type と session lifecycle を検証・管理する。duplex の `session.close` 等は Hermit が生成する。 |
+| `--vllm-server-world-size-include-data-parallelism` | `true` | vLLM `server world-size` 専用の `include_dp` query。true は TP × PP × DP、false は TP × PP の world size を返す。Development endpoint は `VLLM_SERVER_DEV_MODE=1` が必要で API-key 保護外。 |
+| `--min-completion-tokens` | — | completions mode 専用。継続生成を終了する最小追加トークン数を指定する。0以上。 |
+| `--max-completion-iterations` | — | completions mode 専用。Completions の最大継続 request 数を指定する。0以上。 |
+| `--reasoning-prefix` | — | 6 text backend の `generate` で、response cleanup に使う reasoning 区間の開始文字列を指定する。 |
+| `--reasoning-suffix` | — | 6 text backend の `generate` で、response cleanup に使う reasoning 区間の終了文字列を指定する。 |
+| `--code-block-extract` | — | 6 text backend の `generate` で、response 中の名前付き fenced code block を個別出力する。元の Markdown は通常の生成出力にも残る。 |
 | `--generation-mode` | — | Completions または Chat Completions を選択する。 |
 
 #### Text-Generation-webui (`text-generation-webui`)
 
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
-| `--text-generation-webui-echo` | `generate --backend text-generation-webui --generation-mode completions` | バックエンド設定の「echo」に対応する値を指定する。chat-completions mode では拒否する。 |
+| `--text-generation-webui-echo` | `generate --backend text-generation-webui --generation-mode completions` | 既定 false。true で completion request の `echo` を有効にし、上流が対応する場合は応答に prompt を含める。chat-completions mode では拒否する。token-count request の `echo: true` は独立した内部設定。 |
 | `--dynamic-temperature-exponent` | `generate`: `1.0` | Dynamic temperature の曲線指数を有限値で指定する。Text Generation Web UI と KoboldCpp で共通し、両 API の `dynatemp_exponent` に対応する。 |
-| `--text-generation-webui-logprobs` | `generate --backend text-generation-webui --generation-mode completions` | API に送る log probabilities の設定値を指定する。chat-completions mode では拒否する。 |
-| `--text-generation-webui-response-count` | `generate --backend text-generation-webui --generation-mode completions` | 同じ prompt に対して生成する response 数を指定する。chat-completions mode と streaming mode では拒否する。 |
-| `--text-generation-webui-stream` | `generate --backend text-generation-webui --generation-mode completions` | completions の SSE を検証し、`choices[0].text` を生成結果へ集約する。chat-completions mode では拒否する。streaming 中は response-count を指定できない。 |
-| `--text-generation-webui-suffix` | `generate --backend text-generation-webui --generation-mode completions` | バックエンド設定の「suffix」に対応する値を指定する。chat-completions mode では拒否する。 |
-| `--text-generation-webui-dynamic-temperature-low` | `0.75` | Dynamic temperature の下限を指定する。 |
-| `--text-generation-webui-dynamic-temperature-high` | `1.25` | Dynamic temperature の上限を指定する。 |
+| `--text-generation-webui-logprobs` | `generate --backend text-generation-webui --generation-mode completions` | 既定 `0`。上流 completion schema の integer field に値をそのまま送る。小数は受け付けない。上流 server の値域・実際の log probability availability は runtime/version/model に依存する。chat-completions mode では拒否する。 |
+| `--text-generation-webui-response-count` | `generate --backend text-generation-webui --generation-mode completions` | 既定1。completion request の `n` に整数を送る。chat-completions mode と `n > 1` を拒否する。stream と `n=1` は併用可能。 |
+| `--text-generation-webui-stream` | `generate --backend text-generation-webui --generation-mode completions` | 既定 false。true は request に `stream: true` を設定して SSE executor を使い、`choices[0].text` の断片を連結する。`text/event-stream` content type と `[DONE]` terminator を検証してから最終文字列を返すため、CLI は chunk ごとには出力しない。chat-completions mode と `n > 1` は拒否する。stream と既定 `n=1` は併用できる。 |
+| `--text-generation-webui-suffix` | `generate --backend text-generation-webui --generation-mode completions` | Text Generation Web UI completion request の `suffix` field に値を送る。参照した upstream revision `c93f8871239550de2ccfe1e95d469aa82616f07e` では生成後に各 completion 文字列へ連結される。Hermit の共通 `--generation-suffix` は最終出力へ追加する別機能。chat-completions mode では拒否する。 |
+| `--text-generation-webui-dynamic-temperature-low` | `0.75` | completions/chat 共通の `dynatemp_low` float 値。native request に常時含めるため、未指定でも server preset の値ではなく `0.75` を送る。Dynamic temperature を有効にするには `--text-generation-webui-dynamic-temperature` も指定する。Text Generation Web UI の guide に従い、Mirostat mode が0以外のとき dynamic temperature との併用を CLI/INI parser が拒否する。CLI は finite/range/high 値との順序を検証せず、上流 schema も float 型以外の制約を宣言しない。 |
+| `--text-generation-webui-dynamic-temperature-high` | `1.25` | completions/chat 共通の `dynatemp_high` float 値。native request に常時含めるため、未指定でも server preset の値ではなく `1.25` を送る。Dynamic temperature を有効にするには `--text-generation-webui-dynamic-temperature` も指定する。CLI は finite/range/low 値との順序を検証せず、上流 schema も float 型以外の制約を宣言しない。 |
 
-| `--text-generation-webui-smoothing-curve` | — | バックエンド設定の「smoothing curve」に対応する値を指定する。 |
-| `--text-generation-webui-epsilon-cutoff` | — | バックエンド設定の「epsilon cutoff」に対応する値を指定する。 |
-| `--text-generation-webui-eta-cutoff` | — | バックエンド設定の「eta cutoff」に対応する値を指定する。 |
-| `--text-generation-webui-encoder-repetition-penalty` | — | バックエンド設定の「encoder repetition penalty」に対応する値を指定する。 |
-| `--text-generation-webui-no-repeat-ngram-size` | — | バックエンド設定の「no repeat ngram size」に対応する値を指定する。 |
+| `--text-generation-webui-smoothing-curve` | `1.0` | completions/chat 共通の `smoothing_curve` float 値。native request に常時含めるため未指定でも server preset 値ではなく `1.0` を送る。上流では Quadratic Sampling の dropoff curve を調整し、`--smoothing-factor` が設定された場合だけ作用する。CLI は finite/range を検証せず、upstream schema も float 型以外の制約を宣言しない。 |
+| `--text-generation-webui-epsilon-cutoff` | `0` | completions/chat 共通の `epsilon_cutoff` float 値。値は `1e-4` 単位（上流ガイドの目安は3）で native request に常時送られ、未指定時も server preset 値ではなく0を設定する。上流ガイドは利用時に `top_p`、`top_k`、`eta_cutoff` を0にするよう案内する。CLI は値域を検証せず、backend/model による利用可否は実行環境に依存する。 |
+| `--text-generation-webui-eta-cutoff` | `0` | completions/chat 共通の `eta_cutoff` float 値。値は `1e-4` 単位（上流ガイドの目安は3）で native request に常時送られ、未指定時も server preset 値ではなく0を設定する。上流ガイドは利用時に `top_p`、`top_k`、`epsilon_cutoff` を0にするよう案内する。CLI は値域を検証せず、backend/model による利用可否は実行環境に依存する。 |
+| `--text-generation-webui-encoder-repetition-penalty` | `1.0` | completions/chat 共通の `encoder_repetition_penalty` float 値。native request に常時含めるため、未指定でも server preset 値ではなく `1.0` を送る。Hugging Face の encoder repetition processor では1.0が中立で、1超は prompt の token を選びやすくする。処理の適用可否は Text Generation Web UI の loader/model に依存し、CLI は値域を検証しない。 |
+| `--text-generation-webui-no-repeat-ngram-size` | `0` | completions/chat 共通の integer `no_repeat_ngram_size`。0は反復禁止を無効化し、正数NはN token の n-gram 再出現を禁止する。native request に常時含まれるため未指定でも server preset 値を0で上書きする。CLI は負値を拒否しないが、その値の upstream 動作は保証しない。 |
 
-| `--text-generation-webui-penalty-alpha` | — | バックエンド設定の「penalty alpha」に対応する値を指定する。 |
-| `--guidance-scale` | Text Generation Web UIは既定値1、Stable Diffusion WebUIは既定値7。 | Text Generation Web UIとStable Diffusion WebUIでClassifier-Free Guidanceのscaleを指定する。 |
-| `--text-generation-webui-prompt-lookup-token-count` | — | prompt lookup で参照する token 数を指定する。 |
-| `--text-generation-webui-max-tokens-per-second` | — | 生成速度の上限を tokens/second で指定する。0 は上限なし。 |
-| `--text-generation-webui-sampling-enabled` | — | sampling を有効または無効にする。既定は true。 |
-| `--text-generation-webui-dynamic-temperature` | — | バックエンド設定の「dynamic temperature」に対応する値を指定する。 |
-| `--text-generation-webui-temperature-last` | — | バックエンド設定の「temperature last」に対応する値を指定する。 |
-| `--text-generation-webui-auto-max-new-tokens` | — | バックエンド設定の「auto max_new tokens」に対応する値を指定する。 |
-| `--text-generation-webui-add-bos-token` | — | バックエンド設定の「add Beginning of Sequence Token (BOS) token」に対応する値を指定する。 |
-| `--text-generation-webui-skip-special-tokens` | — | バックエンド設定の「skip special tokens (bos_token, eos_token, unk_token, pad_token, etc.)」に対応する値を指定する。 |
-| `--text-generation-webui-static-cache` | — | バックエンド設定の「static cache」に対応する値を指定する。 |
-| `--text-generation-webui-truncation-length` | — | バックエンド設定の「truncation length」に対応する値を指定する。 |
-| `--text-generation-webui-sampler-priority` | — | バックエンド設定の「sampler priority」に対応する値を指定する。 |
-| `--text-generation-webui-custom-token-bans` | — | バックエンド設定の「custom token bans」に対応する値を指定する。 |
-| `--text-generation-webui-negative-prompt` | `generate --backend text-generation-webui --generation-mode chat-completions` | バックエンド設定の「negative prompt」に対応する値を指定する。completions mode では拒否する。 |
-| `--text-generation-webui-grammar-string` | — | バックエンド設定の「grammar-string」に対応する値を指定する。 |
+| `--text-generation-webui-penalty-alpha` | `0.9` | completions/chat 共通の `penalty_alpha` float 値。request に常時含める。上流ガイドでは Contrastive Search を使うには alphaを正数にし、samplingを無効化して低い `top_k`（例4）を設定する。Hermit の既定は `--text-generation-webui-sampling-enabled=true` なので alpha optionだけでは Contrastive Search は有効にならない。CLI は値域を検証せず、loader/model の対応は server に依存する。 |
+| `--guidance-scale` | Text Generation Web UIは`1.0`、Stable Diffusion WebUIは`7.0`。 | finite な double を受け付け、値域 clamp はしない。Text Generation Web UI では native request の `guidance_scale`、Stable Diffusion WebUI では txt2img/img2img の `cfg_scale` に設定する。TextGen の negative prompt はscaleが1以外の場合のみ使われ、CFGの実効性はloader/modelに依存する。一部loaderはserver側の `--cfg-cache` を必要とする。Stable Diffusion WebUI の UI slider は1〜30だが、Hermitはその範囲を強制しない。img2img の `image_cfg_scale` は別 option `--stable-diffusion-webui-image-guidance-scale` で指定する。 |
+| `--text-generation-webui-prompt-lookup-token-count` | `0` | completions/chat 共通の integer `prompt_lookup_num_tokens`。0は Prompt Lookup Decoding を無効化し、正数は speculative decoding が prompt 内で照合する token 数を指定する。native request に常時送る。Text Generation Web UI のガイドでは Transformers loader 対応の機能とされ、他 loader の利用可否は未保証。 |
+| `--text-generation-webui-max-tokens-per-second` | `0` | integer `max_tokens_second`。上流実装は streaming output の間隔だけを制限するため、Hermit は completions streaming 時だけ明示指定を受理し、それ以外は CLI・INI とも拒否する。 |
+| `--text-generation-webui-sampling-enabled` | `true` | completions/chat 共通の bool `do_sample`。既定 true で native request に常時含む。false は通常 greedy decoding になり、Contrastive Search を使う場合は正の `--text-generation-webui-penalty-alpha` と低い `--top-k` を併用する。flag 単体は true、明示 `true`/`false` も受理する。 |
+| `--text-generation-webui-dynamic-temperature` | `false` | completions/chat 共通の bool `dynamic_temperature`。native request に常時含み、true は entropy-based scaling で temperature を `dynatemp_low`〜`dynatemp_high` に変化させ、曲線を `dynatemp_exponent` で調整する。TextGen の guide に従い、`--mirostat-mode` が0以外なら CLI/INI parser は併用を拒否する。 |
+| `--text-generation-webui-temperature-last` | `false` | completions/chat 共通の bool `temperature_last`。native request に常時含み、server default を上書きする。true は temperature、dynamic-temperature、quadratic-sampling sampler を priority stack の末尾へ移す。この動作は `--text-generation-webui-sampler-priority` より優先し、sampling disabled 時は効果がない。 |
+| `--text-generation-webui-auto-max-new-tokens` | `false` | completions/chat 共通の bool `auto_max_new_tokens`。native request に常時含む。true は生成上限を利用可能な context 長まで拡張する。上限は server の `truncation_length` と model/server 設定に依存し、指定した `--max-tokens` を超えることがある。 |
+| `--text-generation-webui-add-bos-token` | `true` | completions/chat 共通の bool `add_bos_token`。native request に常時含み、flag 単体で true、明示 true/false を指定できる。通常の tokenizer 経路では true の場合 prompt 冒頭に BOS token がなければ追加し、二重 BOS を除く。false は明示的な追加を止めるが、tokenizer 自身が `add_special_tokens` で加える BOS は残り得る。llama.cpp は専用 tokenizer 引数で処理するが、ExllamaV3/TensorRTLLM 経路では上流がこの値を参照しない。 |
+| `--text-generation-webui-skip-special-tokens` | `true` | completions/chat 共通の bool `skip_special_tokens`。native request に常時含み、生成 token の text decode 時に BOS/EOS/UNK/PAD など tokenizer が special token と定義した token を表示するか制御する。true は省略、false は表示を許可する。prompt tokenization と生成時の token 選択は変更しない。flag 単体は true、明示 true/false を指定できる。実際の token 表現は loader/tokenizer に依存する。 |
+| `--text-generation-webui-static-cache` | `false` | completions/chat 共通の bool `static_cache`。native request に常時含む。true は TextGen の Transformers loader に `cache_implementation="static"` を渡し、固定長 KV cache を要求する。対応 model では decode compilation による高速化が期待できる一方、非対応 model があり、固定長 cache は memory と attention 計算の負担を増やす。Transformers 以外の loader では設定を使わない。 |
+| `--text-generation-webui-truncation-length` | `4096` | completions/chat 共通の integer `truncation_length`。native request に常時含み、prompt と生成を合わせた context 上限として使われる。TextGen は通常 prompt を `truncation_length - max_new_tokens` token までに切り詰め、`auto_max_new_tokens` が有効なら残り枠を生成上限へ回す。auto-max 無効時は `--max-tokens` を1以上にし、truncation length をその値より大きくする。auto-max 時は truncation length を2以上にし、prompt に正の token budget を残す。model の context 長は自動検出しない。CLI/INI の境界 regression は `validates_text_generation_webui_truncation_budget_in_cli_and_ini`。 |
+| `--text-generation-webui-sampler-priority` | TextGen `default_preset_values` sampler order | completions/chat 共通の ordered string array。先頭の sampler から順に適用される。native request に常時含む。個別 loader が扱える sampler は異なり、llama.cpp では upstream の whitelist mapping が適用される。`temperature_last` は本順序より優先する。既定順序は TextGen upstream の default と一致する。 |
+| `--text-generation-webui-custom-token-bans` | `""` | completions/chat 共通の string `custom_token_bans`。native request に常時含み、空でなければ comma-separated の model tokenizer token ID を TextGen に送り、生成候補から抑制する。TextGen の標準 generation handler は `suppress_tokens` に追加し、llama.cpp は `logit_bias` として適用する。Hermit は ID を検証せず、loader/backend で解釈される。 |
+| `--text-generation-webui-negative-prompt` | `""` | `generate --backend text-generation-webui --generation-mode chat-completions` 専用の string `negative_prompt`。native request に常時含む。TextGen の Transformers generation が `negative_prompt_ids` として token 化し、上流は `guidance_scale != 1` の場合だけ使う。既定 `guidance_scale=1` では prompt 単独で効果がない。macro 展開せず文字列を送る。TextGen llama.cpp route では処理されない。completions mode は拒否する。 |
+| `--text-generation-webui-grammar-string` | `""` | completions/chat 共通の string `grammar_string`。空でなければ GBNF grammar text を native request に送り、生成 token を制約する。Transformers generation は upstream grammar parser/logits processor、llama.cpp route は server の `grammar` field を使う。他 loader は実装依存。Hermit は grammar を parse/validate せず、macro 展開もしない。 |
 
 #### KoboldCpp (`koboldcpp`)
 
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
-| `--koboldcpp-max-context-length` | `4096` | Maximum number of tokens to send to the model。1以上。 |
+| `--koboldcpp-max-context-length` | なし | 明示値は1以上とし、request と local prompt budget に使う。省略時は generation 前に `GET /api/v1/config/max_context_length` を呼び、`{"value": integer}` の値を両方に使う。取得失敗、HTTP error、schema 不正、8未満、int 範囲外では fallback せず generation を中止する。 |
 
-| `--koboldcpp-sampler-order` | — | Sampler order。明示時は6要素以上で、0から N-1 までの整数の順列を指定する。 |
-| `--koboldcpp-dynamic-temperature-range` | `0.0` | 基準temperatureを中心とするDynamic temperatureの幅を指定する。0で無効、有限値 -5..5。 |
+| `--koboldcpp-sampler-order` | — | `generate --backend koboldcpp` の native completions/chat で sampler 適用順を指定する。省略時は request field を省略して KoboldCpp の既定順に委ねる。明示時は6要素以上の0から N-1 までの整数の順列を送る。 |
+| `--koboldcpp-dynamic-temperature-range` | `0.0` | native completions/chat の `dynatemp_range`。0で Dynamic temperature を無効化し、非0では model certainty に応じて基準 temperature の周囲を変化させる。有限値 -5..5。実際の適用は upstream/model の対応に従う。 |
 
-| `--koboldcpp-genkey` | — | バックエンド設定の「KoboldCpp ONLY. A unique genkey set by the user. When checking a polled-streaming request, use this key to be able to fetch pending text even if multiuser is enabled.」に対応する値を指定する。 |
-| `--koboldcpp-grammar` | — | バックエンド設定の「KoboldCpp ONLY. A string containing the GBNF grammar to use.」に対応する値を指定する。 |
-| `--koboldcpp-grammar-retain-state` | — | バックエンド設定の「KoboldCpp ONLY. If true, retains the previous generation's grammar state, otherwise it is reset on new generation.」に対応する値を指定する。 |
-| `--koboldcpp-memory` | — | native `generate --generation-mode completions` の `/api/v1/generate` request に memory を指定する。chat-completions mode では CLI/INI とも受け付けない。 |
-| `--koboldcpp-images` | — | `generate --generation-mode chat-completions` 専用。base64 文字列の JSON 配列を指定し、KoboldCpp chat-Completions の最後の user message に画像を追加する。OpenAI 互換では対応画像の MIME を判別して data URL にし、Ollama 互換では message の `images` 配列へ raw base64 を追加する。completions mode では受け付けない。 |
-| `--koboldcpp-trim-stop` | — | バックエンド設定の「KoboldCpp ONLY. If true, also removes detected stop_sequences from the output and truncates all text after them. If false, output will also include stop sequence and potentially a few additional characters.」に対応する値を指定する。 |
-| `--koboldcpp-render-special` | — | バックエンド設定の「KoboldCpp ONLY. If true, prints special tokens as text for GGUF models」に対応する値を指定する。 |
-| `--koboldcpp-bypass-eos` | — | バックエンド設定の「KoboldCpp ONLY. If true, allows EOS token to be generated, but does not stop generation. Not recommended unless you know what you are doing.」に対応する値を指定する。 |
-| `--koboldcpp-banned-tokens` | — | バックエンド設定の「An array of string sequences, each entry represents a word or phrase prevented from being generated, either modifying model vocab or by backtracking and regenerating when they appear.」に対応する値を指定する。 |
-| `--koboldcpp-dry-penalty-last-n` | `0` | DRY penalty の対象とする直近 token 数。0以上。 |
-| `--koboldcpp-logprobs` | — | バックエンド設定の「If true, return up to 5 top logprobs for generated tokens. Incurs performance overhead.」に対応する値を指定する。 |
-| `--koboldcpp-replace-instruct-placeholders` | — | native `generate --generation-mode completions` の `/api/v1/generate` request で instruct placeholders を置換する。chat-completions mode では CLI/INI とも受け付けない。 |
+| `--koboldcpp-genkey` | `""` | KoboldCpp native completions/chat request の generation 識別 key。既定の空文字では field を省略する。値は呼び出し側が指定し、Hermit は生成・一意性検査をしない。shared server で特定 generation の progress check/abort を行うときは一意値を設定し、その値を後続 `generation check` / `generation abort --request-json` に含める。 |
+| `--koboldcpp-grammar` | `""` | native completions/chat request の `grammar` string。既定の空文字も request に含める。非空値は変更せず送り、Hermit は GBNF syntax validation と macro expansion をしない。現行 KoboldCpp は文字列の JSON parse と JSON Schema→GBNF 変換を試み、変換できない場合は GBNF text として使う。別途 `POST /api/extra/json_to_grammar` で JSON Schema を変換できる。 |
+| `--koboldcpp-grammar-retain-state` | `false` | native completions/chat の `grammar_retain_state`。true は前回 generation の grammar state を維持するよう指示する。current KoboldCpp は true の request を continuous batching 対象外にする。 |
+| `--koboldcpp-memory` | `""` | native `generate --generation-mode completions` の `/api/v1/generate` request に literal memory string を渡す。KoboldCpp が prompt の先頭へ挿入し、context を超える場合は元 prompt の先頭を削って memory を保持する。Hermit の事前 prompt truncation は memory token 数を考慮せず、macro 展開もしない。chat-completions mode では CLI/INI とも受け付けない。 |
+| `--koboldcpp-images` | — | `generate --generation-mode chat-completions` 専用。base64 文字列の JSON 配列を指定し、KoboldCpp chat-Completions の最後の user message に画像を追加する。OpenAI 互換では対応画像の signature を判別して data URL にし、Ollama 互換では message の `images` 配列へ raw base64 を追加する。画像がない user message の場合は新しい user message を作る。completions mode では受け付けない。KoboldCpp は1 request 最大64画像を使い、超過分では最後の64枚を採用する。Hermit は枚数を検証しない。vision-capable model と一致する mmproj が必要で、Hermit は server の vision modality を事前確認しない。 |
+| `--koboldcpp-trim-stop` | `true` | native completions/chat request の `trim_stop` に boolean 値を送る。true は検出した stop sequence を応答から除き、その後の文字列を切り詰める。false は stop sequence とその後の追加文字が応答に含まれる場合がある。stop sequence 自体による生成停止と、応答からの除去を区別する。 |
+| `--koboldcpp-render-special` | `false` | native completions/chat request の `render_special` に boolean 値を送る。true は GGUF model の special token を返却テキストに表示する。token の生成可否を制御する `--koboldcpp-bypass-eos` とは別の出力設定。 |
+| `--koboldcpp-bypass-eos` | `false` | native completions/chat request の `bypass_eos` に boolean 値を送る。true は EOS token を出力可能にするが、その token で生成を停止しない。stop sequence や最大生成長など他の終了条件は別に適用されるため、EOS 後も出力が続く場合がある。 |
+| `--koboldcpp-banned-tokens` | `[]` | 1個以上の文字列を指定し、native completions/chat request の `banned_tokens` array に送る。各要素は出力を禁止する word/phrase で、KoboldCpp は vocabulary を調整するか、出力後に phrase を検出した場合に backtracking/regeneration を使う。Hermit は要素の tokenizer 化や ban 可能性を事前検証せず、CLI escape を unescape して渡す。結果は model/tokenizer と KoboldCpp の実装に依存する。 |
+| `--koboldcpp-dry-penalty-last-n` | `0` | native completions/chat request の `dry_penalty_last_n` に0以上の整数を送る。DRY が repetition を調べる直近 token 数を示し、0はscan/penaltyを無効化する。default 0は upstream の暗黙 default ではなく、Hermit が明示的に送る値。DRY multiplier 等が非0でも window 0 なら penalty は働かない。正数の最大値は Hermit で制限しない。 |
+| `--koboldcpp-logprobs` | `false` | native completions/chat request の `logprobs` に boolean 値を送る。true は生成 token の log probability を要求し、現行 KoboldCpp schema は token ごとに最大10候補を案内する。`generate` の stdout と output file は本文だけを保持し、確率情報は `generation logprobs --backend koboldcpp` の別操作で JSON として取得する。multiuser mode で対象 generation を選ぶ場合は、その generation の `genkey` を `--request-json` に指定する。 |
+| `--koboldcpp-replace-instruct-placeholders` | `false` | native `generate --generation-mode completions` の `/api/v1/generate` request に boolean 値を送る。true は prompt 中の `{{[INPUT]}}` / `{{[OUTPUT]}}` を KoboldCpp server が選択した instruct template の tags に置換するよう指示する。Hermit はこの upstream placeholder を展開しない。chat-completions mode では CLI/INI とも受け付けない。 |
 
 #### Text Generation Web UI / LM Studio / llama.cpp / vLLM / Ollama
 
@@ -1383,99 +1380,91 @@ vLLM `pooling create` は model の pooling task を `/pooling` へ送り、任�
 
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
-| `--stable-diffusion-webui-host` | — | 音声生成 API の host を指定する。 |
-| `--stable-diffusion-webui-port` | — | 音声生成 API の port を指定する。 |
-| `--stable-diffusion-api-options` | — | `stable-diffusion-api progress` の query option、`internal-progress` の body、画像・interrogate・options・create/train request fields を JSON object で指定する。汎用 `request` は JSON object/array body、`gradio` / `gradio-call` は component 入力順 JSON array、`gradio-info` は `serialize` boolean query option、`gradio-queue-status` は options なしで queue metrics を取得し、`gradio-reset` は `session_hash` と非負 `fn_index` を JSON object で POST `/reset` に渡して boolean `success` を検証する。 |
-| `--stable-diffusion-api-method` | `GET` | `stable-diffusion-api request\|stream` の HTTP method。GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS を指定する。WebSocket は GET 固定。 |
-| `--stable-diffusion-api-path` | `/openapi.json` | `stable-diffusion-api request\|stream\|websocket` の `/` 始まりの path。authority、fragment、traversal、空白および制御文字を含められない。 |
-| `--stable-diffusion-api-body-file` | — | `stable-diffusion-api request\|stream` の raw/binary body file。`--stable-diffusion-api-options` とは併用できない。相対 path は設定 base path から解決する。 |
-| `--stable-diffusion-api-content-type` | — | `stable-diffusion-api request\|stream` body の Content-Type。multipart/form-data では boundary を含める。 |
-| `--stable-diffusion-api-show-response-headers` | `false` | `stable-diffusion-api request` の response headers を stderr に表示する。`Set-Cookie` 等の認証情報を含み得るため、必要な場合のみ指定する。 |
-| `--stable-diffusion-api-websocket-send` | — | `stable-diffusion-api websocket` から送る JSON object text frame。複数回または複数値を指定できる。 |
-| `--stable-diffusion-api-websocket-send-binary-file` | — | `stable-diffusion-api websocket` から raw binary frame として送るファイル。複数指定可能で、text frames の後に指定順で送る。 |
-| `--stable-diffusion-api-websocket-receive-count` | `0` | `stable-diffusion-api websocket` が受信する frame 数。websocket 操作では正数が必要。 |
-| `--stable-diffusion-api-gradio-function-index` | `-1` | `stable-diffusion-api gradio` が `/config` dependency から呼ぶ関数 index。API 名 selector と排他。 |
-| `--stable-diffusion-api-gradio-api-name` | 空 | `gradio` は `/config` dependency の `api_name`、`gradio-call` は modern `/call/{api_name}` endpoint を選択する。両方の command で必要。 |
-| `--stable-diffusion-api-gradio-files` | — | `gradio` は `/config` component serializer に従う input index → local path(s) JSON object。`gradio-call` は modern input data index → local path(s) JSON object として upload する。 |
-| `--stable-diffusion-api-gradio-output-dir` | — | `gradio` のみ。image/file/video/gallery/標準 JSON serializer の出力を保存し、response JSON の値を保存 path に置換する。Gallery は画像と `captions.json` を持つ directory にする。server-side file は `/file=`、streaming FileData は `/stream/{session_hash}/{run}/{component_id}` から取得する。空なら response をそのまま返す。 |
-| `--stable-diffusion-api-gradio-session-hash` | — | `gradio` の共有 state session 識別子。省略時は実行ごとに生成する。`gradio-call` では指定時に modern request JSON へ追加し、省略時は送信しない。 |
-| `--stable-diffusion-api-gradio-path-prefix` | — | reverse proxy 下の Gradio route (`gradio`, `gradio-call`, `gradio-info`, `gradio-queue-status`, `gradio-startup-events`, `gradio-reset`) に付ける絶対 path prefix。 |
-| `--stable-diffusion-webui-generation-options` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img request に追加する server-specific JSON object。既存 field を含む場合は設定値を上書きする。 |
-| `--stable-diffusion-webui-prompt-file` | — | バックエンド設定の「prompt file」に対応する値を指定する。 |
-| `--stable-diffusion-webui-negative-prompt-file` | — | バックエンド設定の「negative prompt file」に対応する値を指定する。 |
-| `--stable-diffusion-webui-output-file` | — | バックエンド設定の「output PNG file」に対応する値を指定する。 |
-| `--stable-diffusion-webui-prompt` | — | バックエンド設定の「prompt」に対応する値を指定する。 |
-| `--stable-diffusion-webui-negative-prompt` | — | バックエンド設定の「negative prompt」に対応する値を指定する。 |
-| `--stable-diffusion-webui-styles` | — | バックエンド設定の「styles」に対応する値を指定する。 |
-| `--stable-diffusion-webui-subseed` | — | バックエンド設定の「subseed」に対応する値を指定する。 |
-| `--stable-diffusion-webui-subseed-strength` | — | バックエンド設定の「subseed strength」に対応する値を指定する。 |
-| `--stable-diffusion-webui-seed-resize-from-height` | — | バックエンド設定の「seed resize from height」に対応する値を指定する。 |
-| `--stable-diffusion-webui-seed-resize-from-width` | — | バックエンド設定の「seed resize from width」に対応する値を指定する。 |
-| `--stable-diffusion-webui-sampler-name` | — | バックエンド設定の「sampler name」に対応する値を指定する。 |
-| `--stable-diffusion-webui-scheduler` | — | バックエンド設定の「scheduler」に対応する値を指定する。 |
-| `--stable-diffusion-webui-batch-size` | — | バックエンド設定の「batch size」に対応する値を指定する。 |
-| `--stable-diffusion-webui-iteration-count` | — | 画像生成で実行する iteration 数を指定する。 |
-| `--stable-diffusion-webui-steps` | — | バックエンド設定の「steps」に対応する値を指定する。 |
-| `--stable-diffusion-webui-width` | — | バックエンド設定の「image width」に対応する値を指定する。 |
-| `--stable-diffusion-webui-height` | — | バックエンド設定の「image height」に対応する値を指定する。 |
-| `--stable-diffusion-webui-restore-faces` | — | バックエンド設定の「restore faces」に対応する値を指定する。 |
-| `--stable-diffusion-webui-tiling` | — | バックエンド設定の「tiling」に対応する値を指定する。 |
-| `--stable-diffusion-webui-do-not-save-samples` | — | バックエンド設定の「do not save samples」に対応する値を指定する。 |
-| `--stable-diffusion-webui-do-not-save-grid` | — | バックエンド設定の「do not save grid」に対応する値を指定する。 |
-| `--stable-diffusion-webui-eta` | — | バックエンド設定の「eta」に対応する値を指定する。 |
-| `--stable-diffusion-webui-denoising-strength` | — | バックエンド設定の「denoising strength」に対応する値を指定する。 |
-| `--stable-diffusion-webui-negative-guidance-minimum-sigma` | — | negative guidance を省略し始める最小 sigma を指定する。0 では無効。 |
-| `--stable-diffusion-webui-sigma-churn` | — | sampler の sigma churn を指定する。 |
-| `--stable-diffusion-webui-sigma-maximum` | — | sampler の最大 sigma を指定する。 |
-| `--stable-diffusion-webui-sigma-minimum` | — | sampler の最小 sigma を指定する。 |
-| `--stable-diffusion-webui-sigma-noise` | — | sampler の sigma noise 量を指定する。 |
-| `--stable-diffusion-webui-override-settings` | — | バックエンド設定の「override settings」に対応する値を指定する。 |
-| `--stable-diffusion-webui-override-settings-restore-afterwards` | — | バックエンド設定の「override settings restore afterwards」に対応する値を指定する。 |
-| `--stable-diffusion-webui-refiner-checkpoint` | — | バックエンド設定の「refiner checkpoint」に対応する値を指定する。 |
-| `--stable-diffusion-webui-refiner-switch-fraction` | — | sampling step 全体に対する refiner へ切り替える割合を 0〜1 で指定する。 |
-| `--stable-diffusion-webui-disable-extra-networks` | — | バックエンド設定の「disable extra networks」に対応する値を指定する。 |
-| `--stable-diffusion-webui-comments` | — | バックエンド設定の「comments」に対応する値を指定する。 |
-| `--stable-diffusion-webui-force-task-id` | — | txt2img/img2img request body の `force_task_id` を指定する。空文字列では上流が task ID を自動生成する ([AUTOMATIC1111 API implementation](https://github.com/AUTOMATIC1111/stable-diffusion-webui/blob/master/modules/api/api.py))。 |
-| `--stable-diffusion-webui-sampler-index` | — | バックエンド設定の「sampler index」に対応する値を指定する。 |
-| `--stable-diffusion-webui-script-name` | — | txt2img/img2img request body の `script_name` を指定する。`--stable-diffusion-webui-abg-remover-enable` とは併用できない。 |
-| `--stable-diffusion-webui-script-args` | — | JSON array を txt2img/img2img request body の `script_args` に指定する。`--stable-diffusion-webui-abg-remover-enable` とは併用できない。 |
-| `--stable-diffusion-webui-send-images` | — | バックエンド設定の「send images」に対応する値を指定する。 |
-| `--stable-diffusion-webui-save-images` | — | バックエンド設定の「save images」に対応する値を指定する。 |
-| `--stable-diffusion-webui-adetailer-enable` | — | バックエンド設定の「ADetailer enable」に対応する値を指定する。 |
-| `--stable-diffusion-webui-adetailer-model` | — | バックエンド設定の「ADetailer model」に対応する値を指定する。 |
-| `--stable-diffusion-webui-adetailer-prompt` | — | バックエンド設定の「ADetailer prompt」に対応する値を指定する。 |
-| `--stable-diffusion-webui-adetailer-negative-prompt` | — | バックエンド設定の「ADetailer negative prompt」に対応する値を指定する。 |
-| `--stable-diffusion-webui-infotext` | — | バックエンド設定の「infotext」に対応する値を指定する。 |
-| `--stable-diffusion-webui-mode` | — | `txt2img` または `img2img` を選択する。選択していない mode 専用 option を明示した場合は parse error とする。 |
-| `--stable-diffusion-webui-txt2img-target` | — | txt2img request path を指定する。txt2img mode 専用。 |
-| `--stable-diffusion-webui-enable-high-resolution` | — | txt2img に high-resolution pass を追加する。 |
-| `--stable-diffusion-webui-first-pass-image` | — | first pass の入力画像 path を指定する。 |
-| `--stable-diffusion-webui-first-phase-width` | — | first phase の画像幅を指定する。 |
-| `--stable-diffusion-webui-first-phase-height` | — | first phase の画像高さを指定する。 |
-| `--stable-diffusion-webui-high-resolution-scale` | — | high-resolution pass の拡大率を指定する。 |
-| `--stable-diffusion-webui-high-resolution-upscaler` | — | high-resolution pass に使う upscaler 名を指定する。 |
-| `--stable-diffusion-webui-high-resolution-second-pass-steps` | — | high-resolution pass の sampling step 数を指定する。 |
-| `--stable-diffusion-webui-high-resolution-resize-width` | — | high-resolution 出力の目標幅を指定する。 |
-| `--stable-diffusion-webui-high-resolution-resize-height` | — | high-resolution 出力の目標高さを指定する。 |
-| `--stable-diffusion-webui-high-resolution-checkpoint-name` | — | high-resolution pass に使う checkpoint 名を指定する。 |
-| `--stable-diffusion-webui-img2img-target` | — | img2img request path を指定する。img2img mode 専用。 |
-| `--stable-diffusion-webui-initial-images` | — | image-to-image generation の入力画像 path を1つ以上指定する。img2img mode 専用。 |
-| `--stable-diffusion-webui-img2img-seed-resize-from-height` | — | img2img mode 専用の元画像高さ。`-1` の場合は共通オプション `--stable-diffusion-webui-seed-resize-from-height` の値を使う。 |
+| `--stable-diffusion-webui-host` | `localhost` | Stable Diffusion WebUI の接続先 host。`generate --backend stable-diffusion-webui` の txt2img/img2img request と `stable-diffusion-api` の HTTP/WebSocket operation に使う。port は別 option `--stable-diffusion-webui-port` で設定する。 |
+| `--stable-diffusion-webui-port` | `7860` | Stable Diffusion WebUI の接続先 port/service name。`generate --backend stable-diffusion-webui` と `stable-diffusion-api` の接続に使い、string のまま HTTP/TCP transport に渡す。CLI 側では数値形式・1〜65535の範囲を検証せず、接続時に transport/resolver が解決する。 |
+| `--stable-diffusion-api-options` | `""` | `stable-diffusion-api` の JSON input を指定する。許可 action と型は consumer ごとに異なる。汎用 `request/stream` は JSON object/array body を受け、`--stable-diffusion-api-body-file` とは排他。`progress` は `skip_current_image` query 用 object、`internal-progress` は JSON object body。`gradio` / `gradio-call` は component 入力順 JSON array、`gradio-info` は optional `serialize` boolean、`gradio-reset` は `session_hash` と非負 `fn_index` の object。画像/interrogate、settings、embedding/hypernetwork 作成・学習 action は action 別 object schema を検証する。固定 route action と WebSocket では受け付けない。全 action の schema/registration は [CLI option inventory](CLI_OPTION_INVENTORY.md#stable-diffusion-webui-api-option-consumer-map) を参照。 |
+| `--stable-diffusion-api-method` | `GET` | `stable-diffusion-api request\|stream` 専用の HTTP method。大文字で GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS のいずれかを完全一致で指定する。小文字や TRACE など未許可 method は CLI/INI で拒否する。WebSocket は GET 固定で、この option は受け付けない。typed action も endpoint 固有 method を使う。 |
+| `--stable-diffusion-api-path` | `/openapi.json` | `stable-diffusion-api request\|stream\|websocket` 用の absolute local path。`/` で始まり、authority (`//`)、fragment、backslash、traversal segment、空白、制御文字を含められない。query は許可する。percent decode 後にも traversal と authority を検査する。Gradio `/file=` payload path 内の encoded separator は許可する。 |
+| `--stable-diffusion-api-body-file` | `""` | `stable-diffusion-api request\|stream` 専用の任意 raw/binary body file。空 default は file body なしを表し、指定時は path macro を展開してから相対 path を設定 base path 基準で解決し、binary mode で全 byte を読み込む。`--stable-diffusion-api-options` と併用できず、`websocket` と typed action では登録されない。Content-Type は別 option `--stable-diffusion-api-content-type` で指定する。 |
+| `--stable-diffusion-api-content-type` | `""` | `stable-diffusion-api request\|stream` 専用の Content-Type override。空 default は明示 header なしを表し、非空値は request field にそのまま設定する。CR、LF、NUL を含む全 control character (U+0000–001F, U+007F) は request 構築時に拒否する。media-type syntax や multipart boundary は解析・補完せず、caller が正しい値を指定する。 |
+| `--stable-diffusion-api-show-response-headers` | `false` | `stable-diffusion-api request` 専用。HTTP status が成功した場合だけ、response header pair を `name: value` 形式で各1行 stderr へ出し、body は stdout に出す。HTTP error status では success check が先に例外となるため headers は表示しない。header は filter/redact されず、`Set-Cookie` 等の認証情報を含み得るので必要な場合だけ指定する。 |
+| `--stable-diffusion-api-websocket-send` | `[]` | `stable-diffusion-api websocket` 専用の JSON object text frame。複数回または複数値を指定でき、JSON escape を unescape せず raw JSON text のまま保持する。各値は transport を起動する前に object として parse し、array/scalar/不正 JSON は送信前に拒否する。text frame は binary-file frame より先に送る。 |
+| `--stable-diffusion-api-websocket-send-binary-file` | `[]` | `stable-diffusion-api websocket` 専用の raw binary frame file path。複数値を指定でき、各 path macro を展開してから相対 path を設定 base path 基準で解決し、全 file を binary mode で読み取る。読み取った binary frame は全 JSON text frame の後に入力順で送る。全 file の read と text JSON validation を transport 起動前に済ませる。 |
+| `--stable-diffusion-api-websocket-receive-count` | `0` | `stable-diffusion-api websocket` 専用の最大受信 message 数。1〜`INT_MAX` の正整数が必要。peer が上限前に WebSocket を close した場合は残りを待たず正常終了する。指定値まで受信したら client が connection を close する。 |
+| `--stable-diffusion-api-gradio-function-index` | `-1` | `stable-diffusion-api gradio` 専用の `/config` `dependencies` array index。`-1` は未指定 sentinel、それ以外は0以上の signed int に限る。API 名 selector とちょうど一方だけ指定し、index を使う場合は server dependency の範囲内にあり、`backend_fn: true` で API exposure を明示的に無効化していないことを runtime が確認する。server configuration が変われば index の指す関数も変わる。 |
+| `--stable-diffusion-api-gradio-api-name` | `""` | `gradio` / `gradio-call` 専用の必須 selector。legacy `gradio` は文字列を `/config` dependency の `api_name` と完全一致で検索し、複数一致・未一致は失敗する。legacy 名は `/predict` のような leading `/` を含められる。modern `gradio-call` は空でない unprefixed name を要求し、`/call/{api_name}` route に path-safe encoding を施して使う。`gradio` では function index と排他、`gradio-call` では function index を使えない。 |
+| `--stable-diffusion-api-gradio-files` | `""` | `gradio` / `gradio-call` 専用の optional JSON object。key は Gradio input data index、value は local path string または非空 path string array。path macro を展開し、relative path は設定 base path 基準で解決する。legacy `gradio` は `/config` dependency input と component serializer を照合し、file/upload は `/upload` multipart、image/video/JSON は component 形式へ serialize、Gallery は `captions.json` directory を読む。single-file-only serializer に path array は使えない。modern `gradio-call` は local path を `/gradio_api/upload` へ multipart upload し、server path に置換して `data` array に渡す。既存 URL file value は local upload 対象にしない。input index bounds、path/string 型、空値、serializer が受け付けない複数 path は runtime で拒否する。 |
+| `--stable-diffusion-api-gradio-output-dir` | `""` | `gradio` / `gradio-call` 専用の optional local output directory prefix。空なら出力 file を取得・decode せず response data を保持する。非空なら path macro を展開し、relative path は `--path-base` 基準で解決して binary file を書き、response JSON/SSE completion data の file 値を相対保存 path に置き換える。default filename は `gradio-output-{index}.{extension}` で、同じ directory への再実行は同名 file を上書きする。legacy `gradio` は image/file/video/gallery/標準 JSON serializer に従い、Gallery は画像と `captions.json` を持つ directory にする。server-side file は設定 host の `/file=` route、streaming FileData は `/stream/{session_hash}/{run}/{component_id}` から取得する。modern `gradio-call` は standard `gradio.FileData` の file URL route を設定 host に対して取得し、URL origin は使わない。 |
+| `--stable-diffusion-api-gradio-session-hash` | `""` | `gradio` / `gradio-call` 専用の optional session ID。非空値は ASCII letter/digit/hyphen/underscore のみを許可し、長さは Hermit 側で制限しない。legacy `gradio` は指定値を payload と queue messages に使い、省略時は呼び出しごとに `std::random_device` を使って32桁の lowercase hex ID を生成する。modern `gradio-call` は指定時に request JSON の `session_hash` として送り、省略時は field を送らない。`gradio-reset` には適用せず、reset body 内で別途 hash を指定する。 |
+| `--stable-diffusion-api-gradio-path-prefix` | — | `gradio`, `gradio-call`, `gradio-info`, `gradio-queue-status`, `gradio-startup-events`, `gradio-reset` の route に付ける任意の mount prefix。空または `/` は prefix なし。設定値は `/` 始まりの local absolute path とし、`//`、query/fragment、backslash、ASCII whitespace/control を拒否する。末尾 slash は除去する。 |
+| `--stable-diffusion-webui-generation-options` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img request に merge する任意の JSON object。空なら追加 field はない。request 構築時に JSON parse し、object 以外は拒否する。標準 fields、mode-specific fields、ADetailer・generic script・Refiner fields の後に top-level update するため同名 key は置換され、nested object は deep merge しない。必須 field を含む既存 field も上書きできる。独自 field の処理は WebUI の extension/fork に依存する。標準 AUTOMATIC1111 API は処理 constructor fields と明示 API fields から request model を作るため、Hermit が送信しただけでは未知 field の作用を保証しない ([API model construction](https://github.com/AUTOMATIC1111/stable-diffusion-webui/blob/master/modules/api/models.py), [generation request handling](https://github.com/AUTOMATIC1111/stable-diffusion-webui/blob/master/modules/api/api.py))。 |
+| `--stable-diffusion-webui-prompt-file` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 prompt file。inline prompt が空の場合だけ読み込む。option default は `prompt` で text reader が `.txt` を補う。path macro 展開後、relative path は `--path-base` に相当する config base path から解決し、読み込んだ text の macro を展開する。 |
+| `--stable-diffusion-webui-negative-prompt-file` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 negative prompt file。inline negative prompt が空の場合だけ読み込む。option default は `negative_prompt` で text reader が `.txt` を補う。path macro 展開後、relative path は `--path-base` に相当する config base path から解決し、読み込んだ text の macro を展開する。 |
+| `--stable-diffusion-webui-output-file` | — | `generate --backend stable-diffusion-webui` で返された `images[0]` の base64 image を decode して保存する binary destination。既定は `{{datetime}}.png`。path macro を展開し、relative path は `--path-base` 相当の config base path 基準で解決する。binary write のため拡張子は補完せず、親 directory を作成し、既存 file は truncate/overwrite する。複数 response image のうち先頭のみ保存する。 |
+| `--stable-diffusion-webui-prompt` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 inline prompt。既定は空で、empty は prompt file に fallback する。CLI/INI 値の backslash escape を展開した後、生成処理で `{{...}}` macro を展開し、request `prompt` field に設定する。 |
+| `--stable-diffusion-webui-negative-prompt` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 inline negative prompt。既定は空で、empty は negative prompt file に fallback する。CLI/INI 値の backslash escape を展開した後、生成処理で `{{...}}` macro を展開し、request `negative_prompt` field に設定する。 |
+| `--stable-diffusion-webui-styles` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 style 名。option を繰り返し指定すると同じ順序の文字列 array として `styles` request field に送る。既定は空 array で、style 名の存在確認・重複除去はせず WebUI に委ねる。 |
+| `--stable-diffusion-webui-subseed` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 variation seed。整数で、既定 `-1` も省略せず request の `subseed` field に送る。`-1` は WebUI にランダムな variation seed を選ばせる。 |
+| `--stable-diffusion-webui-subseed-strength` | — | `generate --backend stable-diffusion-webui` の txt2img/img2img 共通 variation strength。`double` で、既定 `0` も省略せず `subseed_strength` field に送る。AUTOMATIC1111 UI slider は0〜1だが、Hermit は値域・有限性を追加検証せず値を渡す。 |
+| `--stable-diffusion-webui-seed-resize-from-height` | `-1` | txt2img/img2img 共通の sampling noise source height を pixel 単位の整数で指定する。img2img 専用の `--stable-diffusion-webui-img2img-seed-resize-from-height` が `-1` の場合は共通値を使い、他の値なら上書きする。AUTOMATIC1111 は有効な height/width が両方正数の場合だけ noise を指定 latent size（各寸法 `// 8`）で生成して中央 crop/pad し、main seed noise に適用する。variation seed blending 時は subseed noise にも適用する。Hermit は値域・step・寸法 pair を検証しない。 |
+| `--stable-diffusion-webui-seed-resize-from-width` | `-1` | txt2img/img2img 共通の sampling noise source width を pixel 単位の整数で指定する。img2img 専用の `--stable-diffusion-webui-img2img-seed-resize-from-width` が `-1` の場合は共通値を使い、他の値なら上書きする。AUTOMATIC1111 は height/width が両方正数の場合だけ resize し、各寸法を8で整数除算して latent size に変換する。Hermit は値域・step・寸法 pair を検証しない。 |
+| `--stable-diffusion-webui-sampler-name` | — | `generate --backend stable-diffusion-webui` の sampler selector。既定 `Euler a` は name が未指定の場合に request の `sampler_name` へ送る。sampler-index を明示した場合は既定 name を省き、2つの selector を同時に明示すると拒否する。 |
+| `--stable-diffusion-webui-scheduler` | — | txt2img/img2img 共通で scheduler 名を request の `scheduler` field に送る。既定 `Automatic` も送られ、WebUI は選択した sampler の既定 scheduler を使う。Hermit は名前の妥当性確認や sampler 別 scheduler の推測を行わない。 |
+| `--stable-diffusion-webui-batch-size` | — | txt2img/img2img 共通の1 batch あたり生成画像数を整数で指定し、`batch_size` request field に送る。既定は `1`、0以下は CLI/INI で拒否し、正数の上限は設けない。WebUI UI slider は1〜8だが、dynamic API model は整数型で上限を検証しない。`--stable-diffusion-webui-iteration-count` が指定する batch 反復回数とは別で、生成数は両方の値に依存する。API response には複数画像が含まれ得るが、Hermit は現行契約どおり `images[0]` だけを `--stable-diffusion-webui-output-file` に保存する。 |
+| `--stable-diffusion-webui-iteration-count` | — | txt2img/img2img 共通の batch 反復回数を整数で指定し、request の `n_iter` field に送る。既定は `1`。`batch-size` は各 batch 内の画像数を表すため別の設定であり、総画像数は両方の値に依存する。Hermit は正数・上限を検証せず、server に委ねる。 |
+| `--stable-diffusion-webui-steps` | — | txt2img/img2img 共通の sampling step 数を整数で指定し、request の `steps` field に送る。既定は `30`。1画像あたりの denoising step を表し、batch-size や iteration-count とは別の設定。Hermit は正数・上限を検証せず、server に委ねる。 |
+| `--stable-diffusion-webui-width` | — | txt2img/img2img 共通の画像幅を pixel 単位の整数で指定し、request の `width` field に送る。既定は `1024`。Hermit は正数・server 固有の倍数条件・上限を検証せず、server に委ねる。 |
+| `--stable-diffusion-webui-height` | — | txt2img/img2img 共通の画像高さを pixel 単位の整数で指定し、request の `height` field に送る。既定は `1024`。Hermit は正数・server 固有の倍数条件・上限を検証せず、server に委ねる。 |
+| `--stable-diffusion-webui-restore-faces` | — | txt2img/img2img 共通の face restoration flag。指定すると request の `restore_faces` を `true` にする。既定 `false` も request に送る。復元処理の有効性・実装は WebUI 側に委ねる。 |
+| `--stable-diffusion-webui-tiling` | — | txt2img/img2img 共通の tileable image generation flag。指定すると request の `tiling` を `true` にし、画像を継ぎ目なく反復可能にする処理を WebUI に要求する。既定 `false` も request に送る。|
+| `--stable-diffusion-webui-eta` | — | sampler の eta/noise multiplier を浮動小数点で指定し、共通 request の `eta` field に送る。既定 `0` も送信する。効果は sampler に依存し、AUTOMATIC1111 は DDIM と k-diffusion sampler 用の別 eta 設定を案内する。WebUI UI の値域0〜1は Hermit では検証せず server に委ねる。 |
+| `--stable-diffusion-webui-denoising-strength` | — | 浮動小数点の denoising strength を共通 request field `denoising_strength` に送る。既定は `0.75`。img2img では入力画像に対する denoise 量、txt2img では `--stable-diffusion-webui-enable-high-resolution` を指定した場合の second-pass strength として使われる。high-resolution 無効の txt2img では通常の生成効果がない。AUTOMATIC1111 UI の範囲は0〜1だが、Hermit は範囲検証をせず server に委ねる。 |
+| `--stable-diffusion-webui-negative-guidance-minimum-sigma` | — | 浮動小数点の最小 sigma 閾値を共通 request field `s_min_uncond` に送る（既定 `0`）。AUTOMATIC1111 の sampler が負の guidance を省略し始める sigma を指定する。効果は対応 sampler に依存し、Hermit は範囲を検証しない。 |
+| `--stable-diffusion-webui-sigma-churn` | — | 浮動小数点の stochasticity 量を common request field `s_churn` に送る（既定 `0`）。AUTOMATIC1111 の現行説明では Euler、Heun、DPM2 sampler のみで作用し、UI 値域は0〜100だが Hermit は検証しない。 |
+| `--stable-diffusion-webui-sigma-maximum` | — | 浮動小数点の stochasticity を適用する sigma の上限を common request field `s_tmax` に送る（既定 `0` は無限大として扱う）。AUTOMATIC1111 では Euler、Heun、DPM2 sampler のみで作用し、UI 値域は0〜999だが Hermit は検証しない。 |
+| `--stable-diffusion-webui-sigma-minimum` | — | 浮動小数点の stochasticity 開始 sigma を common request field `s_tmin` に送る（既定 `0`）。AUTOMATIC1111 では Euler、Heun、DPM2 sampler のみで作用し、UI 値域は0〜10だが Hermit は検証しない。 |
+| `--stable-diffusion-webui-sigma-noise` | — | 浮動小数点の追加 noise multiplier を共通 request field `s_noise` に送る（既定 `1`）。AUTOMATIC1111 は sampling 中の detail loss を補う追加 noise と説明する。UI 値域は0〜1.1だが Hermit は検証せず、実際の作用は sampler に依存する。 |
+| `--stable-diffusion-webui-override-settings` | — | Stable Diffusion WebUI generation API の `override_settings` に渡す JSON object。設定名と値は WebUI の API が解釈し、1回の generation request に適用する。Hermit は JSON object であることを検証するが、key・value の設定固有の型や対応可否は検証しない。未指定時は空の object ではなく nullable field を送る。 |
+| `--stable-diffusion-webui-override-settings-restore-afterwards` | — | `override_settings` で変更した WebUI 設定を generation 後に復元するか boolean で指定する。既定 `true`。`false` の場合は request 後も WebUI process 内に変更を残す。 |
+| `--stable-diffusion-webui-refiner-checkpoint` | — | WebUI が認識する refiner checkpoint 名を指定する。既定の空文字列は refiner を無効にする。非空の場合は `alwayson_scripts.Refiner.args` を有効化して checkpoint 名と switch fraction を渡す。checkpoint の解決と互換性確認は server が行い、一致しない名前は generation error になる。 |
+| `--stable-diffusion-webui-refiner-switch-fraction` | — | Refiner script の切り替え閾値を浮動小数点で指定する（既定 `0.8`）。checkpoint が選択されている場合だけ作用し、`1` は切り替えなしを表す。AUTOMATIC1111 UI の範囲は0.01〜1.0だが Hermit は範囲検証をせず、step ratio と model-timestep ratio のどちらで解釈するかは WebUI の `refiner_switch_by_sample_steps` 設定に従う。 |
+| `--stable-diffusion-webui-disable-extra-networks` | — | true の場合、generation 時に解析済み prompt の extra network を activate する処理を skip する。既定 `false` は通常どおり activation する。prompt parse、sampling、他の script callback は無効化しない。 |
+| `--stable-diffusion-webui-force-task-id` | — | 任意の task ID を txt2img/img2img request body の `force_task_id` に指定する。既定の空文字列では上流がそれぞれ `txt2img` / `img2img` 用 ID を生成する ([AUTOMATIC1111 API implementation](https://github.com/AUTOMATIC1111/stable-diffusion-webui/blob/master/modules/api/api.py))。 |
+| `--stable-diffusion-webui-sampler-index` | — | 任意の sampler index を request の `sampler_index` に送る。明示時は既定 sampler-name を省略する。sampler-name と同時指定すると拒否する。AUTOMATIC1111 は `sampler_name or sampler_index` を使う。 |
+| `--stable-diffusion-webui-script-name` | — | WebUI の selectable script 名を txt2img/img2img request body の `script_name` に指定する。既定の空文字列は script を選択しない。選択可能な名前は mode・導入済み script に依存し、未知の名前は WebUI が request error にする。引数は `--stable-diffusion-webui-script-args` で渡す。ABG Remover 専用 option とは併用できない。 |
+| `--stable-diffusion-webui-script-args` | — | 選択した WebUI script 用の positional arguments を JSON として txt2img/img2img request body の `script_args` に指定する。AUTOMATIC1111 API は array を要求し、`script-name` がない場合は selectable script に適用しない。Hermit は現在 JSON shape を事前検証しない。ABG Remover 専用 option とは併用できない。 |
+| `--stable-diffusion-webui-send-images` | — | 既定 `true`。txt2img/img2img API の `send_images` に送り、false は返却画像を必要とする Hermit の契約に合わないため request 前に拒否する (UDEC-018)。 |
+| `--stable-diffusion-webui-save-images` | — | 既定 `false`。txt2img/img2img API の `save_images` に送り、AUTOMATIC1111 はその否定値で `do_not_save_samples` と `do_not_save_grid` を上書きする。true は WebUI 側の生成 sample/grid 保存を有効にし、false は無効にする。これは response の先頭画像を `--stable-diffusion-webui-output-file` へ保存する Hermit 側の動作とは別である。 |
+| `--stable-diffusion-webui-adetailer-enable` | — | 既定 `false`。true の場合に `alwayson_scripts.ADetailer.args` を `[true, false, {"ad_model": ...}]` として txt2img/img2img request に追加する。第2引数 `skip_img2img` は false なので img2img でも skip しない。model の既定値は `face_yolov8n.pt`。空の `ad_prompt` / `ad_negative_prompt` は送らず、extension に通常 generation prompt を使わせる。WebUI 側に互換性のある ADetailer extension と detector model が必要で、Hermit は導入・model availability を検査しない。Refiner の always-on script 設定とは同じ object に併存するが、最後に適用する `--stable-diffusion-webui-generation-options` は `alwayson_scripts` を置換できる。 |
+| `--stable-diffusion-webui-adetailer-model` | — | 既定は `face_yolov8n.pt`。`--stable-diffusion-webui-adetailer-enable` が true の場合に限り、値を変更せず `alwayson_scripts.ADetailer.args[2].ad_model` へ渡す。enable=false では無視する。値の形式・detector model の導入確認はせず、WebUI 側 extension が解決する。 |
+| `--stable-diffusion-webui-adetailer-prompt` | — | 既定は空文字列。空なら `ad_prompt` を request から省き、ADetailer extension に通常の generation prompt を使わせる。非空時は値を macro 展開せず `alwayson_scripts.ADetailer.args[2].ad_prompt` へ渡す。ADetailer が無効なら値は request に使われない。 |
+| `--stable-diffusion-webui-adetailer-negative-prompt` | — | 既定は空文字列。空なら `ad_negative_prompt` を request から省き、ADetailer extension に通常の generation negative prompt を使わせる。非空時は値を macro 展開せず `alwayson_scripts.ADetailer.args[2].ad_negative_prompt` へ渡す。ADetailer が無効なら値は request に使われない。 |
+| `--stable-diffusion-webui-infotext` | — | 既定は空文字列。txt2img/img2img API の `infotext` に文字列を送り、AUTOMATIC1111 が generation parameter text として解析して、request で明示されていない field や script parameter を補う。Hermit は多くの common field を既定値も含めて request に明示するため、それらは infotext で上書きされない。これは生成画像の出力 metadata ではなく server-side request population 用の入力である。 |
+| `--stable-diffusion-webui-mode` | — | 既定 `txt2img`。大文字小文字を区別し、`txt2img` または `img2img` のみ受け付けて request builder/target を選択する。選択していない mode 専用 option を CLI または INI で明示した場合は parse error とする。共通 option から mode は推定しない。 |
+| `--stable-diffusion-webui-txt2img-target` | — | 既定 `/sdapi/v1/txt2img`。設定済み host/port に対する txt2img POST の HTTP request target（path/query）を変更する。値は transport に渡し、Hermit は endpoint 形式や WebUI での有効性を事前検証しない。txt2img mode 専用で、img2img 時に明示すると parse error とする。 |
+| `--stable-diffusion-webui-enable-high-resolution` | — | 既定 `false`、txt2img 専用。true で AUTOMATIC1111 Highres. fix を有効にし、初回 image を upscale した後の second sampling pass を行う。関連する `hr_*` field は flag の状態にかかわらず request に含まれるが、false 時には WebUI は high-resolution pass を行わない。upscaler 名や model 互換性は Hermit では検証しない。img2img mode で明示すると parse error。 |
+| `--stable-diffusion-webui-high-resolution-scale` | `2.0` | txt2img request の `hr_scale` に常時送る。Highres. fix が有効で resize width/height が両方0なら、AUTOMATIC1111 は base width/height にこの倍率を掛けて target dimensions を計算する。Hermit は upstream API default の2.0を採用し、明示値は有限の正数に限定する ([UDEC-021](USER_DECISIONS.md))。 |
+| `--stable-diffusion-webui-high-resolution-upscaler` | なし | 未指定時は省略し、server の選択を維持する。明示名だけ送信する ([UDEC-022](USER_DECISIONS.md))。 |
+| `--stable-diffusion-webui-high-resolution-second-pass-steps` | `0` | txt2img request に `hr_second_pass_steps` として常時送る。Highres. fix が無効なら effect はない。有効時の `0` は first-pass の `steps` と同数を second pass に使い、正数はその値を使う。Hermit は CLI/INI の負値を拒否する。API field は整数で、WebUI UI の slider 範囲は0〜150だが、この UI 専用上限は強制しない。 |
+| `--stable-diffusion-webui-high-resolution-resize-width` | `0` | txt2img request に `hr_resize_x` として常時送る。width/height とも0なら `hr_scale` を使う。width のみ正数なら first-pass aspect ratio から height を決め、両方が正数なら指定 box に fit して exact dimensions へ truncate/crop する。Hermit は負値を拒否するが、API processing field が unconstrained integer のため UI 範囲0〜2048・step 8は強制しない。 |
+| `--stable-diffusion-webui-high-resolution-resize-height` | `0` | txt2img request に `hr_resize_y` として常時送る。width/height とも0なら `hr_scale` を使う。height のみ正数なら first-pass aspect ratio から width を決め、両方が正数なら指定 box に fit して exact dimensions へ truncate/crop する。Hermit は負値を拒否するが、API processing field が unconstrained integer のため UI 範囲0〜2048・step 8は強制しない。 |
+| `--stable-diffusion-webui-img2img-target` | `/sdapi/v1/img2img` | img2img の POST route path を指定する。request body の `target` field には含めず、img2img mode 専用。 |
+| `--stable-diffusion-webui-initial-images` | — | img2img mode 専用。入力画像の local path を1つ以上指定し、順番を保って読み込み Base64 化し、`init_images` array に送る。空なら request 前にエラーとする。relative path は `--path-base` 基準。 |
+| `--stable-diffusion-webui-img2img-seed-resize-from-height` | `-1` | img2img mode 専用の sampling noise source height を指定する。`-1` は共通オプション `--stable-diffusion-webui-seed-resize-from-height` を継承し、他の値は height のみ上書きする。effective width も正数の場合にだけ resize が働く。 |
 | `--stable-diffusion-webui-img2img-seed-resize-from-width` | — | img2img mode 専用の元画像幅。`-1` の場合は共通オプション `--stable-diffusion-webui-seed-resize-from-width` の値を使う。 |
-| `--stable-diffusion-webui-resize-mode` | — | バックエンド設定の「img2img resize_mode [0 - 3] (0: Just resize, 1: Crop and resize, 2: Resize and fill, 3: Just resize)」に対応する値を指定する。 |
-| `--stable-diffusion-webui-image-guidance-scale` | `1.0` | img2img mode の image guidance scale を指定する。 |
-| `--stable-diffusion-webui-mask` | — | img2img mask として送信するローカル画像ファイルの path を指定する。request 作成時にファイル内容を Base64 化する。 |
-| `--stable-diffusion-webui-mask-blur-x` | — | バックエンド設定の「img2img mask_blur_x」に対応する値を指定する。 |
-| `--stable-diffusion-webui-mask-blur-y` | — | バックエンド設定の「img2img mask_blur_y」に対応する値を指定する。 |
-| `--stable-diffusion-webui-mask-blur` | — | バックエンド設定の「img2img mask_blur」に対応する値を指定する。 |
-| `--stable-diffusion-webui-mask-round` | — | バックエンド設定の「img2img mask_round」に対応する値を指定する。 |
-| `--stable-diffusion-webui-inpainting-fill` | — | バックエンド設定の「img2img inpainting_fill」に対応する値を指定する。 |
-| `--stable-diffusion-webui-inpaint-full-resolution` | — | inpainting area を full-resolution で処理する。 |
-| `--stable-diffusion-webui-inpaint-full-resolution-padding` | — | full-resolution inpainting area の周囲に加える padding を pixel 数で指定する。 |
-| `--stable-diffusion-webui-inpainting-mask-invert` | — | バックエンド設定の「img2img inpainting_mask_invert」に対応する値を指定する。 |
-| `--stable-diffusion-webui-initial-noise-multiplier` | — | バックエンド設定の「img2img initial_noise_multiplier」に対応する値を指定する。 |
-| `--stable-diffusion-webui-latent-mask` | — | img2img latent mask として送信するローカル画像ファイルの path を指定する。request 作成時にファイル内容を Base64 化する。 |
-| `--stable-diffusion-webui-abg-remover-enable` | — | バックエンド設定の「ABG Remover enable」に対応する値を指定する。 |
+| `--stable-diffusion-webui-resize-mode` | `0` | img2img mode 専用。`0` は指定寸法へ直接 resize、`1` は aspect ratio を保って target を満たしてから中央 crop、`2` は aspect ratio を保って target 内に収めて余白を埋める、`3` は画像を pixel resize せず VAE latent を target 寸法へ補間する。AUTOMATIC1111 UI の選択肢は0〜3。Hermit は整数値を検証せず、上流では0/1/3以外は mode 2 の fill branch として扱われる。 |
+| `--stable-diffusion-webui-image-guidance-scale` | なし | img2img mode の `image_cfg_scale` を明示指定する。未指定時は field を省略し、AUTOMATIC1111 API default の `None` を維持する。明示値は finite double のみ受理し、範囲は server に委ねる。 |
+| `--stable-diffusion-webui-mask` | `""` | img2img 専用。`--path-base` を基準に local file を読み、binary bytes を Base64 化して JSON `mask` に設定する。空 default は request から `mask` field を省略し、API default `None` に委ねる。明示時は API が値を画像として decode し、mask conditioning に使う。Hermit は file の存在・読込以外に画像 format、mask 寸法、色・channel を検証しない。loopback は明示値の Base64 転送を確認するが、実 server での mask 効果は未検証。
+| `--stable-diffusion-webui-mask-blur-x` | なし | img2img mask の horizontal Gaussian blur sigma (`mask_blur_x`) を明示指定する。未指定時は field を省略する。 |
+| `--stable-diffusion-webui-mask-blur-y` | なし | img2img mask の vertical Gaussian blur sigma (`mask_blur_y`) を明示指定する。未指定時は field を省略する。 |
+| `--stable-diffusion-webui-mask-blur` | なし | img2img request に scalar `mask_blur` を明示指定する。axis blur option と同時指定した場合は request 前に拒否する。axis 値と競合しないよう未指定時は field を省略する。 |
+| `--stable-diffusion-webui-mask-round` | `true` | `mask_round` boolean を img2img request に送る。AUTOMATIC1111 processing が消費し、true は非不透明 RGBA mask alpha を `>128` で二値化し、false は grayscale alpha を保持する。API default もtrue。loopback は値の転送を確認するが処理画像までは検証しない。 |
+| `--stable-diffusion-webui-inpainting-fill` | `0` | integer の `inpainting_fill` を img2img request に送る。現行 AUTOMATIC1111 processing/API field は0〜3を消費し、0=`fill`、1=`original`、2=`latent noise`、3=`latent nothing`。API/processing default 0 に準拠する。UI default `original` (1) とは異なる。 |
+| `--stable-diffusion-webui-inpaint-full-resolution` | `true` | `inpaint_full_res` boolean を img2img request に送る。true は mask bounding region を padding 付きで crop して target dimensions に resize し、生成後に元画像へ貼り戻す。API default true に準拠する。UI default `Whole picture` (false) とは異なる。 |
+| `--stable-diffusion-webui-inpaint-full-resolution-padding` | `0` | integer の `inpaint_full_res_padding` を img2img request に送る。full-resolution inpainting が有効な場合に mask bounding box を各辺へこの pixel 数だけ広げてから crop する。API/processing default 0 に準拠する。UI の slider range/step/default は API contract に適用しない。 |
+| `--stable-diffusion-webui-inpainting-mask-invert` | `0` | integer の `inpainting_mask_invert` を img2img request に送る。0 は mask をそのまま使う「Inpaint masked」、非0は grayscale mask を反転する「Inpaint not masked」。API と UI の既定はともに0。Hermit は0/1に限定せず、非0を受け付ける。 |
+| `--stable-diffusion-webui-initial-noise-multiplier` | なし | img2img request の `initial_noise_multiplier` を finite double で明示指定する。未指定時は field を省略し、server 設定を継承する。 |
+| `--stable-diffusion-webui-abg-remover-enable` | — | 既定は `false`。有効時は txt2img/img2img request の `script_name` を `abg remover`、`script_args` を `[false, false, false, "#000000", false]` に固定して送る。WebUI 側に互換性のある ABG Remover extension が導入・有効化されている必要があり、Hermit はその有無や extension の引数構成を検出しない。`--stable-diffusion-webui-script-name` / `--stable-diffusion-webui-script-args` とは併用できない。 |
 
 txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 専用 option は img2img target・input image・seed resize・mask/inpainting 群である。反対 mode の option は CLI および INI の parse 時に拒否する。共通 generation fields と `--stable-diffusion-webui-generation-options` は両 mode で利用できる。
 
@@ -1488,33 +1477,33 @@ txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 
 | `--style-bert-vits2-target` | — | 音声生成 API の route target を指定する。既定値は `/voice`。custom path に query parameters を含められ、同じ key は生成時の voice parameters で置き換える。`generate --backend style-bert-vits2` 専用。 |
 | `--style-bert-vits2-audio-target` | — | server-side WAV 取得 route を指定する。既定値は `/tools/get_audio`。custom path に query parameters を含められ、`path` は要求する音声 path に設定される。`generate --backend style-bert-vits2` 専用。 |
 | `--style-bert-vits2-audio-path` | — | 空でなければ音声合成を行わず、値を `path` query として server-side WAV を取得する。値は接続先 server 上の path であり、Hermit のローカル file input には使わない。取得後の WAV は `--style-bert-vits2-output-file` へ保存する。空の場合は通常の音声合成を行う。 |
-| `--style-bert-vits2-text-file` | — | バックエンド設定の「text file」に対応する値を指定する。 |
-| `--style-bert-vits2-output-file` | — | Style-Bert-VITS2 の生成音声保存先を指定する。既定値は `{{datetime}}.wav`。`generate --backend style-bert-vits2` と `editor synthesis\|multi-synthesis` で使い、相対 path は macro 展開後に `--path-base` を適用して WAV を binary 保存する。 |
+| `--style-bert-vits2-text-file` | `text` | 直接入力 `--style-bert-vits2-text` が空の場合に読み込む text file を指定する。拡張子がなければ `.txt` を補い、相対 path は `--path-base` を基準にする。 |
+| `--style-bert-vits2-output-file` | `{{datetime}}.wav` | `generate --backend style-bert-vits2` と `editor synthesis\|multi-synthesis` の WAV 保存先を指定する。動的 `datetime` macro を展開した後に相対 path を `--path-base` へ解決し、binary write のため拡張子補完はしない。親 directory は自動作成する。response の `audio/wav` content type と RIFF/WAVE-compatible body を検証してから保存する。 |
 | `--style-bert-vits2-editor-word-id` | — | `editor dictionary-update\|dictionary-delete` の対象 word ID を指定する。送信前に36文字の小文字 UUID 形式を検証し、他の Editor action では受け付けない。 |
-| `--style-bert-vits2-text` | — | バックエンド設定の「text」に対応する値を指定する。 |
-| `--style-bert-vits2-encoding` | — | `/voice` の `text` query をサーバー側で再デコードする encoding を指定する。省略時は送信しない。 |
+| `--style-bert-vits2-text` | `""` | 直接 text を指定する。非空なら `--style-bert-vits2-text-file` より優先し、空の場合は file input を使う。選択した text に macro を展開して `/voice` の URL-encoded `text` query として送る。 |
+| `--style-bert-vits2-encoding` | `""` | 空なら省略する。指定時は encoding 名を `/voice` query に送り、上流は通常の URL query decode 後の `text` に `unquote(text, encoding=...)` を追加適用する。percent-encoded text を別 encoding として復号する用途であり、encoding 名は server 側の Python codec registry で解決される。 |
 | `--style-bert-vits2-model-name` | — | バックエンド設定の「model name」に対応する値を指定する。 |
 | `--style-bert-vits2-model-id` | — | バックエンド設定の「model id」に対応する値を指定する。 |
 | `--style-bert-vits2-speaker-name` | — | バックエンド設定の「speaker name」に対応する値を指定する。 |
 | `--style-bert-vits2-speaker-id` | — | バックエンド設定の「speaker id」に対応する値を指定する。 |
-| `--style-bert-vits2-stochastic-duration-predictor-ratio` | — | Duration Predictor と Stochastic Duration Predictor の混合比を指定する。 |
-| `--style-bert-vits2-noise` | — | バックエンド設定の「noise」に対応する値を指定する。 |
-| `--style-bert-vits2-stochastic-duration-predictor-noise-scale` | — | Stochastic Duration Predictor の noise scale を指定する。 |
-| `--style-bert-vits2-length` | — | バックエンド設定の「length」に対応する値を指定する。 |
-| `--style-bert-vits2-language` | — | バックエンド設定の「language」に対応する値を指定する。 |
-| `--style-bert-vits2-auto-split` | — | バックエンド設定の「auto split」に対応する値を指定する。 |
-| `--style-bert-vits2-split-interval` | — | バックエンド設定の「split interval」に対応する値を指定する。 |
-| `--style-bert-vits2-assist-text` | — | バックエンド設定の「assist text」に対応する値を指定する。 |
-| `--style-bert-vits2-assist-text-weight` | — | バックエンド設定の「assist text weight」に対応する値を指定する。 |
-| `--style-bert-vits2-style` | — | バックエンド設定の「style」に対応する値を指定する。 |
-| `--style-bert-vits2-style-weight` | — | バックエンド設定の「style weight」に対応する値を指定する。 |
-| `--style-bert-vits2-reference-audio-path` | — | バックエンド設定の「reference audio path」に対応する値を指定する。 |
+| `--style-bert-vits2-stochastic-duration-predictor-ratio` | `0.2` | `/voice` の `sdp_ratio` query。0はDuration Predictorのみ、1はStochastic Duration Predictorのみを使い、値を上げるほどテンポの変動が大きくなる。FastAPI query に範囲制約はなく、Hermit は clamp しない。 |
+| `--style-bert-vits2-noise` | `0.6` | `/voice` の `noise` query。Duration Predictor に与えるノイズで、値を上げるほどランダム性が高まる。FastAPI query に範囲制約はなく、Hermit は clamp しない。 |
+| `--style-bert-vits2-stochastic-duration-predictor-noise-scale` | `0.8` | `/voice` の `noisew` query。Stochastic Duration Predictor に与えるノイズで、値を上げるほど発音間隔の変動が大きくなりやすい。FastAPI query に範囲制約はなく、Hermit は clamp しない。 |
+| `--style-bert-vits2-length` | `1` | `/voice` の `length` query として送信し、上流推論の `length_scale` として合成時間を調整する。API に数値範囲の制約はなく、Hermit は clamp しない。 |
+| `--style-bert-vits2-language` | `""` | 非空の場合だけ `/voice` の `language` query として送信する。CLI/INI は上流 `Languages` enum の `JP` / `EN` / `ZH` のみ受け付け、他の値を request 前に拒否する。省略時は query を省き、上流 server の `config.yml` 設定言語を使う。選択 model の対応言語に従う。 |
+| `--style-bert-vits2-auto-split` | `true` | `/voice` の `auto_split` query として分割動作を指定する。既定 true は改行単位（空行を除く）に分けて推論し、分割間へ `--style-bert-vits2-split-interval` 秒の無音を挿入する。false は全文を1回の推論に渡す。 |
+| `--style-bert-vits2-split-interval` | `0.5` | `/voice` の `split_interval` query として秒数を送信する。CLI/INI は有限の0以上を受け付け、0は無音を挿入しない。上流 API schema は数値 range を制約しないため、Hermitにも上限を設けない。`auto-split=false` の場合は上流で使用しないが値は送信される。上流実装は分割間へ `int(44100 * interval)` 個の zero sample を足すため、出力 sample rate が44.1 kHz でないモデルでは実時間と指定秒数が一致しない可能性がある。 |
+| `--style-bert-vits2-assist-text` | `""` | 空でない場合に `/voice` の `assist_text` query として送信し、BERT特徴量生成の補助テキストにする。上流はその文章に似た声音・感情へ寄せる一方、抑揚やテンポを犠牲にする傾向を説明している。通常の `--style-bert-vits2-text` と異なりfile fallback・macro展開は行わず、URL query encoding のみ行う。 |
+| `--style-bert-vits2-assist-text-weight` | `1` | assist text が空でない場合に `assist_text_weight` query として送信する。主テキストと補助テキストのBERT特徴を `(1-weight)` / `weight` で線形混合する係数。上流GUIのsliderは0..1/0.1刻みだが、HTTP APIは範囲制約のないfloatとして受け、CLI/INIもその値域を保持する。 |
+| `--style-bert-vits2-style` | `""` | 非空の場合に `/voice` の `style` query として送信する。省略時は上流 API の既定 `Neutral` を使う。値は選択モデルの `style2id` に存在する必要がある。参照音声指定時も上流 API は style 名を検証する。 |
+| `--style-bert-vits2-style-weight` | `1` | style または参照音声から得る style vector の重みとして `/voice` の `style_weight` query に送信する。上流は `mean + (vector - mean) * weight` で適用し、0 は mean、1 は元 vector、1超は mean からの外挿となる。API に範囲制約はなく、Hermit は clamp しない。style または参照音声のいずれかを指定した場合に送信する。 |
+| `--style-bert-vits2-reference-audio-path` | `""` | 非空の場合に `/voice` の `reference_audio_path` query として送信する値は接続先サーバー上の読み込み可能な音声 file path。音声 file 自体を upload せず、`--path-base` によるローカル path 解決も行わない。上流は `pyannote.audio` と speaker embedding model を使って音声から style vector を推論する。handler は参照音声指定中も style 名を検証する。 |
 
 #### ComfyUI (`comfyui`)
 
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
-| `--comfyui-host` | — | ComfyUI generation と `comfyui` command の接続 host を指定する。既定値は `localhost`。lowercase `http://` / `https://` scheme を付けると transport security を選択し、port は `--comfyui-port` で別に指定する。`https://` は WebSocket では WSS に対応する。 |
+| `--comfyui-host` | `localhost` | ComfyUI generation と `comfyui` command の接続 host を指定する。値の先頭に付けた lowercase `http://` / `https://` scheme は transport を選択し、HTTPS は secure HTTP、WebSocket では WSS に対応する。port は host から解析せず `--comfyui-port` で別に指定する。scheme による port 推定はなく、既定値は HTTPS を含む全 scheme で `8188`。 |
 | `--comfyui-port` | `8188` | ComfyUI generation と `comfyui` command の HTTP/HTTPS/WebSocket 接続 port を指定する。CLI/INI とも ASCII 数字のみの1〜65535を受け付ける。 |
 | `--comfyui-prompt-target` | `/prompt` | `generate --backend comfyui` 専用。workflow の POST submission route を指定し、後続の history / output routes は変更しない。先頭 `/` がない値には補い、全 OS で origin-form request target に揃える。 |
 | `--comfyui-prompt` | `""` | `generate --backend comfyui` 専用の inline workflow JSON。JSON escape は CLI/INI からそのまま保持し、generic text `--prompt` のような unescape はしない。空なら `--comfyui-prompt-file`（既定 `prompt.json`）を読む。選択した workflow に runtime macro を展開して JSON parse し、その値を request body の `prompt` field に入れる。 |
@@ -1523,7 +1512,7 @@ txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 
 | `--comfyui-upload-images` | なし | `generate --backend comfyui` 専用。`macro_name=local_path` mapping を1回の option occurrence に複数渡せる。各 local path は macro 展開後に `--path-base` 基準で読み、generation 前に multipart upload する。response の `name` を同名 macro variable に設定し、workflow 内の `{{macro_name}}` を server path に展開する。値は最初の `=` で分割するため path に `=` を含められる。区切りなしの値は warning を出して無視し、macro name が空の値は無視する。 |
 | `--comfyui-preserve-subdirectories` | `false` | `generate --backend comfyui` 専用。既定では各画像を output directory 直下に保存する。有効時は ComfyUI が返す server-side subfolder を保存 path に含める。subfolder を lexical normalization し、absolute/rooted path と、正規化後も残る `..` component は file download request 前に拒否する。 |
 | `--comfyui-upload-image-target` | `/upload/image` | `generate --backend comfyui` の画像 macro upload と `comfyui upload-image` 専用。先頭 `/` がない値には補い、全 OS で origin-form request target に揃える。`upload-mask` を含む他 action は固定 route を使う。 |
-| `--comfyui-api-prefix` | `legacy` | `comfyui` API action の HTTP route prefix (`legacy` または `api`) を選び、`api` は既に `/api` で始まる target と generic `/internal/...` を除いて `/api` を加える。`comfyui events` は `/ws` または `/api/ws` に接続する。現行実装では upload-image/upload-mask の専用 upload path と raw `comfyui websocket` の利用者指定 path には反映されないが、option はそれらの action schema にも登録される。この scope の確定は [UDEC-007](USER_DECISIONS.md) で確認待ち。 |
+| `--comfyui-api-prefix` | `legacy` | route を選択する `generate --backend comfyui` と ComfyUI HTTP action で受理し、HTTP target の prefix (`legacy` または `api`) を選ぶ。`api` は既に `/api` で始まる target と generic `/internal/...` を除いて `/api` を加える。`comfyui events` は `/ws` または `/api/ws` に接続する。固定 route の `upload-image`/`upload-mask` と利用者が absolute path を指定する raw `comfyui websocket` では route selection に使われないため CLI/INI とも受理しない。 |
 | `--comfyui-api-options` | `""` | 対応する typed `comfyui` API action では valid JSON として parse し、`settings-set` の setting ID 指定時を除いて object を要求したうえで action 固有の fields を検証する。generic `comfyui request` では JSON parse せず文字列全体を raw body として送り、`--comfyui-api-body-file` とは併用できない。登録 action は user-create、settings-set、userdata-list/list-v2/put/move、jobs/jobs-cancel、view/view-metadata、asset-upload、asset-create-from-hash、asset-list、asset-content、asset-update、asset-tags、asset-tags-refine、asset-tags-add、asset-tags-remove、asset-seed、asset-export、history/history-update、queue-update、interrupt、upload-mask。`interrupt` の任意 `prompt_id` は `{"prompt_id":"..."}` で渡す。`upload-mask` は `original_ref.filename` と任意の安全な `original_ref.subfolder` を受け付ける。`settings-set` は setting ID 指定時には JSON scalar/array も許可し、ID なしでは object を要求する。 |
 | `--comfyui-api-method` | `GET` | `comfyui request` 専用の HTTP method。大文字の `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS` を指定する。小文字と他の method token は拒否する。 |
 | `--comfyui-api-path` | `""` | `comfyui request\|websocket` 専用。`/` から始まるローカル absolute path を指定し、空値・`//` 始まり・fragment・backslash・空白/control character・percent decode 後の `.`/`..` path segment は拒否する。query は許可する。generic HTTP request は API prefix 適用後の target を送信し、raw WebSocket は指定 path をそのまま handshake target に使う（API prefix は適用しない）。 |
@@ -1559,7 +1548,7 @@ txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 
 | `--comfyui-upload-images` | — | ComfyUI workflow 用画像を `macro_name=local_path` mapping で指定する。複数指定、path 解決、upload と workflow macro 展開の順序は上記 ComfyUI option table を参照。 |
 | `--comfyui-preserve-subdirectories` | — | ComfyUI が返す server-side subfolder を local output path に保持する boolean option。既定値と安全性検証は上記 ComfyUI option table を参照。 |
 
-`--stable-diffusion-webui-seed-resize-from-height/w` は txt2img と img2img で共通の値です。img2img だけに異なる値を使う場合は `--stable-diffusion-webui-img2img-seed-resize-from-height/w` を指定します。img2img 専用値の既定値 `-1` は共通値を引き継ぎます。画像生成のステップ数オプション名は `--stable-diffusion-webui-steps` です。
+`--stable-diffusion-webui-seed-resize-from-height/w` は txt2img と img2img の sampling noise source dimensions です。両方の effective value が正数の場合に AUTOMATIC1111 は各寸法を8で整数除算した latent noise を中央 crop/pad して適用します。これは main seed noise と、variation seed blending 時の subseed noise に作用します。img2img だけに異なる寸法を使う場合は専用 height/width option を指定し、専用値 `-1` は対応する共通値を引き継ぎます。Hermit は pair・値域・8刻みを検証しません。画像生成のステップ数オプション名は `--stable-diffusion-webui-steps` です。
 パス区切りは `/` を使用します。相対パスは `--path-base` を基準にします。テキストファイルを指定する箇所では拡張子を省略でき、その場合 `.txt` が補われます。出力先の親ディレクトリは自動作成されます。バイナリ出力は拡張子補完の対象外です。
 
 ### テキスト生成オプション
@@ -1576,20 +1565,19 @@ OpenAI-compatible `completions create` / `chat-completions create` で `--stop-s
 | `--video-output-controls-file` | 空。省略時は session.start のみを送る。指定時は event type ごとの schema を検証し、`video.start` からの `at` 秒で送信する。予定時刻は実際の player 状態に追従しない。 |
 | `--chat-file` | 空。空の場合は日時と UUID を含むチャット JSON ファイル名を自動生成 |
 | `--generation-prefix`, `--generation-suffix` | 空 |
-| `--paragraphs-file` | 空。指定すると段落リストを phase に読み込む |
 | `--input-image` | 空。Chat Completions で画像を送信 |
-| `--input-audio`, `--input-video` | 空。`--input-audio` は `generate --backend koboldcpp\|llama-cpp\|ollama\|vllm`、`--input-video` は llama.cpp / vLLM の Chat Completions で送信。各 backend の wire schema に変換する。 |
+| `--input-audio`, `--input-video` | どちらも空。`--input-audio` は `generate --backend koboldcpp\|llama-cpp\|ollama\|vllm`、`--input-video` は llama.cpp / vLLM の Chat Completions と vLLM `videos segment\|depth\|bodies` で使う。各 backend の wire schema に変換し、vLLM video analysis は file を multipart 送信する。 |
 | `--backend-host`, `--backend-port` | Host は `localhost`。port の option schema default は `5000` だが、未指定時は command/backend の標準 port に置き換える。CLI/INI で明示した port が優先される。標準 port は README の表を参照。 |
 | `--api-key` | 空。Text Generation Web UI token count など API key 対応 route で Bearer Authorization を付ける |
 | `--text-generation-webui-admin-key` | 空。Text Generation Web UI の `models list\|load\|unload` と `loras list\|load\|unload` では `--api-key` に fallback |
 | `--completions-target` | `text-generation-webui` / LM Studio / llama.cpp / vLLM: `/v1/completions`; `koboldcpp`: `/api/v1/generate`; Ollama: `/api/generate` default, `/v1/completions` for OpenAI-compatible completion requests |
 | `--token-count-target` | `text-generation-webui`: `/v1/internal/token-count`; `koboldcpp`: `/api/extra/tokencount`; OpenAI-compatible: `/v1/completions`; Ollama: `/api/generate` |
 | `--chat-completions-target` | `text-generation-webui` / `koboldcpp` / LM Studio / llama.cpp / vLLM: `/v1/chat/completions`; LM Studio 0.3.6+ REST v0: `/api/v0/chat/completions` に override 可; Ollama: `/api/chat` default, `/v1/chat/completions` for OpenAI-compatible chat |
-| `--generation-mode` | `Completions`。`completions` または `chat-completions` |
-| `--min-completion-tokens` | `256`。この追加生成量に達するか、最大継続回数に達すると終了 |
-| `--max-completion-iterations` | `5` |
-| `--reasoning-prefix`, `--reasoning-suffix` | 空。両方の間にある reasoning 部分を結果から除去 |
-| `--code-block-extract` | false。true の場合、応答の Markdown コードブロックを個別出力 |
+| `--generation-mode` | `generate` の6 text backend で有効。既定 `completions`。`completions` は completion pipeline、`chat-completions` は chat message pipeline を選ぶ。値そのものは共通 request field として送信せず、各 backend adapter が対応する route と body schema を構成する。typed create command は command 自体が operation を選ぶため本 option を使わない。 |
+| `--min-completion-tokens` | `256`。初期 prompt と generation prefix の token 数からの追加量を backend に照会し、閾値到達後は次の request 前に終了。明示値は0以上。 |
+| `--max-completion-iterations` | `5`。1回の CLI 実行内で送る completion generation request 数の上限。明示値は0以上。0では generation request を送らず、token-count preflight のみ行う。chat-completions での明示指定と負数は拒否。 |
+| `--reasoning-prefix`, `--reasoning-suffix` | 各空文字。両方が非空の場合、response の各 prefix からその直後にある suffix まで（marker 自身を含む）を除去する。最初の未対応 prefix が現れた場合はそこで走査を止め、それ以後は変更しない。Completions/chat-completions の表示結果と chat history に適用する。 |
+| `--code-block-extract` | false。true の場合、名前付き fenced code block を抽出して個別出力し、元の Markdown は通常の結果に残す。`stdout` という block 名だけはファイルにせず標準出力へ書く。 |
 
 Completions のプロンプトは、テンプレート展開と generation prefix の追加後にトークン数を問い合わせます。残りコンテキストと backend の最大生成数を考慮して生成し、応答を次の要求の末尾に加えて継続します。`Completions()` が generation suffix を追加し、ファイル出力側では追加しません。通常の `text-generation-webui` / `koboldcpp` 出力と `generated()` などのマクロで suffix は一度だけ付加されます。
 
@@ -1598,7 +1586,7 @@ Chat Completions はプロンプトを user message として追加し、必要�
 ### 画像・音声・ComfyUI
 
 - `stable-diffusion-webui` は `--stable-diffusion-webui-*` で指定した txt2img または img2img パラメーターを JSON API に送り、画像をバイナリ保存します。主な設定は host `localhost`、port `7860`、mode `txt2img`、output `{{datetime}}.png` です。
-- `style-bert-vits2` は `--style-bert-vits2-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5001`、voice target は `/voice`、audio retrieval target は `/tools/get_audio`、出力名は `{{datetime}}.wav` です。`--style-bert-vits2-audio-path` を指定すると、音声合成を行わず server-side WAV を取得します。Editor synthesis は出力 path を解決する直前に date/time builtin を設定し、既定 filename の datetime macro を展開します。`generate`、typed Editor 操作、`models editor-list` は `--http-headers` で追加 header を指定できます。
+- `style-bert-vits2` は `--style-bert-vits2-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5001`、voice target は `/voice`、audio retrieval target は `/tools/get_audio`、出力名は `{{datetime}}.wav` です。モデル名は非空なら model ID より優先し、話者名も非空なら speaker ID より優先します。name が空の場合は既定 ID `0` を使用します。ID は0以上に限定され、負数はCLI/INIで拒否します。`--style-bert-vits2-audio-path` を指定すると、音声合成を行わず server-side WAV を取得します。Editor synthesis は出力 path を解決する直前に date/time builtin を設定し、既定 filename の datetime macro を展開します。`generate`、typed Editor 操作、`models editor-list` は `--http-headers` で追加 header を指定できます。
 - `comfyui` は `--comfyui-*` で指定した ComfyUI prompt JSON を送信します。`--http-headers` で追加した header は prompt、history、画像 upload/download と ComfyUI HTTP/WebSocket API operation に送信されます。`--comfyui-user-id` は `comfy-user` header として HTTP および WebSocket session に送ります。既定 host は `localhost`、port は `8188`、target は `/prompt`。画像のアップロード指定、サーバー側サブディレクトリ保持も設定できます。
 - 各 mode の prompt/text の直接指定が空の場合、対応するファイルから読み込みます。`stable-diffusion-webui` の正負 prompt と `style-bert-vits2` の text は送信前にマクロ展開されます。
 
@@ -1654,7 +1642,7 @@ name                  = identifier ;
 
 空白は構文上の区切りとして扱われます。文字列リテラルは `"..."`、文字リテラルは `'...'` で記述し、エスケープを使用できます。式の評価結果は文字列化して展開します。制御構文と statement syntax は parser 実装から削除されています。`if`、`else`、`while` は通常の識別子ですが、`true`、`false` は boolean literal です。
 
-変数の値は bool, int, char, double, string です。`context::erase` は現在のスコープの値を消去し、親スコープに同名値があればそれを再び参照します。公開placeholderからの変数代入は無効です。`--variable` で起動時に `key=value` を渡せます。分割は最初の `=` で行い、後続定義は同じ key の値を置き換えます。`=` を含まない定義は警告して無視し、空の key は無視します。CLI/INI の定義は runtime context に登録され、shared macro expander を使う入力 consumer（設定対象 path、対応する生成入力など）で参照できます。ただし `--logging-file` は user variable 登録前に初期化されるため、この path からは参照できません。runtime builtin は、その実行経路が値を設定するときだけ同名の user variable を上書きします。`generate` の反復 loop は `stdin` を開始前に、`N`、phase 関連値、date/time を反復ごとに設定します。loop 前に終了する one-shot API command は原則これらの runtime 値を設定しませんが、Style-Bert-VITS2 Editor synthesis は出力 filename の解決直前に date/time を設定します。マクロ評価でエラーが発生した場合、そのマクロ全体を空文字にし警告を記録します。
+変数の値は bool, int, char, double, string です。`context::erase` は現在のスコープの値を消去し、親スコープに同名値があればそれを再び参照します。公開placeholderからの変数代入は無効です。`--variable` で起動時に `key=value` を渡せます。分割は最初の `=` で行い、後続定義は同じ key の値を置き換えます。`=` を含まない定義は警告して無視し、空の key は無視します。CLI/INI の定義は runtime context に登録され、shared macro expander を使う入力 consumer（設定対象 path、対応する生成入力など）で参照できます。ただし `--logging-file` は user variable 登録前に初期化されるため、この path からは参照できません。runtime builtin は、その実行経路が値を設定するときだけ同名の user variable を上書きします。`generate` の反復 loop は `stdin` を開始前に、`N` と date/time を反復ごとに設定します。loop 前に終了する one-shot API command は原則これらの runtime 値を設定しませんが、Style-Bert-VITS2 Editor synthesis は出力 filename の解決直前に date/time を設定します。マクロ評価でエラーが発生した場合、そのマクロ全体を空文字にし警告を記録します。
 
 組み込み `file` は設定に基づいてテキストファイルを読み込みます。内部の reader callable は macro 引数、設定を受け取る形で差し替え可能で、通常経路は従来の filesystem 実装を使用します。注入境界のテストでは実ファイルを必要とせず、read error の伝播も確認できます。
 
@@ -1675,8 +1663,6 @@ name                  = identifier ;
 | `{{time}}` | ローカル時刻 `HHmmss` |
 | `{{datetime}}` | ローカル日時 `yyyyMMddHHmmss` |
 | `{{stdin}}` | 非対話入力時の標準入力全体。対話端末では空 |
-| `{{phase}}` | 現在の phase |
-| `{{prev_phase}}` / `{{next_phase}}` | 前後の phase。存在しない側は設定されず、phase切替時に前回値を消去 |
 
 ### 組み込み関数
 
@@ -1698,27 +1684,22 @@ name                  = identifier ;
 
 `head` / `tail` と prompt の切り詰めには LLM backend の token count API を利用します。トークン数キャッシュの容量は 1000 件で、テキスト生成モード間の実行中に利用し、ファイルへ読み書きして再利用します。
 
-## phase と段落ファイル
-
-`--iteration-count`、`--iteration-phases`、`--random-seed` は `generate` のみに適用され、他の command では CLI/INI とも受け付けません。各外側反復の中で指定した phase を順番に処理します。現在・前・次の値は上記の組み込み変数で参照します。`--paragraphs-file` は6つの text backend の `generate` に限り `--iteration-phases` を置き換え、top-level Markdown list item から phase を作ります。`-`、`*`、`+` と alphanumeric ordered-list marker (`1.`、`a)` など) を受け付けます。直後に続く indented list item は親 item の説明に加え、見出しと説明を改行で結合して phase にします。blank line は読み飛ばし、list item でない行は親 item の説明連結を終了します。空 file または有効 item がない file は0 phasesとなり、request を送らず成功終了します。相対 file path は `--path-base` 基準で解決し、extensionless path には `.txt` を補完します。
-
-段落ファイルを使わない場合の phase は `--iteration-phases` の値です。ソースには Chat Completions 用の phase と prefix の初期化関数がありますが、現在の起動処理からは呼び出されていません。そのため `{{user}}`, `{{char}}` や `{{phase}}: ` が自動設定されるとは限りません。
 
 ## コードブロック抽出とファイル名のパストラバーサル防止
 
-`--code-block-extract` が有効なとき、生成 Markdown の名前付きコードブロックをファイルとして出力します。ブロック名をファイル名にし、空白を `_` に置換し、パス区切り文字と `:*?"<>|#` を除去します。単独の `.`／`..` は空名にして、出力先ディレクトリ外へ書き込めないようにします。ファイル名の拡張子がなければ `.txt` を補完します。ブロック名が `stdout` の場合はファイルにせず標準出力へ出します。
+`--code-block-extract` は completions/chat-completions に共通し、6 text backend の `generate` で登録されます。Markdown response の fenced code block を追加で保存しますが、既定の output file や assistant history から block を除去しません。block 名は filename に使い、空白を `_` に置換し、path separator と `:*?"<>|#` を除去します。単独の `.`／`..` は空名にして、出力先 directory 外へ書き込めないようにします。既知 language tag は対応する extension にし、未知 tag に extension がない場合は `.txt` を補完します。block 名が `stdout` の場合は file にせず標準出力へ出します。 |
 
 ## ファイルとログ
 
 ログは `--logging-level` 以上の severity を記録します。`--logging-console` が有効ならログをコンソールへ出力し、`--logging-file` が空でなければファイルにも追記します。ログファイルのパスは `--variable` 登録前に初期化時の macro context で展開され、その後は同じファイルに書き続けます。
 
-テキスト生成結果は出力ファイルに追記し、親ディレクトリがなければ作成します。バイナリ画像・音声結果は対応する出力ファイルへ書き込みます。標準出力は `--logging-console` が false の場合にテキスト生成結果を出力するほか、PNG パラメーター抽出や `stdout` コードブロックで使用します。
+テキスト生成結果は出力ファイルに追記し、親ディレクトリがなければ作成します。バイナリ画像・音声結果は対応する出力ファイルへ書き込みます。標準出力は text generation result を出力するほか、PNG パラメーター抽出や `stdout` コードブロックで使用します。
 
 ## サーバープロセス制御
 
 `server start` は `--executable` と `--arguments` で実行ファイルを非同期起動します。directory component を持つ相対 executable path は `--path-base` を基準に解決し、単独の実行名は process/PATH lookup に渡します。起動後、`--ready-host` (`localhost`)、`--ready-port` (`5000`) に TCP 接続できるまで、`--ready-retry-count` (`60`) 回、`--ready-retry-delay-ms` (`1000`) 間隔で待機します。起動自体に成功して readiness timeout になった場合は warning を記録して正常終了します。process 起動が失敗した場合は command failure です。
 
-`server stop` は `--executable` に指定したフルパスまたはファイル名に一致するプロセスを終了します。Windows、Linux、macOS 用 adapter を実装していますが、Linux/macOS の動作検証は未完了です。
+`server stop` は `--executable` に指定したフルパスまたはファイル名に一致するプロセスを終了します。Windows、Linux、macOS 用 adapter を実装しています。Linux/macOS の動作検証は ISS-040 により無期限保留です。
 
 ## 関連資料
 

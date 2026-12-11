@@ -493,22 +493,25 @@ TEST(ParseCommandLine, configures_vllm_omni_voice_upload_and_delete)
 {
     CommandLineArgs upload{ "Hermit.exe", "voices", "upload", "--backend", "vllm", "--input-audio", "sample.wav",
         "--voice-name", "custom_voice", "--consent-record-id", "consent-1", "--voice-reference-text", "hello",
-        "--voice-description", "warm voice", "--replace-voice", "--http-headers", R"({"X-Proxy-Token":"vllm-voice"})" };
+        "--voice-description", "warm voice", "--http-headers", R"({"X-Proxy-Token":"vllm-voice"})" };
     hermit::Config upload_cfg;
     EXPECT_EQ(hermit::command_line::Parse(upload.argc(), upload.argv(), upload_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(upload_cfg.command_mode, hermit::CommandMode::kUploadVllmOmniVoice);
-    EXPECT_TRUE(upload_cfg.vllm_omni_voice.replace_existing);
     EXPECT_EQ(upload_cfg.vllm_omni_voice.reference_text, "hello");
+    EXPECT_EQ(upload_cfg.vllm_omni_voice.description, "warm voice");
     EXPECT_EQ(upload_cfg.http_headers, R"({"X-Proxy-Token":"vllm-voice"})");
 
     hermit::Config ini_upload_cfg;
     const auto ini_upload_options{
         hermit::command_line::MakeOptionsDescription(ini_upload_cfg, "voices", "upload", "vllm") };
     boost::program_options::variables_map ini_upload_values;
-    std::istringstream ini_upload_stream{ "voice-name=custom.voice-1\n" };
+    std::istringstream ini_upload_stream{ "voice-name=custom.voice-1\nconsent-record-id=consent-ini-1\nvoice-reference-text=INI transcript\nvoice-description=Studio narrator\n" };
     EXPECT_NO_THROW(hermit::command_line::ParseConfigStream(ini_upload_options, ini_upload_stream, ini_upload_values));
     boost::program_options::notify(ini_upload_values);
     EXPECT_EQ(ini_upload_cfg.vllm_omni_voice.name, "custom.voice-1");
+    EXPECT_EQ(ini_upload_cfg.vllm_omni_voice.consent_record_id, "consent-ini-1");
+    EXPECT_EQ(ini_upload_cfg.vllm_omni_voice.reference_text, "INI transcript");
+    EXPECT_EQ(ini_upload_cfg.vllm_omni_voice.description, "Studio narrator");
 
     CommandLineArgs deletion{ "Hermit.exe", "voices", "delete", "--backend", "vllm", "--voice-name", "custom_voice",
         "--http-headers", R"({"X-Proxy-Token":"vllm-voice"})" };
@@ -534,11 +537,49 @@ TEST(ParseCommandLine, configures_vllm_omni_voice_upload_and_delete)
     EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ini_scope_options, wrong_ini_scope_stream,
         wrong_ini_scope_values), boost::program_options::unknown_option);
 
+    hermit::Config wrong_ini_consent_scope_cfg;
+    const auto wrong_ini_consent_scope_options{
+        hermit::command_line::MakeOptionsDescription(wrong_ini_consent_scope_cfg, "voices", "delete", "vllm") };
+    boost::program_options::variables_map wrong_ini_consent_scope_values;
+    std::istringstream wrong_ini_consent_scope_stream{ "consent-record-id=consent-ini-1\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ini_consent_scope_options,
+        wrong_ini_consent_scope_stream, wrong_ini_consent_scope_values), boost::program_options::unknown_option);
+
+    hermit::Config wrong_ini_reference_scope_cfg;
+    const auto wrong_ini_reference_scope_options{
+        hermit::command_line::MakeOptionsDescription(wrong_ini_reference_scope_cfg, "voices", "delete", "vllm") };
+    boost::program_options::variables_map wrong_ini_reference_scope_values;
+    std::istringstream wrong_ini_reference_scope_stream{ "voice-reference-text=should-not-apply\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ini_reference_scope_options,
+        wrong_ini_reference_scope_stream, wrong_ini_reference_scope_values), boost::program_options::unknown_option);
+
+    hermit::Config wrong_ini_description_scope_cfg;
+    const auto wrong_ini_description_scope_options{
+        hermit::command_line::MakeOptionsDescription(wrong_ini_description_scope_cfg, "voices", "list", "vllm") };
+    boost::program_options::variables_map wrong_ini_description_scope_values;
+    std::istringstream wrong_ini_description_scope_stream{ "voice-description=should-not-apply\n" };
+    EXPECT_THROW(hermit::command_line::ParseConfigStream(wrong_ini_description_scope_options,
+        wrong_ini_description_scope_stream, wrong_ini_description_scope_values), boost::program_options::unknown_option);
+
     CommandLineArgs upload_without_name{ "Hermit.exe", "voices", "upload", "--backend", "vllm",
         "--input-audio", "sample.wav", "--consent-record-id", "consent-1" };
     hermit::Config upload_without_name_cfg;
     EXPECT_EQ(hermit::command_line::Parse(upload_without_name.argc(), upload_without_name.argv(), upload_without_name_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs upload_without_consent{ "Hermit.exe", "voices", "upload", "--backend", "vllm",
+        "--input-audio", "sample.wav", "--voice-name", "custom_voice" };
+    hermit::Config upload_without_consent_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(upload_without_consent.argc(), upload_without_consent.argv(), upload_without_consent_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+
+    CommandLineArgs upload_without_reference{ "Hermit.exe", "voices", "upload", "--backend", "vllm",
+        "--input-audio", "sample.wav", "--voice-name", "custom_voice", "--consent-record-id", "consent-1" };
+    hermit::Config upload_without_reference_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(upload_without_reference.argc(), upload_without_reference.argv(), upload_without_reference_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(upload_without_reference_cfg.vllm_omni_voice.reference_text.empty());
+    EXPECT_TRUE(upload_without_reference_cfg.vllm_omni_voice.description.empty());
 
     CommandLineArgs delete_without_name{ "Hermit.exe", "voices", "delete", "--backend", "vllm" };
     hermit::Config delete_without_name_cfg;
@@ -743,8 +784,7 @@ TEST(ParseCommandLine, configures_llama_cpp_realtime_transcription)
         "--input-audio", "speech.pcm", "--model", "realtime-asr", "--llama-cpp-realtime-sample-rate", "16000" };
     hermit::Config explicit_vllm_rate_cfg;
     EXPECT_EQ(hermit::command_line::Parse(explicit_vllm_rate.argc(), explicit_vllm_rate.argv(), explicit_vllm_rate_cfg),
-        hermit::command_line::ParseResult::kSuccess);
-    EXPECT_EQ(explicit_vllm_rate_cfg.llama_cpp.realtime_sample_rate, 16000);
+        hermit::command_line::ParseResult::kProgramOptionsError);
 
     {
         hermit::Config ini_cfg;
@@ -752,9 +792,7 @@ TEST(ParseCommandLine, configures_llama_cpp_realtime_transcription)
             "speech", "realtime-transcribe", "vllm") };
         boost::program_options::variables_map values;
         std::istringstream config{ "llama-cpp-realtime-sample-rate=16000\n" };
-        EXPECT_NO_THROW(hermit::command_line::ParseConfigStream(options, config, values));
-        boost::program_options::notify(values);
-        EXPECT_EQ(ini_cfg.llama_cpp.realtime_sample_rate, 16000);
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, config, values), boost::program_options::unknown_option);
     }
 
     CommandLineArgs missing_vllm_model{ "Hermit.exe", "speech", "realtime-transcribe", "--backend", "vllm",
@@ -794,6 +832,13 @@ TEST(ParseCommandLine, configures_llama_cpp_chat_control)
 
 TEST(ParseCommandLine, configures_vllm_omni_duplex_session)
 {
+    CommandLineArgs default_args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
+        "--request-json", R"({"modalities":["audio","text"]})", "--websocket-send", R"({"type":"response.create"})" };
+    hermit::Config default_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(default_args.argc(), default_args.argv(), default_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(default_cfg.vllm_omni_duplex.response_count, 1);
+
     CommandLineArgs args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm", "--model", "minicpm-o",
         "--request-json", R"({"modalities":["audio","text"]})",
         "--websocket-send", R"({"type":"input_audio_buffer.append","audio":"AQID"})",
@@ -814,11 +859,25 @@ TEST(ParseCommandLine, configures_vllm_omni_duplex_session)
         hermit::Config ini_cfg;
         const auto options{ hermit::command_line::MakeOptionsDescription(ini_cfg, "speech", "duplex", "vllm") };
         boost::program_options::variables_map values;
-        std::istringstream config{ "websocket-send={\"type\":\"response.create\"}\n" };
+        std::istringstream config{ "websocket-send={\"type\":\"response.create\"}\n"
+            "vllm-omni-duplex-response-count=3\n"
+            "vllm-omni-duplex-session-id=duplex-session-1\n"
+            "vllm-omni-duplex-resume-token=resume-secret\n"
+            "vllm-omni-duplex-last-server-event-seq=40\n" };
         EXPECT_NO_THROW(hermit::command_line::ParseConfigStream(options, config, values));
         boost::program_options::notify(values);
         ASSERT_EQ(ini_cfg.llm.api_websocket_messages.size(), 1U);
         EXPECT_EQ(nlohmann::json::parse(ini_cfg.llm.api_websocket_messages.front()).at("type"), "response.create");
+        EXPECT_EQ(ini_cfg.vllm_omni_duplex.response_count, 3);
+        EXPECT_EQ(ini_cfg.vllm_omni_duplex.last_received_server_event_seq, 40U);
+    }
+
+    {
+        hermit::Config wrong_scope_cfg;
+        const auto options{ hermit::command_line::MakeOptionsDescription(wrong_scope_cfg, "generate", "", "vllm") };
+        boost::program_options::variables_map values;
+        std::istringstream config{ "vllm-omni-duplex-response-count=3\n" };
+        EXPECT_THROW(hermit::command_line::ParseConfigStream(options, config, values), boost::program_options::unknown_option);
     }
 
     CommandLineArgs resume_args{ "Hermit.exe", "speech", "duplex", "--backend", "vllm",

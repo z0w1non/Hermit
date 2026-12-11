@@ -2,26 +2,64 @@
 
 製品仕様や要求の意味を確定するため、ユーザーの判断が必要な事項を管理します。通常の実装選択、検証範囲、既に明示された決定や承認は確認待ちに登録しません。各項目には確認が必要な理由、現状の事実、決定を要する質問、影響範囲、回答後の処置を記録します。
 
-## 確認待ち
+backend に関する確認では、対象 backend の公式 API/guide を公開契約の基準にします。Hermit 固有の挙動が食い違えば上流に合わせ、複数 backend の差が残る場合は情報損失や意図しない副作用を防ぐ安全な共通動作を優先します。この基準だけで一意に決められない場合を確認待ちに残します。
 
-| ID | 状態 | 対象 | 判断事項 | 影響・回答後の処置 |
-| --- | --- | --- | --- | --- |
-| UDEC-001 | 確認待ち | `--config` の selector/INI 解決契約 | 現在の二段階解決を公開動作として確定するか。具体的には、CLI/default の `--config` と `--path-base` で初回 INI を読み、そこから selector と `config`/`path-base` を得た後、選択した strict schema で CLI と INI を再解析する動作、および CLI 値が同じ INI key に優先する動作を維持するか。変更を望む場合は期待動作を指定する。 | `--config` の意味・scope 監査と関連資料の確定に必要。回答後、現行動作の維持または指定された契約変更に沿って実装・test・CLI 設計・inventory・仕様を同期し、REQ-006 の option 監査を更新する。関連記録: [`ISS-038`](ISSUES.md)、[`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md)、[`CLI_DESIGN.md`](CLI_DESIGN.md)。 |
-| UDEC-002 | 確認待ち | Mirostat と Dynamic Temperature の併用 | Text Generation Web UI の現行ガイドは Mirostat と Dynamic Temperature の併用を避けるよう案内しています。一方、Hermit は両 option を同時指定でき、現状で組合せを拒否・警告しません。Text Generation Web UI 選択時に両方を拒否するか、現状どおり送信して制約を資料に明記するか、期待動作を指定してください。KoboldCpp 側の併用意味は API 資料から確定できていません。 | `--mirostat-mode` と dynamic-temperature option の併用契約、CLI/INI validation、help/仕様・option 監査の確定に必要。回答後、指定に沿って必要な parser/test/docs を同期します。根拠: [Text Generation Web UI sampling guide](https://github.com/oobabooga/textgen/wiki/03-%E2%80%90-Parameters-Tab)、[CLI_DESIGN.md](CLI_DESIGN.md)、[SPECIFICATION.md](SPECIFICATION.md)。 |
-| UDEC-003 | 確認待ち | llama.cpp resumable stream の会話 ID と共有 server 上の分離 | Hermit は `--llama-cpp-conversation-id` を llama.cpp の native completion `X-Conversation-Id` と resume/cancel の ID に送ります。llama.cpp issue #29498 は、特定実装で session が API key に結び付かず、ID を知る利用者が別 session を参照・cancel・置換できる可能性、および保持資源の上限について報告しています。これは upstream issue の未検証報告であり、Hermit が対象 llama.cpp version で再現した事実ではありません。 | 共有・非信頼利用者が接続する server を想定し、Hermit に注意表示だけを加えるか、追加の利用制限を設けるか、upstream の修正確認まで現行動作と注意資料を維持するかを指定してください。追加制限は公開 option の意味と互換性を変える可能性があるため、回答なしに導入しません。回答後、選択に沿って CLI/test/資料を同期します。根拠: [upstream issue #29498](https://github.com/ggml-org/llama.cpp/issues/29498)、[coverage LCP-021/LCP-039/LCP-040](BACKEND_WEB_API_COVERAGE.md)。 |
-| UDEC-004 | 確認待ち | Realtime sample-rate option の backend-neutral naming | 現在の `--llama-cpp-realtime-sample-rate` は llama.cpp では入力 PCM16 mono の 8,000〜192,000 Hz を必須指定し、vLLM では省略または16,000のみ受理します。vLLM の wire format は固定16 kHz で、option 値は validation にだけ使われます。既存名が vLLM の scope にも登録されています。 | この cross-backend option を既存名のまま維持するか、backend-neutral な `--realtime-sample-rate` を追加して両名の優先順位・併用・移行方法を定めるか指定してください。新しい公開名を加えると CLI/API surface と REQ-006 の棚卸し対象が変わるため、判断なしに alias を追加しません。回答後、指定に沿って CLI design/help/README/specification/test と inventory を同期します。根拠: [`CLI_DESIGN.md`](CLI_DESIGN.md)、[option inventory](CLI_OPTION_INVENTORY.md)、[llama.cpp coverage LCP-022](BACKEND_WEB_API_COVERAGE.md)、[vLLM coverage VLLM-010](BACKEND_WEB_API_COVERAGE.md)。 |
-| UDEC-006 | 確認待ち | `--backend-port` / `--style-bert-vits2-port` の共通値域と platform portability | 両 option は文字列を受け付け、CLI parse 時には数値範囲を検証しません。Style-Bert-VITS2 generation も `MakeHttpRequestData` を経由するため、HTTPS を指定した場合は同じ secure transport adapter 差が適用されます。Beast resolver は host/service 文字列を解決しますが、POSIX HTTPS/WebSocket builder は1..65535の数値だけを受け付けます。Windows WinHTTP/WinHTTP WebSocket は `std::stoul` の値を `INTERNET_PORT` へ直接 cast し、同じ範囲検証がありません。どの値域を公開契約にしますか。 推奨は全 backend/platform で10進数の1..65535に統一し、CLI/INI の早い段階で範囲外を拒否することです。既存の service 名指定を維持する場合は、全 transport で同じ名前を解決できる契約と Windows の narrowing 対策が必要です。 | 値域を確定して 両 option の parser/INI validation、adapter、README、SPECIFICATION、option inventory と回帰 tests を同期します。根拠: `Hermit/tcp.cpp`、`Hermit/platform/posix/public_curl_adapter.cpp`、`Hermit/platform/posix/public_curl_websocket_adapter.cpp`、`Hermit/platform/windows/public_winhttp_adapter.cpp`、`Hermit/platform/windows/public_websocket_adapter.cpp`。現行 parser/CLI loopback test は標準値・明示値・INI precedence を確認しますが、service 名、0、65536 以上の cross-platform 互換性は検証していません。 |
-| UDEC-005 | 確認待ち | vLLM embeddings の multimodal `messages` input | Hermit の typed `embeddings create --backend vllm` は text と token-ID input を実装し、`--embedding-options` の `input` override は受け付けません。現行 vLLM docs は `/v1/embeddings` で custom chat template と list-shaped `messages` を使う multimodal embedding input を説明しています。`--embedding-options` は通常の `input` body を生成したうえで追加 fields を merge するため、messages-only request を現状のまま確実には表現できません。 | vLLM の `messages` 形式による multimodal embeddings を typed CLI の対応範囲へ加えるか、text/token-ID に限定した現行 scope を維持するか指定してください。対応する場合、input exclusivity、request `messages` schema、single prompt response count、CLI/INI syntax を設計し、implementation/test/docs/coverage を同期します。根拠: [vLLM Embedding Usages — OpenAI-compatible embeddings API](https://docs.vllm.ai/en/latest/models/pooling_models/embed/)、[coverage VLLM-109](BACKEND_WEB_API_COVERAGE.md)。 |
+## 判断時に確認する主要観点
 
-| UDEC-007 | 確認待ち | `--comfyui-api-prefix` の no-op action scope | 現行実装は `api` を通常の typed/generic HTTP target に追加し、`events` の WebSocket path を `/ws` / `/api/ws` から選びます。ただし `comfyui upload-image` / `upload-mask` は route を選んで直ちに upload し、raw `comfyui websocket` は利用者指定の絶対 `--comfyui-api-path` を使うため prefix は反映されません。それでも strict CLI/INI schema は3 actionすべてで `--comfyui-api-prefix` を受け付け、値を検証します。| この3 actionでも prefix option を現在のまま受け付け、効果がないことを資料に明記するか、prefix-aware な action に限って受け付けるよう schema を狭めるか、upload-image/custom websocket に `/api` を自動追加するか指定してください。推奨は、呼び出し側が明示 route を指定する upload-image/custom websocket と固定 route の upload-mask では option を strict CLI/INI schema から外し、利用者が静かに無視される設定を避けることです。schema scope の変更は公開 CLI 契約を変えるため、回答前には実装を変更しません。回答後に parser、README/CLI 設計/仕様/option inventory、回帰 test を同期し、REQ-006 の意味監査を更新します。根拠: `Hermit/cli/command_line_comfyui_options.cpp`、`Hermit/cli/command_line_comfyui.cpp`、`Hermit/cu_manage_api.cpp`、`Hermit/cu_websocket.cpp`、[option inventory](CLI_OPTION_INVENTORY.md)。 |
-| UDEC-008 | 確認待ち | vLLM-Omni `--voice-name` の既存 uploaded voice への upload 動作 | 現在の Hermit は事前に `GET /v1/audio/voices` で registry を確認し、同じ名前の uploaded voice がある場合だけ `--replace-voice` を要求します。この flag は POST に送る field ではなく、client-side の事前拒否を通過させます。一方、現行 vLLM-Omni API は既存名への `POST /v1/audio/voices` を既定で上書きし、server の `VLLM_OMNI_SPEAKER_REGISTRATION_POLICY=immutable` を設定した場合に duplicate を拒否します。Hermit の list-then-POST は atomic ではないため、確認後に別 client が同名を登録すると、Hermit が `--replace-voice` なしでも既存データを上書きする競合が残ります。 | 現行の明示 `--replace-voice` guard を維持し、非 atomic preflight の制約を明記しますか。それとも upstream の既定に合わせ、既存名への upload を明示 flag なしで許可する契約にしますか。後者は既存 CLI の破壊的動作を変更し、`--replace-voice` の意味を再設計する必要があります。server 側で immutable policy を使う運用を前提にする場合も指定してください。 | 選択に沿って upload CLI/API semantics、parser/adapter/loopback tests、CLI_DESIGN、SPECIFICATION、coverage、option audit を同期します。回答までは既存 behavior を維持します。根拠: `Hermit/llm_speech_voice_api.cpp`、[`CLI_DESIGN.md`](CLI_DESIGN.md)、[`SPECIFICATION.md`](SPECIFICATION.md)、[official vLLM-Omni Voices API](https://docs.vllm.ai/projects/vllm-omni/en/latest/serving/speech_api/)。 |
-## ユーザー指示により保留中
+各確認事項には、判断に直接関係する観点だけを付けます。観点は見落とし防止と一覧の検索に使う分類であり、新しい仕様要件や追加質問ではありません。関係しない観点まで一律に回答する必要はありません。
 
-以下は判断待ちではありません。ユーザーの既存指示に従って保留し、再開指示があるまで追加調査・実装を行いません。
+| 観点 | 確認する内容 |
+| --- | --- |
+| 公開動作 | 利用者に見える成功・失敗時の挙動、出力形式、データの保存・上書き、既存操作との互換性。 |
+| 適用範囲 | 対象 command、backend、model、option、runtime mode、および指定が無効になる組合せ。 |
+| 値・既定 | 省略時と明示時の差、既定値、受理する型・値域・境界、server 側設定への委譲。 |
+| 優先規則 | CLI と INI、複数 selector、共存する option、request field の衝突時にどれを採用するか。 |
+| 互換性 | upstream の版・fork・拡張・起動条件による差、旧構文や既存利用者への移行影響。 |
+| 安全性・副作用 | 認証・分離、破壊的操作、外部接続、OS・ユーザー環境への変更と復元条件。 |
+| 検証条件 | loopback と実 server の証拠の違い、再現に必要な model・設定・platform・権限。 |
 
-| 対象 | 現在の扱い | 再開条件 | 正本 |
-| --- | --- | --- | --- |
-| vLLM Responses API | 未対応 operation 3件を対象範囲に残したまま保留 | ユーザーが再開を明示する | [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) の VLLM-003、VLLM-094、VLLM-095 |
+判断の提示では、現在確認できた事実と未確認事項を分け、回答が必要な選択だけを示します。推奨案がある場合は事実と区別し、選ばなかった場合に変わる契約や価値も明記します。回答後は選択を所管する正本へ反映し、完了した項目を確認待ちから外します。
+
+## 未解決の確認事項
+
+現時点で未解決の製品判断はありません。実装・資料同期中の採択済み判断は下表で追跡します。実装上の作業キューは [`ISSUES.md`](ISSUES.md) を正本とします。
+
+## 採択済み判断
+
+backend の公式 API/guide と Hermit の公開契約を照合し、次の基準を一貫して適用する判断を採択しました。
+
+1. 上流の HTTP/API schema と handler の挙動を公開契約の基準とし、UI の初期値や独自慣習より優先する。
+2. 結果を黙って捨てる指定、効果のない option、曖昧な競合は受理せず、可能なら処理開始前に拒否する。
+3. API が省略を server 設定継承や標準選択として定義する field は、未指定時に送らない。明示値だけを送信する。
+4. 生成データは stdout、診断・logging は stderr、通常ファイル出力は指定先へ分ける。
+5. OS の証明書 trust store など外部状態を、test のために変更しない。
+
+| ID | 採択した方針 | 状態 |
+| --- | --- | --- |
+| UDEC-001 | 現行の二段階 config 解決を維持する。CLI 明示値は同じ INI key より優先し、選択済み strict schema で再解析する。 | 実装・test 現状維持 |
+| UDEC-003 | llama.cpp の native conversation ID semantics を保つ。ID は共有 server 上の capability として秘匿し、非信頼利用者を共有する場合は server 側認証・分離を必須とする注意を資料へ記載する。client 側で互換性を壊す制限は加えない。 | help・README・仕様・inventory 同期済み |
+| UDEC-004 | `--llama-cpp-realtime-sample-rate` は llama.cpp scope に限定する。16 kHz 固定の vLLM には無関係な option を公開しない。 | 実装・CLI/INI regression 済み |
+| UDEC-005 | vLLM embeddings の `--embedding-options` による `input` override を許可し、messages-shaped multimodal input を backend schema へ渡す。typed text/token-ID input との同時指定は拒否する。 | 実装・adapter/CLI loopback regression 済み |
+| UDEC-006 | backend port は全 platform で10進数1..65535に限定し、service 名・0・範囲外値を CLI/INI で拒否する。 | 実装・CLI/INI regression 済み |
+| UDEC-007 | `--comfyui-api-prefix` は実際に route を選ぶ操作だけで受理する。固定 route upload と絶対 path の raw WebSocket では受理しない。 | 実装・CLI/INI regression 済み |
+| UDEC-008 | vLLM-Omni の upload API と同じく、同名 uploaded voice は既定で置換する。Hermit の client-side `--replace-voice` guard は廃止し、server 側 `immutable` policy を上書き禁止の手段とする。 | 実装・adapter/CLI loopback regression 済み |
+| UDEC-009 | TextGen response count は1に限定する。現在の単一テキスト stdout/output-file 契約で扱えない残りの choices を要求前に拒否する。 | 実装・CLI/INI regression 済み |
+| UDEC-011 | TextGen truncation length は少なくとも生成上限より大きく、prompt と generation の双方に正の token budget を確保できる値に限定する。auto-max 時も空 prompt budget を許さない。 | 実装・CLI/INI regression 済み |
+| UDEC-013 | KoboldCpp context は明示値があればそれを使い、省略時は `/api/v1/config/max_context_length` から取得する。取得失敗・不正値時は fallback せず生成前に失敗させる。 | 実装・focused regression 済み |
+| UDEC-014 | `generate` の stdout と output file は生成本文だけに保つ。logprobs は KoboldCpp が保持し、既存 `generation logprobs` 操作から別途取得する契約を help/資料に明記する。 | help・README・仕様・回帰同期済み |
+| UDEC-016 | AUTOMATIC1111 が上書きする `do_not_save_samples` / `do_not_save_grid` を typed option/request field から除去する。保存動作は有効な `save_images` で制御する。 | option/config/request/test から除去済み |
+| UDEC-017 | API model と型が合わない string `comments` option を typed CLI から除去する。server/fork 固有 object は generic generation options の明示 JSON passthrough に委ねる。 | option/config/request/test から除去済み |
+| UDEC-018 | Hermit の generate は画像取得・保存を契約とするため `send_images=false` を request 前に拒否する。 | parser・request-builder regression 済み |
+| UDEC-019 | 標準 API で受理・decode が保証されない `firstpass_image` typed option を除去する。 | option/config/request/test から除去済み |
+| UDEC-021 | Highres scale は upstream default 2.0 とし、有限の正数のみ受理する。 | 実装・parser/request regression 済み |
+| UDEC-022 | Highres upscaler は既定で field を省略し、server の選択に委ねる。明示名は送信する。 | 実装・request regression 済み |
+| UDEC-023 | 標準 API にない `hr_checkpoint_name` typed option を除去する。 | option/config/request/test から除去済み |
+| UDEC-024 | `image_guidance_scale` は未指定時に省略し、明示された有限値だけを送る。UI slider default は API default を上書きしない。 | 実装・parser/request regression 済み |
+| UDEC-025 | 標準 API handler が画像 decode しない `latent_mask` typed option を除去する。 | option/config/request/test から除去済み |
+| UDEC-026 | 軸別 mask blur の明示値は combined default より優先し、combined field を省略する。scalar を明示しながら軸値も明示した競合は拒否する。 | 実装・parser/request regression 済み |
+| UDEC-031 | `initial_noise_multiplier` は未指定時に省略して server 設定を継承し、明示値だけを送る。 | 実装・parser/request regression 済み |
+| UDEC-032 | console logging は stderr に出し、text generation output は logging の有無によらず stdout に維持する。 | 実装・runtime tests 済み |
+| UDEC-033 | trust store を変更しない。trusted WSS handshake 成功 test は chain-valid な fixture を得るまで保留し、untrusted certificate rejection の証拠を維持する。WinHTTP に request-local trust anchor 設定は見当たらず、unknown-CA ignore は既定検証を試さない。 | 判断済み・環境 fixture 待ち |
 
 ## 運用
 

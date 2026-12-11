@@ -1301,6 +1301,8 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_voice_options_to_cli_request_and_s
         {
             EXPECT_NE(target.find(query), std::string::npos) << query;
         }
+        EXPECT_EQ(target.find("model_id="), std::string::npos);
+        EXPECT_EQ(target.find("speaker_id="), std::string::npos);
         EXPECT_EQ(request["X-Proxy-Token"], "sb-generation");
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "audio/wav");
@@ -1309,8 +1311,9 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_voice_options_to_cli_request_and_s
     } };
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "style-bert-vits2", "--style-bert-vits2-host", "127.0.0.1",
         "--style-bert-vits2-port", server.port(), "--style-bert-vits2-target", "/voice/custom?mode=custom&text=old", "--style-bert-vits2-text", "hello",
-        "--style-bert-vits2-encoding", "utf-8", "--style-bert-vits2-model-name", "demo-model", "--style-bert-vits2-speaker-name",
-        "demo-speaker", "--style-bert-vits2-stochastic-duration-predictor-ratio", "0.35", "--style-bert-vits2-noise", "0.45",
+        "--style-bert-vits2-encoding", "utf-8", "--style-bert-vits2-model-name", "demo-model", "--style-bert-vits2-model-id", "7",
+        "--style-bert-vits2-speaker-name", "demo-speaker", "--style-bert-vits2-speaker-id", "9",
+        "--style-bert-vits2-stochastic-duration-predictor-ratio", "0.35", "--style-bert-vits2-noise", "0.45",
         "--style-bert-vits2-stochastic-duration-predictor-noise-scale", "0.55", "--style-bert-vits2-length", "1.25",
         "--style-bert-vits2-language", "JP", "--style-bert-vits2-auto-split", "false", "--style-bert-vits2-split-interval", "0.75",
         "--style-bert-vits2-assist-text", "assist", "--style-bert-vits2-assist-text-weight", "0.65", "--style-bert-vits2-style", "calm",
@@ -2393,6 +2396,21 @@ TEST(ExceptionSafeMain, streams_backend_api_response_chunks_to_cli_output)
             asio::write(stream, http::make_chunk(asio::buffer(first_chunk)));
             asio::write(stream, http::make_chunk(asio::buffer(second_chunk)));
             asio::write(stream, http::make_chunk_last());
+            boost::system::error_code shutdown_error;
+            stream.socket().shutdown(asio::socket_base::shutdown_send, shutdown_error);
+            if (shutdown_error) throw boost::system::system_error{ shutdown_error };
+
+            std::array<char, 256> discarded_client_data{};
+            stream.expires_after(std::chrono::seconds{ 5 });
+            boost::system::error_code client_close_error;
+            while (!client_close_error)
+            {
+                stream.read_some(asio::buffer(discarded_client_data), client_close_error);
+            }
+            if (client_close_error != asio::error::eof && client_close_error != asio::error::connection_reset)
+            {
+                throw boost::system::system_error{ client_close_error };
+            }
         }
         catch (...)
         {
@@ -2450,6 +2468,18 @@ TEST(ExceptionSafeMain, streams_llama_cpp_router_model_events_from_cli)
             response.body() = event;
             response.prepare_payload();
             http::write(stream, response);
+            boost::system::error_code shutdown_error;
+            stream.socket().shutdown(Tcp::socket::shutdown_send, shutdown_error);
+            if (shutdown_error && shutdown_error != asio::error::not_connected)
+                throw boost::system::system_error{ shutdown_error };
+            std::array<char, 256> drain{};
+            for (;;)
+            {
+                const std::size_t bytes_read{ stream.socket().read_some(asio::buffer(drain), shutdown_error) };
+                if (shutdown_error == asio::error::eof || shutdown_error == asio::error::connection_reset) break;
+                if (shutdown_error) throw boost::system::system_error{ shutdown_error };
+                if (bytes_read == 0) break;
+            }
         }
         catch (...)
         {

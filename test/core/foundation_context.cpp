@@ -1,0 +1,52 @@
+#include <optional>
+#include <string>
+#include <gtest/gtest.h>
+
+#include "context.hpp"
+#include "errors.hpp"
+#include "templates.hpp"
+#include "value.hpp"
+
+TEST(Context, inherited_values_and_override)
+{
+    hermit::Context base;
+    base.set("name", std::string{"base"});
+    hermit::Context child{ base.MakePushed() };
+
+    ASSERT_NE(child.get("name"), nullptr);
+    EXPECT_EQ(hermit::ValueToString(*child.get("name")), "base");
+    child.set("name", std::string{"child"});
+    EXPECT_EQ(hermit::ValueToString(*child.get("name")), "child");
+    EXPECT_NE(child.get("name"), base.get("name"));
+    EXPECT_EQ(child.get("missing"), nullptr);
+}
+
+TEST(Context, typed_access_and_parent_value_lifetime)
+{
+    hermit::Context base;
+    base.set("count", 42);
+    hermit::Context child{ base.MakePushed() };
+
+    const hermit::Value* inherited{ child.get("count") };
+    ASSERT_NE(inherited, nullptr);
+    EXPECT_EQ(&hermit::GetOrThrow<int>(*inherited), boost::get<int>(base.get("count")));
+    EXPECT_EQ(hermit::GetOptional<int>(*inherited), std::optional<int>{ 42 });
+    EXPECT_FALSE(hermit::GetOptional<std::string>(*inherited).has_value());
+    EXPECT_THROW(hermit::GetOrThrow<std::string>(*inherited), hermit::MacroException);
+    EXPECT_EQ(child.get("unknown"), nullptr);
+}
+
+TEST(Context, erases_only_values_owned_by_current_scope)
+{
+    hermit::Context base;
+    base.set("name", std::string{ "base" });
+    hermit::Context child{ base.MakePushed() };
+    child.set("temporary", std::string{ "value" });
+
+    child.erase("temporary");
+    child.erase("name");
+
+    EXPECT_EQ(child.get("temporary"), nullptr);
+    ASSERT_NE(child.get("name"), nullptr);
+    EXPECT_EQ(hermit::ValueToString(*child.get("name")), "base");
+}

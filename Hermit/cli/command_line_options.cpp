@@ -94,7 +94,6 @@ namespace hermit
             po::options_description iteration_options("反復処理設定");
             iteration_options.add_options()
                 ("iteration-count", po::value(&cfg.number_iterations)->default_value(1), "処理の反復回数。-1 は無限反復、1以上を指定 (既定値: 1)")
-                ("iteration-phases", po::value<std::vector<std::string>>()->multitoken()->default_value(std::vector<std::string>{ "" }, "")->notifier(make_unescape_strings_notifier(cfg.phases)), "反復ごとに処理する phase の値。複数指定可")
                 ("random-seed", po::value(&cfg.seed)->default_value(-1), "反復 seed。-1 は反復ごとに1..999999から決定する (既定値: -1)")
                 ;
 
@@ -165,7 +164,7 @@ namespace hermit
                         if (backend == "text-generation-webui") cfg.tg.common.tfs = value;
                         else if (backend == "koboldcpp") cfg.kc.common.tfs = value;
                     }),
-                    "Tail-free sampling threshold (0..1)")
+                    "Tail-free sampling value (0..1); 1 disables sampling")
                 ("top-a", po::value<double>()->default_value(backend == "text-generation-webui" ? 0.0 : 1.0)->notifier(
                     [&cfg, backend](double value)
                     {
@@ -216,7 +215,7 @@ namespace hermit
                         else if (backend == "koboldcpp") cfg.kc.common.dynatemp_exponent = value;
                     }),
                     "Dynamic-temperature curve exponent; 1 uses the neutral curve")
-                ("dry-sequence-breakers", po::value<std::vector<std::string>>()->multitoken()
+                ("dry-sequence-breakers", po::value<std::vector<std::string>>()->multitoken()->composing()
                     ->default_value(backend == "text-generation-webui" ? default_dry_sequence_breakers : std::vector<std::string>{}, "")
                     ->notifier([&cfg, backend](const std::vector<std::string>& values)
                     {
@@ -527,8 +526,6 @@ namespace hermit
                     "Text appended to the completions prompt before generation; runtime macros are expanded")
                 ("generation-suffix", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.llm.generation_suffix)),
                     "Text appended to the generated output after completion")
-                ("paragraphs-file", po::value(&cfg.llm.paragraphs_file)->default_value(""),
-                    "Markdown list file that replaces the text generation phases")
                 ;
 
             po::options_description image_input_options("Image task input");
@@ -563,12 +560,12 @@ namespace hermit
                 ("consent-record-id", po::value(&cfg.vllm_omni_voice.consent_record_id)->default_value(""), "Consent recording ID required for voice upload")
                 ("voice-reference-text", po::value(&cfg.vllm_omni_voice.reference_text)->default_value(""), "Transcript of the uploaded voice sample")
                 ("voice-description", po::value(&cfg.vllm_omni_voice.description)->default_value(""), "Description stored with the uploaded voice")
-                ("replace-voice", po::bool_switch(&cfg.vllm_omni_voice.replace_existing), "Allow replacing an existing uploaded voice with the same name")
                 ;
 
             po::options_description video_input_options("Video task input");
             video_input_options.add_options()
-                ("input-video", po::value(&cfg.llm.video_file)->default_value(""), "Video file for llama.cpp/vLLM chat generation")
+                ("input-video", po::value(&cfg.llm.video_file)->default_value(""),
+                    "Video file for llama.cpp/vLLM chat generation or vLLM video analysis")
                 ;
 
             po::options_description tokenize_target_options("Tokenization API target");
@@ -593,8 +590,9 @@ namespace hermit
 
             po::options_description websocket_send_options("Backend WebSocket text events");
             websocket_send_options.add_options()
-                ("websocket-send", po::value<std::vector<std::string>>()->multitoken()->notifier(make_unescape_strings_notifier(cfg.llm.api_websocket_messages)),
-                    "JSON WebSocket event(s) for backend-api websocket or vLLM-Omni speech duplex")
+                ("websocket-send", po::value<std::vector<std::string>>()->multitoken()->notifier(
+                    [&cfg](const auto& messages) { cfg.llm.api_websocket_messages = messages; }),
+                    "JSON WebSocket event(s) for backend-api websocket or vLLM-Omni speech duplex; preserve JSON escapes")
                 ;
 
             po::options_description websocket_options("Backend WebSocket");
@@ -613,7 +611,7 @@ namespace hermit
                 ("vllm-omni-duplex-session-id", po::value(&cfg.vllm_omni_duplex.resume_session_id),
                     "Existing vLLM-Omni duplex session ID to resume")
                 ("vllm-omni-duplex-resume-token", po::value(&cfg.vllm_omni_duplex.resume_token),
-                    "Resume token from the latest session.created or session.resumed event")
+                    "Secret resume token from the latest session.created or session.resumed event")
                 ("vllm-omni-duplex-last-server-event-seq", po::value<std::string>()->notifier(
                     [&cfg](const std::string& value)
                     {

@@ -29,29 +29,6 @@
 
 namespace hermit
 {
-    void SetPhaseVariables(const std::vector<std::string>& phases, std::size_t phase_index, Context& ctx)
-    {
-        if (phase_index >= phases.size())
-        {
-            hermit::ThrowException(LogicError{});
-        }
-
-        ctx.erase("prev_phase");
-        ctx.erase("next_phase");
-
-        if (phase_index > 0)
-        {
-            ctx.set("prev_phase", phases[phase_index - 1]);
-        }
-
-        ctx.set("phase", phases[phase_index]);
-
-        if (phase_index + 1 < phases.size())
-        {
-            ctx.set("next_phase", phases[phase_index + 1]);
-        }
-    }
-
     void SetStaticBuiltinVariables(Config& cfg)
     {
         cfg.ctx.set("stdin", builtin::Stdin(cfg));
@@ -62,20 +39,6 @@ namespace hermit
         cfg.ctx.set("date", builtin::Date());
         cfg.ctx.set("time", builtin::Time());
         cfg.ctx.set("datetime", builtin::DateTime());
-    }
-
-    void SetParagraphsToPhases(const std::vector<Item>& paragraphs, std::vector<std::string>& phases)
-    {
-        for (const Item& paragraph : paragraphs)
-        {
-            std::string temp{ paragraph.head };
-            for (const std::string& description : paragraph.descriptions)
-            {
-                temp += "\n";
-                temp += description;
-            }
-            phases.push_back(temp);
-        }
     }
 
     std::string SanitizeAsFilename(std::string_view name)

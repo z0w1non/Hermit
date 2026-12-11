@@ -16,6 +16,11 @@ namespace parser_attribute_test
     {
         int value{};
     };
+
+    struct Placeholder
+    {
+        WrappedInteger value;
+    };
 }
 
 // Boost.Spirit requires the nested alias name `type` for transform_attribute test customizations.
