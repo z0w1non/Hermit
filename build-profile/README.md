@@ -1,3 +1,33 @@
+# Current GCC compile profile（2026-12-11）
+
+## 計測条件
+
+Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe -ftime-report`。ccache を無効にした fresh build tree で production 全体を build した後、対象 TU を1つずつ再コンパイルして compiler report を採取した。fresh build は `hermit.exe` まで成功。CLI helper の抽出時に成功戻り値の欠落を修正し、Gradio modern path 分割後に full CTest 13/13 suites passed（30.97 s）。build wall time は計測対象にしておらず、以下は GCC が報告した TU ごとの compiler time である。
+
+## 対象 TU と結果
+
+| 翻訳単位 | 変更前 | 変更後 | 所見 |
+| --- | ---: | ---: | --- |
+| `command_line.cpp` | 6.28 s | 4.99 s | parser 本体から generation validation/config mapping と tokenizer を分離。parser TU の report は 1.29 s 減った。 |
+| `command_line_generation.cpp` | — | 3.07 s | 移動した generation validation/config mapping。該当処理の差分再ビルドをこの TU に限定できる。 |
+| `command_line_tokenize.cpp` | — | 0.73 s | Boost.Tokenizer を parser 本体から隔離。 |
+| `command_line_options.cpp` | 7.03 s | 6.94 s | 未使用 Boost.Describe と重複 include を除去。変化は 0.09 s で、計測揺らぎの範囲。 |
+| `runtime_main.cpp` | 8.53 s | 8.42 s | 162 HTTP mode の dispatcher。image/video handler は専用 TU に分割済み。 |
+| `sd_gradio_api.cpp`（分割前の combined TU） | 8.81 s | — | 分割前 baseline。legacy/modern Gradio flow が1関数に混在していた。 |
+| `sd_gradio_api.cpp`（legacy） / `sd_gradio_api_call.cpp`（modern） | — | 未計測 | modern `/call`/SSE を専用 TU へ分離。post-split per-TU profile は未採取。 |
+
+### 判断と次の候補
+
+- generation validation を変更したときのコンパイル範囲は `command_line.cpp` から `command_line_generation.cpp` へ狭まる。一方、clean build の累積 compiler time が下がったとは言えない。新 TU の 3.07 s が加わり、差分コンパイル局所性の改善が主効果である。
+- `command_line_options.cpp` は依然 6.94 s。共通 Boost.Program_options schema と command/backend group selection の構築が残るため、次は schema 構築を group 生成と共通 option assembly に分ける候補を検討する。既存の backend-specific schema TU も含め、既に分離された責務を重複分割しない。
+- `runtime_main.cpp` は 8.42 s で、162 HTTP mode の dispatcher として依然重い。image/video handler は既に専用 TU へ委譲済み。さらに分割するなら dispatch condition と handler registry の対応を `check-runtime-dispatch` gate と一緒に設計する必要がある。
+- Gradio modern `/call`/SSE は専用 TU へ分離し、request builder/path/session helpers は private boundary で共有した。分割後の per-TU compile time は未計測。
+- TU report は変更前後で source content と実行状態が完全に同一でないため、秒未満の差を効果とみなさない。clean-build の wall-time 改善は別途反復計測が必要。
+
+変更前 baseline は `gcc-ftime-focus-20261211.log`、変更後の fresh report は `gcc-ftime-refactor-20261211.log`、serial focused reports は `gcc-ftime-refactor-focus-20261211.log` にある。これらは ignored build artifacts であり repository に含めない。
+
+---
+
 # Release x64 リビルド計測（2026-11-23）
 
 > 移行前 toolchain の記録です。以下の Visual Studio/MSVC 測定値は歴史的基準であり、現在の supported build workflow ではありません。新しい CMake/GCC/Clang 計測は別の条件・ログとして記録してください。

@@ -30,6 +30,8 @@ Hermit の資料では、可能な範囲で国際標準と一般的な issue 管
 
 資料間で役割を分け、詳細を一か所の正本で管理します。要求本文は `REQUIREMENTS.md`、要求横断の順序は `DEVELOPMENT_PLAN.md`、課題の状態は `ISSUES.md`、API operation 対応は `BACKEND_WEB_API_COVERAGE.md`、現行実装の技術事実は `SPECIFICATION.md` が正本です。他資料には必要な要約とリンクだけを置きます。
 
+README は利用者向けの入口として、製品の概要、始め方、短い代表例、次に読む資料を示します。全 option の既定値・値域・併用制約、API request の詳細、backend 固有の例外や根拠を列挙する仕様書にはしません。これらは技術仕様書・CLI 設計資料・option 台帳・API 対応台帳など所管する正本で管理し、README から案内します。公開 option の変更を理由に README へ option 単位の説明を追加せず、導入方法や代表例が変わる場合だけ利用上必要な要約を更新します。日本語版と英語版は同じ利用者目的と情報量に保ちます。
+
 ## 参照標準
 
 - [ISO 8601 date and time format](https://www.iso.org/iso-8601-date-and-time-format.html)
