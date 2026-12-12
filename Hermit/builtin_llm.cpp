@@ -39,7 +39,7 @@ namespace hermit::builtin
 
     Value Generated(MacroArgument args)
     {
-        builtin::ValidateArgumentsSize(args.arguments, 1);
+        builtin::ValidateArgumentsSize(args.arguments, 1, 1);
         const std::string_view prompt{ GetOrThrow<std::string>(args.arguments[0]) };
         ValidateTextBackend(args.cfg);
 
@@ -49,7 +49,7 @@ namespace hermit::builtin
 
     Value Generated(MacroArgument args, const public_api::HttpExecutor& executor)
     {
-        builtin::ValidateArgumentsSize(args.arguments, 1);
+        builtin::ValidateArgumentsSize(args.arguments, 1, 1);
         const std::string_view prompt{ GetOrThrow<std::string>(args.arguments[0]) };
         ValidateTextBackend(args.cfg);
 

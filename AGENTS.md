@@ -7,7 +7,7 @@
 - 依頼の範囲に必要な実装、要求、課題、関連資料を確認し、目的に必要な変更だけを行います。複数段階や依存関係がある作業では計画に前回の試行結果と未解決 blocker を反映します。独立した小変更には形式的な計画や無関係な全体調査を課しません。
 - 要求の目的・受け入れ条件、外部操作の意味を変える判断は、明示的なユーザー指示なしに行いません。通常の可逆な実装判断、資料更新、検証範囲の選択は自律して進めます。
 - 変更完了前に差分全体をレビューし、依頼との一致、設計と責務、不要な複雑さ、回帰、必要な資料同期を確認します。検証は要件とリスクに応じて選び、実施結果と未実施項目を区別して報告します。実行していない検証を成功扱いしません。
-- toolchain や権限のため検証できない場合は、事実と影響を記録し、独立して進められる静的レビューや資料整合を続けます。過去に承認経由でのみ成功した操作は、次回から必要権限を最初の実行に含め、制限状態で失敗させてから昇格して同じ操作をやり直す手順にしません。作業の再開方法は環境と platform の実行判断に従います。
+- toolchain や権限のため検証できない場合は、事実と影響を記録し、独立して進められる静的レビューや資料整合を続けます。過去に承認経由でのみ成功した操作は、次回から必要権限を最初の実行に含めます。作業の再開方法は環境と platform の実行判断に従います。
 
 ## 実装上の制約
 
@@ -26,17 +26,17 @@
 
 - 宣言的要求の正本は [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) です。ユーザーが明示的に追加・変更・削除を指示しない限り、要求本文を新設・改変・削除・再解釈しません。観測された課題や改善案は要求へ加えず、課題・計画・技術資料へ記録します。
 - 開発継続・要求実現・課題解決では、関連要求と [`docs/ISSUES.md`](docs/ISSUES.md) の依存・状態・直近検証を確認し、変更範囲、完了条件、必要資料、検証を決めます。全課題の再棚卸しは全体監査の依頼時または変更影響が全体へ及ぶ場合に限ります。要求、課題、実装が食い違う場合は矛盾を記録し、要求を勝手に変えず、安全に独立して進められる作業を継続します。
-- 課題ごとの状態・優先度・根拠・次 action・検証結果・解決記録は [`docs/ISSUES.md`](docs/ISSUES.md)、要求横断の進捗と順序は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) のみを正本にします。詳細を他資料へ重複させません。
+- 課題ごとの状態・優先度・根拠・次 action・最新検証は [`docs/ISSUES.md`](docs/ISSUES.md)、課題単位の詳細履歴は [`docs/ISSUE_HISTORY.md`](docs/ISSUE_HISTORY.md)、要求横断の進捗と順序は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) を正本にします。詳細を他資料へ重複させません。
 - 固定 ID の形式と参照規則は [`docs/IDENTIFIERS.md`](docs/IDENTIFIERS.md) に従います。表の並べ替えを理由に既存 ID を変更・再利用しません。
 - 新しいユーザー判断が必要な事項は [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) に集約します。同資料の採択済み判断は上記の作業開始時確認に従って適用します。既に明示された判断や再開指示待ちの保留と、新規の確認待ちを区別し、回答後は同資料と所管する正本を更新します。
 
 ## 技術資料の同期
 
-- 公開 CLI、設定、backend の動作、macro、入出力の変更では `docs/SPECIFICATION.md` を実装に同期し、Hermit の利用に必要な現行情報を同資料内で完結させます。README は利用者が導入して最初の操作へ進むための案内に限定し、短い代表例と次に参照する資料を示します。変更が導入手順・代表的な利用例・利用可能機能の入口へ影響する場合に限り README を更新します。個別 option の全一覧、既定値・値域、併用制約、backend API の wire effect、細かな例外や技術的根拠は README に追記せず、`docs/SPECIFICATION.md`、`docs/CLI_DESIGN.md`、`docs/CLI_OPTION_INVENTORY.md`、`docs/BACKEND_WEB_API_COVERAGE.md` の各正本へ記載して README からリンクします。README は option ごとの仕様同期に使いません。日本語版と英語版は同じ利用目的・情報の粒度に保ちます。CLI の設計判断は `docs/CLI_DESIGN.md`、登録・binding の一覧は `docs/CLI_OPTION_INVENTORY.md` を更新します。
+- 公開 CLI、設定、backend の動作、macro、入出力の変更では `docs/SPECIFICATION.md` を実装に同期し、Hermit の利用に必要な現行情報を同資料内で完結させます。README は利用者が導入して最初の操作へ進むための案内に限定し、短い代表例と次に参照する資料を示します。変更が導入手順・代表的な利用例・利用可能機能の入口へ影響する場合に限り README を更新します。個別 option の全一覧、既定値・値域、併用制約、backend API の wire effect、細かな例外や技術的根拠は README に追記せず、`docs/SPECIFICATION.md`、`docs/CLI_DESIGN.md`、`docs/CLI_OPTION_INVENTORY.md`、`docs/BACKEND_WEB_API_COVERAGE.md` の各正本へ記載して README からリンクします。README は option ごとの仕様同期に使いません。日本語版と英語版は同じ利用目的・情報の粒度に保ちます。利用者向け README/TUTORIAL は操作や適用条件を `docs/SPECIFICATION.md` へ案内し、開発用の option/API inventory を利用資料の参照先にしません。CLI の設計判断は `docs/CLI_DESIGN.md`、登録・binding の一覧は `docs/CLI_OPTION_INVENTORY.md` を更新します。
 - 内部ファイル構成、実装責務、公開 C++ API の構造、header dependency、build target/configuration の変更では `docs/DEVELOPMENT_REFERENCE.md` を更新します。依存関係・復元方法・前提条件の変更では CMake と toolchain bootstrap の package 設定および `docs/DEPENDENCIES.md` を更新し、利用者の導入条件や操作が変わる場合は `docs/SPECIFICATION.md` と README も同期します。
 - build/test 手順や検証方法の変更では [`docs/TESTING.md`](docs/TESTING.md) と関連する `.agents/skills/` を同期します。build profiling は [`build-profile/README.md`](build-profile/README.md) を正本にします。
 - 技術資料の正本・役割の案内は `docs/README.md`、日付・単位・状態・検証記録・見出し・表・文章の表記は [`docs/DOCUMENTATION_CONVENTIONS.md`](docs/DOCUMENTATION_CONVENTIONS.md) に従います。
-- 資料を変更した後は差分だけで済ませず、変更対象文書全体と直接影響する参照先を読み直し、見出し階層、目次、用語・文体、内容の重複・矛盾、内部リンクを照合します。Markdown table は見出し・区切り・各データ行の列数が一致することを確認し、セル中の `|`（inline code 内を含む）は `\|` として escape します。各データ行を物理1行に収め、単独 `|` や次行へはみ出したセルを残しません。表の列構成を変更した場合は、全行の意味と列対応を読み直します。
+- 資料を変更した後は差分だけで済ませず、変更対象文書全体と直接影響する参照先を読み直し、見出し階層、目次、用語・文体、内容の重複・矛盾、内部リンクを照合します。Markdown table は見出し・区切り・各データ行の列数が一致することを確認し、セル中の `|`（inline code 内を含む）は `\|` として escape します。各データ行を物理1行に収め、同じ表の行間に空行を挟まず、単独 `|` や次行へはみ出したセルを残しません。表の列構成を変更した場合は、全行の意味と列対応を読み直します。
 - 資料変更の静的確認では `git diff --check` と対象文書の Markdown table 列数・ローカルリンクを確認します。対象の正本と関連資料の記述を実装・test・project configuration と照合し、実行していない検証を成功扱いしません。
 - 方針、対象範囲、実装・資料・検証手順に関するエージェント規範を変更した場合は、本 `AGENTS.md` も同じ変更で同期します。
 
@@ -45,7 +45,7 @@
 - 現在の開発・検証対象は Windows x64/MSYS2/GCC です。非 Windows 環境の用意と実測は無期限保留とし、再開指示まで POSIX toolchain を導入せず、未検証の build/runtime を対応済みと扱いません。状態は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) と [`docs/ISSUES.md`](docs/ISSUES.md) を参照します。
 - `CMakeLists.txt` が build configuration の正本です。Make/CMake/CTest/compiler は project launcher 経由で起動します。launcher が invocation ごとに toolchain を選ぶため、session 開始時の `toolchain-info` は不要です。toolchain の導入・更新後または path/version の診断時だけ実行します。target 選択と復旧手順は [`docs/TESTING.md`](docs/TESTING.md) を参照します。
 - option/API 台帳または作業見積もりを変更した場合は `check-cli-option-inventory` を実行します。`ExceptionSafeMain` の HTTP dispatch condition または handler を変更した場合は `check-runtime-dispatch` を実行します。現行 launcher と gate の詳細は [`docs/TESTING.md`](docs/TESTING.md) にあります。
-- Windows build/test/check/smoke を始める前に、必要な MSYS2、project-local write、loopback、runtime file access 権限を特定し、許可を初回 invocation に含めます。権限不足の probe や同一操作の権限変更後の再実行はしません。権限要求が拒否された場合または実行が権限不足で失敗した場合は停止して報告します。詳細は [`docs/TESTING.md`](docs/TESTING.md)、恒久許可の範囲は [`docs/APPROVED_COMMANDS.md`](docs/APPROVED_COMMANDS.md) を参照します。
+- Windows build/test/check/smoke を始める前に、必要な MSYS2、project-local write、loopback、runtime file access 権限を特定し、許可を初回 invocation に含めます。platform の承認判断と失敗時の再開方法は実行環境に従い、確認できた blocker と影響を報告します。詳細は [`docs/TESTING.md`](docs/TESTING.md)、恒久許可の範囲は [`docs/APPROVED_COMMANDS.md`](docs/APPROVED_COMMANDS.md) を参照します。
 - build の並列数、差分 build の計測と clean build の選択、Windows runtime DLL の扱い、MSYS2 起動失敗の診断は [`docs/TESTING.md`](docs/TESTING.md) に集約します。失敗が発生した場合は終了状態と確認できた原因・影響だけを課題または専門資料へ記録します。
 - 長時間・並列の build/test は chat に紐づく console/PTY session で実行し、終了コードと最新出力を確認します。切断された非表示 process を放置しません。
 

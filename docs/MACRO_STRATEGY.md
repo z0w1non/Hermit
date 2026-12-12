@@ -13,7 +13,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 - 任意の子プロセスを起動する macro は、ユーザーの明示指示により廃止した。
 - 組み込みには日時・反復・入力等の実行時値、変換・文字列・パス操作、file/environment、LLM 呼び出しが混在している。機能ごとの実利用頻度や外部 script との比較データは未収集であり、個別の変更判断時に根拠と移行影響を確認する。
 
-初回の first-party 文書検索では、反復番号・日時の例と `{{tail(file("output"), 1024)}}` の例が日本語/英語 README に見つかった。これは文書化された用途の証拠であり、実利用頻度を示すものではない。環境操作、LLM 呼び出し、path helper などは仕様書にあるが、first-party README の利用例では未確認。
+現在の日本語・英語 README と日本語 tutorial には、`{{iteration}}` の例があります。`datetime` は仕様書の既定出力 path に使われていますが、README の prompt 例にはありません。`file`、token-count macro、環境操作、LLM 呼び出し、path helper の README 利用例もありません。これらは仕様・実装上の機能根拠であり、利用者の実利用頻度を示すものではありません。
 
 コード走査では、展開境界は `filesystem.cpp` の入力/出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request にある。ComfyUI 画像 upload は返されたサーバー側 path を context 変数へ登録し、workflow 展開から参照する。マクロは Hermit の path・会話/生成 context に結び付いている。
 
@@ -21,16 +21,16 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 | --- | --- | --- |
 | 式言語: `int`、`double`、`char`、`string`、四則/比較/論理/条件式 | `builtin.cpp`、公開 parser。個々の関数例は少ない | 小さな prompt 式の基盤として維持。一般制御構文は追加しない。 |
 | `iteration`、`date`、`time`、`datetime` | `iteration.cpp`、`runtime_support.cpp` | Hermit の実行時状態を表す名前を直接使う。 |
-| `stdin`、`--variable`、ComfyUI upload 変数 | `Hermit/runtime_support.cpp`、`Hermit/cli/command_line.cpp`、`Hermit/comfyui.cpp`。README は upload path 変数の利用を示す | 外部入力を Hermit context に渡す境界。維持する。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
-| `file(path)` | filesystem reader、base path と拡張子解決。README の `tail(file("output"), 1024)` 例 | first-party 文書で用途を確認。prompt 内の動的読込と安全な外部移行を比較するまで維持。 |
-| `head`、`tail`、`head_and_tail` | token-count callback / backend API。README に `tail(file(...))` 例 | backend tokenizer と prompt の近接連携。テキスト LLM backend が有効な場合だけ使える。 |
+| `stdin`、`--variable`、ComfyUI upload 変数 | `Hermit/runtime_support.cpp`、`Hermit/cli/command_line.cpp`、`Hermit/cu.cpp`。upload path 変数の利用例は README にない。 | 外部入力を Hermit context に渡す境界。`--variable` は現在 key と value を info log に書くため、secret を渡す移行例に使わない。 |
+| `file(path)` | filesystem reader、base path と拡張子解決。prompt file 自体とは別の macro API | README に利用例はない。prompt 内での動的読込の価値と安全な外部移行を比較する。 |
+| `head`、`tail`、`head_and_tail` | token-count callback / backend API。README に利用例はない | backend tokenizer と prompt の近接連携。テキスト LLM backend が有効な場合だけ使える。 |
 | `generate`、`summarize` | 現在の LLM backend、context 継承、section marker 除去、token 切り詰めを利用 | テキスト LLM backend が有効な場合だけ追加 request を行う。非 LLM backend では評価エラーとなり placeholder を空文字にする。 |
 | `get_env`、`set_env` | environment boundary。 | 動詞と対象を分けた綴りに統一。 |
 | `root_path`、`parent_path`、`file_stem`、`file_extension` | `std::filesystem::path` helper | path の構成要素だと分かる名前に統一。 |
 | `random`、`choice` | 整数乱数源の注入可能 helper | 汎用機能だが、Hermit の反復ごとの評価タイミングを外へ移すと意味が変わる。用途確認後に判定。 |
 | `json_escape` | JSON escaping | 変換動作を動詞で表す。 |
 
-展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`runtime_support.cpp` の日時/標準入力、`comfyui.cpp` の upload path。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
+展開呼び出し箇所は `filesystem.cpp` の入出力 path、`iteration.cpp` の SD/SB/ComfyUI prompt、`llm.cpp` の completion prompt/prefix と chat request。展開に必要な値の生成箇所は `iteration.cpp` の反復番号、`runtime_support.cpp` の日時/標準入力、`cu.cpp` の upload path。公開 C++ API `expand_macro(input, cfg, ctx)` は存在するが、CLI から prompt を pre-expand して安全に渡すための境界ではない。
 
 ### 名前付けの監査方針
 
@@ -45,7 +45,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 | --- | --- | --- |
 | `{{iteration}}`、日時、入力など Hermit 実行時値の参照 | 維持候補 | CLI や外部 script から同じタイミング・スコープの値を再現しにくい。 |
 | リテラル、変数参照、型変換、単純な式、条件式、文字列展開 | 維持候補 | プロンプト本文の局所的な差し込みを直接簡潔に表せる。 |
-| 汎用制御フロー、代入 statement、複数段の workflow | 公開拡張は価値を検証して判断 | 公開 grammar の式限定を維持しつつ、利用者価値が明確な追加は将来検討できる。 |
+| 汎用制御フロー、代入 statement、複数段の workflow | macro grammar には導入しない | 制御構文と statement parser は廃止済み。複数段の workflow は外部 script と CLI の組合せで扱う。 |
 | 環境参照・変更、ファイルの任意操作、HTTP/LLM 呼び出し | 寄与と負担を比較 | 副作用・権限・失敗処理、利用価値、保守コストを見て扱いを判断する。 |
 | Hermit 内部状態を使う高水準 helper（例: `generate`、`summarize`） | 差別化の寄与を評価 | context 継承や反復履歴との統合が製品価値に見合うかを判断する。 |
 | path・random・JSON・単純な collection/string helper | 維持・統合・削除を比較 | prompt 展開の簡潔さと runtime 連携の価値を保守コストと比べる。 |
@@ -60,7 +60,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 - 組み込み macro、動的変数、各展開呼び出し位置、CLI/INI 設定、副作用、first-party の README・test・sample 利用を一覧化する。
 - 使用根拠のない機能を「使われていない」と断定しない。利用者の実利用データが必要なら、プライバシーを損なわない方法を別途決め、無断 telemetry は導入しない。
 
-**完了:** 現行19関数 macro、8 built-in context values、`--variable`、ComfyUI upload variables、全コード上の展開境界を registry/source と日本語/英語 README で照合した。公開 grammar は式限定のまま。利用者個人の実利用頻度は収集しておらず、first-party 文書例と実装上の依存のみを根拠にする。
+**完了:** 現行19関数 macro、5 built-in context variables（`iteration`、`date`、`time`、`datetime`、`stdin`）、`--variable`、ComfyUI upload variables、全コード上の展開境界を registry/source と仕様書で照合した。`summarize` はサブプロンプトに `target` と `max_tokens` を追加し、`generate` は現在の context を継承する。公開 grammar は式限定のまま。利用者個人の実利用頻度は収集しておらず、first-party 文書例と実装上の依存のみを根拠にする。
 
 ### 段階 2: 外部 script との移行経路を整える
 
@@ -82,7 +82,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 - 追加や変更は Hermit の実行時 context との連携、プロンプトでの局所性、利用者の作業負担への効果を確認する。
 - macro 機能の非推奨化・削除も本戦略の評価対象とする。必要性、利用状況、移行経路、失われる Hermit 固有価値、保守負荷を示し、ユーザー判断を得てから実施する。
-- 公開構文・CLI の互換性を変える場合は、`README.md`、仕様書、テスト、`ISSUES.md` を同期する。要求の意味や受け入れ条件を変える場合は、要求資料を勝手に変更せず、ユーザーの指示を得る。
+- 公開構文・CLI の互換性を変える場合は、仕様書、所管する CLI 台帳、テスト、`ISSUES.md` を同期する。README は導入手順・代表例・利用機能の入口に影響するときだけ更新する。要求の意味や受け入れ条件を変える場合は、要求資料を勝手に変更せず、ユーザーの指示を得る。
 
 ## 判定ゲート
 
@@ -98,7 +98,7 @@ Hermit の優位性は独自構文の機能数ではなく、Hermit の実行時
 
 ## 進捗記録
 
-- 現在地: 初回の機能・利用箇所棚卸しと公開名の監査を完了。19 builtin operation に用途の分かる正規名を定めた。2026-12-12 の指示で旧 macro 名の互換 alias を廃止し、既存 prompt は正規名への移行が必要。公開 parser は式限定とする。ユーザーの 2026-12-11 の方針変更により、公開機能の一律維持を外し、利用価値・保守負荷・移行影響を基に縮小も評価する。
+- 現在地: 初回の機能・利用箇所棚卸しと公開名の監査を完了。19 builtin operation に用途の分かる正規名を定めた。2026-12-12 の指示で旧 macro 名の互換 alias を廃止し、既存 prompt は正規名への移行が必要。公開 parser は式限定とする。公開機能は一律に維持せず、利用価値・保守負荷・移行影響を基に縮小も評価する。
 - 次: Hermit の実行時 context との連携価値と各機能の保守負荷を見直し、安全性、テスト可能性、利用者向け文書を改善する。外部連携も比較する。
 - 未決事項: 個々の組み込みに関する利用者報告、secret を含まない外部変数注入と再展開を避ける最小境界、`--variable` の値ログ方針。
 - 要求との関係: これは開発戦略であり、`docs/REQUIREMENTS.md` の要求本文や公開済み機能をこの記録だけで変更しない。

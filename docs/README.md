@@ -12,10 +12,8 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [README/en/README.md](README/en/README.md) | 英語版の導入と基本的な使い方。日本語版と用途・情報の粒度を同期します。 |
 | [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | Hermit の利用に必要な command、option、設定、backend、macro、入出力、エラーの完全な現行仕様。 |
-| [CLI_DESIGN.md](CLI_DESIGN.md) | command/option の共有範囲、命名、適用範囲、移行方針。 |
-| [CODE_STYLE.md](CODE_STYLE.md) | C++ の命名、初期化、include、Windows API、JSON 規約。 |
-| [DEPENDENCIES.md](DEPENDENCIES.md) | Build/runtime dependencies and license inventory. |
-| [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | Bundled source notices and notices required when redistributing external runtime dependencies. |
+| [DEPENDENCIES.md](DEPENDENCIES.md) | build・実行時依存とライセンスの一覧。 |
+| [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 同梱ソースの表示と、外部 runtime 依存を再配布するときに必要な notice。 |
 
 ## 要求・開発管理
 
@@ -24,15 +22,17 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文。 |
 | [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 要求ごとの進捗と要求横断の工程順。 |
 | [ISSUES.md](ISSUES.md) | 課題の優先度、状態、根拠、次アクション、最新検証。 |
+| [ISSUE_HISTORY.md](ISSUE_HISTORY.md) | 課題単位の詳細な進捗・解決履歴。現在の状態は `ISSUES.md` を参照します。 |
 | [USER_DECISIONS.md](USER_DECISIONS.md) | 仕様・要求の確定にユーザー判断が必要な項目と、既決保留の再開条件。 |
 | [DEVELOPMENT_KNOWLEDGE.md](DEVELOPMENT_KNOWLEDGE.md) | 再利用可能な技術上の観測、根拠、採否。 |
 | [MACRO_STRATEGY.md](MACRO_STRATEGY.md) | 公開マクロの製品方針と現行の機能境界。 |
 | [CURL_POSITIONING.md](CURL_POSITIONING.md) | curl と Hermit の製品境界・差別化方針。 |
 
-## API・CLI 台帳
+## API・CLI 設計と台帳
 
 | 資料 | 役割 |
 | --- | --- |
+| [CLI_DESIGN.md](CLI_DESIGN.md) | command/option の共有範囲、命名、適用範囲、移行方針。 |
 | [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) | REQ-005 の唯一の upstream operation inventory と、Hermit の実装・test 対応状況。 |
 | [CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) | option の登録、source group、config binding、consumer の照合表。設計上の意味と scope は `CLI_DESIGN.md` にあります。 |
 | [IDENTIFIERS.md](IDENTIFIERS.md) | 資料間で使う固定 ID の形式と参照規則。 |
@@ -43,6 +43,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | --- | --- |
 | [../AGENTS.md](../AGENTS.md) | エージェント向けの変更、検証、資料同期規範と正本への案内。 |
 | [DEVELOPMENT_REFERENCE.md](DEVELOPMENT_REFERENCE.md) | 内部ファイル構成、実装責務、header dependency、build target の開発者向け構成資料。 |
+| [CODE_STYLE.md](CODE_STYLE.md) | C++ の命名、初期化、include、Windows API、JSON 規約。 |
 | [TESTING.md](TESTING.md) | Toolchain launcher、test target、変更影響に応じた検証方法。 |
 | [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久許可コマンドの prefix、目的、実行範囲。 |
 | [DOCUMENTATION_CONVENTIONS.md](DOCUMENTATION_CONVENTIONS.md) | 日付、単位、状態、検証記録の共通表記。 |

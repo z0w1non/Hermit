@@ -4,7 +4,7 @@ set(repository_root "${CMAKE_CURRENT_LIST_DIR}/..")
 file(READ "${repository_root}/Hermit/runtime_main.cpp" iteration_source)
 
 set(gate_marker "if (cfg.command_mode == CommandMode::kListModels")
-set(after_gate_marker "if (cfg.command_mode == CommandMode::kExtractPngParameters)")
+set(after_gate_marker "SetStaticBuiltinVariables(cfg);")
 string(FIND "${iteration_source}" "${gate_marker}" gate_start)
 string(FIND "${iteration_source}" "${after_gate_marker}" gate_end)
 if(gate_start EQUAL -1 OR gate_end EQUAL -1 OR gate_end LESS gate_start)

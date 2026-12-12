@@ -37,7 +37,7 @@ namespace hermit::builtin
 
     Value SetEnv(MacroArgument args, const EnvironmentSetter& setter)
     {
-        builtin::ValidateArgumentsSize(args.arguments, 2);
+        builtin::ValidateArgumentsSize(args.arguments, 2, 2);
         const std::string& key{ GetOrThrow<std::string>(args.arguments[0]) };
         const std::string& value{ GetOrThrow<std::string>(args.arguments[1]) };
         setter(key, value);

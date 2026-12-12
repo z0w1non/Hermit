@@ -38,7 +38,7 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 - ターゲット: `Rebuild`
 - 並列度: `/m:1`（翻訳単位の時間を分離するため）
 - コンパイラ計測: `_CL_=/Bt+`
-- 結果: 成功、警告 0、エラー 0、経過時間 202.44 秒
+- 結果: 成功、警告 0、エラー 0、経過時間 202.44 s
 
 ## 集計
 
@@ -50,37 +50,37 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 | MSVC / MSBuild | 14.52.37025 / 18.12.3 |
 | 構成・対象 | Release x64、`Hermit.sln` Rebuild |
 | 並列度・計測 | `/m:1`、`_CL_=/Bt+` |
-| 結果 | 成功、警告 0、エラー 0、202.44 秒 |
+| 結果 | 成功、警告 0、エラー 0、202.44 s |
 
 ### 時間の内訳
 
 | 区分 | 時間 | 全体比 |
 |---|---:|---:|
-| `ClCompile` | 157.92 秒 | 78.0% |
-| `Link` | 41.41 秒 | 20.5% |
-| その他 | 3.11 秒 | 1.5% |
+| `ClCompile` | 157.92 s | 78.0 % |
+| `Link` | 41.41 s | 20.5 % |
+| その他 | 3.11 s | 1.5 % |
 
-`/Bt+` でファイルに帰属できたコンパイラ時間は 151.41 秒で、残りはコンパイラ起動・入出力などのタスク内オーバーヘッドである。上位 3 翻訳単位が帰属可能時間の 38.5% を占める。
+`/Bt+` でファイルに帰属できたコンパイラ時間は 151.41 sで、残りはコンパイラ起動・入出力などのタスク内オーバーヘッドである。上位 3 翻訳単位が帰属可能時間の 38.5 % を占める。
 
-## ボトルネック
+## 旧 MSVC 計測のボトルネック
 
-1. `Hermit_parser.cpp`（28.84 秒）
-   - ほぼ全てがフロントエンド（28.63 秒）。コード生成は 0.22 秒にすぎない。
+1. `Hermit_parser.cpp`（28.84 s）
+   - ほぼ全てがフロントエンド（28.63 s）。コード生成は 0.22 sにすぎない。
    - 642 行の本体に加え、Boost.Spirit.Qi 文法と大量の visitor/template を持つ 800 行超の `Hermit_parser_grammar_impl.hpp` を直接取り込む。テンプレート解析・実体化が主因と判断できる。
    - 最優先候補は、文法の明示的実体化を `.cpp` に閉じ込め、公開ヘッダーから Spirit の重い定義を隠すこと。次点は parser 実装を責務単位に分割すること。
 
-2. `test/test.cpp`（17.19 秒）
-   - フロントエンド 13.30 秒、バックエンド 3.89 秒で、他の翻訳単位と異なりコード生成も重い。
+2. `test/test.cpp`（17.19 s）
+   - フロントエンド 13.30 s、バックエンド 3.89 sで、他の翻訳単位と異なりコード生成も重い。
    - 774 行・全テストを単一翻訳単位に集約し、Google Test/Mock、Boost.Program_options、Hermit の多数の公開ヘッダー、`Hermit_lru_impl.hpp` を一度に読み込む。
    - テストを機能別 `.cpp` に分割すると、変更時の差分ビルドを小さくできる。クリーンビルドは並列化で短縮できるが、総 CPU 時間自体は必ずしも減らない。
 
-3. `Hermit_builtin.cpp`（12.20 秒）
-   - ほぼ全てがフロントエンド（12.16 秒）。Boost.Asio/Process/DateTime、parser、LLM、config など異なる責務の重い依存を同時に含む。
+3. `Hermit_builtin.cpp`（12.20 s）
+   - ほぼ全てがフロントエンド（12.16 s）。Boost.Asio/Process/DateTime、parser、LLM、config など異なる責務の重い依存を同時に含む。
    - 組み込み関数群を、プロセス・環境変数・日時・入出力などの責務別実装へ分割すると、直接依存と差分コンパイル範囲を狭められる。
 
-4. リンク（合計 41.41 秒）
-   - Release の `/GL` + `/LTCG` により、Hermit の初回リンクで 53,529 関数が全再コンパイルされた。アプリとテストのプロジェクト所要時間はそれぞれ 24.57 秒、40.48 秒である。
-   - `vcpkg` の全静的ライブラリをワイルドカードでリンク候補に含めた状態で LTCG を実施している。機能・性能要件を保ったまま、実際に必要なライブラリだけを列挙できるかを調査する価値がある。
+4. リンク（合計 41.41 s）
+   - Release の `/GL` + `/LTCG` により、Hermit の初回リンクで 53,529 関数が全再コンパイルされた。アプリとテストのプロジェクト所要時間はそれぞれ 24.57 s、40.48 sである。
+   - 当時は `vcpkg` の全静的ライブラリをワイルドカードでリンク候補に含めて LTCG を実施していた。これは移行前の計測記録であり、vcpkg は現行 build 依存から削除済みのため、現在の調査候補ではない。
 
 ## 旧toolchain計測時点の候補（現行TODOではない）
 
@@ -112,11 +112,11 @@ Visual Studio 2026 18.12.1、MSVC 14.52.37025、MSBuild 18.12.3 を使用した�
 
 ### Windows GCC no-op build（2026-12-09）
 
-header dependency split と対象 test build 後、Windows launcher の `build` target を既存 `build-network` に対して実行した。CMake は `hermit_core` と `hermit` を既存成果物として扱い、compile/link を行わず成功した。launcher/bootstrap を含む wall time は **3.41 秒**。この値は no-op build の基準であり、変更後の compile 時間改善を示す比較値ではない。clean build と単一 TU rebuild の同条件計測は未実施。
+header dependency split と対象 test build 後、Windows launcher の `build` target を既存 `build-network` に対して実行した。CMake は `hermit_core` と `hermit` を既存成果物として扱い、compile/link を行わず成功した。launcher/bootstrap を含む wall time は **3.41 s**。この値は no-op build の基準であり、変更後の compile 時間改善を示す比較値ではない。clean build と単一 TU rebuild の同条件計測は未実施。
 
 ### ComfyUI API incremental split（2026-12-09）
 
-`cu_manage_api.cpp` から Asset API body/response validators を `cu_asset_api.cpp` へ分け、ComfyUI API / upload 宣言を機能別 header に局所化した。新 TU は CMake の source glob に検出され、最終差分 build は `cu_asset_api.cpp` と `cu_manage_api.cpp` の2 TU を再コンパイルした後 `hermit_test_cu` が CTest 1/1 suite passed。さらに generation aggregate header を変更した段階では依存 TU 群が再コンパイルされた。以前の `cu.cpp` 12.47秒という逐次 profile と同条件の再計測は未実施であり、compile-time 短縮量は未確定。
+`cu_manage_api.cpp` から Asset API body/response validators を `cu_asset_api.cpp` へ分け、ComfyUI API / upload 宣言を機能別 header に局所化した。新 TU は CMake の source glob に検出され、最終差分 build は `cu_asset_api.cpp` と `cu_manage_api.cpp` の2 TU を再コンパイルした後 `hermit_test_cu` が CTest 1/1 suite passed。さらに generation aggregate header を変更した段階では依存 TU 群が再コンパイルされた。以前の `cu.cpp` 12.47 sという逐次 profile と同条件の再計測は未実施であり、compile-time 短縮量は未確定。
 
 Stable Diffusion WebUI の依存をさらに局所化した。`stable_diffusion_webui.cpp` は aggregate `generation.hpp` と TCP/Beast transport を直接使わず、狭い `sd_api.hpp` を利用する。旧 TCP overload は `sd_tcp_api.cpp` へ移し、`generation.hpp` が互換宣言を再集約する。差分 test build では新 TCP TU に欠けていた adapter include を検出し修正した。続く build/test は Stable Diffusion と core の2 suite が通過。最初の CMake configure は source glob 変更を検出して既存 TU 群も再ビルドしたため、TU 単体の compile-time 比較値には使わない。前後の比較計測は未実施。
 
@@ -131,43 +131,43 @@ Stable Diffusion WebUI の依存をさらに局所化した。`stable_diffusion_
 
 ### vLLM-Omni video bodies 差分 build/test（2026-12-10）
 
-`llm_video_api.cpp` の video bodies request option/frame/intrinsics validation、body response contract、vertices NPZ decode と multipart API operation を `llm_video_bodies_api.cpp` へ分割した。既存 `build-network` tree の差分 build では CMake source glob が新 TU を検出し、元 video TU と新 TU の2件を再compileした。`hermit_test_llm_backend` CTest 1/1 suite passed（0.47秒）、続く production app incremental link も成功。clean build は今回行わず、前後同条件の TU compile-time report も未採取。
+`llm_video_api.cpp` の video bodies request option/frame/intrinsics validation、body response contract、vertices NPZ decode と multipart API operation を `llm_video_bodies_api.cpp` へ分割した。既存 `build-network` tree の差分 build では CMake source glob が新 TU を検出し、元 video TU と新 TU の2件を再compileした。`hermit_test_llm_backend` CTest 1/1 suite passed（0.47 s）、続く production app incremental link も成功。clean build は今回行わず、前後同条件の TU compile-time report も未採取。
 
 ### KoboldCpp image catalogs 差分 build/test（2026-12-10）
 
-`llm_image_api.cpp` から options/upscaler/latent mode/model/LoRA/sampler/scheduler catalog operations を `llm_image_catalog_api.cpp` へ移した。既存 `build-network` tree で新 TU 検出後、元 image TU・新 catalog TU・未確認だった video bodies TU の3件を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.52秒）、production app incremental link が成功。TU 別の前後比較値は未採取。
+`llm_image_api.cpp` から options/upscaler/latent mode/model/LoRA/sampler/scheduler catalog operations を `llm_image_catalog_api.cpp` へ移した。既存 `build-network` tree で新 TU 検出後、元 image TU・新 catalog TU・未確認だった video bodies TU の3件を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.52 s）、production app incremental link が成功。TU 別の前後比較値は未採取。
 
 ### KoboldCpp Admin 差分 build/test（2026-12-10）
 
-`llm_model_api.cpp` から KoboldCpp info/properties/config reload/Admin option/state operations を `llm_kc_admin_api.cpp` へ分割した。新 TU 検出後に元 model TU と新 Admin TU を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.44秒）、production app incremental link 成功。clean build と TU 別前後 profile は未実施。
+`llm_model_api.cpp` から KoboldCpp info/properties/config reload/Admin option/state operations を `llm_kc_admin_api.cpp` へ分割した。新 TU 検出後に元 model TU と新 Admin TU を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.44 s）、production app incremental link 成功。clean build と TU 別前後 profile は未実施。
 
 ### llama.cpp runtime model API 差分 build/test（2026-12-10）
 
-Slots/cache・metrics・properties・apply-template endpoints を `llm_llamacpp_runtime_api.cpp` に分割した。差分 build で元 model TU と新 runtime TU を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.51秒）、production app incremental link 成功。直前の fresh full build が新 TU 検出前の同じ source tree 全体を build 済みだが、この追加変更後の clean full は未実施。TU compile-time 比較値も未採取。
+Slots/cache・metrics・properties・apply-template endpoints を `llm_llamacpp_runtime_api.cpp` に分割した。差分 build で元 model TU と新 runtime TU を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.51 s）、production app incremental link 成功。直前の fresh full build が新 TU 検出前の同じ source tree 全体を build 済みだが、この追加変更後の clean full は未実施。TU compile-time 比較値も未採取。
 
 ### 追加 API 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210` を fresh ignored tree として使用し、Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1` で全 production TU と app を clean build した。`BUILD_JOBS=99` は launcher により `--parallel 7` に clamp され、build は成功（launcher/bootstrap込み約92秒）。clean tree では CTest を実行していない。直前の差分 backend suite は1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210` を fresh ignored tree として使用し、Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1` で全 production TU と app を clean build した。`BUILD_JOBS=99` は launcher により `--parallel 7` に clamp され、build は成功（launcher/bootstrap込み約92 s）。clean tree では CTest を実行していない。直前の差分 backend suite は1/1成功済み。
 
 ### ComfyUI response validation 差分 build/test（2026-12-10）
 
-`cu_manage_api.cpp` から HTTP status、content type、JSON body、Asset contract validation を `cu_manage_api_response.cpp` へ移し、引数型を forward-declare する `cu_manage_api_internal.hpp` を追加した。既存 `build-network` tree で元 management TU と新 validator TU を再compileし、`hermit_test_cu` CTest 1/1 suite passed（0.26秒）、production app incremental link 成功。fresh full build はこの差分前に完了しており、この追加後は未実施。
+`cu_manage_api.cpp` から HTTP status、content type、JSON body、Asset contract validation を `cu_manage_api_response.cpp` へ移し、引数型を forward-declare する `cu_manage_api_internal.hpp` を追加した。既存 `build-network` tree で元 management TU と新 validator TU を再compileし、`hermit_test_cu` CTest 1/1 suite passed（0.26 s）、production app incremental link 成功。fresh full build はこの差分前に完了しており、この追加後は未実施。
 
 ### ComfyUI pure validator TU 差分 build/test（2026-12-10）
 
-userdata/API path、user ID、UUID、export filename、Asset hash checks を `cu_manage_validation.cpp` へ移した。UUID validator は元々 Asset API TU に同じ定義があったため共通実装に統合。最初の link で重複定義が検出され、共有化後は `cu_asset_api.cpp`、`cu_manage_api.cpp`、validation TU のみ再compileした。`hermit_test_cu` CTest 1/1 suite passed（0.26秒）、production app incremental link 成功。
+userdata/API path、user ID、UUID、export filename、Asset hash checks を `cu_manage_validation.cpp` へ移した。UUID validator は元々 Asset API TU に同じ定義があったため共通実装に統合。最初の link で重複定義が検出され、共有化後は `cu_asset_api.cpp`、`cu_manage_api.cpp`、validation TU のみ再compileした。`hermit_test_cu` CTest 1/1 suite passed（0.26 s）、production app incremental link 成功。
 
 ### ComfyUI management split 後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-comfy-validation-full-20261210` で Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1` の fresh full build を実施し、全 production TU と `hermit.exe` が成功した。要求 `BUILD_JOBS=99` は `--parallel 7` に clamp され、launcher/bootstrap込み約90秒。clean tree CTest は未実施。差分 `hermit_test_cu` は直前に1/1 passed。
+`build-profile-output/gcc-comfy-validation-full-20261210` で Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1` の fresh full build を実施し、全 production TU と `hermit.exe` が成功した。要求 `BUILD_JOBS=99` は `--parallel 7` に clamp され、launcher/bootstrap込み約90 s。clean tree CTest は未実施。差分 `hermit_test_cu` は直前に1/1 passed。
 
 ### LLM LoRA API 差分 build/test（2026-12-10）
 
-vLLM/SageMaker LoRA list/load/unload と llama.cpp LoRA list/scale operations を `llm_model_api.cpp` から `llm_lora_api.cpp` へ分割した。既存 `build-network` tree の差分 configure は新 TU を検出し、元 model TU と新 LoRA TU を再compileした。`hermit_test_llm_backend` CTest 1/1 suite passed（0.56秒）、production app incremental link 成功。直近の fresh full build はこの分割前。TU 別 compile-time 比較は未採取。
+vLLM/SageMaker LoRA list/load/unload と llama.cpp LoRA list/scale operations を `llm_model_api.cpp` から `llm_lora_api.cpp` へ分割した。既存 `build-network` tree の差分 configure は新 TU を検出し、元 model TU と新 LoRA TU を再compileした。`hermit_test_llm_backend` CTest 1/1 suite passed（0.56 s）、production app incremental link 成功。直近の fresh full build はこの分割前。TU 別 compile-time 比較は未採取。
 
 ### OpenAI-compatible model API 差分 build/test（2026-12-10）
 
-`ListOpenaiModels` と `GetOpenaiModel` を `llm_openai_model_api.cpp` に分けた。差分 build は元 model TU と新 OpenAI model TU を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.45秒）、production app incremental link 成功。直近の fresh full build はこの変更前。TU compile-time 前後比較は未採取。
+`ListOpenaiModels` と `GetOpenaiModel` を `llm_openai_model_api.cpp` に分けた。差分 build は元 model TU と新 OpenAI model TU を再compileし、`hermit_test_llm_backend` CTest 1/1 suite passed（0.45 s）、production app incremental link 成功。直近の fresh full build はこの変更前。TU compile-time 前後比較は未採取。
 
 変更を複数回差分 build した後、fresh ignored tree `build-profile-output/gcc-comfy-split-20261209` で Release clean build を実施。Windows x64 / MSYS2 GCC 16.2.0 / ccache 無効 / `BUILD_JOBS=99` で launcher は `--parallel 7` に clamp し、全 production TU と `hermit` executable が成功した。CTest はこの clean tree では実行せず、直前の `build-network` 差分 build で `hermit_test_cu` 1/1 suite を確認済み。総 build wall time と TU 別 profile は採取していない。
 
@@ -181,7 +181,7 @@ fresh ignored tree `build-profile-output/gcc-llm-split-20261209` で Release cle
 
 `parser_visitors.cpp` が operator visitor template 実装を全て読む include を外し、AST visitor 型と必要な variant visitor を `parser_visitor_types.hpp` に分離した。真偽評価は `parser_evaluation_internal.hpp` の `EvaluateCondition` 境界を介して operator TU に委譲し、`Assign::operator()` も operator TU へ移動。parser visitors は operator functor/template 群を含む `parser_visitor_impl.hpp` を直接読まない。差分 build では `parser.cpp`、`parser_expression_operators.cpp`、`parser_visitors.cpp` が再コンパイルされ、`hermit_test_core` 628 tests が成功した。初回 suite で1件 loopback connection reset が発生したが、同じ full suite の再実行で全件成功。別の include cleanup 時に `Unwrap` 定義不足をコンパイラが検出し、`parser_visitor_types.hpp` に直接必要な `templates_core.hpp` を追加した。比較可能な `-ftime-report` は未取得で、compile time の短縮量は未確定。
 
-後日、既存 Windows Release `build-network` で parser visitor TU の GCC `-ftime-report` を採取した（GCC 16.2.0、`-O1 -DNDEBUG -pipe`、ccache 無効）。現行 `parser_visitors.cpp` の total は **4.91秒**（parse 2.85秒、deferred 0.70秒、optimization/codegen 1.35秒、template instantiation 1.26秒）。以前の16.34秒 profile は operator implementation を含む分割前 TU なので、同一 workload の前後比較ではない。測定用 CMake source option は取り除いた。CMake 再構成で既存 tree の production TU 群も再buildされ app まで成功したが、clean build / wall time は別途計測していない。operator TU の同条件 profile は未採取。
+後日、既存 Windows Release `build-network` で parser visitor TU の GCC `-ftime-report` を採取した（GCC 16.2.0、`-O1 -DNDEBUG -pipe`、ccache 無効）。現行 `parser_visitors.cpp` の total は **4.91 s**（parse 2.85 s、deferred 0.70 s、optimization/codegen 1.35 s、template instantiation 1.26 s）。以前の16.34 s profile は operator implementation を含む分割前 TU なので、同一 workload の前後比較ではない。測定用 CMake source option は取り除いた。CMake 再構成で既存 tree の production TU 群も再buildされ app まで成功したが、clean build / wall time は別途計測していない。operator TU の同条件 profile は未採取。
 
 変更後に `build-profile-output/gcc-parser-visitors-20261209` で fresh Release app build を実施。Windows x64 / MSYS2 GCC 16.2.0 / `BUILD_JOBS=99` は launcher により `--parallel 7` へ clamp され、ccache 無効で全 production TU と `hermit.exe` が成功した。clean tree では CTest 未実施。wall time と TU report は未採取。
 
@@ -197,26 +197,26 @@ Both runtime dispatcher splits were then checked in fresh Release tree `build-pr
 
 ```powershell
 $env:CMAKE_RELEASE_FLAGS = '-O1 -DNDEBUG -pipe -ftime-report'
-./build.ps1 build -BuildDirectory build-profile-output/gcc-ftime-report
+.\build.ps1 build -BuildDirectory build-profile-output/gcc-ftime-report
 ```
 
 Clang の `-ftime-trace` は同じ要領で release flags に追加します。POSIX では `CMAKE_RELEASE_FLAGS` と `BUILD_DIR` を環境変数で指定して `bash ./bootstrap-posix-toolchain.sh build` を実行してください。比較時は compiler version、generator、build type、並列度、依存復元状態、ホスト負荷を記録し、profile artifact は `.gitignore` 対象の `build-profile-output/` に出します。計測結果の要約・比較表だけを `build-profile/` に保存します。
 
 ### Windows GCC `-ftime-report` clean build（2026-12-09）
 
-Project launcher 経由の Release clean build が成功した。Windows x64、MSYS2 GCC 16.2.0、CMake、GNU Make、`-O1 -DNDEBUG -pipe -ftime-report`、ccache 無効、1 job で計測ログを翻訳単位ごとに対応付けた。65 TU の GCC report 合計は **417.61 秒**（逐次実行で各コンパイラ処理の report total を合算）だった。これは clean build の実時間ではなく、旧 MSVC 計測や並列 build の wall time と直接比較できない。15-job の同条件 clean build も成功したが、report は interleave するため TU 帰属には逐次ログを用いた。
+Project launcher 経由の Release clean build が成功した。Windows x64、MSYS2 GCC 16.2.0、CMake、GNU Make、`-O1 -DNDEBUG -pipe -ftime-report`、ccache 無効、1 job で計測ログを翻訳単位ごとに対応付けた。65 TU の GCC report 合計は **417.61 s**（逐次実行で各コンパイラ処理の report total を合算）だった。これは clean build の実時間ではなく、旧 MSVC 計測や並列 build の wall time と直接比較できない。15-job の同条件 clean build も成功したが、report は interleave するため TU 帰属には逐次ログを用いた。
 
-逐次 report の上位 TU は `parser_visitors.cpp` 16.34秒、`stable_diffusion_webui.cpp` 14.33秒、`llm.cpp` 13.12秒、`cu.cpp` 12.47秒、`cu_websocket.cpp` 12.07秒、`parser.cpp` 11.77秒、`llm_model_api.cpp` 9.55秒、`process.cpp` 9.43秒、`llm_websocket_api.cpp` 9.41秒、`cli/command_line_options.cpp` 9.40秒。これは後続の各 TU 分割前の baseline である。比較条件の一致する再計測がないため、各変更の短縮量は未確定。profile logs は ignored `build-profile-output/` 以下に置く。
+逐次 report の上位 TU は `parser_visitors.cpp` 16.34 s、`stable_diffusion_webui.cpp` 14.33 s、`llm.cpp` 13.12 s、`cu.cpp` 12.47 s、`cu_websocket.cpp` 12.07 s、`parser.cpp` 11.77 s、`llm_model_api.cpp` 9.55 s、`process.cpp` 9.43 s、`llm_websocket_api.cpp` 9.41 s、`cli/command_line_options.cpp` 9.40 s。これは後続の各 TU 分割前の baseline である。比較条件の一致する再計測がないため、各変更の短縮量は未確定。profile logs は ignored `build-profile-output/` 以下に置く。
 
-同じ逐次ログを詳しく見ると、分割前の `parser_visitors.cpp` は parse 3.73秒（23%）、deferred language 2.59秒（16%）、optimization/code generation 10.02秒（61%）で、template instantiation 3.65秒、callgraph IPA passes 4.93秒を含む。この結果を受け、assignment/logical/bitwise/comparison/arithmetic/prefix/suffix evaluation を `parser_expression_operators.cpp` に分離した。差分ビルドと core suite は成功したが、同じ計測条件での再計測と clean build は未実施。compiler optimization flags は維持する。
+同じ逐次ログを詳しく見ると、分割前の `parser_visitors.cpp` は parse 3.73 s（23 %）、deferred language 2.59 s（16 %）、optimization/code generation 10.02 s（61 %）で、template instantiation 3.65 s、callgraph IPA passes 4.93 sを含む。この結果を受け、assignment/logical/bitwise/comparison/arithmetic/prefix/suffix evaluation を `parser_expression_operators.cpp` に分離した。差分ビルドと core suite は成功したが、同じ計測条件での再計測と clean build は未実施。compiler optimization flags は維持する。
 
 ### Stable Diffusion 差分ビルド（2026-12-09）
 
-`stable_diffusion_webui.cpp` から Gradio flow と汎用 API request builder を分割し、既存 `build-network` tree で `./build.ps1 test-affected -TestTargets hermit_test_stable_diffusion_webui` を実行した。新規 `.cpp` の検出で最初の configure 後は9 affected TUを並列 build し、suite 1/1 が成功した。続く include 整理後の差分 build は変更された2 TU のみを再コンパイルし、core/test を再リンク、CTest 1/1 成功した（launcher/bootstrap込み15.04秒）。さらに元の WebUI TU の直接 include 整理ではその TU だけを再コンパイルし、同 suite が成功した（launcher/bootstrap込み18.01秒、test 0.28秒）。条件は既存 build tree、15 jobs、MSYS2 GCC 16.2.0。時間はbootstrap起動の揺れを含むため、clean buildや別runと直接比較せず、再構成前後の同条件 TU compile time もないため短縮量は主張しない。
+`stable_diffusion_webui.cpp` から Gradio flow と汎用 API request builder を分割し、既存 `build-network` tree で `./build.ps1 test-affected -TestTargets hermit_test_stable_diffusion_webui` を実行した。新規 `.cpp` の検出で最初の configure 後は9 affected TUを並列 build し、suite 1/1 が成功した。続く include 整理後の差分 build は変更された2 TU のみを再コンパイルし、core/test を再リンク、CTest 1/1 成功した（launcher/bootstrap込み15.04 s）。さらに元の WebUI TU の直接 include 整理ではその TU だけを再コンパイルし、同 suite が成功した（launcher/bootstrap込み18.01 s、test 0.28 s）。条件は既存 build tree、15 jobs、MSYS2 GCC 16.2.0。時間はbootstrap起動の揺れを含むため、clean buildや別runと直接比較せず、再構成前後の同条件 TU compile time もないため短縮量は主張しない。
 
 ### 改訂 job cap での clean Release build（2026-12-09）
 
-Windows x64、MSYS2 GCC 16.2.0、fresh ignored build tree、Release `-O1 -DNDEBUG -pipe`、ccache 無効で、全67 core TU と app TU 1件を project launcher 経由で clean build した。検出論理 thread 数の整数半分−1を上限とする Makefile に対して `BUILD_JOBS=99` を指定し、CMake build command が `--parallel 7` に clamp されることを確認。全 build は成功し、launcher/bootstrap込み **89.36秒**。別の `test-affected` に同じ `BUILD_JOBS=99` を指定した場合も `--parallel 7` と表示され、core suite は1/1成功（CTest 25.99秒）。この時間は新上限の full-build reference とし、従来の15-job profileとはCPU/job条件が異なるため速度比較には使わない。先行の fresh tree build は旧15-job上限で開始した直後にユーザーが cap を変更したため停止し、その未完了試行はこの clean result に含めない。
+Windows x64、MSYS2 GCC 16.2.0、fresh ignored build tree、Release `-O1 -DNDEBUG -pipe`、ccache 無効で、全67 core TU と app TU 1件を project launcher 経由で clean build した。検出論理 thread 数の整数半分−1を上限とする Makefile に対して `BUILD_JOBS=99` を指定し、CMake build command が `--parallel 7` に clamp されることを確認。全 build は成功し、launcher/bootstrap込み **89.36 s**。別の `test-affected` に同じ `BUILD_JOBS=99` を指定した場合も `--parallel 7` と表示され、core suite は1/1成功（CTest 25.99 s）。この時間は新上限の full-build reference とし、従来の15-job profileとはCPU/job条件が異なるため速度比較には使わない。先行の fresh tree build は旧15-job上限で開始した直後にユーザーが cap を変更したため停止し、その未完了試行はこの clean result に含めない。
 
 ## 旧Visual Studio計測の再現方法（現行標準ではない）
 
@@ -226,17 +226,17 @@ Windows x64、MSYS2 GCC 16.2.0、fresh ignored build tree、Release `-O1 -DNDEBU
 
 ## 再計測（2026-11-23、分割後）
 
-同じ Visual Studio 18 環境・Release x64・`/t:Rebuild /m:1`・`_CL_=/Bt+` で再計測した。フルビルドは **177.14 秒**で成功した。詳細は `release-x64-rebuild-2026-11-23-rerun.csv`、上位翻訳単位のグラフは `release-x64-rebuild-2026-11-23-rerun.svg`、生ログは `release-x64-rebuild-2026-11-23-rerun.log` に保存した。
+同じ Visual Studio 18 環境・Release x64・`/t:Rebuild /m:1`・`_CL_=/Bt+` で再計測した。フルビルドは **177.14 s**で成功した。詳細は `release-x64-rebuild-2026-11-23-rerun.csv`、上位翻訳単位のグラフは `release-x64-rebuild-2026-11-23-rerun.svg`、生ログは `release-x64-rebuild-2026-11-23-rerun.log` に保存した。
 
-変更前のボトルネックは `Hermit_parser.cpp` のフロントエンド **37.03 秒**、`Hermit_parser_visitors.cpp` **17.32 秒**だった。parser と visitor が共有実装ヘッダーを解析していた。2026-11-27 の分割後計測では両者の c1xx 合計が54.34秒から32.31秒へ約40.6%短縮した。詳細は後述の parser template boundary 計測記録を参照。
+変更前のボトルネックは `Hermit_parser.cpp` のフロントエンド **37.03 s**、`Hermit_parser_visitors.cpp` **17.32 s**だった。parser と visitor が共有実装ヘッダーを解析していた。2026-11-27 の分割後計測では両者の c1xx 合計が54.34 sから32.31 sへ約40.6 %短縮した。詳細は後述の parser template boundary 計測記録を参照。
 
 LTCG は Hermit アプリで **53,688 関数**、テストでも IPDB が存在せず全再コンパイルとなった。従ってリンク入力の過剰さだけでなく、再利用可能な IPDB/IOBJ がないフルリビルド条件自体がリンク時間の主要因である。`test` Release x64 では `UseLibraryDependencyInputs=false` を明示し、HermitLib 静的ライブラリを入力とする構成を維持している。
 
-parser 境界試作後の HermitLib 単独 `/t:Rebuild /m:1` 計測では、`Hermit_parser.cpp` が **35.52 秒**（フロントエンド 35.11 秒、コード生成 0.42 秒）、`Hermit_parser_visitors.cpp` が **15.75 秒**（フロントエンド 15.68 秒、コード生成 0.07 秒）となった。文法コンストラクター本体の除外により、前回の 37.44 秒／17.38 秒からそれぞれ約 5.1%／9.4% 短縮したが、parser が最大ボトルネックである状態は変わらない。計測ログは `hermitlib-boundary-rerun.log` に保存した。
+parser 境界試作後の HermitLib 単独 `/t:Rebuild /m:1` 計測では、`Hermit_parser.cpp` が **35.52 s**（フロントエンド 35.11 s、コード生成 0.42 s）、`Hermit_parser_visitors.cpp` が **15.75 s**（フロントエンド 15.68 s、コード生成 0.07 s）となった。文法コンストラクター本体の除外により、前回の 37.44 s／17.38 sからそれぞれ約 5.1 %／9.4 % 短縮したが、parser が最大ボトルネックである状態は変わらない。計測ログは `hermitlib-boundary-rerun.log` に保存した。
 
 ## 方針再整理（2026-11-23計測時点、2026-11-27追記前）
 
-最新のソリューションフルリビルドは **193.90 秒**。最大の翻訳単位は `Hermit_parser.cpp` **35.62 秒**、次いで `Hermit_llm.cpp` **15.47 秒**、`Hermit_parser_visitors.cpp` **14.92 秒**、`Hermit_cu.cpp` **13.81 秒**、`Hermit_sb.cpp` **13.43 秒**、`Hermit_sd.cpp` **11.83 秒**、`test/test.cpp` **14.25 秒**だった。型消去 API と ComfyUI adapter の追加で HTTP 境界は整理できたが、Boost.Beast を含む adapter 自体のコンパイル時間も発生している。
+最新のソリューションフルリビルドは **193.90 s**。最大の翻訳単位は `Hermit_parser.cpp` **35.62 s**、次いで `Hermit_llm.cpp` **15.47 s**、`Hermit_parser_visitors.cpp` **14.92 s**、`Hermit_cu.cpp` **13.81 s**、`Hermit_sb.cpp` **13.43 s**、`Hermit_sd.cpp` **11.83 s**、`test/test.cpp` **14.25 s**だった。型消去 API と ComfyUI adapter の追加で HTTP 境界は整理できたが、Boost.Beast を含む adapter 自体のコンパイル時間も発生している。
 
 優先順位を次のように更新する。
 
@@ -257,7 +257,7 @@ parser 境界試作後の HermitLib 単独 `/t:Rebuild /m:1` 計測では、`Her
 
 ### 複数 API TU 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-api-splits-full-20261210` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` へ clamp され、build 成功（約90秒）。clean tree では CTest 未実施。backend suite は直前の差分 build で1/1成功済み。
+`build-profile-output/gcc-api-splits-full-20261210` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` へ clamp され、build 成功（約90 s）。clean tree では CTest 未実施。backend suite は直前の差分 build で1/1成功済み。
 
 ### CLI generation option mapper 差分 build/test（2026-12-10）
 
@@ -269,7 +269,7 @@ backend-specific generation option merge と関連 route/date checks を `comman
 
 ### CLI と vLLM-Omni image 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210c` の fresh tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（約90秒）。clean tree では CTest 未実施。差分 `hermit_test_llm_backend` は直前に1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210c` の fresh tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（約90 s）。clean tree では CTest 未実施。差分 `hermit_test_llm_backend` は直前に1/1成功済み。
 
 ### Speech voice API 差分 build/test（2026-12-10）
 
@@ -281,15 +281,15 @@ SSE event validation と speech create/stream、audio generation、batch operati
 
 ### Speech voice と vLLM-Omni speech 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210d` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（約80秒）。clean tree では CTest 未実施。差分 `hermit_test_llm_backend` は直前に1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210d` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（約80 s）。clean tree では CTest 未実施。差分 `hermit_test_llm_backend` は直前に1/1成功済み。
 
 ### Health と server action 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210e` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約105秒）。CMake の `CONFIGURE_DEPENDS` が追加 TU を検出。clean tree では CTest 未実施。差分 `hermit_test_core` は直前に1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210e` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約105 s）。CMake の `CONFIGURE_DEPENDS` が追加 TU を検出。clean tree では CTest 未実施。差分 `hermit_test_core` は直前に1/1成功済み。
 
 ### Ollama conversation / Cohere / audio 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210f` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約104秒）。clean tree では CTest 未実施。直前の差分 `hermit_test_llm_backend` は1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210f` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約104 s）。clean tree では CTest 未実施。直前の差分 `hermit_test_llm_backend` は1/1成功済み。
 
 ### llama.cpp model API 差分 build/test（2026-12-10）
 
@@ -301,11 +301,11 @@ Ollama version/cloud status/blob/recommendation/model action handlers を `llm_o
 
 ### OpenPI MessagePack 差分 build/test（2026-12-10）
 
-OpenPI MessagePack encode/decode と string-key normalizer を `llm_openpi_messagepack_internal.cpp/.hpp` へ分離し、session/ndarray contract API は `llm_openpi_api.cpp` に残した。差分 `hermit_test_llm_backend` CTest 1/1（0.48秒）と launcher incremental app link が成功。3 split 後の fresh full build を次に実施。
+OpenPI MessagePack encode/decode と string-key normalizer を `llm_openpi_messagepack_internal.cpp/.hpp` へ分離し、session/ndarray contract API は `llm_openpi_api.cpp` に残した。差分 `hermit_test_llm_backend` CTest 1/1（0.48 s）と launcher incremental app link が成功。3 split 後の fresh full build を次に実施。
 
 ### Model provider と OpenPI codec 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210g` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約104秒）。clean tree では CTest 未実施。差分 `hermit_test_llm_backend` は直前に1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210g` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約104 s）。clean tree では CTest 未実施。差分 `hermit_test_llm_backend` は直前に1/1成功済み。
 
 ### Health API 差分 build/test（2026-12-10）
 
@@ -321,124 +321,129 @@ Ollama chat/generate validation・request construction・NDJSON stream handling 
 
 ### vLLM Cohere API 差分 build/test（2026-12-10）
 
-Cohere Chat/Embed の HTTP/SSE request-response validation を `llm_vllm_cohere_api.cpp` へ分離した。差分 `hermit_test_llm_backend` CTest 1/1（0.15秒）と launcher incremental app link が成功。fresh full build はさらに数回の差分分割後に行う。
+Cohere Chat/Embed の HTTP/SSE request-response validation を `llm_vllm_cohere_api.cpp` へ分離した。差分 `hermit_test_llm_backend` CTest 1/1（0.15 s）と launcher incremental app link が成功。fresh full build はさらに数回の差分分割後に行う。
 
 ### Ollama audio API 差分 build/test（2026-12-10）
 
-Audio transcription/translation の Ollama request/SSE contracts を `llm_ollama_audio_transcription_api.cpp` へ移し、multipart request builder を forward-declaration based internal API として共有した。差分 compile で missing declaration include と重複 default argument が見つかり修正。`hermit_test_llm_backend` CTest 1/1（0.51秒）と launcher incremental app link が成功。3 provider split 後の fresh full build を次に実施。
+Audio transcription/translation の Ollama request/SSE contracts を `llm_ollama_audio_transcription_api.cpp` へ移し、multipart request builder を forward-declaration based internal API として共有した。差分 compile で missing declaration include と重複 default argument が見つかり修正。`hermit_test_llm_backend` CTest 1/1（0.51 s）と launcher incremental app link が成功。3 provider split 後の fresh full build を次に実施。
 
-警告修正後の再計測では、Release x64 フルリビルドは **191.27 秒**で成功した。`Hermit_parser.cpp` はフロントエンド **35.31 秒**、`Hermit_parser_visitors.cpp` は **14.70 秒**、`Hermit_llm.cpp` は **14.69 秒**、`Hermit_cu.cpp` は約 **13.8 秒**だった。修正後ログは `release-x64-rebuild-warning-fixed.log` に保存した。parser が引き続き第一優先であり、adapter 警告は解消済みである。
+警告修正後の再計測では、Release x64 フルリビルドは **191.27 s**で成功した。`Hermit_parser.cpp` はフロントエンド **35.31 s**、`Hermit_parser_visitors.cpp` は **14.70 s**、`Hermit_llm.cpp` は **14.69 s**、`Hermit_cu.cpp` は約 **13.8 s**だった。修正後ログは `release-x64-rebuild-warning-fixed.log` に保存した。parser が引き続き第一優先であり、adapter 警告は解消済みである。
 
-字句 rule component 移行後の HermitLib 単独 `/Bt+` 再計測も成功した。`Hermit_parser.cpp` はフロントエンド **43.95 秒**、コード生成 **0.57 秒**、`Hermit_parser_visitors.cpp` はフロントエンド **18.19 秒**、コード生成 **0.13 秒**だった。ログは `hermitlib-lexical-component.log` に保存した。単独再ビルドは他の翻訳単位と同時実行されるため、絶対値はソリューション計測と直接比較せず、同一条件での前後比較に用いる。
+字句 rule component 移行後の HermitLib 単独 `/Bt+` 再計測も成功した。`Hermit_parser.cpp` はフロントエンド **43.95 s**、コード生成 **0.57 s**、`Hermit_parser_visitors.cpp` はフロントエンド **18.19 s**、コード生成 **0.13 s**だった。ログは `hermitlib-lexical-component.log` に保存した。単独再ビルドは他の翻訳単位と同時実行されるため、絶対値はソリューション計測と直接比較せず、同一条件での前後比較に用いる。
 
-assignment／document component 移行後の再計測では、`Hermit_parser.cpp` はフロントエンド **34.69 秒**、コード生成 **0.41 秒**、`Hermit_parser_visitors.cpp` はフロントエンド **14.37 秒**、コード生成 **0.08 秒**だった。ログは `hermitlib-assignment-component.log` に保存した。parser 本体は前回の字句 component 単独計測より短縮し、カテゴリ分割後も最大ボトルネックであることを確認した。
+assignment／document component 移行後の再計測では、`Hermit_parser.cpp` はフロントエンド **34.69 s**、コード生成 **0.41 s**、`Hermit_parser_visitors.cpp` はフロントエンド **14.37 s**、コード生成 **0.08 s**だった。ログは `hermitlib-assignment-component.log` に保存した。parser 本体は前回の字句 component 単独計測より短縮し、カテゴリ分割後も最大ボトルネックであることを確認した。
 
-公開 parser ヘッダーから grammar／component 定義を内部ヘッダーへ移した後の Hermit.sln フルリビルドは成功した。`Hermit_parser.cpp` は `/Bt+` のフロントエンド **43.92 秒**、コード生成 **0.47 秒**、`Hermit_parser_visitors.cpp` は **17.57 秒**だった。リンクでは IPDB/IOBJ が再利用できず **53,649 関数**を全再コンパイルした。ログは `full-rebuild-opaque-parser-2026-11-23.log` に保存した。全テストは **60/60** 成功した。
+公開 parser ヘッダーから grammar／component 定義を内部ヘッダーへ移した後の Hermit.sln フルリビルドは成功した。`Hermit_parser.cpp` は `/Bt+` のフロントエンド **43.92 s**、コード生成 **0.47 s**、`Hermit_parser_visitors.cpp` は **17.57 s**だった。リンクでは IPDB/IOBJ が再利用できず **53,649 関数**を全再コンパイルした。ログは `full-rebuild-opaque-parser-2026-11-23.log` に保存した。全テストは **60/60** 成功した。
 
 ## 再計測（2026-11-27、parser grammar/visitor 分割後）
 
-Visual Studio 18、Release x64、solution `/t:Rebuild /m:1`、`_CL_=/Bt+` でフルリビルドし、5分02.94秒、警告0・エラー0で成功した。parser c1xx は37.02576秒から19.04035秒、visitor c1xx は17.31892秒から13.26766秒となり、合計で約40.6%短縮した。c2 backend合計は0.47699秒から0.55573秒へ増加し、効果は主にfrontend解析時間の短縮である。
+Visual Studio 18、Release x64、solution `/t:Rebuild /m:1`、`_CL_=/Bt+` でフルリビルドし、302.94 s、警告0・エラー0で成功した。parser c1xx は37.02576 sから19.04035 s、visitor c1xx は17.31892 sから13.26766 sとなり、合計で約40.6 %短縮した。c2 backend合計は0.47699 sから0.55573 sへ増加し、効果は主にfrontend解析時間の短縮である。
 
 旧共有ヘッダーを `Hermit_parser_grammar_impl.hpp` と `Hermit_parser_visitor_impl.hpp` に分け、非テンプレートの `Hermit_parser_evaluation_internal.hpp` で接続した。ログ、比較CSV、グラフは `release-x64-parser-boundary-2026-11-26.log`、`parser-template-boundary-2026-11-27.csv`、`parser-template-boundary-2026-11-27.svg` に保存する。既定Release x64は105/105 tests、Stage 8実験構成は128/128 tests成功。
 
 ### Realtime transcription API 差分 build/test（2026-12-10）
 
-llama.cpp/vLLM Realtime transcription を llm_realtime_transcription_api.cpp に分離し、generic llm_websocket_api.cpp から Boost.URL と string utilities の依存を除いた。差分 backend test は CTest 1/1（0.51秒）、launcher incremental production link は成功。TU compile-time 前後比較は未計測。
+llama.cpp/vLLM Realtime transcription を llm_realtime_transcription_api.cpp に分離し、generic llm_websocket_api.cpp から Boost.URL と string utilities の依存を除いた。差分 backend test は CTest 1/1（0.51 s）、launcher incremental production link は成功。TU compile-time 前後比較は未計測。
+
 ### Video API contract 差分 build/test（2026-12-10）
 
-vLLM-Omni video segmentation/depth option と response validation を `llm_video_contract_internal.cpp/.hpp` に分離した。video API 本体から検証専用の数値・set 依存を除去。差分 backend test は CTest 1/1（0.50秒）、launcher incremental production link は成功。TU compile-time 前後比較は未計測。
+vLLM-Omni video segmentation/depth option と response validation を `llm_video_contract_internal.cpp/.hpp` に分離した。video API 本体から検証専用の数値・set 依存を除去。差分 backend test は CTest 1/1（0.50 s）、launcher incremental production link は成功。TU compile-time 前後比較は未計測。
 
 ### Realtime / video contract 分割後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210h` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約105秒）。clean tree では CTest 未実施。直前の差分 `hermit_test_llm_backend` は1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210h` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約105 s）。clean tree では CTest 未実施。直前の差分 `hermit_test_llm_backend` は1/1成功済み。
 
 ### Runtime generation header dependency 差分 test/build（2026-12-10）
 
-`iteration.cpp` から aggregate `generation.hpp` を除き、必要な ComfyUI / Style-Bert-VITS2 / Stable Diffusion runtime API headers を直接 include。`generation.hpp` は各機能 API header を束ねる互換 aggregate とし、runtime dispatch と実装 TU の宣言重複をなくした。差分 `hermit_test_core` は CTest 1/1（25.89秒）、launcher incremental production link は成功。後続の fresh no-ccache Release build `20261210i` で全 production TU と `hermit.exe` の成功を確認。`BUILD_JOBS=99` は7 jobへ clamp（launcher/bootstrap込み約107秒）。compile-time 比較値は未計測。後続の `hermit_test_core` 全体実行は1回成功後、2回の再実行でいずれも `ExceptionSafeMain.streams_backend_api_response_chunks_to_cli_output` の loopback `system:10054` により失敗した。該当ケース単独は1回失敗後に1回成功（0.04秒）。TCP/HTTP stream 実装は今回変更していないため、test flakiness として未解決記録。
+`iteration.cpp` から aggregate `generation.hpp` を除き、必要な ComfyUI / Style-Bert-VITS2 / Stable Diffusion runtime API headers を直接 include。`generation.hpp` は各機能 API header を束ねる互換 aggregate とし、runtime dispatch と実装 TU の宣言重複をなくした。差分 `hermit_test_core` は CTest 1/1（25.89 s）、launcher incremental production link は成功。後続の fresh no-ccache Release build `20261210i` で全 production TU と `hermit.exe` の成功を確認。`BUILD_JOBS=99` は7 jobへ clamp（launcher/bootstrap込み約107 s）。compile-time 比較値は未計測。後続の `hermit_test_core` 全体実行は1回成功後、2回の再実行でいずれも `ExceptionSafeMain.streams_backend_api_response_chunks_to_cli_output` の loopback `system:10054` により失敗した。該当ケース単独は1回失敗後に1回成功（0.04 s）。TCP/HTTP stream 実装は今回変更していないため、test flakiness として未解決記録。
 
 ### Feature-scoped generation header 後の fresh Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210i` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約107秒）。clean tree では CTest 未実施。直前の差分 `hermit_test_core` は1/1成功済み。
+`build-profile-output/gcc-refactor-full-20261210i` の新規 tree で全 production TU と `hermit.exe` を Release build した。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp され、build 成功（launcher/bootstrap 込み約107 s）。clean tree では CTest 未実施。直前の差分 `hermit_test_core` は1/1成功済み。
+
 ### CLI ComfyUI / backend-api 差分 build（2026-12-10）
 
 ComfyUI API と generic backend API の command-line validation を private helper TU に分離。backend-api parser の regression filter は6ケース成功し、特定 request case の単独再実行も成功。差分ビルドでは新規 parser TU を compile 済み。incremental production link と次の fresh full build を続けて確認する。TU compile-time 前後比較は未計測。
 
 ### CLI 分岐分割後の fresh Release build（2026-12-10）
 
-新規 `build-profile-output/gcc-refactor-full-20261210j` で全 production TU を再コンパイルし `hermit.exe` まで link 成功。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp。launcher/bootstrap 込み約109秒。clean tree では CTest 未実施。直前の差分 parser filter は全6ケース成功。TU compile-time 比較は未計測。
+新規 `build-profile-output/gcc-refactor-full-20261210j` で全 production TU を再コンパイルし `hermit.exe` まで link 成功。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`。`BUILD_JOBS=99` は `--parallel 7` に clamp。launcher/bootstrap 込み約109 s。clean tree では CTest 未実施。直前の差分 parser filter は全6ケース成功。TU compile-time 比較は未計測。
 
 ### CLI parser regression sweep（2026-12-10）
 
-ComfyUI/backend-api private TU 分割後、`hermit_test_core` の全 `ParseCommandLine.*` cases が成功（CTest 1/1、filter runtime 2.28秒）。loopback を使用する別の `ExceptionSafeMain` cases はこの filter では未実行。
+ComfyUI/backend-api private TU 分割後、`hermit_test_core` の全 `ParseCommandLine.*` cases が成功（CTest 1/1、filter runtime 2.28 s）。loopback を使用する別の `ExceptionSafeMain` cases はこの filter では未実行。
 
 ### Text API command-routing 差分 build/test（2026-12-10）
 
-Native chat/generate、Responses/Completions/Anthropic Messages、llama.cpp completion/slot-cache/infill routes を `command_line_text_api.cpp` に分離。`optional<ParseResult>` と forward-declared `variables_map` で private boundary を接続し、未対応 command は元の後続 route chain へ流す。初回 compile で internal helper 宣言元と namespace の誤りを検出し修正。全 `ParseCommandLine.*` filter が CTest 1/1 成功（2.21秒）、続いて `hermit_test_core` 全体が CTest 1/1 成功（25.99秒）。incremental production link が成功。TU compile-time 比較は未測定。
+Native chat/generate、Responses/Completions/Anthropic Messages、llama.cpp completion/slot-cache/infill routes を `command_line_text_api.cpp` に分離。`optional<ParseResult>` と forward-declared `variables_map` で private boundary を接続し、未対応 command は元の後続 route chain へ流す。初回 compile で internal helper 宣言元と namespace の誤りを検出し修正。全 `ParseCommandLine.*` filter が CTest 1/1 成功（2.21 s）、続いて `hermit_test_core` 全体が CTest 1/1 成功（25.99 s）。incremental production link が成功。TU compile-time 比較は未測定。
 
 ### CLI text/media route 分割後の差分検証（2026-12-10）
 
-Native/OpenAI-compatible/Anthropic/llama.cpp text API routing を専用 TU に分けた後、全 parser cases と `hermit_test_core` 全体が成功し incremental app link も完了。続けて music/voices/audio/speech routes を専用 TU に分け、全 parser cases が CTest 1/1（2.25秒）、loopback HTTP/WebSocket の代表ケース10件が CTest 1/1（0.59秒）、incremental app link も成功。`BUILD_JOBS=99` は launcher から7 jobへ clamp。2 split 群後の fresh no-ccache Release build を次に確認する。翻訳単位個別の compile-time 前後比較は未計測。
+Native/OpenAI-compatible/Anthropic/llama.cpp text API routing を専用 TU に分けた後、全 parser cases と `hermit_test_core` 全体が成功し incremental app link も完了。続けて music/voices/audio/speech routes を専用 TU に分け、全 parser cases が CTest 1/1（2.25 s）、loopback HTTP/WebSocket の代表ケース10件が CTest 1/1（0.59 s）、incremental app link も成功。`BUILD_JOBS=99` は launcher から7 jobへ clamp。2 split 群後の fresh no-ccache Release build を次に確認する。翻訳単位個別の compile-time 前後比較は未計測。
 
 ### CLI text/media routing split 後の fresh Release build（2026-12-10）
 
-新規 `build-profile-output/gcc-refactor-full-20261210k` で全 production TU を再コンパイルし `hermit.exe` を link。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`、約108秒。`BUILD_JOBS=99` は `--parallel 7` に clamp。clean tree では CTest 未実施。既存差分 tree で全 parser cases と media route 統合10ケースを直前に確認済み。翻訳単位の個別 compile-time 比較は未計測。
+新規 `build-profile-output/gcc-refactor-full-20261210k` で全 production TU を再コンパイルし `hermit.exe` を link。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`、約108 s。`BUILD_JOBS=99` は `--parallel 7` に clamp。clean tree では CTest 未実施。既存差分 tree で全 parser cases と media route 統合10ケースを直前に確認済み。翻訳単位の個別 compile-time 比較は未計測。
 
 ### LLM task command routing 差分検証（2026-12-10）
 
-llama.cpp/vLLM/Cohere/Text Generation Web UI/OpenPI task routes 14件を `command_line_llm_task.cpp` へ分離。全 parser cases が CTest 1/1（2.25秒）、HTTP/WebSocket loopback 統合9ケースが CTest 1/1（0.54秒）、incremental production link が成功。差分 build では `command_line.cpp` と新 helper TU を再コンパイル。TU 単体の compile-time 前後比較は未測定。
+llama.cpp/vLLM/Cohere/Text Generation Web UI/OpenPI task routes 14件を `command_line_llm_task.cpp` へ分離。全 parser cases が CTest 1/1（2.25 s）、HTTP/WebSocket loopback 統合9ケースが CTest 1/1（0.54 s）、incremental production link が成功。差分 build では `command_line.cpp` と新 helper TU を再コンパイル。TU 単体の compile-time 前後比較は未測定。
 
 ### Backend health/LoRA routing 差分検証（2026-12-10）
 
-health checks と backend LoRA 操作を `command_line_backend_management.cpp` に分離。全 parser cases は CTest 1/1（2.26秒）、health/LoRA loopback integration 10ケースは CTest 1/1（0.55秒）、incremental production link は成功。差分 compile では parser 本体と新 helper TU を再コンパイル。TU 単体 compile-time 比較は未計測。
+health checks と backend LoRA 操作を `command_line_backend_management.cpp` に分離。全 parser cases は CTest 1/1（2.26 s）、health/LoRA loopback integration 10ケースは CTest 1/1（0.55 s）、incremental production link は成功。差分 compile では parser 本体と新 helper TU を再コンパイル。TU 単体 compile-time 比較は未計測。
 
 ### LLM task/backend management split 後の fresh Release build（2026-12-10）
 
-新規 `build-profile-output/gcc-refactor-full-20261210l` で全 production TU を再コンパイルし `hermit.exe` を link。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`、約105秒。`BUILD_JOBS=99` は `--parallel 7` に clamp。clean tree では CTest 未実施。直前の差分 tree で全 parser cases と health/LoRA loopback 10ケースを確認済み。翻訳単位ごとの compile-time 比較は未計測。
+新規 `build-profile-output/gcc-refactor-full-20261210l` で全 production TU を再コンパイルし `hermit.exe` を link。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `CCACHE_DISABLE=1`、約105 s。`BUILD_JOBS=99` は `--parallel 7` に clamp。clean tree では CTest 未実施。直前の差分 tree で全 parser cases と health/LoRA loopback 10ケースを確認済み。翻訳単位ごとの compile-time 比較は未計測。
 
 ### ComfyUI Asset action routing split（2026-12-10）
 
-`cu_manage_api.cpp` の Asset route/body/upload 準備を `cu_manage_asset_api.cpp` に分離し、non-Asset action は既存 dispatcher の後続 route に流す内部 helper boundary を追加。初回差分 build では helper の波括弧位置を検出して修正。最終版では fallback 判定を action 分岐末尾へ置き、重複 allowlist を排除した。差分 build は新 TU compile と app link に成功、Asset action integration filter は CTest 1/1（0.71秒）成功。最終調整後も差分 build と同 filter の再実行が成功。翻訳単位の個別 compile-time 前後比較は未測定。clean full build は直前の `20261210l` で完了済み。
+`cu_manage_api.cpp` の Asset route/body/upload 準備を `cu_manage_asset_api.cpp` に分離し、non-Asset action は既存 dispatcher の後続 route に流す内部 helper boundary を追加。初回差分 build では helper の波括弧位置を検出して修正。最終版では fallback 判定を action 分岐末尾へ置き、重複 allowlist を排除した。差分 build は新 TU compile と app link に成功、Asset action integration filter は CTest 1/1（0.71 s）成功。最終調整後も差分 build と同 filter の再実行が成功。翻訳単位の個別 compile-time 前後比較は未測定。clean full build は直前の `20261210l` で完了済み。
+
 ### ComfyUI Asset / vLLM server option split 後の clean Release build（2026-12-10）
 
-`build-profile-output/gcc-refactor-full-20261210m` の fresh tree で全 production TU を再コンパイルし `hermit.exe` を link 成功。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / CCACHE_DISABLE=1、約112秒。`BUILD_JOBS` 未指定時の launcher 上限は `--parallel 7`。clean tree の test は未実施。差分 build の後、Asset action filter は CTest 1/1（0.71秒）、CLI parser + help filter は CTest 1/1（2.23秒）、CLI option inventory checker は359 option・288 binding を照合成功。分割単位別 compile-time 前後比較は未測定。
+`build-profile-output/gcc-refactor-full-20261210m` の fresh tree で全 production TU を再コンパイルし `hermit.exe` を link 成功。Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / CCACHE_DISABLE=1、約112 s。`BUILD_JOBS` 未指定時の launcher 上限は `--parallel 7`。clean tree の test は未実施。差分 build の後、Asset action filter は CTest 1/1（0.71 s）、CLI parser + help filter は CTest 1/1（2.23 s）、CLI option inventory checker は359 option・288 binding を照合成功。分割単位別 compile-time 前後比較は未測定。
+
 ### Ollama native generation option schema の差分分割（2026-12-10）
 
-`ollama-num-*`、repeat/sampling options の schema と登録を `command_line_ollama_generation_options.cpp` へ移動。通常の Ollama generate と all-options/help の group 順は既存通り。差分 build では schema TU と共通 builder TU を compile し app link 成功。全 `ParseCommandLine.*` と help filter は CTest 1/1（2.22秒）、CLI option inventory は359 option・288 direct Config binding・597 GTest references の照合に成功。最新 clean full build `20261210m` はこの split より前の Asset/vLLM 変更までを含む。翻訳単位ごとの compile-time 比較は未計測。
+`ollama-num-*`、repeat/sampling options の schema と登録を `command_line_ollama_generation_options.cpp` へ移動。通常の Ollama generate と all-options/help の group 順は既存通り。差分 build では schema TU と共通 builder TU を compile し app link 成功。全 `ParseCommandLine.*` と help filter は CTest 1/1（2.22 s）、CLI option inventory は359 option・288 direct Config binding・597 GTest references の照合に成功。最新 clean full build `20261210m` はこの split より前の Asset/vLLM 変更までを含む。翻訳単位ごとの compile-time 比較は未計測。
+
 ### Stable Diffusion API option schema の差分分割（2026-12-10）
 
-Stable Diffusion connection と request/stream/WebSocket/Gradio option definitions および route scope を `command_line_stable_diffusion_api_options.cpp` に移動。共有 HTTP headers group の挿入位置と all-options group order は維持。差分 build では schema TU と共通 builder TU を compile し app link 成功。全 `ParseCommandLine.*` と help filter が CTest 1/1（2.23秒）成功。CLI option inventory は359 options・288 direct bindings・597 recognized GTest references の一致を確認。最新 clean full build `20261210m` の後に行った分割のため、今回の Stable Diffusion API TU はその full build には含まれない。compile-time の TU 単体比較は未測定。
+Stable Diffusion connection と request/stream/WebSocket/Gradio option definitions および route scope を `command_line_stable_diffusion_api_options.cpp` に移動。共有 HTTP headers group の挿入位置と all-options group order は維持。差分 build では schema TU と共通 builder TU を compile し app link 成功。全 `ParseCommandLine.*` と help filter が CTest 1/1（2.23 s）成功。CLI option inventory は359 options・288 direct bindings・597 recognized GTest references の一致を確認。最新 clean full build `20261210m` の後に行った分割のため、今回の Stable Diffusion API TU はその full build には含まれない。compile-time の TU 単体比較は未測定。
 
 ### vLLM server response validation split and fresh Release build（2026-12-10）
 
-`llm_vllm_server_api.cpp` delegates response schema/status checks and Omni stage ID/ACK validation to `llm_vllm_server_validation.cpp` through a private declaration header that forward-declares `Config`. Incremental compilation and app link succeeded; `llm_backend_parameters.executes_vllm_omni_sleep_and_wakeup_with_ack_validation` passed CTest 1/1 (0.41 sec). A fresh tree, `build-profile-output/gcc-refactor-full-20261210n`, then compiled all production translation units and linked `hermit.exe` successfully on Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `--parallel 7`. CTest was not run in the clean tree. The full build includes the recent Ollama, Stable Diffusion API option, and vLLM response-validation splits. Per-TU compile-time comparison was not measured.
+`llm_vllm_server_api.cpp` delegates response schema/status checks and Omni stage ID/ACK validation to `llm_vllm_server_validation.cpp` through a private declaration header that forward-declares `Config`. Incremental compilation and app link succeeded; `llm_backend_parameters.executes_vllm_omni_sleep_and_wakeup_with_ack_validation` passed CTest 1/1 (0.41 s). A fresh tree, `build-profile-output/gcc-refactor-full-20261210n`, then compiled all production translation units and linked `hermit.exe` successfully on Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `--parallel 7`. CTest was not run in the clean tree. The full build includes the recent Ollama, Stable Diffusion API option, and vLLM response-validation splits. Per-TU compile-time comparison was not measured.
 
 ### CLI video/session option schema splits（2026-12-10）
 
-Moved vLLM-Omni video job/upload/body/stream options and their route selection into `command_line_vllm_video_options.cpp`; moved llama.cpp slot-cache, resumable-stream, and realtime-speech options into `command_line_llamacpp_session_options.cpp`. Their private headers forward-declare `Config` and `options_description`, keeping Boost.Program_options definitions out of consumer headers. Incremental builds compiled each new TU and `command_line_options.cpp`, then linked the app. Video parser/CLI tests passed CTest 1/1 (0.25 sec); llama.cpp slot, stream, and realtime parser plus slot/stream loopback cases passed CTest 1/1 (0.28 sec). The CLI inventory matched 359 options, 288 direct Config bindings, and 597 recognized GTest references after each split. The fresh tree `gcc-refactor-full-20261210o` then completed production build and app link on Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `--parallel 7` with ccache enabled; CTest was not run in that tree. Per-TU compile-time comparisons were not measured.
+Moved vLLM-Omni video job/upload/body/stream options and their route selection into `command_line_vllm_video_options.cpp`; moved llama.cpp slot-cache, resumable-stream, and realtime-speech options into `command_line_llamacpp_session_options.cpp`. Their private headers forward-declare `Config` and `options_description`, keeping Boost.Program_options definitions out of consumer headers. Incremental builds compiled each new TU and `command_line_options.cpp`, then linked the app. Video parser/CLI tests passed CTest 1/1 (0.25 s); llama.cpp slot, stream, and realtime parser plus slot/stream loopback cases passed CTest 1/1 (0.28 s). The CLI inventory matched 359 options, 288 direct Config bindings, and 597 recognized GTest references after each split. The fresh tree `gcc-refactor-full-20261210o` then completed production build and app link on Windows x64 / MSYS2 GCC 16.2.0 / `-O1 -DNDEBUG -pipe` / `--parallel 7` with ccache enabled; CTest was not run in that tree. Per-TU compile-time comparisons were not measured.
 
 ### Runtime CLI dispatcher split（2026-12-10）
 
-Moved `ExceptionSafeMain` and its 162-mode HTTP command dispatch from `iteration.cpp` to `runtime_main.cpp`, reducing `iteration.cpp` from approximately 69 KiB to 11 KiB. The first incremental compile identified missing direct Nowide stream and local backend predicate declarations; those were added. The corrected incremental build and link succeeded, the dispatch coverage gate reported all 162 HTTP modes covered, and the complete `hermit_test_core` suite passed CTest 1/1 (26.08 sec). Fresh full build `gcc-refactor-full-20261210q` later included this split and linked the production app successfully. Per-TU compile-time comparison was not measured.
+Moved `ExceptionSafeMain` and its 162-mode HTTP command dispatch from `iteration.cpp` to `runtime_main.cpp`, reducing `iteration.cpp` from approximately 69 KiB to 11 KiB. The first incremental compile identified missing direct Nowide stream and local backend predicate declarations; those were added. The corrected incremental build and link succeeded, the dispatch coverage gate reported all 162 HTTP modes covered, and the complete `hermit_test_core` suite passed CTest 1/1 (26.08 s). Fresh full build `gcc-refactor-full-20261210q` later included this split and linked the production app successfully. Per-TU compile-time comparison was not measured.
 
 ### ComfyUI option schema split（2026-12-10）
 
-Moved ComfyUI connection, generation, HTTP/WebSocket, asset/model, and userdata option groups plus action-specific registration into `command_line_comfyui_options.cpp`. Its internal header forward-declares `Config` and `options_description`; shared HTTP-header placement and all-options order remain at the former registration point. The first filtered integration run exposed a copied option-name/default mismatch and reached CTest's 300-second timeout; source/test comparison restored `--comfyui-host` with its `localhost` default. The corrected differential build linked successfully, all 34 ComfyUI parser/CLI cases passed CTest 1/1 (5.10 sec), and inventory verification matched 359 options, 288 direct Config bindings, and 597 GTest references. Fresh full build `gcc-refactor-full-20261210q` later included this split and linked successfully. Per-TU compile-time comparison was not measured.
+Moved ComfyUI connection, generation, HTTP/WebSocket, asset/model, and userdata option groups plus action-specific registration into `command_line_comfyui_options.cpp`. Its internal header forward-declares `Config` and `options_description`; shared HTTP-header placement and all-options order remain at the former registration point. The first filtered integration run exposed a copied option-name/default mismatch and reached CTest's 300-second timeout; source/test comparison restored `--comfyui-host` with its `localhost` default. The corrected differential build linked successfully, all 34 ComfyUI parser/CLI cases passed CTest 1/1 (5.10 s), and inventory verification matched 359 options, 288 direct Config bindings, and 597 GTest references. Fresh full build `gcc-refactor-full-20261210q` later included this split and linked successfully. Per-TU compile-time comparison was not measured.
 
 ### Backend generation option schema splits（2026-12-10）
 
-Moved Stable Diffusion WebUI txt2img/img2img plus Style-Bert-VITS2 generation/output/editor groups to `command_line_generation_backend_options.cpp`, then moved Text Generation Web UI and KoboldCpp generation groups to `command_line_legacy_generation_options.cpp`. Both private headers forward-declare `Config` and `options_description`. Removing the TG/KoboldCpp blocks also let `command_line_options.cpp` drop the now-local Boost.Algorithm dependency and sampler priority vector. Incremental builds linked successfully. Stable Diffusion/Style-Bert parser cases passed CTest 1/1 (0.21 sec); TG Web UI/KoboldCpp parser cases passed CTest 1/1 (0.40 sec). The inventory remains at 359 options, 288 direct Config bindings, and 597 recognized GTest references. Fresh full build `gcc-refactor-full-20261210q` included both new schema TUs and linked successfully. Per-TU compile-time comparisons were not measured.
+Moved Stable Diffusion WebUI txt2img/img2img plus Style-Bert-VITS2 generation/output/editor groups to `command_line_generation_backend_options.cpp`, then moved Text Generation Web UI and KoboldCpp generation groups to `command_line_legacy_generation_options.cpp`. Both private headers forward-declare `Config` and `options_description`. Removing the TG/KoboldCpp blocks also let `command_line_options.cpp` drop the now-local Boost.Algorithm dependency and sampler priority vector. Incremental builds linked successfully. Stable Diffusion/Style-Bert parser cases passed CTest 1/1 (0.21 s); TG Web UI/KoboldCpp parser cases passed CTest 1/1 (0.40 s). The inventory remains at 359 options, 288 direct Config bindings, and 597 recognized GTest references. Fresh full build `gcc-refactor-full-20261210q` included both new schema TUs and linked successfully. Per-TU compile-time comparisons were not measured.
 
 ### CLI help renderer split（2026-12-10）
 
-Moved the static usage guide and dynamic `options_description` output into `command_line_help.cpp`. Its internal header forward-declares `options_description`. Differential production build/link succeeded and the canonical-name and scoped-help parser cases passed CTest 1/1 (0.12 sec). A clean full build after this split remains pending.
+Moved the static usage guide and dynamic `options_description` output into `command_line_help.cpp`. Its internal header forward-declares `options_description`. Differential production build/link succeeded and the canonical-name and scoped-help parser cases passed CTest 1/1 (0.12 s). A clean full build after this split remains pending.
 
 ### KoboldCpp image API split（2026-12-10）
 
-Moved KoboldCpp image generation/edit/interrogation/progress/results/upscale implementation and private response decoders out of `llm_image_api.cpp` into `llm_koboldcpp_image_api.cpp`. The vLLM-Omni multi-image generation TU now retains only its own transport, JSON, and image validation dependencies. Incremental build/link succeeded after restoring the `internal::` qualification for a shared JSON-content-type helper. KoboldCpp image backend cases passed CTest 1/1 (0.51 sec), and corresponding CLI loopback cases passed CTest 1/1 (0.96 sec). A clean full build after this split remains pending.
+Moved KoboldCpp image generation/edit/interrogation/progress/results/upscale implementation and private response decoders out of `llm_image_api.cpp` into `llm_koboldcpp_image_api.cpp`. The vLLM-Omni multi-image generation TU now retains only its own transport, JSON, and image validation dependencies. Incremental build/link succeeded after restoring the `internal::` qualification for a shared JSON-content-type helper. KoboldCpp image backend cases passed CTest 1/1 (0.51 s), and corresponding CLI loopback cases passed CTest 1/1 (0.96 s). A clean full build after this split remains pending.
 
 ### vLLM task API split（2026-12-10）
 
-Moved vLLM batch chat, rerank, pooling, classification, score/generative-score, and token generation/streaming operations to `llm_vllm_task_api.cpp`; llama.cpp rerank and KoboldCpp JSON-to-grammar remain in `llm_task_api.cpp`. Differential build/link succeeded after retaining a local model-override helper for llama.cpp. All vLLM backend-filtered cases passed CTest 1/1 (0.54 sec), and five CLI loopback task mappings passed CTest 1/1 (0.35 sec). A clean full build after this split remains pending.
+Moved vLLM batch chat, rerank, pooling, classification, score/generative-score, and token generation/streaming operations to `llm_vllm_task_api.cpp`; llama.cpp rerank and KoboldCpp JSON-to-grammar remain in `llm_task_api.cpp`. Differential build/link succeeded after retaining a local model-override helper for llama.cpp. All vLLM backend-filtered cases passed CTest 1/1 (0.54 s), and five CLI loopback task mappings passed CTest 1/1 (0.35 s). A clean full build after this split remains pending.
 
 ### CLI help, KoboldCpp image, and vLLM task splits: clean Release build（2026-12-10）
 

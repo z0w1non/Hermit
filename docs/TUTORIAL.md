@@ -47,13 +47,15 @@ Hermit.exe generate --backend ollama --model llama3.2 --prompt "雨の日に読�
 ## 3. prompt をファイルで管理する
 
 長い prompt は `--prompt-file` に分けておくと編集しやすくなります。
+以下では PowerShell の版によらず、prompt file を UTF-8（BOM なし）で保存します。
 
 ```powershell
-@'
+$prompt = @'
 あなたは簡潔な文章を書く編集者です。
 次の題材について、読みやすい短い紹介文を書いてください。
 題材: 小さな町の図書館
-'@ | Set-Content -Encoding utf8 prompt.txt
+'@
+[System.IO.File]::WriteAllText('prompt.txt', $prompt, [System.Text.UTF8Encoding]::new($false))
 ```
 
 prompt file を指定して生成します。
@@ -62,16 +64,17 @@ prompt file を指定して生成します。
 Hermit.exe generate --backend ollama --model llama3.2 --prompt-file prompt.txt --output-file library-intro.txt
 ```
 
-`--prompt` と `--prompt-file` の両方を指定した場合は、`--prompt` の値が使われます。通常はどちらか一方を指定してください。
+`--prompt` と `--prompt-file` の両方を指定し、`--prompt` が空でなければ、inline の値が優先されて file は読み込まれません。`--prompt` が空なら `--prompt-file` を読み込みます。通常はどちらか一方を指定してください。
 
 ## 4. 反復実行して結果を比べる
 
-`--iteration-count` で同じ生成処理を繰り返せます。`{{N}}` は1から始まる反復番号に展開されます。
+`--iteration-count` で同じ生成処理を繰り返せます。`{{iteration}}` は1から始まる反復番号に展開されます。
 
 ```powershell
-@'
-反復番号 {{N}}。小さな町の図書館を紹介する文章を、2文で書いてください。
-'@ | Set-Content -Encoding utf8 prompt.txt
+$prompt = @'
+反復番号 {{iteration}}。小さな町の図書館を紹介する文章を、2文で書いてください。
+'@
+[System.IO.File]::WriteAllText('prompt.txt', $prompt, [System.Text.UTF8Encoding]::new($false))
 
 Hermit.exe generate --backend ollama --model llama3.2 --prompt-file prompt.txt --iteration-count 3 --output-file library-variants.txt
 ```
@@ -106,5 +109,4 @@ Hermit.exe generate --output-file another-run.txt
 
 - 他の backend、画像・音声生成、ComfyUI workflow は [README](../README.md) の操作例を参照してください。
 - command ごとの option は `Hermit.exe <command> --help` で確認できます。
-- backend ごとの API 対応範囲と条件は[バックエンド API 対応台帳](BACKEND_WEB_API_COVERAGE.md)を参照してください。
-- option の既定値と適用範囲は[技術仕様書](SPECIFICATION.md)を参照してください。
+- backend ごとの操作、利用条件、option の既定値と適用範囲は[技術仕様書](SPECIFICATION.md)を参照してください。

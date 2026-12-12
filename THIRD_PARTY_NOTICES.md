@@ -4,7 +4,7 @@ Hermit itself is licensed under the MIT License in [`LICENSE`](LICENSE). The not
 
 ## Boost
 
-This repository includes Boost headers and source under `third_party/boost`. Their source headers retain copyright and Boost Software License 1.0 notices. Include this license text with source distributions containing those files. The text is the [official Boost Software License 1.0](https://www.boost.org/LICENSE_1_0.txt).
+Builds obtain Boost headers and linked libraries from the selected toolchain package; this repository does not vendor Boost source. If an application package redistributes Boost libraries or derivative work, preserve the required copyright and Boost Software License 1.0 notices. The text below is the [official Boost Software License 1.0](https://www.boost.org/LICENSE_1_0.txt).
 
 ### Boost Software License - Version 1.0 - August 17th, 2003
 

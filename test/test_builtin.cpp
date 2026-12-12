@@ -140,6 +140,25 @@ TEST(builtin, generate_macro_propagates_injected_http_failure)
     EXPECT_THROW(hermit::builtin::Generated(args, executor), hermit::HttpStatusException);
 }
 
+TEST(builtin, generate_macro_rejects_ignored_extra_arguments_before_io)
+{
+    hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
+    hermit::Context ctx;
+    const std::vector<hermit::Value> arguments{ std::string{ "prompt" }, std::string{ "ignored" } };
+    const hermit::builtin::MacroArgument args{ arguments, cfg, ctx };
+    bool executor_called{};
+    const hermit::public_api::HttpExecutor executor{ [&executor_called](const hermit::public_api::HttpRequestData&)
+    {
+        executor_called = true;
+        return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"text":"unexpected"}]})" };
+    } };
+
+    EXPECT_THROW(hermit::builtin::Generated(args), hermit::MacroException);
+    EXPECT_THROW(hermit::builtin::Generated(args, executor), hermit::MacroException);
+    EXPECT_FALSE(executor_called);
+}
+
 TEST(builtin, summarize_macro_injects_completion_and_expands_temporary_variables)
 {
     hermit::Config cfg;
@@ -314,6 +333,23 @@ TEST(builtin, rejects_missing_required_arguments_before_side_effects)
     const hermit::builtin::MacroArgument too_many_args{ too_many_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::File(too_many_args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::Random(too_many_args), hermit::MacroException);
+}
+
+TEST(builtin, set_env_macro_rejects_ignored_extra_arguments_before_side_effects)
+{
+    hermit::Config cfg;
+    hermit::Context ctx;
+    const std::vector<hermit::Value> arguments{ std::string{ "NAME" }, std::string{ "value" }, std::string{ "ignored" } };
+    const hermit::builtin::MacroArgument args{ arguments, cfg, ctx };
+    bool setter_called{};
+
+    EXPECT_THROW(hermit::builtin::SetEnv(args,
+        [&setter_called](std::string_view, std::string_view)
+        {
+            setter_called = true;
+            return true;
+        }), hermit::MacroException);
+    EXPECT_FALSE(setter_called);
 }
 
 TEST(builtin, rejects_invalid_value_types_before_invoking_injected_boundaries)
