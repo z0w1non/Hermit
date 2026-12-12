@@ -105,6 +105,9 @@ namespace hermit::public_api
             WinHttpHandle request{ WinHttpOpenRequest(connection.get(), method, target.c_str(), nullptr,
                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) };
             if (!request) throw std::runtime_error{ "WinHttpOpenRequest failed with WinHTTP error " + std::to_string(GetLastError()) };
+            DWORD disabled_features{ WINHTTP_DISABLE_REDIRECTS };
+            EnsureWinHttp(WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE,
+                &disabled_features, sizeof(disabled_features)), "WinHttpSetOption(DISABLE_REDIRECTS)");
             std::wstring headers;
             if (data.options.authorization) headers += L"Authorization: " + ToWide(*data.options.authorization) + L"\r\n";
             if (!data.content_type.empty()) headers += L"Content-Type: " + ToWide(data.content_type) + L"\r\n";

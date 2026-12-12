@@ -26,7 +26,7 @@ The root project license, dependency manifests, CMake link configuration, record
 | Component | Use | License | Source |
 | --- | --- | --- | --- |
 | Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`, plus included Boost headers) | CLI parsing, URL handling, streams and runtime utilities | Boost Software License 1.0 | [License text](https://www.boost.org/LICENSE_1_0.txt) |
-| libcurl (Linux/macOS HTTPS and WebSocket adapters; minimum 7.86) | HTTPS/WSS requests, redirects, response streaming, and system proxy/certificate integration | curl license (`curl`, MIT/X derivative); preserve curl's copyright and permission notice. The selected TLS backend may add separate license and notice obligations. | [Official license](https://curl.se/docs/copyright.html) |
+| libcurl (Linux/macOS HTTPS and WebSocket adapters; minimum 7.86) | HTTPS/WSS requests without automatic redirect following, response streaming, and system proxy/certificate integration | curl license (`curl`, MIT/X derivative); preserve curl's copyright and permission notice. The selected TLS backend may add separate license and notice obligations. | [Official license](https://curl.se/docs/copyright.html) |
 | nlohmann JSON 3.12.0 (vendored under `third_party/`) | JSON parsing and serialization | MIT with embedded portions identified as CC0-1.0 and MIT AND Apache-2.0; all applicable notice texts/attributions are retained in `THIRD_PARTY_NOTICES.md` and `LICENSES/Apache-2.0.txt`. | [Upstream project](https://github.com/nlohmann/json) |
 | WinHTTP | Windows HTTPS and WebSocket (`ws://` / `wss://`) adapters | Windows system component; supplied by the target OS/toolchain | [Microsoft WinHTTP](https://learn.microsoft.com/windows/win32/winhttp/about-winhttp) |
 

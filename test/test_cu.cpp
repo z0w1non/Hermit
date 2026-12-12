@@ -992,7 +992,8 @@ TEST(cu, generated_file_subfolder_traversal_is_rejected_before_request)
     hermit::Config cfg;
     cfg.cu.output_directory = "generated";
     cfg.cu.preserve_subdirectories = true;
-    const std::vector<std::string> invalid_subfolders{ "../../outside", std::filesystem::temp_directory_path().string() };
+    cfg.ctx.set("escape", std::string{ "../../outside" });
+    const std::vector<std::string> invalid_subfolders{ "../../outside", std::filesystem::temp_directory_path().string(), "{{escape}}" };
     for (const std::string& subfolder : invalid_subfolders)
     {
         const std::vector<hermit::cu::GeneratedFileInfo> files{ { "image.png", subfolder, "output" } };

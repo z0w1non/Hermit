@@ -1,6 +1,6 @@
 # Parser テンプレート境界
 
-> **履歴資料:** この文書の測定値は Makefile/GCC 移行前の Visual Studio/MSVC 計測です。現在の build 手順・性能基準としては使いません。実装責務は現行 checkout の lowercase source namesへ読み替えてください。現在の build/test 条件は [`SPECIFICATION.md`](SPECIFICATION.md) と [`TESTING.md`](TESTING.md)、新しい compiler の計測値は `build-profile/` に別条件として記録します。
+> **履歴資料:** この文書の測定値は Makefile/GCC 移行前の Visual Studio/MSVC 計測です。現在の build 手順・性能基準としては使いません。実装責務は現行 checkout の lowercase source namesへ読み替えてください。現在の内部構成は [`DEVELOPMENT_REFERENCE.md`](DEVELOPMENT_REFERENCE.md)、build/test 条件は [`TESTING.md`](TESTING.md)、新しい compiler の計測値は `build-profile/` に別条件として記録します。
 
 ## 目的
 
@@ -35,4 +35,4 @@ c1xx 合計は 22.03667 s（約 40.6%）短縮した。c2 合計は 0.07874 s増
 - parser grammar 構築と評価 visitor の実装依存は一方向に保つ。
 - statement grammar とその実験 macro は削除済み。現行 parser は式限定です。
 - parser AST・評価・grammar を変更した場合は `hermit_test_parser` を影響対象として判断し、Makefile の module/filter 選択で検証する。current build behavior は `docs/TESTING.md` に従う。
-- 依存関係や公開型を変更した場合は本資料と `docs/SPECIFICATION.md` のファイル構成・依存表を同じ変更で更新する。
+- 依存関係や公開型を変更した場合は本資料と `docs/DEVELOPMENT_REFERENCE.md` のファイル構成・依存表を同じ変更で更新する。利用者が観測できる API 契約が変わる場合は `docs/SPECIFICATION.md` も更新する。

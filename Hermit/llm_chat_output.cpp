@@ -177,7 +177,7 @@ namespace hermit
                 ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *http_executor)
                 : tcp_executor ? SendChatCompletionsRequest(cfg, *cfg.llm.backend, messages, *tcp_executor)
                 : ChatCompletions(cfg, ctx, messages) };
-            response = RemoveReasoning(response, cfg.llm.reasoning_prefix, cfg.llm.reasoning_suffix);
+            response = RemoveDelimitedSections(response, cfg.llm.strip_section_start, cfg.llm.strip_section_end);
             messages.push_back
             (
                 {
@@ -199,14 +199,6 @@ namespace hermit
 
             boost::nowide::cout << response << std::flush;
 
-            if (writer)
-            {
-                WriteCodeBlock(cfg, response, *writer);
-            }
-            else
-            {
-                WriteCodeBlock(cfg, response);
-            }
         }
 
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx)

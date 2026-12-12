@@ -88,7 +88,7 @@ TEST(builtin, file_macro_default_reader_complements_extension_and_base_path)
     std::filesystem::remove_all(base_path);
 }
 
-TEST(builtin, generated_macro_injects_completion_requests)
+TEST(builtin, generate_macro_injects_completion_requests)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
@@ -122,7 +122,7 @@ TEST(builtin, generated_macro_injects_completion_requests)
     EXPECT_EQ(request_count, 3);
 }
 
-TEST(builtin, generated_macro_propagates_injected_http_failure)
+TEST(builtin, generate_macro_propagates_injected_http_failure)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
@@ -140,7 +140,7 @@ TEST(builtin, generated_macro_propagates_injected_http_failure)
     EXPECT_THROW(hermit::builtin::Generated(args, executor), hermit::HttpStatusException);
 }
 
-TEST(builtin, summary_macro_injects_completion_and_expands_temporary_variables)
+TEST(builtin, summarize_macro_injects_completion_and_expands_temporary_variables)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
@@ -150,8 +150,8 @@ TEST(builtin, summary_macro_injects_completion_and_expands_temporary_variables)
     cfg.llm.token_count_target = "/token-count";
     cfg.llm.max_completion_iterations = 1;
     cfg.llm.min_completion_tokens = 1;
-    cfg.llm.reasoning_prefix = "[reason]";
-    cfg.llm.reasoning_suffix = "[/reason]";
+    cfg.llm.strip_section_start = "[reason]";
+    cfg.llm.strip_section_end = "[/reason]";
     cfg.tg.common.max_tokens = 16;
     cfg.tg.common.truncation_length = 100;
     cfg.lru_cache = hermit::Config::Cache{ [](std::string_view value) { return static_cast<int>(value.size()); } };
@@ -181,7 +181,7 @@ TEST(builtin, summary_macro_injects_completion_and_expands_temporary_variables)
     EXPECT_EQ(ctx.get("max_tokens"), nullptr);
 }
 
-TEST(builtin, summary_macro_propagates_injected_http_failure)
+TEST(builtin, summarize_macro_propagates_injected_http_failure)
 {
     hermit::Config cfg;
     cfg.llm.backend = &cfg.tg;
@@ -201,6 +201,39 @@ TEST(builtin, summary_macro_propagates_injected_http_failure)
     EXPECT_EQ(ctx.get("max_tokens"), nullptr);
 }
 
+TEST(builtin, llm_request_macros_require_text_backend_before_io)
+{
+    hermit::Config cfg;
+    bool token_counter_called{};
+    bool http_executor_called{};
+    cfg.lru_cache = hermit::Config::Cache{ [&token_counter_called](std::string_view value)
+    {
+        token_counter_called = true;
+        return static_cast<int>(value.size());
+    } };
+    hermit::Context ctx;
+    const std::vector<hermit::Value> generated_arguments{ std::string{ "prompt" } };
+    const hermit::builtin::MacroArgument generated_args{ generated_arguments, cfg, ctx };
+    const std::vector<hermit::Value> summary_arguments{ std::string{ "prompt" }, std::string{ "target" }, 8 };
+    const hermit::builtin::MacroArgument summary_args{ summary_arguments, cfg, ctx };
+    const hermit::public_api::HttpExecutor executor{ [&http_executor_called](const hermit::public_api::HttpRequestData&)
+    {
+        http_executor_called = true;
+        return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"text":"unexpected"}]})" };
+    } };
+
+    EXPECT_THROW(hermit::builtin::Generated(generated_args), hermit::MacroException);
+    EXPECT_THROW(hermit::builtin::Generated(generated_args, executor), hermit::MacroException);
+    EXPECT_THROW(hermit::builtin::Summary(summary_args), hermit::MacroException);
+    EXPECT_THROW(hermit::builtin::Summary(summary_args, executor), hermit::MacroException);
+    EXPECT_FALSE(token_counter_called);
+    EXPECT_FALSE(http_executor_called);
+
+    EXPECT_EQ(hermit::ExpandMacro("before{{generate(\"prompt\")}}/{{summarize(\"prompt\", \"target\", 8)}}after", cfg, ctx), "before/after");
+    EXPECT_FALSE(token_counter_called);
+    EXPECT_FALSE(http_executor_called);
+}
+
 TEST(builtin, injects_random_source)
 {
     hermit::Config cfg;
@@ -215,9 +248,20 @@ TEST(builtin, injects_random_source)
 
 TEST(builtin, registry_exposes_supported_macros_and_rejects_unknown_names)
 {
-    for (const std::string_view name : { "int", "double", "char", "string", "file", "head", "tail", "head_tail", "json_literal", "getenv", "setenv", "generated", "random", "choice", "code_block", "summary", "root", "parent", "stem", "extension" })
+    for (const std::string_view name : { "int", "double", "char", "string", "file", "head", "tail", "head_and_tail", "json_escape", "get_env", "set_env", "generate", "random", "choice", "summarize", "root_path", "parent_path", "file_stem", "file_extension" })
         EXPECT_TRUE(hermit::builtin::GetMacro(name).has_value()) << name;
+    for (const std::string_view name : { "head_tail", "json_literal", "getenv", "setenv", "generated", "summary", "root", "parent", "stem", "extension" })
+        EXPECT_FALSE(hermit::builtin::GetMacro(name).has_value()) << name;
     EXPECT_FALSE(hermit::builtin::GetMacro("unknown_macro").has_value());
+    EXPECT_FALSE(hermit::builtin::GetMacro("code_block").has_value());
+}
+
+TEST(builtin, descriptive_path_macro_names_return_expected_components)
+{
+    hermit::Config cfg;
+    hermit::Context ctx;
+    EXPECT_EQ(hermit::ExpandMacro("{{root_path(\"folder/example.txt\")}}|{{parent_path(\"folder/example.txt\")}}|{{file_stem(\"folder/example.txt\")}}|{{file_extension(\"folder/example.txt\")}}", cfg, ctx), "|folder|example|.txt");
+    EXPECT_EQ(hermit::ExpandMacro("{{json_escape(\"text\")}}", cfg, ctx), "text");
 }
 
 TEST(builtin, invokes_registry_macro_through_type_erased_callable)
@@ -265,13 +309,11 @@ TEST(builtin, rejects_missing_required_arguments_before_side_effects)
     EXPECT_THROW(hermit::builtin::Generated(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::Choice(args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::JsonLiteral(args), hermit::MacroException);
-    EXPECT_THROW(hermit::builtin::CodeBlock(args), hermit::MacroException);
 
     const std::vector<hermit::Value> too_many_arguments{ std::string{ "a" }, std::string{ "b" }, std::string{ "c" } };
     const hermit::builtin::MacroArgument too_many_args{ too_many_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::File(too_many_args), hermit::MacroException);
     EXPECT_THROW(hermit::builtin::Random(too_many_args), hermit::MacroException);
-    EXPECT_THROW(hermit::builtin::CodeBlock(too_many_args), hermit::MacroException);
 }
 
 TEST(builtin, rejects_invalid_value_types_before_invoking_injected_boundaries)
@@ -319,10 +361,6 @@ TEST(builtin, rejects_invalid_value_types_before_invoking_injected_boundaries)
     const hermit::builtin::MacroArgument invalid_json_args{ invalid_json_arguments, cfg, ctx };
     EXPECT_THROW(hermit::builtin::JsonLiteral(invalid_json_args), std::exception);
 
-    const std::vector<hermit::Value> invalid_code_block_arguments{ 7, std::string{ "cpp" } };
-    const hermit::builtin::MacroArgument invalid_code_block_args{ invalid_code_block_arguments, cfg, ctx };
-    EXPECT_THROW(hermit::builtin::CodeBlock(invalid_code_block_args), std::exception);
-
     bool executor_invoked{};
     const hermit::public_api::HttpExecutor executor{ [&executor_invoked](const hermit::public_api::HttpRequestData&)
     {
@@ -340,7 +378,7 @@ TEST(builtin, rejects_invalid_value_types_before_invoking_injected_boundaries)
     EXPECT_FALSE(executor_invoked);
 }
 
-TEST(builtin, escapes_json_and_extracts_named_code_blocks)
+TEST(builtin, escapes_json)
 {
     hermit::Config cfg;
     hermit::Context ctx;
@@ -348,13 +386,6 @@ TEST(builtin, escapes_json_and_extracts_named_code_blocks)
     const hermit::builtin::MacroArgument json_args{ json_arguments, cfg, ctx };
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::JsonLiteral(json_args)), "a\\\"b\\n");
 
-    const std::string markdown{ "before\n```cpp\nint main() {}\n```\nafter" };
-    const std::vector<hermit::Value> block_arguments{ markdown, std::string{ "cpp" } };
-    const hermit::builtin::MacroArgument block_args{ block_arguments, cfg, ctx };
-    EXPECT_EQ(hermit::ValueToString(hermit::builtin::CodeBlock(block_args)), "int main() {}\n");
-    const std::vector<hermit::Value> missing_arguments{ markdown, std::string{ "python" } };
-    const hermit::builtin::MacroArgument missing_args{ missing_arguments, cfg, ctx };
-    EXPECT_TRUE(hermit::ValueToString(hermit::builtin::CodeBlock(missing_args)).empty());
 }
 
 TEST(builtin, escapes_json_control_characters_and_backslashes)
@@ -364,16 +395,6 @@ TEST(builtin, escapes_json_control_characters_and_backslashes)
     const std::vector<hermit::Value> arguments{ std::string{ "\\\"\t\r" } };
     const hermit::builtin::MacroArgument args{ arguments, cfg, ctx };
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::JsonLiteral(args)), "\\\\\\\"\\t\\r");
-}
-
-TEST(builtin, selects_the_requested_block_from_multiple_code_blocks)
-{
-    hermit::Config cfg;
-    hermit::Context ctx;
-    const std::string markdown{ "```cpp\nint cpp_value;\n```\n```python\npython_value = 1\n```" };
-    const std::vector<hermit::Value> arguments{ markdown, std::string{ "python" } };
-    const hermit::builtin::MacroArgument args{ arguments, cfg, ctx };
-    EXPECT_EQ(hermit::ValueToString(hermit::builtin::CodeBlock(args)), "python_value = 1\n");
 }
 
 TEST(builtin, applies_path_macros_to_relative_paths)
@@ -496,9 +517,10 @@ TEST(builtin, rejects_injected_random_results_outside_requested_bounds)
     EXPECT_FALSE(source_invoked);
 }
 
-TEST(builtin, truncates_head_tail_macros_using_cached_token_counts)
+TEST(builtin, truncates_head_and_tail_macros_using_cached_token_counts)
 {
     hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
     cfg.lru_cache = hermit::Config::Cache{ [](std::string_view value) { return static_cast<int>(value.size()); } };
     hermit::Context ctx;
     const std::vector<hermit::Value> head_arguments{ std::string{ "aa\nbbb\ncccc" }, 2 };
@@ -509,18 +531,20 @@ TEST(builtin, truncates_head_tail_macros_using_cached_token_counts)
     const hermit::builtin::MacroArgument tail_args{ tail_arguments, cfg, ctx };
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::Tail(tail_args)), "cccc");
 
-    const std::vector<hermit::Value> head_tail_arguments{ std::string{ "aa\nbbb\ncccc" }, 1, 1 };
-    const hermit::builtin::MacroArgument head_tail_args{ head_tail_arguments, cfg, ctx };
-    EXPECT_EQ(hermit::ValueToString(hermit::builtin::HeadTail(head_tail_args)), "..." );
+    const std::vector<hermit::Value> head_and_tail_arguments{ std::string{ "aa\nbbb\ncccc" }, 1, 1 };
+    const hermit::builtin::MacroArgument head_and_tail_args{ head_and_tail_arguments, cfg, ctx };
+    EXPECT_EQ(hermit::ValueToString(hermit::builtin::HeadTail(head_and_tail_args)), "..." );
 
     const std::vector<hermit::Value> unchanged_arguments{ std::string{ "aa\nbbb\ncccc" }, 20, 20 };
     const hermit::builtin::MacroArgument unchanged_args{ unchanged_arguments, cfg, ctx };
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::HeadTail(unchanged_args)), "aa\nbbb\ncccc");
+    EXPECT_EQ(hermit::ExpandMacro("{{head_and_tail(\"aa\\nbbb\\ncccc\", 2, 4)}}", cfg, ctx), "aa...cccc");
 }
 
 TEST(builtin, preserves_empty_input_in_truncation_macros)
 {
     hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
     cfg.lru_cache = hermit::Config::Cache{ [](std::string_view value) { return static_cast<int>(value.size()); } };
     hermit::Context ctx;
     const std::vector<hermit::Value> head_arguments{ std::string{}, 1 };
@@ -531,7 +555,35 @@ TEST(builtin, preserves_empty_input_in_truncation_macros)
     const hermit::builtin::MacroArgument tail_args{ tail_arguments, cfg, ctx };
     EXPECT_TRUE(hermit::ValueToString(hermit::builtin::Tail(tail_args)).empty());
 
-    const std::vector<hermit::Value> head_tail_arguments{ std::string{}, 1, 1 };
-    const hermit::builtin::MacroArgument head_tail_args{ head_tail_arguments, cfg, ctx };
-    EXPECT_TRUE(hermit::ValueToString(hermit::builtin::HeadTail(head_tail_args)).empty());
+    const std::vector<hermit::Value> head_and_tail_arguments{ std::string{}, 1, 1 };
+    const hermit::builtin::MacroArgument head_and_tail_args{ head_and_tail_arguments, cfg, ctx };
+    EXPECT_TRUE(hermit::ValueToString(hermit::builtin::HeadTail(head_and_tail_args)).empty());
+}
+
+TEST(builtin, token_count_macros_require_text_backend_before_using_cache)
+{
+    hermit::Config cfg;
+    bool token_counter_called{};
+    cfg.lru_cache = hermit::Config::Cache{ [&token_counter_called](std::string_view value)
+    {
+        token_counter_called = true;
+        return static_cast<int>(value.size());
+    } };
+    hermit::Context ctx;
+
+    const std::vector<hermit::Value> head_arguments{ std::string{ "one" }, 1 };
+    const hermit::builtin::MacroArgument head_args{ head_arguments, cfg, ctx };
+    EXPECT_THROW(hermit::builtin::Head(head_args), hermit::MacroException);
+
+    const std::vector<hermit::Value> tail_arguments{ std::string{ "one" }, 1 };
+    const hermit::builtin::MacroArgument tail_args{ tail_arguments, cfg, ctx };
+    EXPECT_THROW(hermit::builtin::Tail(tail_args), hermit::MacroException);
+
+    const std::vector<hermit::Value> head_and_tail_arguments{ std::string{ "one" }, 1, 1 };
+    const hermit::builtin::MacroArgument head_and_tail_args{ head_and_tail_arguments, cfg, ctx };
+    EXPECT_THROW(hermit::builtin::HeadTail(head_and_tail_args), hermit::MacroException);
+
+    EXPECT_FALSE(token_counter_called);
+    EXPECT_EQ(hermit::ExpandMacro("before{{tail(\"one\", 1)}}after", cfg, ctx), "beforeafter");
+    EXPECT_FALSE(token_counter_called);
 }

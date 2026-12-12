@@ -303,7 +303,7 @@ TEST(command_line, reads_shared_guidance_scale_from_backend_scoped_ini)
         unsupported_config, unsupported_values), boost::program_options::unknown_option);
 }
 
-TEST(command_line, reads_reasoning_markers_from_text_backend_scoped_ini)
+TEST(command_line, reads_strip_section_markers_from_text_backend_scoped_ini)
 {
     for (const std::string& backend : { "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
     {
@@ -313,26 +313,26 @@ TEST(command_line, reads_reasoning_markers_from_text_backend_scoped_ini)
         std::istringstream empty_config;
         hermit::command_line::ParseConfigStream(default_options, empty_config, default_values);
         boost::program_options::notify(default_values);
-        EXPECT_TRUE(default_cfg.llm.reasoning_prefix.empty()) << backend;
-        EXPECT_TRUE(default_cfg.llm.reasoning_suffix.empty()) << backend;
+        EXPECT_TRUE(default_cfg.llm.strip_section_start.empty()) << backend;
+        EXPECT_TRUE(default_cfg.llm.strip_section_end.empty()) << backend;
 
         hermit::Config cfg;
         const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
         boost::program_options::variables_map values;
-        std::istringstream config{ "reasoning-prefix=<think>\nreasoning-suffix=</think>\n" };
+        std::istringstream config{ "strip-section-start=<think>\nstrip-section-end=</think>\n" };
 
         hermit::command_line::ParseConfigStream(options, config, values);
         boost::program_options::notify(values);
 
-        EXPECT_EQ(cfg.llm.reasoning_prefix, "<think>") << backend;
-        EXPECT_EQ(cfg.llm.reasoning_suffix, "</think>") << backend;
+        EXPECT_EQ(cfg.llm.strip_section_start, "<think>") << backend;
+        EXPECT_EQ(cfg.llm.strip_section_end, "</think>") << backend;
     }
 
     hermit::Config unsupported_cfg;
     const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(
         unsupported_cfg, "generate", "", "comfyui") };
     boost::program_options::variables_map unsupported_values;
-    std::istringstream unsupported_config{ "reasoning-prefix=<think>\n" };
+    std::istringstream unsupported_config{ "strip-section-start=<think>\n" };
     EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options,
         unsupported_config, unsupported_values), boost::program_options::unknown_option);
 
@@ -340,45 +340,7 @@ TEST(command_line, reads_reasoning_markers_from_text_backend_scoped_ini)
     const auto unsupported_action_options{ hermit::command_line::MakeOptionsDescription(
         unsupported_action_cfg, "models", "list", "text-generation-webui") };
     boost::program_options::variables_map unsupported_action_values;
-    std::istringstream unsupported_action_config{ "reasoning-suffix=</think>\n" };
-    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_action_options,
-        unsupported_action_config, unsupported_action_values), boost::program_options::unknown_option);
-}
-
-TEST(command_line, reads_code_block_extraction_from_text_backend_scoped_ini)
-{
-    for (const std::string& backend : { "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
-    {
-        hermit::Config default_cfg;
-        const auto default_options{ hermit::command_line::MakeOptionsDescription(default_cfg, "generate", "", backend) };
-        boost::program_options::variables_map default_values;
-        std::istringstream empty_config;
-        hermit::command_line::ParseConfigStream(default_options, empty_config, default_values);
-        boost::program_options::notify(default_values);
-        EXPECT_FALSE(default_cfg.llm.code_block_extract) << backend;
-
-        hermit::Config cfg;
-        const auto options{ hermit::command_line::MakeOptionsDescription(cfg, "generate", "", backend) };
-        boost::program_options::variables_map values;
-        std::istringstream config{ "code-block-extract=true\n" };
-        hermit::command_line::ParseConfigStream(options, config, values);
-        boost::program_options::notify(values);
-        EXPECT_TRUE(cfg.llm.code_block_extract) << backend;
-    }
-
-    hermit::Config unsupported_cfg;
-    const auto unsupported_options{ hermit::command_line::MakeOptionsDescription(
-        unsupported_cfg, "generate", "", "comfyui") };
-    boost::program_options::variables_map unsupported_values;
-    std::istringstream unsupported_config{ "code-block-extract=true\n" };
-    EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_options,
-        unsupported_config, unsupported_values), boost::program_options::unknown_option);
-
-    hermit::Config unsupported_action_cfg;
-    const auto unsupported_action_options{ hermit::command_line::MakeOptionsDescription(
-        unsupported_action_cfg, "models", "list", "text-generation-webui") };
-    boost::program_options::variables_map unsupported_action_values;
-    std::istringstream unsupported_action_config{ "code-block-extract=true\n" };
+    std::istringstream unsupported_action_config{ "strip-section-end=</think>\n" };
     EXPECT_THROW(hermit::command_line::ParseConfigStream(unsupported_action_options,
         unsupported_action_config, unsupported_action_values), boost::program_options::unknown_option);
 }

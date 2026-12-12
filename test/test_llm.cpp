@@ -12,43 +12,14 @@
 #include "tcp.hpp"
 #include "test_support.hpp"
 
-TEST(llm, parses_markdown_code_blocks_and_removes_reasoning)
+TEST(llm, removes_delimited_sections)
 {
-    const hermit::llm::CodeBlocks blocks{ hermit::llm::ExtractCodeBlockFromMarkdown("```cpp\nint main() {}\n```\n```text\nhello\n```") };
-    ASSERT_EQ(blocks.size(), 2U);
-    EXPECT_EQ(blocks.at("cpp"), "int main() {}\n");
-    EXPECT_EQ(blocks.at("text"), "hello\n");
-    const hermit::llm::CodeBlocks unix_unsafe_name{ hermit::llm::ExtractCodeBlockFromMarkdown("```../../outside\npayload\n```") };
-    ASSERT_EQ(unix_unsafe_name.size(), 1U);
-    EXPECT_EQ(unix_unsafe_name.begin()->first, "....outside");
-    const hermit::llm::CodeBlocks windows_unsafe_name{ hermit::llm::ExtractCodeBlockFromMarkdown("```..\\..\\outside\npayload\n```") };
-    ASSERT_EQ(windows_unsafe_name.size(), 1U);
-    EXPECT_EQ(windows_unsafe_name.begin()->first, "....outside");
-    EXPECT_EQ(hermit::llm::RemoveReasoning("before<think>internal</think>after", "<think>", "</think>"), "beforeafter");
-    EXPECT_EQ(hermit::llm::RemoveReasoning(
-        "a<think>first</think>b<think>second</think>c", "<think>", "</think>"), "abc");
-    EXPECT_EQ(hermit::llm::RemoveReasoning("unchanged", "", "</think>"), "unchanged");
-    EXPECT_EQ(hermit::llm::RemoveReasoning("unchanged", "<think>", ""), "unchanged");
-}
-
-TEST(llm, sends_named_code_blocks_to_injected_writer)
-{
-    hermit::Config cfg;
-    cfg.base_path = "output";
-    cfg.llm.code_block_extract = true;
-    std::filesystem::path written_path;
-    std::string written_data;
-    const hermit::filesystem::FileWriter writer{ [&written_path, &written_data](const std::filesystem::path& path,
-        const char* data, std::size_t size, std::ios_base::openmode)
-    {
-        written_path = path;
-        written_data.assign(data, size);
-    } };
-
-    hermit::llm::WriteCodeBlock(cfg, "```cpp\nint main() {}\n```", writer);
-
-    EXPECT_EQ(written_path, std::filesystem::path{ "output/cpp.cpp" });
-    EXPECT_EQ(written_data, "int main() {}\n");
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections("before<internal>hidden</internal>after", "<internal>", "</internal>"), "beforeafter");
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections(
+        "a<section>first</section>b<section>second</section>c", "<section>", "</section>"), "abc");
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections("before<open>kept", "<open>", "</close>"), "before<open>kept");
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections("unchanged", "", "</internal>"), "unchanged");
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections("unchanged", "<internal>", ""), "unchanged");
 }
 
 TEST(llm, writes_generation_suffix_once_for_tg_and_kc)

@@ -100,8 +100,7 @@ namespace hermit
         std::vector<int> token_ids;
         int min_completion_tokens{};
         int max_completion_iterations{};
-        std::string reasoning_prefix, reasoning_suffix;
-        bool code_block_extract{};
+        std::string strip_section_start, strip_section_end;
         LlmBackendParameters* backend{};
         LlmMode mode;
     };

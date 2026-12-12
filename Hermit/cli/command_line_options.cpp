@@ -732,9 +732,8 @@ namespace hermit
             generation_behavior_options.add_options()
                 ("min-completion-tokens", po::value(&cfg.llm.min_completion_tokens)->default_value(256), "Minimum completion tokens before generation may stop")
                 ("max-completion-iterations", po::value(&cfg.llm.max_completion_iterations)->default_value(5), "Maximum completion continuation iterations")
-                ("reasoning-prefix", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.llm.reasoning_prefix)), "Reasoning block prefix to remove from generated text")
-                ("reasoning-suffix", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.llm.reasoning_suffix)), "Reasoning block suffix to remove from generated text")
-                ("code-block-extract", po::bool_switch(&cfg.llm.code_block_extract)->default_value(false), "Extract the named output code block")
+                ("strip-section-start", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.llm.strip_section_start)), "Start marker of a text section to remove, including the marker")
+                ("strip-section-end", po::value<std::string>()->default_value("")->notifier(make_unescape_string_notifier(cfg.llm.strip_section_end)), "End marker of a text section to remove, including the marker")
                 ("generation-mode", po::value<std::string>()->default_value("completions")->notifier([&cfg](const std::string& value) { cfg.llm.mode = StringToLlmMode(value); }), "Text generation API mode: completions or chat-completions")
                 ;
 

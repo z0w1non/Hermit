@@ -49,7 +49,6 @@ namespace hermit::public_api
             std::vector<std::pair<std::string, std::string>> response_headers;
             std::uint64_t received_size{};
             long response_status{};
-            bool is_redirect{};
             bool stopped_by_handler{};
             std::exception_ptr callback_exception;
         };
@@ -149,8 +148,6 @@ namespace hermit::public_api
             auto& state{ *static_cast<CurlTransferState*>(user_data) };
             if (element_size != 0 && element_count > std::numeric_limits<std::size_t>::max() / element_size) return 0;
             const std::size_t size{ element_size * element_count };
-            if (state.is_redirect) return size;
-
             try
             {
                 state.received_size += size;
@@ -187,7 +184,6 @@ namespace hermit::public_api
                 {
                     state.response_headers.clear();
                     state.response_status = 0;
-                    state.is_redirect = false;
                     state.received_size = 0;
                     if (state.response_body) state.response_body->clear();
                     const std::size_t separator{ line.find(' ') };
@@ -221,10 +217,6 @@ namespace hermit::public_api
 
                 const std::string_view name{ line.substr(0, separator) };
                 const std::string_view value{ line.substr(value_start, value_end - value_start) };
-                if (state.response_status >= 300 && state.response_status < 400 && HeaderNameEquals(name, "Location"))
-                {
-                    state.is_redirect = true;
-                }
                 state.response_headers.emplace_back(std::string{ name }, std::string{ value });
                 return size;
             }
@@ -242,9 +234,7 @@ namespace hermit::public_api
             SetCurlOption(handle, CURLOPT_ERRORBUFFER, error_buffer);
             SetCurlOption(handle, CURLOPT_URL, url.c_str());
             SetCurlOption(handle, CURLOPT_PROTOCOLS_STR, "https");
-            SetCurlOption(handle, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-            SetCurlOption(handle, CURLOPT_FOLLOWLOCATION, 1L);
-            SetCurlOption(handle, CURLOPT_MAXREDIRS, 10L);
+            SetCurlOption(handle, CURLOPT_FOLLOWLOCATION, 0L);
             SetCurlOption(handle, CURLOPT_NOSIGNAL, 1L);
             SetCurlOption(handle, CURLOPT_SSL_VERIFYPEER, 1L);
             SetCurlOption(handle, CURLOPT_SSL_VERIFYHOST, 2L);

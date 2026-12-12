@@ -411,7 +411,6 @@ TEST(runtime, generate_and_output_injects_llm_http_and_file_boundaries)
     cfg.llm.image_file = "input.png";
     cfg.llm.chat_file = "chat.json";
     cfg.llm.output_file = "answer.txt";
-    cfg.llm.code_block_extract = false;
     cfg.base_path = "runtime-llm";
 
     std::vector<std::filesystem::path> written_paths;

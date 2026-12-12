@@ -49,6 +49,11 @@ namespace hermit
                 std::filesystem::path relative_file_path{ cfg.cu.output_directory };
                 if (cfg.cu.preserve_subdirectories)
                 {
+                    if (file_info.subfolder.find("{{") != std::string::npos
+                        || file_info.subfolder.find("}}") != std::string::npos)
+                    {
+                        hermit::ThrowException(ComfyUiGenerationException{} << error_info::Description{ "ComfyUI output subfolder cannot contain macro delimiters" });
+                    }
                     const std::filesystem::path subfolder{ file_info.subfolder };
                     const std::filesystem::path normalized_subfolder{ subfolder.lexically_normal() };
                     if (subfolder.is_absolute() || subfolder.has_root_name() || subfolder.has_root_directory()

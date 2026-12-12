@@ -9,14 +9,17 @@ namespace hermit
         static const Map macros
         {
             { "int", Int }, { "double", Double }, { "char", Char }, { "string", String },
-            { "file", Macro{ static_cast<Value(*)(MacroArgument)>(File) } }, { "head", Head }, { "tail", Tail }, { "head_tail", HeadTail },
-            { "json_literal", JsonLiteral },
-            { "getenv", Macro{ static_cast<Value(*)(MacroArgument)>(GetEnv) } },
-            { "setenv", Macro{ static_cast<Value(*)(MacroArgument)>(SetEnv) } },
-            { "generated", Macro{ static_cast<Value(*)(MacroArgument)>(Generated) } }, { "random", Macro{ static_cast<Value(*)(MacroArgument)>(Random) } },
+            { "file", Macro{ static_cast<Value(*)(MacroArgument)>(File) } }, { "head", Head }, { "tail", Tail },
+            { "head_and_tail", HeadTail },
+            { "json_escape", JsonLiteral },
+            { "get_env", Macro{ static_cast<Value(*)(MacroArgument)>(GetEnv) } },
+            { "set_env", Macro{ static_cast<Value(*)(MacroArgument)>(SetEnv) } },
+            { "generate", Macro{ static_cast<Value(*)(MacroArgument)>(Generated) } },
+            { "random", Macro{ static_cast<Value(*)(MacroArgument)>(Random) } },
             { "choice", Macro{ static_cast<Value(*)(MacroArgument)>(Choice) } },
-            { "code_block", CodeBlock }, { "summary", Macro{ static_cast<Value(*)(MacroArgument)>(Summary) } }, { "root", Root }, { "parent", Parent },
-            { "stem", Stem }, { "extension", Extension }
+            { "summarize", Macro{ static_cast<Value(*)(MacroArgument)>(Summary) } },
+            { "root_path", Root }, { "parent_path", Parent },
+            { "file_stem", Stem }, { "file_extension", Extension }
         };
         if (const Map::const_iterator iter{ macros.find(name) }; iter != macros.end()) return iter->second;
         return std::nullopt;

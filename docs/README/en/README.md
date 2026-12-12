@@ -20,7 +20,7 @@ Save the result to a file with `--output-file`:
 Hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction." --output-file answer.txt
 ```
 
-For longer prompts, use `--prompt-file`. Frequently used settings can go in `config.ini`; values provided on the command line take precedence.
+For longer prompts, use `--prompt-file`. Frequently used settings can go in `config.ini`; values provided on the command line take precedence. In repeated generation, use `{{iteration}}` in a prompt to refer to its one-based iteration number.
 
 ```ini
 backend = ollama
@@ -63,10 +63,10 @@ Linux/macOS environment setup and runtime validation are indefinitely deferred. 
 ## Documentation
 
 - [Getting started](../../TUTORIAL.md): connect to Ollama, generate text, and try prompt files, repeated runs, and INI settings
-- [Specification](../../SPECIFICATION.md): CLI and implementation details
+- [Specification](../../SPECIFICATION.md): complete CLI and product usage reference
 - [Backend API coverage](../../BACKEND_WEB_API_COVERAGE.md): operations and support status by backend
 - [CLI option inventory](../../CLI_OPTION_INVENTORY.md): option registration and scope
-- [Documentation guide](../README.md): document roles and sources of truth
+- [Documentation guide](../../README.md): document roles and sources of truth
 
 ## License
 

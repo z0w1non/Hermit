@@ -39,25 +39,25 @@
 
 ## 総作業見積もりと進捗
 
-2026-12-11 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳には固定 ID が545件ありますが、KC-040 は KC-019 の退役重複行として保持する履歴参照であり、独立機能ではないため計上から除外します。現行 API operation 544件と現行 option 341件（launcher gate 実測）の合計 **885単位**を対象にします。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
+2026-12-12 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳には固定 ID が545件ありますが、KC-040 は KC-019 の退役重複行として保持する履歴参照であり、独立機能ではないため計上から除外します。現行 API operation 544件と現行 option 340件の合計 **884単位**を対象にします。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
 
 | 作業領域 | 対象 | 現在の根拠・監査済み | 残り | 進捗 |
 | --- | ---: | ---: | ---: | ---: |
 | REQ-005 backend API operation の test/evidence 記載 | 544 | 541 | 3 | 99.4% |
-| REQ-006 CLI option の意味・consumer・scope 監査 | 341 | 341 | 0 | 100.0% |
-| 計上作業合計 | 885 | 882 | 3 | 99.7% |
+| REQ-006 CLI option の意味・consumer・scope 監査 | 340 | 340 | 0 | 100.0% |
+| 計上作業合計 | 884 | 881 | 3 | 99.7% |
 
-単位ベースの進捗は882/885（99.7%）です。coverage 台帳には固定 ID が545件ありますが、退役済み重複の KC-040 を除いた現行 operation 544件のうち541件に実装/evidence があり、残り3件はユーザー指示で保留中の vLLM Responses API（VLLM-003/094/095）です。現行公開 option の意味監査341/341件を加算しています。launcher の inventory gate は現行ソース341 options、267 direct Config bindings、680 recognized GTest references、API ID 一意性、退役重複の除外、および backend API operation と CLI option の計画集計を照合します。gate 通過は意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
+単位ベースの進捗は881/884（99.7%）です。coverage 台帳には固定 ID が545件ありますが、退役済み重複の KC-040 を除いた現行 operation 544件のうち541件に実装/evidence があり、残り3件はユーザー指示で保留中の vLLM Responses API（VLLM-003/094/095）です。現行公開 option の意味監査340/340件を加算しています。launcher の inventory gate は現行ソース340 options、266 direct Config bindings、680 recognized GTest references、API ID 一意性、退役重複の除外、および backend API operation と CLI option の計画集計を照合します。gate 通過は意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
 
-未完了事項には、ユーザー指示で保留中の vLLM Responses API operation 3件、UDEC-033 の trusted WSS test fixture、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility が含まれます。現行 option の意味監査に未監査 option はありませんが、これらの未完了事項は単純な option 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、option ごとの根拠と直近 action は [`ISSUES.md`](ISSUES.md) および [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
+未完了事項には、ユーザー指示で保留中の vLLM Responses API operation 3件、UDEC-033 の trusted WSS test fixture、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility が含まれます。現行 option の意味監査に未監査 option は2件ありますが、これらの未完了事項は単純な option 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、option ごとの根拠と直近 action は [`ISSUES.md`](ISSUES.md) および [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
 
 ## CLI option 意味監査
 
-REQ-006 は現行ソースの公開 option 341件を母数として consumer、command/backend scope、CLI/INI の受理・拒否境界、default、wire effect を監査します。現在の台帳集計は341件完了、未監査 option はありません。option inventory gate と意味監査は別の指標です。採択済み判断は確認待ちに戻さず、未反映の実装・資料同期を [`ISS-038`](ISSUES.md) の次アクションで追跡し、判断の正本は [`USER_DECISIONS.md`](USER_DECISIONS.md) とします。option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) に記録し、本計画に実装ログを複製しません。
+REQ-006 は現行ソースの公開 option 340件を母数として consumer、command/backend scope、CLI/INI の受理・拒否境界、default、wire effect を監査します。現在の台帳集計は340件完了、未監査 option はありません。option inventory gate と意味監査は別の指標です。採択済み判断は確認待ちに戻さず、未反映の実装・資料同期を [`ISS-038`](ISSUES.md) の次アクションで追跡し、判断の正本は [`USER_DECISIONS.md`](USER_DECISIONS.md) とします。option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) に記録し、本計画に実装ログを複製しません。
 
 ## 方針
 
-- リファクタリングや命名変更では、Hermitの既存操作・runtime context連携・利用価値を保ちます。option数やコード量の削減を目的にしません。製品価値の判断は [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) と [`CURL_POSITIONING.md`](CURL_POSITIONING.md) を参照してください。
+- リファクタリングや命名変更では、Hermit機能の維持・縮小・削除をbackend統合への寄与、利用価値、保守負荷、移行影響から判断します。backend APIの網羅性はREQ-005に従います。製品価値の判断は [`MACRO_STRATEGY.md`](MACRO_STRATEGY.md) と [`CURL_POSITIONING.md`](CURL_POSITIONING.md) を参照してください。
 - backend APIは公式route/schema/availabilityを確認し、共通optionは意味・範囲・既定値が一致する場合だけ導入します。operation coverage の正本は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) です。
 - Windows x64/MSYS2/GCC を現在の build/test 対象とします。Linux/macOS の source・CI は保持しますが、実行環境の用意と実測は無期限保留です。POSIX の再開条件と残る確認は `ISS-040` に記録し、未検証 platform の対応完了を主張しません。
 - 反復buildはMakefileの差分compileとcacheを活用し、検出論理 thread 数の整数半分−1（最低1 job）の並列上限を守ります。性能測定は `ISS-027` と [`build-profile/README.md`](../build-profile/README.md) を参照します。

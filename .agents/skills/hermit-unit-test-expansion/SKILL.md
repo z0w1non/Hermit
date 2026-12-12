@@ -16,7 +16,7 @@ metadata:
 3. 責務に対応する `test/test_<module>.cpp` に追加する。共通 test main は `test/test_main.cpp` にあり、CMake は各 module を個別の `hermit_test_<module>` target として構成する。
 4. テストは決定的に保ち、可能なら外部 I/O をスタブや一時データで隔離する。runtime 経路が必要なら `hermit-build-test` の手順に従う。
 5. テスト名と assertion が API の戻り値、例外、エラー伝播、副作用を表すようにする。回帰ケースは必要な範囲で修正前の失敗も確認する。
-6. テスト構成・検証対象に関する `docs/SPECIFICATION.md` の記載を更新し、実装・テスト一覧と照合する。公開仕様や実行方法も変更した場合は `README.md` を更新する。
+6. テスト target や内部検証構成の記載を変更した場合は `docs/DEVELOPMENT_REFERENCE.md` を更新し、実装・test 一覧と照合する。test で確認される利用者向け契約に変更があれば `docs/SPECIFICATION.md` も更新する。公開仕様変更に伴い導入手順や代表例も変わる場合は `README.md` を更新する。
 7. 依頼または作業上必要な検証を行う場合は `hermit-build-test` に従い、影響を受ける `hermit_test_<module>` target とGoogle Test filterだけを実行する。影響範囲が限定できない場合に全 test targets を選ぶ。依頼または作業上の必要がない限り、検証を追加実行しない。
 
 ## 完了条件

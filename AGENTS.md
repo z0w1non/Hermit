@@ -1,6 +1,6 @@
 # AGENTS.md
 
-この文書は、Hermit の作業を行うエージェント向けの変更・検証・資料管理規範です。資料の全体案内は [`docs/README.md`](docs/README.md)、現行実装の技術事実は [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md)、C++ の書式は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) を正本とします。
+この文書は、Hermit の作業を行うエージェント向けの変更・検証・資料管理規範です。資料の全体案内は [`docs/README.md`](docs/README.md)、利用に必要な製品仕様は [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md)、内部構成は [`docs/DEVELOPMENT_REFERENCE.md`](docs/DEVELOPMENT_REFERENCE.md)、C++ の書式は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) を正本とします。
 
 ## 作業の進め方
 
@@ -15,7 +15,7 @@
 - 機能は既存の責務境界に合わせ、疎結合、高凝集、情報隠蔽、循環依存の回避を優先します。`Hermit/Hermit.hpp` は互換・集約用入口とし、新しい production source は担当機能の header を直接 include します。依存整理を行う場合は [`hermit-dependency-organization`](.agents/skills/hermit-dependency-organization/SKILL.md) を使い、対象領域と隣接する責務を一度再走査します。追加変更の利益が確認できなくなった時点で止め、別領域の改善候補は独立して優先度を判断します。
 - include 削減、opaque type、Pimpl、型消去、template の明示的 instantiation、実装 TU 分割は、依存範囲や差分 build の改善が見込め、ABI・runtime 契約を維持できる箇所で選択します。手法の採用自体を目標にせず、不要な抽象化や分割は行いません。具体的な規則は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) に従います。
 - 外部依存を追加・更新する場合は `vcpkg.json` と関連設定、および [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) を確認します。
-- 公開 macro は式 placeholder grammar と既存 runtime context の価値を保ちます。制御構文と statement parser は廃止済みで、再導入しません。その他の公開機能の非推奨化・削除は、必要性・利用状況・移行経路・失われる価値を示す計画とユーザーの明示判断を要します。詳細は [`docs/MACRO_STRATEGY.md`](docs/MACRO_STRATEGY.md) を参照します。無断 telemetry は導入しません。
+- 公開 macro は式 placeholder grammar と既存 runtime context を中心に扱います。制御構文と statement parser は廃止済みで、再導入しません。公開機能の構成は固定せず、backend 統合への寄与、利用価値、保守負荷、移行影響を見直します。個別機能の削除は目的と影響を所管資料へ記録し、ユーザーの判断に従います。詳細は [`docs/MACRO_STRATEGY.md`](docs/MACRO_STRATEGY.md) を参照します。無断 telemetry は導入しません。
 - macro 展開は既定で有効とし、`--macros-enabled false` または同名 INI option で全体を無効化できます。無効時は placeholder を含む文字列を保持し、式や macro 関数を評価しません。
 - CLI の既定値・wire effect・併用制約は対象 backend の公式 API/guide を基準にし、Hermit 独自の挙動が異なる場合は上流契約へ合わせます。backend 間で仕様が異なる場合は、情報損失や意図しない副作用を防ぐ安全側の共通動作を選び、適用外・競合入力を明示的に拒否します。根拠不足や安全な選択肢が複数ある場合だけ [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) で確認します。詳細は [`docs/CLI_DESIGN.md`](docs/CLI_DESIGN.md) を参照します。
 - [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) の「採択済み判断」は継続適用する製品方針です。製品動作、CLI/backend option、API request、またはその test・資料を調査/変更する作業では、計画前に同資料を開き、対象範囲に関係する採択済み判断を特定します。表の状態は実装・test・資料への反映状況だけを示し、判断の適用を保留・任意化しません。実装、レビュー、test、資料更新では特定した判断を一貫して適用し、所管する正本と回帰根拠へ反映します。既決判断を再確認待ちに戻したり独自に再解釈したりせず、ユーザーが明示的に方針変更を指示した場合だけ更新します。特に、上流が定義する未指定時の server default/inheritance は field を省略し、効果がない・結果を捨てる・競合する指定は可能なら処理前に拒否し、生成データは stdout、diagnostic/logging は stderr に分離します。test のために OS trust store など外部状態を変更しません。
@@ -32,11 +32,12 @@
 
 ## 技術資料の同期
 
-- 公開 CLI、設定、実行方法、入出力の変更では `docs/SPECIFICATION.md` を実装に同期します。README は利用者が導入して最初の操作へ進むための案内に限定し、短い代表例と次に参照する資料を示します。変更が導入手順・代表的な利用例・利用可能機能の入口へ影響する場合に限り README を更新します。個別 option の全一覧、既定値・値域、併用制約、backend API の wire effect、細かな例外や技術的根拠は README に追記せず、`docs/SPECIFICATION.md`、`docs/CLI_DESIGN.md`、`docs/CLI_OPTION_INVENTORY.md`、`docs/BACKEND_WEB_API_COVERAGE.md` の各正本へ記載して README からリンクします。README は option ごとの仕様同期に使いません。日本語版と英語版は同じ利用目的・情報の粒度に保ちます。CLI の設計判断は `docs/CLI_DESIGN.md`、登録・binding の一覧は `docs/CLI_OPTION_INVENTORY.md` を更新します。
-- ファイル構成、公開 API、型や関数の責務、header dependency、build configuration の変更では `docs/SPECIFICATION.md` を更新します。依存関係・復元方法・前提条件の変更では manifest、`docs/DEPENDENCIES.md`、仕様書を更新し、導入・実行手順へ影響する場合に README も更新します。
+- 公開 CLI、設定、backend の動作、macro、入出力の変更では `docs/SPECIFICATION.md` を実装に同期し、Hermit の利用に必要な現行情報を同資料内で完結させます。README は利用者が導入して最初の操作へ進むための案内に限定し、短い代表例と次に参照する資料を示します。変更が導入手順・代表的な利用例・利用可能機能の入口へ影響する場合に限り README を更新します。個別 option の全一覧、既定値・値域、併用制約、backend API の wire effect、細かな例外や技術的根拠は README に追記せず、`docs/SPECIFICATION.md`、`docs/CLI_DESIGN.md`、`docs/CLI_OPTION_INVENTORY.md`、`docs/BACKEND_WEB_API_COVERAGE.md` の各正本へ記載して README からリンクします。README は option ごとの仕様同期に使いません。日本語版と英語版は同じ利用目的・情報の粒度に保ちます。CLI の設計判断は `docs/CLI_DESIGN.md`、登録・binding の一覧は `docs/CLI_OPTION_INVENTORY.md` を更新します。
+- 内部ファイル構成、実装責務、公開 C++ API の構造、header dependency、build target/configuration の変更では `docs/DEVELOPMENT_REFERENCE.md` を更新します。依存関係・復元方法・前提条件の変更では manifest と `docs/DEPENDENCIES.md` を更新し、利用者の導入条件や操作が変わる場合は `docs/SPECIFICATION.md` と README も同期します。
 - build/test 手順や検証方法の変更では [`docs/TESTING.md`](docs/TESTING.md) と関連する `.agents/skills/` を同期します。build profiling は [`build-profile/README.md`](build-profile/README.md) を正本にします。
-- 技術資料の正本・役割の案内は `docs/README.md`、日付・単位・状態・検証記録の表記は [`docs/DOCUMENTATION_CONVENTIONS.md`](docs/DOCUMENTATION_CONVENTIONS.md) に従います。見出しを変更した場合は文書全体の階層と章順を再点検します。
-- 資料を変更した後は、変更箇所だけでなく対象記述を実装・test・project configuration と照合し、古い説明や矛盾を残しません。
+- 技術資料の正本・役割の案内は `docs/README.md`、日付・単位・状態・検証記録・見出し・表・文章の表記は [`docs/DOCUMENTATION_CONVENTIONS.md`](docs/DOCUMENTATION_CONVENTIONS.md) に従います。
+- 資料を変更した後は差分だけで済ませず、変更対象文書全体と直接影響する参照先を読み直し、見出し階層、目次、用語・文体、内容の重複・矛盾、内部リンクを照合します。Markdown table は見出し・区切り・各データ行の列数が一致することを確認し、セル中の `|`（inline code 内を含む）は `\|` として escape します。各データ行を物理1行に収め、単独 `|` や次行へはみ出したセルを残しません。表の列構成を変更した場合は、全行の意味と列対応を読み直します。
+- 資料変更の静的確認では `git diff --check` と対象文書の Markdown table 列数・ローカルリンクを確認します。対象の正本と関連資料の記述を実装・test・project configuration と照合し、実行していない検証を成功扱いしません。
 - 方針、対象範囲、実装・資料・検証手順に関するエージェント規範を変更した場合は、本 `AGENTS.md` も同じ変更で同期します。
 
 ## Build と test

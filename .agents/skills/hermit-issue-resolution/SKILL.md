@@ -57,8 +57,8 @@ metadata:
 
 ### 6. 資料を同期する
 
-- ファイル構成、公開 API、責務、ヘッダー依存、ビルド構成、テスト構成を変更したら、同じ変更単位で `docs/SPECIFICATION.md` を更新する。
-- 公開 CLI オプション、設定、実行方法、入出力を変更したら `README.md` も更新する。実装の詳細なマクロ仕様や内部依存の説明は仕様書に置き、README と重複させない。
+- 公開 CLI/API の利用契約、設定、backend 動作、入出力を変更したら `docs/SPECIFICATION.md` を更新する。内部ファイル構成、実装責務、header dependency、build/test target 構成を変更したら `docs/DEVELOPMENT_REFERENCE.md` を更新する。
+- 公開 CLI オプション、設定、実行方法、入出力を変更したら `README.md` も更新する。macro の利用仕様は `docs/SPECIFICATION.md`、内部依存の説明は `docs/DEVELOPMENT_REFERENCE.md` に置き、README と重複させない。
 - vcpkg の依存関係や復元方法を変更したら、`vcpkg.json`、`vcpkg-configuration.json`、README、仕様書を照合する。
 - 開発方針や検証手順を変更したら `AGENTS.md` と関連スキルを同じ変更単位で更新する。
 - ユーザー承認済み要求の正本は `docs/REQUIREMENTS.md` とする。要求そのものはユーザーが直接記載するか、更新を明示的に指示した場合のみ変更し、実装発見や改善提案は `docs/ISSUES.md` 等へ記録する。

@@ -20,7 +20,7 @@ Hermit.exe generate --backend ollama --model llama3.2 --prompt "短い自己紹�
 Hermit.exe generate --backend ollama --model llama3.2 --prompt "短い自己紹介を書いてください。" --output-file answer.txt
 ```
 
-長い prompt は `--prompt-file` に置けます。よく使う設定は `config.ini` に保存でき、command line から指定した値が優先されます。macro 展開は既定で有効です。停止する場合は `--macros-enabled false` または INI の `macros-enabled = false` を指定します。
+長い prompt は `--prompt-file` に置けます。よく使う設定は `config.ini` に保存でき、command line から指定した値が優先されます。反復生成の番号は prompt 内で `{{iteration}}` と書いて使えます。macro 展開は既定で有効です。停止する場合は `--macros-enabled false` または INI の `macros-enabled = false` を指定します。
 
 ```ini
 backend = ollama

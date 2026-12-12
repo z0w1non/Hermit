@@ -1,8 +1,8 @@
 # 資料ガイド
 
-Hermit の資料を目的別に案内します。内容の正本がある資料は、他の文書へ詳細を重複して記載せず、相互リンクで参照します。README は導入と最初の操作に必要な代表例・案内に限り、網羅的な option 仕様や backend 固有の技術詳細を載せません。`AGENTS.md` はエージェント向け作業規範、`CODE_STYLE.md` は C++ の実装規約、`SPECIFICATION.md` は現行実装の技術事実を扱います。
+Hermit の資料を目的別に案内します。内容の正本がある資料は、他の文書へ詳細を重複して記載せず、相互リンクで参照します。README は導入と最初の操作に必要な代表例・案内に限り、網羅的な option 仕様や backend 固有の技術詳細を載せません。`SPECIFICATION.md` は Hermit を利用するための完全な製品仕様、`DEVELOPMENT_REFERENCE.md` は内部構成を保守する開発者向け資料です。`AGENTS.md` はエージェント向け作業規範、`CODE_STYLE.md` は C++ の実装規約を扱います。
 
-各資料の正本範囲は下表のとおりです。REQ-005 の upstream operation inventory と Hermit の対応・未対応状態は coverage 台帳だけで管理します。README は利用方法と例、SPECIFICATION は現行 CLI と実装の技術仕様、CLI option 資料は option の登録・意味・適用範囲を扱い、API operation の状態表を複製しません。
+各資料の正本範囲は下表のとおりです。REQ-005 の upstream operation inventory と Hermit の対応・未対応状態は coverage 台帳だけで管理します。README は利用方法と例、SPECIFICATION は CLI から利用するための製品仕様、DEVELOPMENT_REFERENCE はソース構成・内部責務・依存関係を扱います。CLI option 資料は option の登録・意味・適用範囲を扱い、API operation の状態表を複製しません。
 
 ## 利用者向け情報と現行仕様
 
@@ -11,7 +11,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [../README.md](../README.md) | 利用者向けの導入、最初の操作、代表的な command 例と資料への案内。option reference や API 契約は掲載しません。 |
 | [README/en/README.md](README/en/README.md) | 英語版の導入と基本的な使い方。日本語版と用途・情報の粒度を同期します。 |
 | [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
-| [SPECIFICATION.md](SPECIFICATION.md) | 現行 CLI と実装の技術仕様、ファイル構成、依存関係。 |
+| [SPECIFICATION.md](SPECIFICATION.md) | Hermit の利用に必要な command、option、設定、backend、macro、入出力、エラーの完全な現行仕様。 |
 | [CLI_DESIGN.md](CLI_DESIGN.md) | command/option の共有範囲、命名、適用範囲、移行方針。 |
 | [CODE_STYLE.md](CODE_STYLE.md) | C++ の命名、初期化、include、Windows API、JSON 規約。 |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | Build/runtime dependencies and license inventory. |
@@ -42,6 +42,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | 資料 | 役割 |
 | --- | --- |
 | [../AGENTS.md](../AGENTS.md) | エージェント向けの変更、検証、資料同期規範と正本への案内。 |
+| [DEVELOPMENT_REFERENCE.md](DEVELOPMENT_REFERENCE.md) | 内部ファイル構成、実装責務、header dependency、build target の開発者向け構成資料。 |
 | [TESTING.md](TESTING.md) | Toolchain launcher、test target、変更影響に応じた検証方法。 |
 | [APPROVED_COMMANDS.md](APPROVED_COMMANDS.md) | 恒久許可コマンドの prefix、目的、実行範囲。 |
 | [DOCUMENTATION_CONVENTIONS.md](DOCUMENTATION_CONVENTIONS.md) | 日付、単位、状態、検証記録の共通表記。 |
@@ -62,6 +63,6 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 
 - 要求への追加・変更は、ユーザーの明示的な指示に基づいて [REQUIREMENTS.md](REQUIREMENTS.md) を更新します。
 - 要求横断の進捗・工程は [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、各課題の状態・直近作業は [ISSUES.md](ISSUES.md) に記録します。実装記録を更新する際は、両方に同じ作業履歴を書かず、各々の役割に必要な情報だけを記載します。
-- 公開 CLI、設定、入出力の変更時は [SPECIFICATION.md](SPECIFICATION.md) を実装に合わせて更新し、導入手順・代表例・利用機能の入口が変わる場合に README を更新します。個別 option の仕様詳細は所管する正本に記載し、README には説明を複製せずリンクします。
+- 公開 CLI、設定、backend の動作、macro、入出力の変更時は [SPECIFICATION.md](SPECIFICATION.md) を実装に合わせて更新し、利用者が使うための情報をそこで完結させます。内部ファイル構成、実装責務、header dependency、build target の変更は [DEVELOPMENT_REFERENCE.md](DEVELOPMENT_REFERENCE.md) を更新します。導入手順・代表例・利用機能の入口が変わる場合に README を更新します。個別 option の仕様詳細は所管する正本に記載し、README には説明を複製せずリンクします。
 - C++ naming、formatting、initialization、include、JSON 規約の変更は [CODE_STYLE.md](CODE_STYLE.md) を更新し、適用規範を [../AGENTS.md](../AGENTS.md) に同期します。
 - API の operation inventory・対応状態は [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) を唯一の正本とし、README・SPECIFICATION・ISSUES では必要な利用説明・実装仕様・課題状態だけを記し、operation 表や進捗履歴を複製しません。計測の再現可能な結果は `build-profile/` の資料を正本として維持します。

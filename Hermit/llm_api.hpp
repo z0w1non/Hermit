@@ -249,11 +249,7 @@ namespace hermit
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx, const filesystem::FileWriter& writer);
         void ChatCompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx,
             const filesystem::FileWriter& writer, const public_api::HttpExecutor& executor, const filesystem::FileReader& reader);
-        void WriteCodeBlock(const Config& cfg, std::string_view markdown);
-        void WriteCodeBlock(const Config& cfg, std::string_view markdown, const filesystem::FileWriter& writer);
-        using CodeBlocks = StringUnorderedMap<std::string>;
-        CodeBlocks ExtractCodeBlockFromMarkdown(std::string_view markdown_content);
-        std::string RemoveReasoning(std::string_view response, std::string_view prefix, std::string_view suffix);
+        std::string RemoveDelimitedSections(std::string_view response, std::string_view start_marker, std::string_view end_marker);
     } // namespace llm
 
 }

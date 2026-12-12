@@ -150,7 +150,7 @@ namespace hermit::public_api
                 SetCurlOption(handle_.get(), CURLOPT_ERRORBUFFER, error_buffer_.data());
                 SetCurlOption(handle_.get(), CURLOPT_URL, url.c_str());
                 SetCurlOption(handle_.get(), CURLOPT_PROTOCOLS_STR, "ws,wss");
-                SetCurlOption(handle_.get(), CURLOPT_REDIR_PROTOCOLS_STR, "ws,wss");
+                SetCurlOption(handle_.get(), CURLOPT_FOLLOWLOCATION, 0L);
                 SetCurlOption(handle_.get(), CURLOPT_NOSIGNAL, 1L);
                 SetCurlOption(handle_.get(), CURLOPT_SSL_VERIFYPEER, 1L);
                 SetCurlOption(handle_.get(), CURLOPT_SSL_VERIFYHOST, 2L);

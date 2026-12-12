@@ -215,7 +215,8 @@ namespace hermit
             SetSeed(cfg);
 
             SetDynamicBuiltinVariables(cfg);
-            cfg.ctx.set("N", std::to_string(iteration_count + 1));
+            const std::string iteration{ std::to_string(iteration_count + 1) };
+            cfg.ctx.set("iteration", iteration);
 
             GenerateAndOutput(cfg);
 

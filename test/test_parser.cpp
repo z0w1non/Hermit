@@ -243,7 +243,7 @@ TEST(parser, evaluates_builtin_macros_inside_templates)
     hermit::Config cfg;
     hermit::Context ctx;
     EXPECT_EQ(hermit::parser::Evaluate("{{ int(\"42\") + 1 }}", cfg, ctx), "43");
-    EXPECT_EQ(hermit::parser::Evaluate("{{ json_literal(\"a\\\"b\") }}", cfg, ctx), "a\\\"b");
+    EXPECT_EQ(hermit::parser::Evaluate("{{ json_escape(\"a\\\"b\") }}", cfg, ctx), "a\\\"b");
 }
 
 TEST(public_api, expands_builtin_macros_without_mutating_input_context)

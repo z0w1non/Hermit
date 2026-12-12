@@ -200,6 +200,96 @@ TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanl
     EXPECT_TRUE(close_received);
 }
 
+TEST(public_api, websocket_handshake_adapter_does_not_follow_redirects)
+{
+    namespace asio = boost::asio;
+    namespace beast = boost::beast;
+    namespace http = beast::http;
+    using Tcp = asio::ip::tcp;
+
+    asio::io_context server_context;
+    Tcp::acceptor origin{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    Tcp::acceptor redirect_target{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
+    redirect_target.non_blocking(true);
+    const std::string origin_port{ std::to_string(origin.local_endpoint().port()) };
+    const std::string redirect_port{ std::to_string(redirect_target.local_endpoint().port()) };
+    bool redirect_followed{};
+    bool credential_forwarded{};
+    std::exception_ptr server_error;
+    std::thread server{ [&]
+    {
+        try
+        {
+            Tcp::socket socket{ server_context };
+            AcceptWithin(origin, socket);
+            beast::flat_buffer buffer;
+            http::request<http::string_body> initial_request;
+            http::read(socket, buffer, initial_request);
+            http::response<http::string_body> redirect{ http::status::found, 11 };
+            redirect.set(http::field::location, "http://127.0.0.1:" + redirect_port + "/capture");
+            redirect.keep_alive(false);
+            http::write(socket, redirect);
+            boost::system::error_code ignored;
+            socket.shutdown(Tcp::socket::shutdown_both, ignored);
+            socket.close(ignored);
+
+            const auto deadline{ std::chrono::steady_clock::now() + std::chrono::milliseconds{ 500 } };
+            while (std::chrono::steady_clock::now() < deadline)
+            {
+                Tcp::socket redirected_socket{ server_context };
+                boost::system::error_code error;
+                redirect_target.accept(redirected_socket, error);
+                if (!error)
+                {
+                    redirect_followed = true;
+                    beast::flat_buffer redirect_buffer;
+                    http::request<http::string_body> redirected_request;
+                    http::read(redirected_socket, redirect_buffer, redirected_request);
+                    credential_forwarded = redirected_request["Authorization"] == "Bearer test-only";
+                    http::response<http::string_body> rejection{ http::status::bad_request, 11 };
+                    rejection.keep_alive(false);
+                    http::write(redirected_socket, rejection);
+                    break;
+                }
+                if (error != asio::error::would_block && error != asio::error::try_again)
+                    throw boost::system::system_error{ error };
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
+            }
+        }
+        catch (...)
+        {
+            server_error = std::current_exception();
+        }
+    } };
+
+    hermit::public_api::HttpRequestData request;
+    request.host = "127.0.0.1";
+    request.port = origin_port;
+    request.target = "/initial";
+    request.options.connect_timeout = std::chrono::milliseconds{ 2000 };
+    request.options.request_timeout = std::chrono::milliseconds{ 2000 };
+    request.options.authorization = "Bearer test-only";
+    std::exception_ptr client_error;
+    try
+    {
+        hermit::public_api::MakeWebsocketHandshakeExecutor()(request);
+    }
+    catch (...)
+    {
+        client_error = std::current_exception();
+    }
+    server.join();
+
+    if (server_error)
+    {
+        try { std::rethrow_exception(server_error); }
+        catch (const std::exception& error) { FAIL() << "WebSocket redirect test server: " << error.what(); }
+    }
+    EXPECT_TRUE(client_error) << "A redirect response must not be treated as a successful WebSocket handshake";
+    EXPECT_FALSE(redirect_followed);
+    EXPECT_FALSE(credential_forwarded);
+}
+
 TEST(public_api, comfyui_websocket_operation_exchanges_frames_over_loopback)
 {
     namespace asio = boost::asio;

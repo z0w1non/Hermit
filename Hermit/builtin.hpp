@@ -33,7 +33,7 @@ namespace hermit
         Value Generated(MacroArgument, const public_api::HttpExecutor& executor);
         Value GetEnv(MacroArgument, const EnvironmentGetter&);
         Value SetEnv(MacroArgument, const EnvironmentSetter&);
-        Value Random(MacroArgument); Value Choice(MacroArgument); Value CodeBlock(MacroArgument);
+        Value Random(MacroArgument); Value Choice(MacroArgument);
         Value Random(MacroArgument, const RandomSource&);
         Value Choice(MacroArgument, const RandomSource&);
         Value Summary(MacroArgument); Value Summary(MacroArgument, const public_api::HttpExecutor& executor);

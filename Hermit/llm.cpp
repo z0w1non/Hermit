@@ -349,7 +349,7 @@ namespace hermit
             std::string response{ http_executor ? Completions(cfg, truncated_prompt, ctx, *http_executor)
                 : tcp_executor ? Completions(cfg, truncated_prompt, ctx, *tcp_executor)
                 : Completions(cfg, truncated_prompt, ctx) };
-            response = RemoveReasoning(response, cfg.llm.reasoning_prefix, cfg.llm.reasoning_suffix);
+            response = RemoveDelimitedSections(response, cfg.llm.strip_section_start, cfg.llm.strip_section_end);
 
             if (writer)
             {
@@ -362,14 +362,6 @@ namespace hermit
 
             boost::nowide::cout << response << std::flush;
 
-            if (writer)
-            {
-                WriteCodeBlock(cfg, response, *writer);
-            }
-            else
-            {
-                WriteCodeBlock(cfg, response);
-            }
         }
 
         void CompletionsAndWriteFile(const Config& cfg, std::string_view prompt, const Context& ctx)

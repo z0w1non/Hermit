@@ -15,7 +15,7 @@ Hermit は、複数の AI backend に対する汎用 HTTP request/stream と API
 | 汎用 URL 転送と豊富なプロトコル運用 | curl、または用途を満たす場合は Hermit | curl が成熟した選択肢。利用者の API/workflow と結び付く機能は Hermit 側にも実装し、選択肢を狭めない。 |
 | AI backend の API、モデル・タスク固有の request/response | Hermit と curl のどちらも選択可能 | curl は raw transport、Hermit は task command、設定共有、response contract、backend 固有の操作を提供する。 |
 | prompt から複数 backend/modality の生成、反復、成果物保存 | Hermit | API 呼び出しを越えた生成 task を直接実行し、出力を次段へ渡せる。 |
-| raw route のデバッグ、短い一回限りの転送 | curl または Hermit `backend-api request|stream` | 同じ route を使える相互運用性を保つ。用途と既存 workflow で道具を選ぶ。 |
+| raw route のデバッグ、短い一回限りの転送 | curl または Hermit `backend-api request\|stream` | 同じ route を使える相互運用性を保つ。用途と既存 workflow で道具を選ぶ。 |
 
 ## 差別化の柱
 

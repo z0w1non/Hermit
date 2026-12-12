@@ -491,8 +491,7 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
         "--token-count-target", "/custom-token-count",
         "--api-key", "textgen-stream-key", "--http-headers", R"({"X-Proxy-Token":"textgen-stream"})",
         "--generation-prefix", "<prefix>", "--generation-suffix", "<suffix>",
-        "--reasoning-prefix", "<think>", "--reasoning-suffix", "</think>",
-        "--code-block-extract",
+        "--strip-section-start", "<think>", "--strip-section-end", "</think>",
         "--min-completion-tokens", "1", "--max-completion-iterations", "1", "--output-file", "answer.txt",
         "--path-base", output_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
@@ -504,9 +503,6 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
     ASSERT_TRUE(output.is_open());
     const std::string generated{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} };
     EXPECT_EQ(generated, "<prefix>```snippet.py\r\nprint('answer')\r\n```<suffix>");
-    std::ifstream extracted{ output_root / "snippet.py", std::ios::binary };
-    ASSERT_TRUE(extracted.is_open());
-    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ extracted }, std::istreambuf_iterator<char>{} }), "print('answer')\r\n");
 }
 
 TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
@@ -634,7 +630,7 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
         {
             std::ofstream prompt{ output_root / "prompt.txt", std::ios::binary };
             ASSERT_TRUE(prompt.is_open());
-            prompt << "{{N}} {{label}}";
+            prompt << "{{iteration}}|{{N}}|{{label}}";
         }
         {
             std::ofstream chat{ output_root / "chat-history.txt", std::ios::binary };
@@ -656,7 +652,7 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
             if (request_count > 0U)
                 EXPECT_EQ(body.at("messages").at(2).at("content"), "image described\n```snippet.py\nprint('image')\n```") << backend;
             const nlohmann::json& content{ body.at("messages").back().at("content") };
-            EXPECT_EQ(content.at(0).at("text"), request_count == 0U ? "1 known" : "2 known") << backend;
+            EXPECT_EQ(content.at(0).at("text"), request_count == 0U ? "1||known" : "2||known") << backend;
             ++request_count;
             EXPECT_EQ(content.at(1).at("type"), "image_url") << backend;
             EXPECT_EQ(content.at(1).at("image_url").at("url"), "data:image/png;base64,cG5nLWJ5dGVz") << backend;
@@ -667,11 +663,10 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
         } };
         std::vector<std::string> arguments{ "Hermit.exe", "generate", "--backend", backend, "--iteration-count", "2", "--backend-host", "127.0.0.1",
             "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt-file", "prompt.txt",
-            "--variable", "label=known", "N=user_override",
+            "--variable", "label=known",
             "--input-image", "input.png", "--seed", "42", "--chat-completions-target", chat_target,
             "--api-key", "shared-image-key", "--http-headers", R"({"X-Proxy-Token":"shared-image-options"})",
-            "--reasoning-prefix", "<think>", "--reasoning-suffix", "</think>",
-            "--code-block-extract",
+            "--strip-section-start", "<think>", "--strip-section-end", "</think>",
             "--chat-file", "chat-history", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
         if (backend == "koboldcpp") arguments.insert(arguments.end(), { "--koboldcpp-max-context-length", "8192" });
         CommandLineArgs args{ arguments };
@@ -685,9 +680,6 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
         const std::string extracted_markdown{ "image described\r\n```snippet.py\r\nprint('image')\r\n```" };
         EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ output }, std::istreambuf_iterator<char>{} }),
             extracted_markdown + extracted_markdown) << backend;
-        std::ifstream extracted{ output_root / "snippet.py", std::ios::binary };
-        ASSERT_TRUE(extracted.is_open()) << backend;
-        EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ extracted }, std::istreambuf_iterator<char>{} }), "print('image')\r\n") << backend;
     }
 }
 

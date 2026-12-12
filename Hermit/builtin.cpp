@@ -79,6 +79,10 @@ namespace hermit
         Value HeadTail(MacroArgument args)
         {
             ValidateArgumentsSize(args.arguments, 3, 3);
+            if (args.cfg.llm.backend == nullptr)
+            {
+                hermit::ThrowException(MacroException{} << error_info::Description{ "Token-count macros require an active text LLM backend" });
+            }
             const std::string_view str{ GetOrThrow<std::string>(args.arguments[0]) };
             const int head_max_tokens{ GetOrThrow<int>(args.arguments[1]) };
             const int tail_max_tokens{ GetOrThrow<int>(args.arguments[2]) };
@@ -184,6 +188,10 @@ namespace hermit
             Value HeadTailImpl(MacroArgument args, bool reverse)
             {
                 ValidateArgumentsSize(args.arguments, 2, 2);
+                if (args.cfg.llm.backend == nullptr)
+                {
+                    hermit::ThrowException(MacroException{} << error_info::Description{ "Token-count macros require an active text LLM backend" });
+                }
                 const std::string_view str{ GetOrThrow<std::string>(args.arguments[0]) };
                 const int max_tokens{ GetOrThrow<int>(args.arguments[1]) };
 
