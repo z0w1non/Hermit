@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
@@ -53,6 +54,7 @@
 
 
 #include "core/loopback_http_server.hpp"
+#include "core/websocket_test_support.hpp"
 
 TEST(ExceptionSafeMain, resumes_vllm_omni_duplex_session_from_cli)
 {
@@ -387,6 +389,7 @@ TEST(ExceptionSafeMain, runs_vllm_omni_openpi_policy_session_from_cli)
     std::string received_inference_dump;
     bool received_expected_reset{};
     bool client_closed{};
+    std::atomic_bool client_operation_completed{};
     std::exception_ptr server_error;
     std::thread server{ [&]
     {
@@ -442,11 +445,9 @@ TEST(ExceptionSafeMain, runs_vllm_omni_openpi_policy_session_from_cli)
                     == nlohmann::json::object({ { "endpoint", "reset" } });
             send_message(nlohmann::json::object({ { "status", "reset successful" } }));
             incoming.consume(incoming.size());
-            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            boost::system::error_code close_error;
-            socket.read(incoming, close_error);
-            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
-            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+            hermit_test::ReplyToWebsocketCloseFrame(beast::get_lowest_layer(socket).socket());
+            client_closed = true;
+            hermit_test::WaitForWebsocketClientOperation(client_operation_completed);
         }
         catch (...)
         {
@@ -458,7 +459,9 @@ TEST(ExceptionSafeMain, runs_vllm_omni_openpi_policy_session_from_cli)
         "--request-json", R"({"requests":[{"observation":{"image":{"__ndarray__":true,"dtype":"|u1","shape":[2],"data_base64":"AQI="}}},{"endpoint":"reset"}]})",
         "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_operation_completed.store(true, std::memory_order_release);
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {
@@ -2368,7 +2371,9 @@ TEST(ExceptionSafeMain, streams_backend_api_response_chunks_to_cli_output)
     const std::string second_chunk{ "second event\n" };
     bool received_expected_request{};
     std::exception_ptr server_error;
-    std::thread server{ [&]
+    std::promise<void> client_finished;
+    std::future<void> client_finished_future{ client_finished.get_future() };
+    std::thread server{ [&, client_finished_future = std::move(client_finished_future)]
     {
         try
         {
@@ -2395,21 +2400,8 @@ TEST(ExceptionSafeMain, streams_backend_api_response_chunks_to_cli_output)
             asio::write(stream, http::make_chunk(asio::buffer(first_chunk)));
             asio::write(stream, http::make_chunk(asio::buffer(second_chunk)));
             asio::write(stream, http::make_chunk_last());
-            boost::system::error_code shutdown_error;
-            stream.socket().shutdown(asio::socket_base::shutdown_send, shutdown_error);
-            if (shutdown_error) throw boost::system::system_error{ shutdown_error };
-
-            std::array<char, 256> discarded_client_data{};
-            stream.expires_after(std::chrono::seconds{ 5 });
-            boost::system::error_code client_close_error;
-            while (!client_close_error)
-            {
-                stream.read_some(asio::buffer(discarded_client_data), client_close_error);
-            }
-            if (client_close_error != asio::error::eof && client_close_error != asio::error::connection_reset)
-            {
-                throw boost::system::system_error{ client_close_error };
-            }
+            if (client_finished_future.wait_for(std::chrono::seconds{ 5 }) != std::future_status::ready)
+                throw std::runtime_error{ "timed out waiting for the HTTP stream client to finish" };
         }
         catch (...)
         {
@@ -2422,7 +2414,9 @@ TEST(ExceptionSafeMain, streams_backend_api_response_chunks_to_cli_output)
         "--request-json", R"({"filter":{"kind":"response.completed"}})", "--request-content-type", "application/vnd.hermit+json",
         "--api-key", "stream-api-token", "--http-headers", R"({"X-Proxy-Token":"backend-api-stream"})", "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_finished.set_value();
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {
@@ -2445,7 +2439,9 @@ TEST(ExceptionSafeMain, streams_llama_cpp_router_model_events_from_cli)
     const std::string event{ "data: {\"model\":\"model-a\",\"event\":\"model_status\",\"data\":{\"status\":\"loading\"}}\n\n" };
     bool received_expected_request{};
     std::exception_ptr server_error;
-    std::thread server{ [&]
+    std::promise<void> client_finished;
+    std::future<void> client_finished_future{ client_finished.get_future() };
+    std::thread server{ [&, client_finished_future = std::move(client_finished_future)]
     {
         try
         {
@@ -2467,18 +2463,8 @@ TEST(ExceptionSafeMain, streams_llama_cpp_router_model_events_from_cli)
             response.body() = event;
             response.prepare_payload();
             http::write(stream, response);
-            boost::system::error_code shutdown_error;
-            stream.socket().shutdown(Tcp::socket::shutdown_send, shutdown_error);
-            if (shutdown_error && shutdown_error != asio::error::not_connected)
-                throw boost::system::system_error{ shutdown_error };
-            std::array<char, 256> drain{};
-            for (;;)
-            {
-                const std::size_t bytes_read{ stream.socket().read_some(asio::buffer(drain), shutdown_error) };
-                if (shutdown_error == asio::error::eof || shutdown_error == asio::error::connection_reset) break;
-                if (shutdown_error) throw boost::system::system_error{ shutdown_error };
-                if (bytes_read == 0) break;
-            }
+            if (client_finished_future.wait_for(std::chrono::seconds{ 5 }) != std::future_status::ready)
+                throw std::runtime_error{ "timed out waiting for the HTTP stream client to finish" };
         }
         catch (...)
         {
@@ -2490,7 +2476,9 @@ TEST(ExceptionSafeMain, streams_llama_cpp_router_model_events_from_cli)
         "--backend-port", port, "--http-method", "GET", "--http-path", "/models/sse", "--api-key", "llama-router-sse-key",
         "--http-headers", R"({"X-Proxy-Token":"llama-router-model-events"})", "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_finished.set_value();
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {
@@ -2529,6 +2517,7 @@ TEST(ExceptionSafeMain, maps_backend_api_websocket_options_to_cli_frames)
     bool received_expected_text{};
     bool received_expected_binary{};
     bool client_closed{};
+    std::atomic_bool client_operation_completed{};
     std::exception_ptr server_error;
     std::thread server{ [&]
     {
@@ -2565,11 +2554,9 @@ TEST(ExceptionSafeMain, maps_backend_api_websocket_options_to_cli_frames)
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.write(asio::buffer(binary_response));
             incoming.consume(incoming.size());
-            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            boost::system::error_code close_error;
-            socket.read(incoming, close_error);
-            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
-            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+            hermit_test::ReplyToWebsocketCloseFrame(beast::get_lowest_layer(socket).socket());
+            client_closed = true;
+            hermit_test::WaitForWebsocketClientOperation(client_operation_completed);
         }
         catch (...)
         {
@@ -2583,7 +2570,9 @@ TEST(ExceptionSafeMain, maps_backend_api_websocket_options_to_cli_frames)
         "--api-key", "websocket-key", "--http-headers", R"({"X-Proxy-Token":"backend-ws"})",
         "--path-base", input_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_operation_completed.store(true, std::memory_order_release);
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {
@@ -2610,6 +2599,7 @@ TEST(ExceptionSafeMain, performs_backend_api_websocket_handshake_from_cli)
     const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
     bool received_expected_handshake{};
     bool client_closed_without_frames{};
+    std::atomic_bool client_operation_completed{};
     std::exception_ptr server_error;
     std::thread server{ [&]
     {
@@ -2629,13 +2619,9 @@ TEST(ExceptionSafeMain, performs_backend_api_websocket_handshake_from_cli)
                 && upgrade_request["X-Proxy-Token"] == "backend-api-handshake";
             socket.accept(upgrade_request);
 
-            beast::flat_buffer incoming;
-            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            boost::system::error_code close_error;
-            socket.read(incoming, close_error);
-            client_closed_without_frames = close_error == websocket::error::closed && incoming.size() == 0;
-            if (close_error && close_error != websocket::error::closed)
-                throw boost::system::system_error{ close_error };
+            hermit_test::ReplyToWebsocketCloseFrame(beast::get_lowest_layer(socket).socket());
+            client_closed_without_frames = true;
+            hermit_test::WaitForWebsocketClientOperation(client_operation_completed);
         }
         catch (...)
         {
@@ -2647,7 +2633,9 @@ TEST(ExceptionSafeMain, performs_backend_api_websocket_handshake_from_cli)
         "--backend-port", port, "--http-path", "/api/ws?client=cli", "--api-key", "handshake-token",
         "--http-headers", R"({"X-Proxy-Token":"backend-api-handshake"})", "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_operation_completed.store(true, std::memory_order_release);
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {
@@ -2671,6 +2659,7 @@ TEST(ExceptionSafeMain, performs_koboldcpp_websocket_handshake_from_generic_cli)
     const std::string port{ std::to_string(acceptor.local_endpoint().port()) };
     bool received_expected_handshake{};
     bool client_closed_without_frames{};
+    std::atomic_bool client_operation_completed{};
     std::exception_ptr server_error;
     std::thread server{ [&]
     {
@@ -2689,13 +2678,9 @@ TEST(ExceptionSafeMain, performs_koboldcpp_websocket_handshake_from_generic_cli)
                 && upgrade_request["X-Proxy-Token"] == "koboldcpp-ws-handshake";
             socket.accept(upgrade_request);
 
-            beast::flat_buffer incoming;
-            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            boost::system::error_code close_error;
-            socket.read(incoming, close_error);
-            client_closed_without_frames = close_error == websocket::error::closed && incoming.size() == 0;
-            if (close_error && close_error != websocket::error::closed)
-                throw boost::system::system_error{ close_error };
+            hermit_test::ReplyToWebsocketCloseFrame(beast::get_lowest_layer(socket).socket());
+            client_closed_without_frames = true;
+            hermit_test::WaitForWebsocketClientOperation(client_operation_completed);
         }
         catch (...)
         {
@@ -2707,7 +2692,9 @@ TEST(ExceptionSafeMain, performs_koboldcpp_websocket_handshake_from_generic_cli)
         "--backend-port", port, "--http-path", "/ws", "--http-headers", R"({"X-Proxy-Token":"koboldcpp-ws-handshake"})",
         "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_operation_completed.store(true, std::memory_order_release);
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {

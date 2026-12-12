@@ -53,6 +53,7 @@
 
 
 #include "core/loopback_http_server.hpp"
+#include "core/websocket_test_support.hpp"
 
 TEST(ExceptionSafeMain, maps_comfyui_asset_export_task_id_to_status_request)
 {
@@ -1699,6 +1700,7 @@ TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)
     bool received_expected_upgrade{};
     bool received_expected_configuration{};
     bool client_closed{};
+    std::atomic_bool client_operation_completed{};
     std::exception_ptr server_error;
     const std::array<std::string, 2> segments{ std::string{ "WAV\0first", 9U }, std::string{ "WAV\0second", 10U } };
     std::thread server{ [&]
@@ -1759,11 +1761,9 @@ TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)
                     { "sentence_index", index }, { "total_bytes", segments[index].size() }, { "error", false } }.dump());
             }
             send_text(R"({"type":"session.done","utterance_index":0,"total_sentences":2})");
-            beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            boost::system::error_code close_error;
-            socket.read(incoming, close_error);
-            client_closed = close_error == websocket::error::closed || close_error == asio::error::connection_reset;
-            if (close_error && !client_closed) throw boost::system::system_error{ close_error };
+            hermit_test::ReplyToWebsocketCloseFrame(beast::get_lowest_layer(socket).socket());
+            client_closed = true;
+            hermit_test::WaitForWebsocketClientOperation(client_operation_completed);
         }
         catch (...)
         {
@@ -1776,7 +1776,9 @@ TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)
         "--path-base", output_root.string(), "--logging-file", "", "--output-file", "renders/speech" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    const int result{ hermit::ExceptionSafeMain(args.argc(), args.argv()) };
+    client_operation_completed.store(true, std::memory_order_release);
+    EXPECT_EQ(result, 0);
     server.join();
     if (server_error)
     {

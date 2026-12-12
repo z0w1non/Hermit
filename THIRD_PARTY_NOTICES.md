@@ -71,4 +71,4 @@ The Abseil-derived portion is marked `MIT AND Apache-2.0` in the vendored header
 - **Windows system libraries:** WinHTTP and other Windows libraries are provided by the target operating system and are not vendored here.
 - **Build and test tools:** CMake, Make, GCC/Clang, MSYS2, and Google Test are separate build/test tools, not components of the application distribution produced by this repository.
 
-The repository currently defines build and test workflows but no binary release packaging or upload workflow. For any future binary package, inspect its resolved runtime libraries and include this file plus the exact notices for any redistributed external library and TLS backend. Do not treat local contents of `vcpkg_installed/` as shipped components unless a release package actually includes them.
+The repository currently defines build and test workflows but no binary release packaging or upload workflow. For any future binary package, inspect its resolved runtime libraries and include this file plus the exact notices for any redistributed external library and TLS backend. Build-tool packages are not shipped unless a release package explicitly includes them.

@@ -646,9 +646,9 @@ The current official Go API client adds `ShowManifests` in Ollama v0.40.0. It se
 2. 各 route を既存コード・設定・CLI・tests に対応付け、未対応と未検証を区別する。
 3. 同じ transport/request model を使える操作群を整理し、公開 CLI/API の必要性と安全な入力・出力変換を設計する。
 4. 独立した小さな API 群から実装し、各変更で injected executor による成功・境界・失敗テストと資料更新を行う。
-5. 上流版・任意 flag・extension/custom route による動的な提供差分を実行時 inventory で閉じ、未対応・未確認がなくなるまで反復する。
+5. 上流版・任意 flag・extension/custom route による動的な提供差分は、利用可能な実サーバーで inventory を取り、契約 test で確認した範囲と live runtime 未確認の範囲を分けて記録する。
 
-現時点で未解決の主要阻害要因は endpoint の桁違いの多さと、拡張 API の実行環境依存である。これは要求を狭める根拠にせず、ISS-030 の作業計画に従って一群ずつ対応する。
+現行 operation の棚卸しと、対応・回帰 test の対応付けは完了している。現時点で未実装として明示的に保留されているのは、ユーザー指示による vLLM Responses API の VLLM-003/094/095 である。上流版、起動 flag、モデル、extension/custom route による live availability と実サーバー互換性は契約 test だけでは確定しないため、ISS-030 に未確認範囲を残し、利用可能な環境がある場合に検証する。保留中 operation を未解決数や作業量から除外しない。
 
 ### SD-013: Gradio 3.41.2 built-in route family audit
 

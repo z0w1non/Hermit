@@ -4,11 +4,11 @@
 
 ## ビルド構成
 
-`CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。vcpkg は任意で、CMake toolchain file を指定して利用できます。
+`CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。Windows の package は MSYS2、POSIX の package は各 OS package manager で導入し、CMake が toolchain の package search path から検出します。
 
 `Makefile` は app と test を同じ CMake build tree に構成し、test executable を通常の app build から除外して `hermit_core` を共有します。Windows toolchain は `bootstrap-toolchain.ps1` が管理します。Debian/Ubuntu と macOS 用 `bootstrap-posix-toolchain.sh` および OS ごとの adapter は source に保持しますが、実行環境の用意と検証は無期限保留です。Windows adapter は `Hermit/platform/windows/`、将来の POSIX adapter は `Hermit/platform/posix/` にあります。POSIX WebSocket/WSS は libcurl を使う設計です。macOS build workflow は Homebrew curl の link 確認を定義していますが、POSIX 実行は現在の検証対象外です。
 
-Visual Studio solution は削除済みです。残存する Visual Studio project files と `.vsconfig` は supported workflow では使いません。Windows x64/MSYS2/GCC の build/test が現行の検証経路です。POSIX の compiler/build/runtime matrix は無期限保留です。依存と license は [`DEPENDENCIES.md`](DEPENDENCIES.md)、build/test の実行方法は [`TESTING.md`](TESTING.md)、性能計測の方法と結果は [`../build-profile/README.md`](../build-profile/README.md) を参照してください。
+Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC project 専用の旧 source wrapper は削除済みです。CMake は MSVC を拒否します。Windows x64/MSYS2/GCC の build/test が現行の検証経路です。POSIX の compiler/build/runtime matrix は無期限保留です。依存と license は [`DEPENDENCIES.md`](DEPENDENCIES.md)、build/test の実行方法は [`TESTING.md`](TESTING.md)、性能計測の方法と結果は [`../build-profile/README.md`](../build-profile/README.md) を参照してください。
 
 
 ## ソースファイル構成
@@ -101,7 +101,6 @@ Visual Studio solution は削除済みです。残存する Visual Studio projec
 | `Hermit/platform/posix/public_curl_websocket_adapter.cpp` | libcurl 7.86 以降による Linux/macOS `ws://` / `wss://` handshake、text/binary frame、duplex session transport。TLS certificate verification は選択された libcurl TLS backend が行い、redirect を自動追跡しない。 |
 | `Hermit/platform/posix/curl_runtime.hpp` | POSIX HTTP と WebSocket adapter が共有する libcurl global initialization。 |
 | `Hermit/public_websocket_adapter.hpp` | Beast 型を公開せず、handshake-only executor、bounded text-frame executor、text/binary duplex session executor の共通契約を提供する。CMake はWindowsで WinHTTP platform adapter、POSIXでlibcurl adapterを選択する。 |
-| `Hermit/public_websocket_adapter.cpp` | 旧Beast adapter実装。CMake/Makefileのsupported buildでは選択せず、過去のVisual Studio project files用に残す。 |
 | `Hermit/builtin.cpp` | 組み込みマクロと動的変数の設定。 |
 | `Hermit/builtin_expand.cpp` | parser による macro 展開境界。 |
 | `Hermit/builtin_registry.cpp` | builtin マクロ登録と引数数検証。 |
@@ -407,7 +406,6 @@ sd_gradio_api.cpp: config.hpp filesystem.hpp public_http_api.hpp sd_api_request_
 sd_gradio_api_call.cpp: config.hpp filesystem.hpp public_http_api.hpp sd_gradio_api_internal.hpp string_utils.hpp <algorithm> <charconv> <cctype> <filesystem> <iterator> <optional> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp
 sd_gradio_api_internal.hpp: filesystem.hpp public_http_api.hpp <string> <string_view> nlohmann/json.hpp
   public_http_adapter.cpp: public_http_adapter.hpp errors.hpp <algorithm> <cctype> <limits> <string> <utility>
-public_websocket_adapter.cpp (legacy Visual Studio project only): public_websocket_adapter.hpp <chrono> <exception> <string> <utility> <vector> boost/asio/connect.hpp boost/asio/ip/tcp.hpp boost/asio/steady_timer.hpp boost/beast/core.hpp boost/beast/websocket.hpp
   platform/posix/public_curl_websocket_adapter.cpp: public_websocket_adapter.hpp platform/posix/curl_runtime.hpp tcp.hpp <algorithm> <array> <cerrno> <charconv> <chrono> <cctype> <cstdint> <functional> <limits> <memory> <new> <optional> <poll.h> <stdexcept> <string> <string_view> <utility> <vector> curl/curl.h curl/websockets.h
   platform/posix/public_curl_adapter.cpp: platform/platform_http_adapter.hpp public_http_adapter.hpp platform/posix/curl_runtime.hpp curl/curl.h <algorithm> <charconv> <cctype> <cstdint> <exception> <limits> <memory> <stdexcept> <string> <string_view> <type_traits> <utility> <vector>
 sb.cpp: sb_api.hpp config.hpp filesystem.hpp http.hpp tcp.hpp public_http_adapter.hpp nlohmann/json.hpp <algorithm> <cctype> <chrono> <cstdint> <stdexcept> <string> <string_view> <utility>

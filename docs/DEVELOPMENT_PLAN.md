@@ -33,8 +33,8 @@
 | REQ-002 | 継続 | [`ISS-027`](ISSUES.md)、[`PARSER_TEMPLATE_BOUNDARY.md`](PARSER_TEMPLATE_BOUNDARY.md)（移行前計測の履歴）、[`build-profile/`](../build-profile/)。 |
 | REQ-003 | 継続 | `ISS-030` のtest coverage課題と [`TESTING.md`](TESTING.md) の影響module選択。 |
 | REQ-004 | 継続 | `ISS-027` と `build-profile/` の比較記録。 |
-| REQ-005 | 進行中 | [`ISS-030`](ISSUES.md) を参照。vLLM Responses API はユーザー指示により保留中。保留中も対象範囲として記録し、再開指示まで実装しない。 |
-| REQ-006 | 進行中 | [ISS-038](ISSUES.md) と [CLI_DESIGN.md](CLI_DESIGN.md) に従って全 option を監査・再編します。`--config` の確認事項は [USER_DECISIONS.md](USER_DECISIONS.md) を参照します。現行構文の互換 alias は設けません。 |
+| REQ-005 | 進行中 | API operation 544件中541件を対応・test evidenceへ反映（99.4%）。vLLM Responses APIの3件は指示により保留。上流版・起動条件・モデル・拡張による live availability/互換性は未確認。[`ISS-030`](ISSUES.md) と [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) を参照。 |
+| REQ-006 | 完了 | 現行公開 option 340件の意味・consumer・scope・CLI/INI mapping を監査・台帳化し、適用外 option の拒否と共通/provider operation の scope を同期済みです。[CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) と [CLI_DESIGN.md](CLI_DESIGN.md) を参照します。backend の live compatibility は REQ-005 / [ISS-030](ISSUES.md) で追跡します。 |
 | REQ-007 | 完了 | `png extract` を削除し、`--macros-enabled` による macro 展開の全体切替を実装・検証しました。 |
 
 ## 総作業見積もりと進捗
@@ -47,13 +47,13 @@
 | REQ-006 CLI option の意味・consumer・scope 監査 | 340 | 340 | 0 | 100.0% |
 | 計上作業合計 | 884 | 881 | 3 | 99.7% |
 
-単位ベースの進捗は881/884（99.7%）です。coverage 台帳には固定 ID が545件ありますが、退役済み重複の KC-040 を除いた現行 operation 544件のうち541件に実装/evidence があり、残り3件はユーザー指示で保留中の vLLM Responses API（VLLM-003/094/095）です。現行公開 option の意味監査340/340件を加算しています。launcher の inventory gate は現行ソース340 options、266 direct Config bindings、680 recognized GTest references、API ID 一意性、退役重複の除外、および backend API operation と CLI option の計画集計を照合します。gate 通過は意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
+単位ベースの進捗は881/884（99.7%）です。coverage 台帳には固定 ID が545件ありますが、退役済み重複の KC-040 を除いた現行 operation 544件のうち541件に実装/evidence があり、残り3件はユーザー指示で保留中の vLLM Responses API（VLLM-003/094/095）です。現行公開 option の意味監査340/340件（REQ-006 完了）を加算しています。launcher の inventory gate は現行ソース340 options、266 direct Config bindings、680 recognized GTest references、API ID 一意性、退役重複の除外、および backend API operation と CLI option の計画集計を照合します。gate 通過は意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
 
-未完了事項には、ユーザー指示で保留中の vLLM Responses API operation 3件、UDEC-033 の trusted WSS test fixture、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility が含まれます。現行 option の意味監査に未監査 option は2件ありますが、これらの未完了事項は単純な option 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、option ごとの根拠と直近 action は [`ISSUES.md`](ISSUES.md) および [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
+未完了事項には、ユーザー指示で保留中の vLLM Responses API operation 3件、UDEC-033 の trusted WSS test fixture、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility が含まれます。現行 option の意味監査に未監査 option はありません。これらの未完了事項は単純な option 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、option ごとの根拠と直近 action は [`ISSUES.md`](ISSUES.md) および [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
 
 ## CLI option 意味監査
 
-REQ-006 は現行ソースの公開 option 340件を母数として consumer、command/backend scope、CLI/INI の受理・拒否境界、default、wire effect を監査します。現在の台帳集計は340件完了、未監査 option はありません。option inventory gate と意味監査は別の指標です。採択済み判断は確認待ちに戻さず、未反映の実装・資料同期を [`ISS-038`](ISSUES.md) の次アクションで追跡し、判断の正本は [`USER_DECISIONS.md`](USER_DECISIONS.md) とします。option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) に記録し、本計画に実装ログを複製しません。
+REQ-006 は現行ソースの公開 option 340件を母数として consumer、command/backend scope、CLI/INI の受理・拒否境界、default、wire effect を監査します。現在の台帳集計は340件完了、未監査 option はありません。option inventory gate と意味監査は別の指標です。採択済み判断は確認待ちに戻さず適用し、判断の正本は [`USER_DECISIONS.md`](USER_DECISIONS.md) とします。backend の live compatibility は [`ISS-030`](ISSUES.md) で追跡します。option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md) に記録し、本計画に実装ログを複製しません。
 
 ## 方針
 
@@ -68,7 +68,7 @@ REQ-006 は現行ソースの公開 option 340件を母数として consumer、c
 
 ## 実行順
 
-1. **直近の作業を選ぶ:** ユーザーの最新の指示を優先し、`ISS-038` のCLI監査または `ISS-030` とcoverage台帳のbackend API gapから、依存関係に沿って次の作業を選ぶ。結果は対応する正本へ記録する。
+1. **直近の作業を選ぶ:** ユーザーの最新の指示を優先し、`ISS-030` と coverage 台帳から backend API gap または runtime availability の作業を選ぶ。結果は対応する正本へ記録する。
 2. **inventory を進める:** 次の backend・operation 群は coverage 台帳の operation 行から選び、優先順と一つの直近 action は ISS-030 に記録する。各行に公式根拠、版、method/path、入力・出力、availability を記録する。
 3. **不足 operation を実装する:** coverage 台帳で専用 regression test が不足する operation と、版・起動設定・拡張で未確認の範囲を一群ずつ選び、`ISS-030` の次アクションを更新する。汎用 request forwarding のみでは operation 固有の対応済みとしない。
 4. **各変更を検証・同期する:** Windows x64 launcher で Makefile/CMake差分buildと、影響範囲に対応する module/case test を実施する。影響範囲を限定できない場合は全 test target を選ぶ。公開 CLI や責務が変わるときは README と仕様書も同期する。POSIX 実行は ISS-040 の無期限保留を維持する。

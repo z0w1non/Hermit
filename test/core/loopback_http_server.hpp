@@ -54,11 +54,11 @@ private:
             boost::system::error_code error;
             while (!stop_requested_)
             {
-                boost::asio::ip::tcp::socket socket{ context_ };
+                boost::beast::tcp_stream stream{ context_ };
                 const auto deadline{ std::chrono::steady_clock::now() + std::chrono::seconds{ 5 } };
                 while (!stop_requested_)
                 {
-                    acceptor_.accept(socket, error);
+                    acceptor_.accept(stream.socket(), error);
                     if (!error) break;
                     if (error != boost::asio::error::would_block && error != boost::asio::error::try_again)
                     {
@@ -75,7 +75,8 @@ private:
 
                 boost::beast::flat_buffer buffer;
                 Request request;
-                boost::beast::http::read(socket, buffer, request, error);
+                stream.expires_after(std::chrono::seconds{ 5 });
+                boost::beast::http::read(stream, buffer, request, error);
                 if (error) throw boost::system::system_error{ error };
 
                 Response response{ handler_(request) };
@@ -83,7 +84,10 @@ private:
                 response.set(boost::beast::http::field::server, "Hermit loopback test");
                 response.keep_alive(false);
                 response.prepare_payload();
-                boost::beast::http::write(socket, response);
+                stream.expires_after(std::chrono::seconds{ 5 });
+                boost::beast::http::write(stream, response, error);
+                if (error) throw boost::system::system_error{ error };
+                auto& socket{ stream.socket() };
                 socket.shutdown(boost::asio::ip::tcp::socket::shutdown_send, error);
                 socket.non_blocking(true, error);
                 const auto close_deadline{ std::chrono::steady_clock::now() + std::chrono::seconds{ 5 } };

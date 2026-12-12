@@ -10,7 +10,7 @@ Hermit のコードを疎結合・高凝集に整理する。巨大な統合ヘ�
 ## 手順
 
 1. `AGENTS.md` と変更に関係する要求・課題・技術資料を確認する。要求本文は明示指示なしに変更しない。
-2. `rg --files` 等で対象コード、build 設定、テスト、関連資料を把握する。旧 `.vcxproj` / `.filters` は現行 build input ではない。除外対象は `AGENTS.md` に従う。
+2. `rg --files` 等で対象コード、build 設定、テスト、関連資料を把握する。target discovery と source ownership の正本は CMake/Makefile とし、MSVC は非対応とする。除外対象は `AGENTS.md` に従う。
 3. 対象 `.cpp` のシンボル使用と責務を調べ、必要な直接依存を特定する。include 規約は `docs/CODE_STYLE.md` を参照する。
 4. 分割が責務・依存方向・compile-time を改善する場合に実施する。循環参照を避け、公開面を必要最小限にし、重い依存を実際の利用境界に置く。
 5. 不足依存はコンパイラー診断とシンボル利用から補う。新規 `.cpp` が CMake の `hermit_core` に含まれ、legacy source と重複 compile されないことを確認する。

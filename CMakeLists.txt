@@ -14,13 +14,9 @@ endif()
 find_package(Boost REQUIRED COMPONENTS program_options url nowide stacktrace log filesystem)
 
 file(GLOB_RECURSE HERMIT_LIBRARY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/*.cpp")
-# The legacy app/network/string amalgamation files include other .cpp files; compile their units only once.
+# Compile executable and platform-specific sources only through their explicit targets.
 list(REMOVE_ITEM HERMIT_LIBRARY_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/main.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/app.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/network.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/string.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/public_websocket_adapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_winhttp_adapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_websocket_adapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_adapter.cpp")

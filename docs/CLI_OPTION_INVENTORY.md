@@ -3,7 +3,7 @@
 `Hermit/cli/command_line_options.cpp` と command-specific schema TU の登録宣言を整理した long option 台帳です。340件のうち339件は通常 long option、残る1件は `--help` です。直接の C++ Config member binding は266件です。ほかに5 option は notifier を介して optional Config 値を設定します。登録 group、default expression、直接のC++ `Config` member binding と scope gate はsourceに基づいて記録します（例:公開backend `koboldcpp` の内部memberは `cfg.kc`）。binding欄の `notifier:` はoption notifierが更新する値、`consumer:` は `variables_map` などから後段が読む値です。INI parser は同じ scoped option description を `parse_config_file` に渡すため、INI key はlong option名と同じです。台帳の機械的な確認は、source・台帳・SPECIFICATION の option 名集合、台帳内の重複名、各 source option 名の test source 内での独立した直接参照、直接 Config binding の option/member 対応、および本台帳/API coverage 台帳内の suite-qualified GTest 参照と既知の test 名接頭辞を持つ未修飾参照を Windows では `./build.ps1 check-cli-option-inventory`、POSIX では `bash ./bootstrap-posix-toolchain.sh check-cli-option-inventory` で検証します。launcher が選択するプロジェクトの CMake を使い、`make` や `cmake` を直接呼びません。option 名が test source にあることは契約テストの意味上の十分性を保証せず、suite 名自体の typo も検査しません。
 ## Backend ごとの網羅状況
 
-網羅確認の進捗と次の作業は [`ISSUES.md`](ISSUES.md) の ISS-038、API operation ごとの対応範囲は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) を参照してください。この台帳は option の登録先、Config binding、実際の consumer、テスト根拠を結び付けます。登録条件だけを確認した段階は「網羅済み」と扱いません。
+API operation ごとの対応範囲と live compatibility の残件は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) と [`ISSUES.md`](ISSUES.md) の ISS-030 を参照してください。この台帳は option の登録先、Config binding、実際の consumer、テスト根拠を結び付けます。登録条件だけを確認した段階は「網羅済み」と扱いません。
 
 ### 現在の確認状況
 
@@ -11,14 +11,14 @@
 | --- | --- | --- |
 | 機械的な登録照合 | source・本台帳・SPECIFICATION の option 名、重複、直接 Config binding、各 source option 名の test source 内の独立した直接参照、および台帳内の認識対象 test 参照を inventory gate で照合 | 登録漏れ、台帳の binding 不整合、test に独立した option 参照がない状態、照合対象となる test 名 typo を検出する。option 名が test にあるだけでは意味上の契約、suite 名自体の typo、consumer が値を正しく使うことを保証しない |
 | consumer map | 下記の backend 別・共通 option 表で、登録 scope から adapter/処理への値の流れを記録 | 表の根拠欄にある parser/API test と仕様を確認する。記載がない組合せを対応済みと推測しない |
-| CLI から request までの回帰 | ISS-038 の直近記録では六 text backend 共通の chat input/post-processing、LM Studio の typed API/model operation、Ollama の native generate sampling と model/account/web operation、KoboldCpp grammar などを CLI→loopback で確認 | これは記録された operation と option の範囲に限る。全 leaf option、全 backend/version の実 server 動作を意味しない |
-| 意味監査 | ISS-038 で現行 source の公開 option 340件について意味・owner・command/backend applicability を監査済み | 登録 gate、consumer map、個別契約 test、backend の live compatibility は別の確認事項。実装同期と追加課題は ISS-038 で追跡 |
+| CLI から request までの回帰 | ISS-038 の完了記録では六 text backend 共通の chat input/post-processing、LM Studio の typed API/model operation、Ollama の native generate sampling と model/account/web operation、KoboldCpp grammar などを CLI→loopback で確認 | これは記録された operation と option の範囲に限る。全 leaf option、全 backend/version の実 server 動作を意味しない |
+| 意味監査 | ISS-038 で現行 source の公開 option 340件について意味・owner・command/backend applicability を監査済み | 登録 gate、consumer map、個別契約 test は別の確認事項。backend の live compatibility は ISS-030 で追跡 |
 
 ### Backend 別の監査入口
 
-以下は ISS-038 の次の監査対象を選ぶための索引です。確認済み経路の列挙は個別 consumer map と [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) に任せ、ここでは未完了の境界と着手先を示します。全 option の完了表ではありません。
+以下は option の登録・consumer map を backend/action ごとに確認するための索引です。将来の option 変更や targeted review の入口として使い、実 server/version compatibility の未確認範囲は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md) と ISS-030 で追跡します。
 
-| 監査対象 | option / 機能範囲 | 次に切り分ける境界 | 着手先 |
+| Backend / task | option / 機能範囲 | scope で確認する境界 | consumer map / coverage 参照 |
 | --- | --- | --- | --- |
 | 六 text backend 共通 | generation と共通 task | backend ごとの task/mode applicability、明示値・既定値・適用外時の CLI/INI rejection | 本書の shared generation/input consumer map、各 backend operation 行 |
 | Text Generation Web UI | generation、admin、billing | completions/chat-completions の mode 差、admin action ごとの key/scope、共有 sampler | [generate 固有 options](#text-generation-web-ui--koboldcpp-の-generate-固有-options)、[admin / billing options](#text-generation-web-ui-admin--billing-options)、coverage 台帳の同 backend |
@@ -32,7 +32,7 @@
 | ComfyUI | workflow generation、HTTP/WebSocket、upload/download、asset/user/job | action・route ごとの option consumer、prefix と internal route の違い | [option consumer map](#comfyui-option-の-consumer-map)、coverage 台帳の同 backend |
 | 共通 HTTP/API task | connection/auth/timeout/header、request JSON、共有 task | backend/task ごとの consumer 差、適用外の CLI/INI rejection、明示値と既定値の区別 | CLI parser、backend adapter と module tests、coverage 台帳の該当 operation |
 
-この表はバックエンド間の未完了境界を選ぶための要約です。実施順、状態、直近の根拠は ISS-038 を正本とし、監査結果をここへ履歴として重ねません。
+この表は scope と option consumer の確認入口であり、未解決課題や作業順を示しません。operation/version/runtime availability の未確認事項は ISS-030 と API coverage ledger で追跡します。
 
 ### Tokenize / detokenize option consumer map
 
@@ -928,7 +928,7 @@ API body controls と output post-processing は別の処理段階であるた�
 2026-12-07 の source audit では option group の gate、CLI/INI explicit-value detection、request override helpers、backend serializers、既存 parser/body tests を照合しました。仕様が宣言する LM Studio native-chat の max-token/temperature/top-p scope は source にも登録され、mapping regression に含まれます。accepted-but-unused option は見つかりませんでした。既存テストは確認のみで、この audit では再実行していません。
 
 **一件の網羅判定条件:** 台帳の source gate が実 parser/INI scope と一致し、明示値が intended consumer へ変換されること、未対応 backend/action では受理されないこと、default と検証条件が仕様に記載され、各経路に対応する test があること。未実行 test、live backend でのみ決まる挙動、version/feature 差は未確認として残します。機械的 inventory gate は option 名と直接 binding のみを検査し、この意味上の判定を代替しません。
-要求と移行方針は [`CLI_DESIGN.md`](CLI_DESIGN.md)、課題と残る監査は [`ISSUES.md`](ISSUES.md) の ISS-038 を参照してください。
+要求と移行方針は [`CLI_DESIGN.md`](CLI_DESIGN.md)、backend operation と live compatibility の課題は [`ISSUES.md`](ISSUES.md) の ISS-030 を参照してください。
 
 ### CLI option consumer map: utilities, diagnostics, and process lifecycle
 
