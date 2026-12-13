@@ -142,7 +142,7 @@ namespace hermit
                 po::options_description sb_generation_options("Style-Bert-VITS2 voice generation (style-bert-vits2)");
                 sb_generation_options.add_options()
                     ("style-bert-vits2-host", po::value(&cfg.sb.host)->default_value("localhost"), "Style-Bert-VITS2 host")
-                    ("style-bert-vits2-port", po::value(&cfg.sb.port)->default_value("5001"), "Style-Bert-VITS2 port")
+                    ("style-bert-vits2-port", po::value(&cfg.sb.port)->default_value("5000"), "Style-Bert-VITS2 port")
                     ("style-bert-vits2-target", po::value(&cfg.sb.target)->default_value("/voice"), "Style-Bert-VITS2 voice API endpoint path")
                     ("style-bert-vits2-audio-target", po::value(&cfg.sb.audio_target)->default_value("/tools/get_audio"), "Style-Bert-VITS2 audio download API endpoint path")
                     ("style-bert-vits2-audio-path", po::value(&cfg.sb.audio_path)->default_value(""), "Style-Bert-VITS2 server-side WAV path to retrieve instead of generating speech")

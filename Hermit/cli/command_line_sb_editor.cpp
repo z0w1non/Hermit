@@ -20,7 +20,7 @@ namespace hermit::command_line::internal
             return false;
         }
 
-        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
         cfg.llm.api_method = "GET";
         cfg.llm.api_path = "/api/version";
         cfg.command_mode = CommandMode::kRequestLlmApi;
@@ -55,7 +55,7 @@ namespace hermit::command_line::internal
             return false;
         }
 
-        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
         cfg.llm.api_method = "POST";
         cfg.llm.api_path = path;
         cfg.llm.api_options = nlohmann::json{ { "text", text } }.dump();
@@ -84,7 +84,7 @@ namespace hermit::command_line::internal
             return false;
         }
 
-        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
         cfg.llm.api_method = "POST";
         cfg.llm.api_path = path;
         cfg.llm.api_content_type = "application/json";
@@ -125,7 +125,7 @@ namespace hermit::command_line::internal
             return false;
         }
 
-        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+        cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
         cfg.llm.api_method = is_list ? "GET" : is_add ? "POST" : is_update ? "PUT" : "DELETE";
         cfg.llm.api_path = path;
         if (requires_body) cfg.llm.api_content_type = "application/json";

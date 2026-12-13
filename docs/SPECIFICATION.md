@@ -318,8 +318,8 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `models running --backend ollama\|koboldcpp` | Ollama/KoboldCpp の `/api/ps` で稼働中モデル一覧を取得。Ollama の model record schema、KoboldCpp の `models` object array を検証して JSON を出力。追加 header は `--http-headers` で指定する |
 | `models version --backend ollama` (supports `--http-headers`) / `models ollama-version --backend koboldcpp` | Ollama/KoboldCpp の `/api/version` で非空の version string を取得して JSON を出力。KoboldCpp の native `/api/v1/info/version` は `models version --backend koboldcpp` を維持し、追加 header は `--http-headers` で指定する |
 | `models info --backend text-generation-webui` | Text Generation Web UI `/v1/internal/model/info` から現在のモデル名と LoRA 名を取得し、JSON を出力 |
-| `models editor-list --backend style-bert-vits2` | Style-Bert-VITS2 Editor `/api/models_info` から TTS model metadata を取得する。既定 port は 8000、既知の response schema を検証する |
-| `editor version --backend style-bert-vits2` | Style-Bert-VITS2 Editor `/api/version` から version string を取得し、JSON string response を検証する。method/path/body は固定し、既定 port は 8000 |
+| `models editor-list --backend style-bert-vits2` | Style-Bert-VITS2 Editor `/api/models_info` から TTS model metadata を取得する。既定 port は 5000、既知の response schema を検証する |
+| `editor version --backend style-bert-vits2` | Style-Bert-VITS2 Editor `/api/version` から version string を取得し、JSON string response を検証する。method/path/body は固定し、既定 port は 5000 |
 | `editor g2p\|normalize --backend style-bert-vits2` | `--prompt` または `--prompt-file` のテキストを JSON request として Editor `/api/g2p` または `/api/normalize` へ送り、既知の response schema を検証する |
 | `editor synthesis\|multi-synthesis --backend style-bert-vits2` | `--request-json` の `SynthesisRequest` または `lines` request を Editor へ POST し、WAV response を検証して `--style-bert-vits2-output-file` へ保存する。合成数値は有限値とし、`speed` は正数、mora tone は0または1を要求する。`silenceAfter` は複数行合成の最終行以外で使われ、その値だけ非負に制限する。複数行合成は1行以上必要とする |
 | `editor dictionary-list\|dictionary-add\|dictionary-update\|dictionary-delete --backend style-bert-vits2` | `/api/user_dict` の取得と `/api/user_dict_word` の CRUD を行う。update/delete は `--style-bert-vits2-editor-word-id` の canonical UUID を使用し、既存 request/response schema を検証する |
@@ -479,7 +479,7 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `loras unload --backend vllm` | `POST /v1/unload_lora_adapter` に `lora_name` を送り、成功 body を出力 |
 | `loras sagemaker-load --backend vllm` | `POST /adapters` に `name` / `src` と任意 dynamic load option を送り、成功 body を出力。入力 options は `lora_name` / `lora_path` を受け付ける |
 | `loras sagemaker-unload --backend vllm` | `DELETE /adapters/{adapter_name}` を呼ぶ。入力 options の `lora_name` を path segment として URL encode する |
-| `backend-api request\|stream --backend <text-generation-webui\|koboldcpp\|style-bert-vits2\|lm-studio\|llama-cpp\|vllm\|ollama>` | 任意 backend HTTP route へ method/path と JSON または raw body、Content-Type、追加 header を送る。`request` は応答全体、`stream` は受信 chunk を標準出力へ逐次出力。Style-Bert-VITS2 も共通の `--backend-host` / `--backend-port` を使用し、既定 port は 5001 とし、FastAPI OpenAPI/docs/custom routes にもアクセスできる。KoboldCpp は websearch、multiplayer、server-side data API、llama.cpp は conditional `/tools/tasks` JSON/SSE management API もこの経路で利用できる |
+| `backend-api request\|stream --backend <text-generation-webui\|koboldcpp\|style-bert-vits2\|lm-studio\|llama-cpp\|vllm\|ollama>` | 任意 backend HTTP route へ method/path と JSON または raw body、Content-Type、追加 header を送る。`request` は応答全体、`stream` は受信 chunk を標準出力へ逐次出力。Style-Bert-VITS2 も共通の `--backend-host` / `--backend-port` を使用し、既定 port は 5000 とし、FastAPI OpenAPI/docs/custom routes にもアクセスできる。KoboldCpp は websearch、multiplayer、server-side data API、llama.cpp は conditional `/tools/tasks` JSON/SSE management API もこの経路で利用できる |
 | `backend-api mcp --backend koboldcpp` | JSON-RPC 2.0 `initialize`、`tools/list`、`tools/call` を KoboldCpp `/mcp` へ POST し、request params、response ID、success/error envelope、および method-specific result を検証する。JSON-RPC error と tool content はそのまま出力 |
 | `backend-api handshake --backend <text-generation-webui\|koboldcpp\|style-bert-vits2\|lm-studio\|llama-cpp\|vllm\|ollama>` | 指定 route へ WebSocket Upgrade handshake を送り、成功後に normal close する。request body と Content-Type は使わず、application frame の送受信はしない。 |
 | `backend-api websocket --backend <text-generation-webui\|koboldcpp\|style-bert-vits2\|lm-studio\|llama-cpp\|vllm\|ollama>` | 指定 route で JSON object text frames と file-backed binary frames を送受信する。binary frames は text frames の後に指定順で送る。送信は `--websocket-send` / `--websocket-send-binary-file`、受信上限は `--websocket-receive-count` で指定する。peer が上限より前に close した場合は受信を終え、`style-bert-vits2` でも共通の `--backend-host` / `--backend-port` を使う。 |
@@ -866,7 +866,7 @@ txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
 | `--style-bert-vits2-host` | — | 音声生成 API の host を指定する。既定値は `localhost`。`generate --backend style-bert-vits2` 専用。 |
-| `--style-bert-vits2-port` | — | 音声生成 API の port を指定する。既定値は `5001`。`generate --backend style-bert-vits2` 専用。 |
+| `--style-bert-vits2-port` | — | 音声生成 API の port を指定する。既定値は `5000`。`generate --backend style-bert-vits2` 専用。 |
 | `--style-bert-vits2-target` | — | 音声生成 API の route target を指定する。既定値は `/voice`。custom path に query parameters を含められ、同じ key は生成時の voice parameters で置き換える。`generate --backend style-bert-vits2` 専用。 |
 | `--style-bert-vits2-audio-target` | — | server-side WAV 取得 route を指定する。既定値は `/tools/get_audio`。custom path に query parameters を含められ、`path` は要求する音声 path に設定される。`generate --backend style-bert-vits2` 専用。 |
 | `--style-bert-vits2-audio-path` | — | 空でなければ音声合成を行わず、値を `path` query として server-side WAV を取得する。値は接続先 server 上の path であり、Hermit のローカル file input には使わない。取得後の WAV は `--style-bert-vits2-output-file` へ保存する。空の場合は通常の音声合成を行う。 |
@@ -960,7 +960,7 @@ OpenAI-compatible `completions create` / `chat-completions create` で `--stop-s
 | `--generation-prefix`, `--generation-suffix` | 空 |
 | `--input-image` | 空。Chat Completions で画像を送信 |
 | `--input-audio`, `--input-video` | どちらも空。`--input-audio` は `generate --backend koboldcpp\|llama-cpp\|ollama\|vllm`、`--input-video` は llama.cpp / vLLM の Chat Completions と vLLM `videos segment\|depth\|bodies` で使う。各 backend の wire schema に変換し、vLLM video analysis は file を multipart 送信する。 |
-| `--backend-host`, `--backend-port` | Host は `localhost`。port の option schema default は `5000` だが、未指定時は command/backend の標準 port に置き換える。CLI/INI で明示した port が優先される。標準 port は README の表を参照。 |
+| `--backend-host`, `--backend-port` | Host は `localhost`。port の option schema default は `5000` だが、未指定時は command/backend の標準 port に置き換える。CLI/INI で明示した port が優先される。各 backend の既定 port は本書の該当 command/backend 記述に従う。 |
 | `--api-key` | 空。Text Generation Web UI token count など API key 対応 route で Bearer Authorization を付ける |
 | `--text-generation-webui-admin-key` | 空。Text Generation Web UI の `models list\|load\|unload` と `loras list\|load\|unload` では `--api-key` に fallback |
 | `--completions-target` | `text-generation-webui` / LM Studio / llama.cpp / vLLM: `/v1/completions`; `koboldcpp`: `/api/v1/generate`; Ollama: `/api/generate` default, `/v1/completions` for OpenAI-compatible completion requests |
@@ -978,7 +978,7 @@ Chat Completions はプロンプトを user message として追加し、必要�
 ### 画像・音声・ComfyUI
 
 - `stable-diffusion-webui` は `--stable-diffusion-webui-*` で指定した txt2img または img2img パラメーターを JSON API に送り、画像をバイナリ保存します。主な設定は host `localhost`、port `7860`、mode `txt2img`、output `{{datetime}}.png` です。
-- `style-bert-vits2` は `--style-bert-vits2-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5001`、voice target は `/voice`、audio retrieval target は `/tools/get_audio`、出力名は `{{datetime}}.wav` です。モデル名は非空なら model ID より優先し、話者名も非空なら speaker ID より優先します。name が空の場合は既定 ID `0` を使用します。ID は0以上に限定され、負数はCLI/INIで拒否します。`--style-bert-vits2-audio-path` を指定すると、音声合成を行わず server-side WAV を取得します。Editor synthesis は出力 path を解決する直前に date/time builtin を設定し、既定 filename の datetime macro を展開します。`generate`、typed Editor 操作、`models editor-list` は `--http-headers` で追加 header を指定できます。
+- `style-bert-vits2` は `--style-bert-vits2-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5000`、voice target は `/voice`、audio retrieval target は `/tools/get_audio`、出力名は `{{datetime}}.wav` です。モデル名は非空なら model ID より優先し、話者名も非空なら speaker ID より優先します。name が空の場合は既定 ID `0` を使用します。ID は0以上に限定され、負数はCLI/INIで拒否します。`--style-bert-vits2-audio-path` を指定すると、音声合成を行わず server-side WAV を取得します。Editor synthesis は出力 path を解決する直前に date/time builtin を設定し、既定 filename の datetime macro を展開します。`generate`、typed Editor 操作、`models editor-list` は `--http-headers` で追加 header を指定できます。
 - `comfyui` は `--comfyui-*` で指定した ComfyUI prompt JSON を送信します。`--http-headers` で追加した header は prompt、history、画像 upload/download と ComfyUI HTTP/WebSocket API operation に送信されます。`--comfyui-user-id` は `comfy-user` header として HTTP および WebSocket session に送ります。既定 host は `localhost`、port は `8188`、target は `/prompt`。画像のアップロード指定、サーバー側サブディレクトリ保持も設定できます。
 - 各 mode の prompt/text の直接指定が空の場合、対応するファイルから読み込みます。`stable-diffusion-webui` の正負 prompt と `style-bert-vits2` の text は送信前にマクロ展開されます。
 

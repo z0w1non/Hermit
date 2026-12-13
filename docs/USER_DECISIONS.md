@@ -68,6 +68,7 @@ backend の公式 API/guide と Hermit の公開契約を照合し、次の基�
 | UDEC-032 | console logging は stderr に出し、text generation output は logging の有無によらず stdout に維持する。 | 実装・runtime tests 済み |
 | UDEC-033 | trust store を変更しない。trusted WSS handshake 成功 test は chain-valid な fixture を得るまで保留し、untrusted certificate rejection の証拠を維持する。WinHTTP に request-local trust anchor 設定は見当たらず、unknown-CA ignore は既定検証を試さない。 | 判断済み・環境 fixture 待ち |
 | UDEC-034 | `generate` の応答区間除去を reasoning 固有機能から汎用化する。`--strip-section-start` と `--strip-section-end` の両方が非空の場合、各開始 marker から直後の終了 marker までを両 marker ごと削除し、未対応の開始 marker とその後は保持する。旧 option 名の alias は設けない。 | CLI/INI・実装・回帰・仕様へ反映済み |
+| UDEC-035 | 各 backend 接続の省略 port は、その backend の公式 server/API 既定 port に揃える。専用 operation や Editor/API 経路でも同じ server を指す場合は共通の既定 port を使い、利用者が CLI/INI で明示した port は維持する。 | Style-Bert-VITS2 実装・parser regression・仕様同期済み。test 未実行 |
 
 ## 判断不要として終了した項目
 

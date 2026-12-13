@@ -362,7 +362,7 @@ TEST(ParseCommandLine, configures_sb_editor_version)
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kRequestLlmApi);
     EXPECT_EQ(cfg.llm.backend_name, "style-bert-vits2");
-    EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.backend_connection.port, "5000");
     EXPECT_EQ(cfg.llm.api_method, "GET");
     EXPECT_EQ(cfg.llm.api_path, "/api/version");
     EXPECT_TRUE(cfg.llm.api_options.empty());
@@ -393,7 +393,7 @@ TEST(ParseCommandLine, configures_sb_editor_model_list)
     hermit::Config cfg;
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kRequestLlmApi);
-    EXPECT_EQ(cfg.backend_connection.port, "8000");
+    EXPECT_EQ(cfg.backend_connection.port, "5000");
     EXPECT_EQ(cfg.llm.api_method, "GET");
     EXPECT_EQ(cfg.llm.api_path, "/api/models_info");
 }
@@ -407,7 +407,7 @@ TEST(ParseCommandLine, configures_sb_editor_synthesis_operations)
     EXPECT_EQ(hermit::command_line::Parse(synthesis_args.argc(), synthesis_args.argv(), synthesis_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(synthesis_cfg.command_mode, hermit::CommandMode::kCreateSbEditorSynthesis);
-    EXPECT_EQ(synthesis_cfg.backend_connection.port, "8000");
+    EXPECT_EQ(synthesis_cfg.backend_connection.port, "5000");
     EXPECT_EQ(synthesis_cfg.llm.api_method, "POST");
     EXPECT_EQ(synthesis_cfg.llm.api_path, "/api/synthesis");
     EXPECT_EQ(synthesis_cfg.llm.api_options, options);
