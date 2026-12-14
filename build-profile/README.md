@@ -1,5 +1,9 @@
 # Current GCC compile profile（2026-12-11）
 
+## Raw artifact の保持
+
+計測中の tree/log は ignored `build-profile-output/` に置きます。計測を完了して結果を本書へ記録した後は、その最新版を構成する artifact だけを残し、それ以前の生成 tree/log を可能な限り削除します。次の計測が完了・記録されるまでは計測中の出力と最後に完了した結果を保持します。再現に必要な条件・結果・解釈は本書に記録し、古い raw artifact を履歴目的で保持しません。
+
 ## 計測条件
 
 Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe -ftime-report`。ccache を無効にした fresh build tree で production 全体を build した後、対象 TU を1つずつ再コンパイルして compiler report を採取した。fresh build は `hermit.exe` まで成功。CLI helper の抽出時に成功戻り値の欠落を修正し、Gradio modern path 分割後に full CTest 13/13 suites passed（30.97 s）。build wall time は計測対象にしておらず、以下は GCC が報告した TU ごとの compiler time である。
