@@ -34,6 +34,7 @@ namespace hermit
         std::string ListOpenaiModels(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetOpenaiModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetKcInfo(const Config& cfg, const public_api::HttpExecutor& executor);
+        int GetKcMaxLength(const Config& cfg, const public_api::HttpExecutor& executor);
         int GetKcMaxContextLength(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetKcProperties(const Config&, const public_api::HttpExecutor&);
         std::string ListKcAdminOptions(const Config& cfg, const public_api::HttpExecutor& executor);

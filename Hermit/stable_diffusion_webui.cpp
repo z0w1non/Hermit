@@ -255,6 +255,17 @@ namespace hermit
             json["prompt"] = prompt;
             json["negative_prompt"] = negative_prompt;
 
+            if (cfg.stable_diffusion.common.seed == -1) json.erase("seed");
+            if (cfg.stable_diffusion.common.scheduler.empty()) json.erase("scheduler");
+            if (!cfg.stable_diffusion.common.eta_explicit) json.erase("eta");
+            if (!cfg.stable_diffusion.common.restore_faces_explicit) json.erase("restore_faces");
+            if (!cfg.stable_diffusion.common.tiling_explicit) json.erase("tiling");
+            if (!cfg.stable_diffusion.common.s_min_uncond_explicit) json.erase("s_min_uncond");
+            if (!cfg.stable_diffusion.common.s_churn_explicit) json.erase("s_churn");
+            if (!cfg.stable_diffusion.common.s_tmax_explicit) json.erase("s_tmax");
+            if (!cfg.stable_diffusion.common.s_tmin_explicit) json.erase("s_tmin");
+            if (!cfg.stable_diffusion.common.s_noise_explicit) json.erase("s_noise");
+
             if (!cfg.stable_diffusion.common.sampler_name.empty())
             {
                 json["sampler_name"] = cfg.stable_diffusion.common.sampler_name;
@@ -293,6 +304,16 @@ namespace hermit
             nlohmann::json json(cfg.stable_diffusion.common);
             json["prompt"] = prompt;
             json["negative_prompt"] = negative_prompt;
+            if (cfg.stable_diffusion.common.seed == -1) json.erase("seed");
+            if (cfg.stable_diffusion.common.scheduler.empty()) json.erase("scheduler");
+            if (!cfg.stable_diffusion.common.eta_explicit) json.erase("eta");
+            if (!cfg.stable_diffusion.common.restore_faces_explicit) json.erase("restore_faces");
+            if (!cfg.stable_diffusion.common.tiling_explicit) json.erase("tiling");
+            if (!cfg.stable_diffusion.common.s_min_uncond_explicit) json.erase("s_min_uncond");
+            if (!cfg.stable_diffusion.common.s_churn_explicit) json.erase("s_churn");
+            if (!cfg.stable_diffusion.common.s_tmax_explicit) json.erase("s_tmax");
+            if (!cfg.stable_diffusion.common.s_tmin_explicit) json.erase("s_tmin");
+            if (!cfg.stable_diffusion.common.s_noise_explicit) json.erase("s_noise");
             if (!cfg.stable_diffusion.common.sampler_name.empty()) json["sampler_name"] = cfg.stable_diffusion.common.sampler_name;
             if (!cfg.stable_diffusion.common.sampler_index.empty()) json["sampler_index"] = cfg.stable_diffusion.common.sampler_index;
             if (cfg.stable_diffusion.mode == StableDiffusionMode::kTxt2img)

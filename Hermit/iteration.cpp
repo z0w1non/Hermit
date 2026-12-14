@@ -173,6 +173,7 @@ namespace hermit
             cfg.stable_diffusion.common.seed = *cfg.text_generation.seed;
             return;
         }
+        if (!cfg.random_seed_explicit) return;
         if (cfg.seed == -1)
         {
             static thread_local std::mt19937 generator{ std::random_device{}() };
@@ -193,7 +194,7 @@ namespace hermit
     void Iterate(Config& cfg)
     {
         if (cfg.command_mode == CommandMode::kKc && cfg.llm.backend_name == "koboldcpp"
-            && !cfg.kc.common.max_context_length_explicit)
+            && (!cfg.kc.common.max_context_length_explicit || !cfg.kc.common.max_length_explicit))
         {
             Tcp transport;
             const public_api::HttpExecutor executor{ public_api::MakeHttpExecutor(
@@ -202,7 +203,10 @@ namespace hermit
                     transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
                     return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request, false);
                 }) };
-            cfg.kc.common.max_context_length = llm::GetKcMaxContextLength(cfg, executor);
+            if (!cfg.kc.common.max_context_length_explicit)
+                cfg.kc.common.max_context_length = llm::GetKcMaxContextLength(cfg, executor);
+            if (!cfg.kc.common.max_length_explicit)
+                cfg.kc.common.max_length = llm::GetKcMaxLength(cfg, executor);
         }
 
         if (IsLlmBackend(cfg.command_mode))

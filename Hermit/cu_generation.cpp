@@ -42,7 +42,7 @@ namespace hermit
             json["prompt"] = prompt_json;
 
             const std::string request_body{ json.dump() };
-            HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
+            HERMIT_LOG(debug) << "Sending HTTP request body (" << request_body.size() << " bytes)";
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -52,11 +52,11 @@ namespace hermit
             AddComfyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            HERMIT_LOG(info) << "Response: " << response.body;
+            HERMIT_LOG(debug) << "Received HTTP response body (" << response.body.size() << " bytes)";
 
             nlohmann::json response_json = nlohmann::json::parse(response.body);
             const std::string prompt_id{ response_json.at("prompt_id").get<std::string>() };
-            HERMIT_LOG(info) << "Queued successfully. Prompt ID: " << prompt_id;
+            HERMIT_LOG(info) << "Queued successfully";
 
             const std::vector<GeneratedFileInfo> target_files{ ReceiveGeneratedFileInfo(cfg, prompt_id, executor) };
             HERMIT_LOG(info) << "Generation complete";

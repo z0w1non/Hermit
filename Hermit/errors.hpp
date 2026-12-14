@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <exception>
 #include <string>
+#include <type_traits>
 
 #include <boost/system/error_code.hpp>
 #include <boost/current_function.hpp>
@@ -40,6 +41,7 @@ namespace hermit
     {
         using Stacktrace = boost::error_info<struct TagStacktrace, boost::stacktrace::stacktrace>;
         using Description = boost::error_info<struct TagDescription, std::string>;
+        using FailureExitStatus = boost::error_info<struct TagFailureExitStatus, int>;
         using NestedException = boost::error_info<struct TagNestedException, boost::exception_ptr>;
         using Path = boost::error_info<struct TagFilePath, std::filesystem::path>;
         using Host = boost::error_info<struct TagHost, std::string>;
@@ -60,7 +62,8 @@ namespace hermit
     template<typename Exception>
     [[noreturn]] void ThrowException(const Exception& e, const boost::source_location& location = BOOST_CURRENT_LOCATION)
     {
-        boost::throw_exception(e, location);
+        constexpr int exit_status{ std::is_base_of_v<RuntimeException, Exception> && !std::is_base_of_v<LogicError, Exception> ? 1 : 70 };
+        boost::throw_exception(boost::enable_error_info(e) << error_info::FailureExitStatus{ exit_status }, location);
     }
 
     template<typename Exception>
@@ -68,7 +71,9 @@ namespace hermit
     {
         if (boost::exception_ptr ptr{ boost::current_exception() }; ptr)
         {
-            boost::throw_exception(boost::enable_error_info(e) << error_info::NestedException{ ptr }, location);
+            constexpr int exit_status{ std::is_base_of_v<RuntimeException, Exception> && !std::is_base_of_v<LogicError, Exception> ? 1 : 70 };
+            boost::throw_exception(boost::enable_error_info(e) << error_info::NestedException{ ptr }
+                << error_info::FailureExitStatus{ exit_status }, location);
         }
         boost::throw_exception(LogicError{} << error_info::Description{ "ThrowNestedException must be called within catch block" }, location);
     }

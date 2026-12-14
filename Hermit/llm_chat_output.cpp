@@ -79,7 +79,7 @@ namespace hermit
             }
 
             const std::string expanded_prompt{ ExpandMacro(prompt, cfg, ctx) };
-            HERMIT_LOG(info) << "Prompt created.\n```\n" << expanded_prompt << "\n```";
+            HERMIT_LOG(debug) << "Prompt created (" << expanded_prompt.size() << " bytes)";
 
             const filesystem::FileReader file_reader{ reader ? *reader : filesystem::FileReader{
                 [](const std::filesystem::path& path, std::ios_base::openmode mode)

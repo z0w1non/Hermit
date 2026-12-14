@@ -248,12 +248,12 @@ namespace hermit
                     {
                         const std::string server_path{ UploadImage(cfg, local_relative_path) };
                         ctx.set(variable_name, server_path);
-                        HERMIT_LOG(info) << "Successfully uploaded. (" << variable_name << "=" << server_path << ")";
+                        HERMIT_LOG(info) << "Upload completed";
                     }
                 }
                 else
                 {
-                    HERMIT_LOG(warning) << "Invalid upload images format: " << key_value_pair << ". Expected variable_name=local_path";
+                    HERMIT_LOG(warning) << "Invalid upload image definition; expected variable_name=local_path";
                 }
             }
         }

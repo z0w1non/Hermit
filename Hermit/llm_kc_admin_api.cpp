@@ -94,6 +94,41 @@ namespace hermit::llm
             }
         }
 
+        int GetKcMaxLength(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const std::string response_body{ GetKcInfoForAction(cfg, "max-length", executor) };
+            try
+            {
+                const nlohmann::json response = nlohmann::json::parse(response_body);
+                if (!response.is_object() || !response.contains("value") || !response.at("value").is_number_integer())
+                {
+                    throw std::invalid_argument{ "response must contain an integer value" };
+                }
+                const nlohmann::json& value{ response.at("value") };
+                std::uint64_t max_length{};
+                if (value.is_number_unsigned())
+                {
+                    max_length = value.get<std::uint64_t>();
+                }
+                else
+                {
+                    const std::int64_t signed_value{ value.get<std::int64_t>() };
+                    if (signed_value < 1) throw std::invalid_argument{ "value must be at least 1" };
+                    max_length = static_cast<std::uint64_t>(signed_value);
+                }
+                if (max_length < 1 || max_length > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                {
+                    throw std::invalid_argument{ "value is outside the supported generation length range" };
+                }
+                return static_cast<int>(max_length);
+            }
+            catch (const std::exception& error)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    std::string{ "Invalid KoboldCpp /api/v1/config/max_length response: " } + error.what() });
+            }
+        }
+
         std::string GetKcProperties(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             public_api::HttpTransportOptions options;

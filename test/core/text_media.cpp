@@ -255,7 +255,6 @@ TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_EQ(request.target(), "/api/generate");
-        EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
         EXPECT_EQ(request["X-Proxy-Token"], "ollama-native-seed");
         const nlohmann::json body = nlohmann::json::parse(request.body());
         EXPECT_EQ(body.at("options").at("seed"), 42);
@@ -263,9 +262,11 @@ TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
         EXPECT_DOUBLE_EQ(body.at("options").at("frequency_penalty").get<double>(), 0.3);
         EXPECT_DOUBLE_EQ(body.at("options").at("presence_penalty").get<double>(), -0.2);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
-        response.set(boost::beast::http::field::content_type, "application/json");
         if (body.at("options").at("num_predict") == 0)
         {
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json; charset=UTF-8");
+            EXPECT_FALSE(body.at("stream").get<bool>());
+            response.set(boost::beast::http::field::content_type, "application/json");
             ++token_count_requests;
             EXPECT_EQ(body.at("options").at("num_ctx"), 8192);
             EXPECT_EQ(body.at("options").at("num_batch"), 512);
@@ -284,6 +285,9 @@ TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
         }
         else
         {
+            EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+            EXPECT_FALSE(body.contains("stream"));
+            response.set(boost::beast::http::field::content_type, "application/x-ndjson");
             ++generation_requests;
             EXPECT_EQ(body.at("prompt"), "hello");
             EXPECT_EQ(body.at("options").at("num_predict"), 12);
@@ -300,7 +304,7 @@ TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
             EXPECT_DOUBLE_EQ(body.at("options").at("typical_p").get<double>(), 0.65);
             EXPECT_EQ(body.at("options").at("repeat_last_n"), 32);
             EXPECT_DOUBLE_EQ(body.at("options").at("repeat_penalty").get<double>(), 1.1);
-            response.body() = R"({"response":"native answer","done":true})";
+            response.body() = R"({"model":"test","created_at":"now","response":"native answer","done":true})" "\n";
         }
         return response;
     } };
@@ -668,7 +672,8 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
             "--api-key", "shared-image-key", "--http-headers", R"({"X-Proxy-Token":"shared-image-options"})",
             "--strip-section-start", "<think>", "--strip-section-end", "</think>",
             "--chat-file", "chat-history", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
-        if (backend == "koboldcpp") arguments.insert(arguments.end(), { "--koboldcpp-max-context-length", "8192" });
+        if (backend == "koboldcpp") arguments.insert(arguments.end(), {
+            "--koboldcpp-max-context-length", "8192", "--max-tokens", "16" });
         CommandLineArgs args{ arguments };
         const ScopedOstreamRedirect cout{ boost::nowide::cout };
         EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
@@ -725,7 +730,8 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_audio_to_chat_requests_for_suppor
             "--input-audio", "input.wav", "--chat-completions-target", "/v1/chat/completions",
             "--api-key", "shared-audio-key", "--http-headers", R"({"X-Proxy-Token":"shared-audio-options"})",
             "--chat-file", "chat.json", "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
-        if (backend == "koboldcpp") arguments.insert(arguments.end(), { "--koboldcpp-max-context-length", "8192" });
+        if (backend == "koboldcpp") arguments.insert(arguments.end(), {
+            "--koboldcpp-max-context-length", "8192", "--max-tokens", "16" });
         CommandLineArgs args{ arguments };
         const ScopedOstreamRedirect cout{ boost::nowide::cout };
         EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
@@ -1049,6 +1055,7 @@ TEST(ExceptionSafeMain, maps_koboldcpp_chat_images_to_cli_request)
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "koboldcpp", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "look",
         "--koboldcpp-max-context-length", "8192", "--koboldcpp-images", "iVBORw0KGgo=", "--api-key", "kobold-image-key",
+        "--max-tokens", "16",
         "--http-headers", R"({"X-Proxy-Token":"kobold-image-options"})", "--chat-file", "chat.json",
         "--output-file", "answer.txt", "--path-base", output_root.string(), "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };

@@ -55,6 +55,7 @@ namespace hermit
         std::vector<std::string> user_defined_variables;
 
         int seed{ -1 };
+        bool random_seed_explicit{};
 
         unsigned int timeout_connect{};
         unsigned int timeout_request{};

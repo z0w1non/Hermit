@@ -3,6 +3,7 @@
 #include <exception>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <boost/nowide/iostream.hpp>
@@ -40,6 +41,14 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
             const auto option{ vm.find(option_name) };
             return option != vm.end() && !option->second.defaulted();
         };
+        const auto remember_explicit_fields = [&is_explicit_option](std::set<std::string>& fields,
+            std::initializer_list<std::pair<const char*, const char*>> option_fields)
+        {
+            for (const auto& [option, field] : option_fields)
+            {
+                if (is_explicit_option(option)) fields.emplace(field);
+            }
+        };
         if (cfg.llm.mode == LlmMode::kChatCompletions
             && (is_explicit_option("generation-prefix") || is_explicit_option("generation-suffix")))
         {
@@ -66,6 +75,26 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
         if (backend == "koboldcpp")
         {
             cfg.kc.common.max_context_length_explicit = is_explicit_option("koboldcpp-max-context-length");
+            cfg.kc.common.max_length_explicit = is_explicit_option("max-tokens");
+            remember_explicit_fields(cfg.kc.common.explicitly_set_fields, {
+                { "seed", "seed" }, { "random-seed", "seed" }, { "temperature", "temperature" }, { "top-p", "top_p" }, { "stop-sequence", "stop_sequence" },
+                { "tail-free-sampling", "tfs" }, { "top-a", "top_a" }, { "top-n-sigma", "nsigma" },
+                { "repetition-penalty", "rep_pen" }, { "dynamic-temperature-exponent", "dynatemp_exponent" },
+                { "dry-sequence-breakers", "dry_sequence_breakers" }, { "smoothing-factor", "smoothing_factor" },
+                { "xtc-threshold", "xtc_threshold" }, { "xtc-probability", "xtc_probability" },
+                { "dry-multiplier", "dry_multiplier" }, { "dry-allowed-length", "dry_allowed_length" },
+                { "dry-base", "dry_base" }, { "mirostat-tau", "mirostat_tau" }, { "mirostat-eta", "mirostat_eta" },
+                { "mirostat-mode", "mirostat" }, { "ban-end-of-sequence-token", "use_default_badwordsids" },
+                { "repetition-penalty-range", "rep_pen_range" }, { "top-k", "top_k" }, { "min-p", "min_p" },
+                { "typical-p", "typical" }, { "presence-penalty", "presence_penalty" },
+                { "koboldcpp-dynamic-temperature-range", "dynatemp_range" },
+                { "koboldcpp-dry-penalty-last-n", "dry_penalty_last_n" }, { "koboldcpp-sampler-order", "sampler_order" },
+                { "koboldcpp-genkey", "genkey" }, { "koboldcpp-grammar", "grammar" },
+                { "koboldcpp-grammar-retain-state", "grammar_retain_state" }, { "koboldcpp-trim-stop", "trim_stop" },
+                { "koboldcpp-render-special", "render_special" }, { "koboldcpp-bypass-eos", "bypass_eos" },
+                { "koboldcpp-banned-tokens", "banned_tokens" }, { "koboldcpp-logprobs", "logprobs" },
+                { "koboldcpp-memory", "memory" }, { "koboldcpp-replace-instruct-placeholders", "replace_instruct_placeholders" }
+            });
             if (cfg.kc.common.max_context_length_explicit && cfg.kc.common.max_context_length < 1)
             {
                 boost::nowide::cerr << "--koboldcpp-max-context-length は1以上で指定してください。\n";
@@ -118,6 +147,42 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
         }
         else if (backend == "text-generation-webui")
         {
+            remember_explicit_fields(cfg.tg.common.explicitly_set_fields, {
+                { "text-generation-webui-echo", "echo" }, { "text-generation-webui-logprobs", "logprobs" },
+                { "text-generation-webui-response-count", "n" }, { "text-generation-webui-suffix", "suffix" }
+            });
+            remember_explicit_fields(cfg.tg.common.explicitly_set_fields, {
+                { "max-tokens", "max_tokens" }, { "text-generation-webui-truncation-length", "truncation_length" },
+                { "temperature", "temperature" }, { "top-p", "top_p" }, { "stop-sequence", "stop" },
+                { "presence-penalty", "presence_penalty" }, { "frequency-penalty", "frequency_penalty" },
+                { "tail-free-sampling", "tfs" }, { "top-a", "top_a" }, { "top-n-sigma", "top_n_sigma" },
+                { "repetition-penalty", "repetition_penalty" }, { "dynamic-temperature-exponent", "dynatemp_exponent" },
+                { "dry-sequence-breakers", "dry_sequence_breakers" }, { "smoothing-factor", "smoothing_factor" },
+                { "xtc-threshold", "xtc_threshold" }, { "xtc-probability", "xtc_probability" },
+                { "dry-multiplier", "dry_multiplier" }, { "dry-allowed-length", "dry_allowed_length" },
+                { "dry-base", "dry_base" }, { "mirostat-tau", "mirostat_tau" }, { "mirostat-eta", "mirostat_eta" },
+                { "mirostat-mode", "mirostat_mode" }, { "ban-end-of-sequence-token", "ban_eos_token" },
+                { "repetition-penalty-range", "repetition_penalty_range" }, { "top-k", "top_k" }, { "min-p", "min_p" },
+                { "typical-p", "typical_p" }, { "text-generation-webui-dynamic-temperature-low", "dynatemp_low" },
+                { "text-generation-webui-dynamic-temperature-high", "dynatemp_high" },
+                { "text-generation-webui-smoothing-curve", "smoothing_curve" },
+                { "text-generation-webui-epsilon-cutoff", "epsilon_cutoff" }, { "text-generation-webui-eta-cutoff", "eta_cutoff" },
+                { "text-generation-webui-encoder-repetition-penalty", "encoder_repetition_penalty" },
+                { "text-generation-webui-no-repeat-ngram-size", "no_repeat_ngram_size" },
+                { "text-generation-webui-penalty-alpha", "penalty_alpha" },
+                { "text-generation-webui-prompt-lookup-token-count", "prompt_lookup_num_tokens" },
+                { "text-generation-webui-max-tokens-per-second", "max_tokens_second" },
+                { "text-generation-webui-sampling-enabled", "do_sample" },
+                { "text-generation-webui-dynamic-temperature", "dynamic_temperature" },
+                { "text-generation-webui-temperature-last", "temperature_last" },
+                { "text-generation-webui-auto-max-new-tokens", "auto_max_new_tokens" },
+                { "text-generation-webui-add-bos-token", "add_bos_token" },
+                { "text-generation-webui-skip-special-tokens", "skip_special_tokens" },
+                { "text-generation-webui-static-cache", "static_cache" },
+                { "guidance-scale", "guidance_scale" },
+                { "text-generation-webui-custom-token-bans", "custom_token_bans" },
+                { "text-generation-webui-grammar-string", "grammar_string" }
+            });
             if (cfg.tg.common.mirostat_mode != 0 && cfg.tg.common.dynamic_temperature)
             {
                 boost::nowide::cerr << "Text Generation Web UI では --mirostat-mode と --text-generation-webui-dynamic-temperature を併用できません。\n";
@@ -141,7 +206,9 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
                 return ParseResult::kProgramOptionsError;
             }
             const int minimum_generation_tokens{ cfg.tg.common.auto_max_new_tokens ? 1 : configured_generation_tokens };
-            if (cfg.tg.common.truncation_length <= minimum_generation_tokens)
+            if (cfg.tg.common.truncation_length < 0
+                || (cfg.tg.common.truncation_length > 0
+                    && cfg.tg.common.truncation_length <= minimum_generation_tokens))
             {
                 boost::nowide::cerr << "--text-generation-webui-truncation-length は生成 token 数より大きくし、prompt 用 context を1 token 以上確保してください。\n";
                 return ParseResult::kProgramOptionsError;
@@ -170,6 +237,14 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
         }
         else if (backend == "stable-diffusion-webui")
         {
+            cfg.stable_diffusion.common.eta_explicit = is_explicit_option("stable-diffusion-webui-eta");
+            cfg.stable_diffusion.common.restore_faces_explicit = is_explicit_option("stable-diffusion-webui-restore-faces");
+            cfg.stable_diffusion.common.tiling_explicit = is_explicit_option("stable-diffusion-webui-tiling");
+            cfg.stable_diffusion.common.s_min_uncond_explicit = is_explicit_option("stable-diffusion-webui-negative-guidance-minimum-sigma");
+            cfg.stable_diffusion.common.s_churn_explicit = is_explicit_option("stable-diffusion-webui-sigma-churn");
+            cfg.stable_diffusion.common.s_tmax_explicit = is_explicit_option("stable-diffusion-webui-sigma-maximum");
+            cfg.stable_diffusion.common.s_tmin_explicit = is_explicit_option("stable-diffusion-webui-sigma-minimum");
+            cfg.stable_diffusion.common.s_noise_explicit = is_explicit_option("stable-diffusion-webui-sigma-noise");
             if (!cfg.stable_diffusion.common.send_images)
             {
                 boost::nowide::cerr << "Hermit の Stable Diffusion generate は画像を保存するため --stable-diffusion-webui-send-images=false を使用できません。\n";
@@ -269,13 +344,18 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
         {
             cfg.llm.backend_name = backend;
             cfg.command_mode = StringToCommandMode(backend);
+            cfg.kc.common.max_length_explicit = is_explicit_option("max-tokens");
+            remember_explicit_fields(cfg.tg.common.explicitly_set_fields, {
+                { "max-tokens", "max_tokens" }, { "temperature", "temperature" }, { "top-p", "top_p" }, { "stop-sequence", "stop" },
+                { "presence-penalty", "presence_penalty" }, { "frequency-penalty", "frequency_penalty" }
+            });
+            remember_explicit_fields(cfg.kc.common.explicitly_set_fields, {
+                { "seed", "seed" }, { "random-seed", "seed" }, { "temperature", "temperature" }, { "top-p", "top_p" }, { "stop-sequence", "stop_sequence" },
+                { "presence-penalty", "presence_penalty" }, { "frequency-penalty", "frequency_penalty" }
+            });
             cfg.tg.openai_compatible = backend == "lm-studio" || backend == "llama-cpp" || backend == "vllm";
             cfg.kc.ollama_compatible = backend == "ollama";
             const auto stop_sequence_option{ vm.find("stop-sequence") };
-            if (backend == "text-generation-webui" && stop_sequence_option == vm.end())
-            {
-                cfg.tg.common.stop = { "\n\n", ":", "***" };
-            }
             if (!cfg.llm.model.empty())
             {
                 cfg.tg.common.model = cfg.llm.model;

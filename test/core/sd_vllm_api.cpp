@@ -1905,7 +1905,7 @@ TEST(ExceptionSafeMain, shuts_down_koboldcpp_server_through_cli)
     };
     const std::vector<Case> cases{
         { R"({"success":true})", 0 },
-        { R"({"success":false})", -1 }
+        { R"({"success":false})", 1 }
     };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     for (const Case& test_case : cases)

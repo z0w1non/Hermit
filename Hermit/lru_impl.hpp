@@ -97,9 +97,9 @@ namespace hermit
         {
             return;
         }
-        catch (const nlohmann::json::exception& e)
+        catch (const nlohmann::json::exception&)
         {
-            HERMIT_LOG(warning) << boost::diagnostic_information(e);
+            HERMIT_LOG(warning) << "Tokenizer cache file is invalid";
         }
     }
 }

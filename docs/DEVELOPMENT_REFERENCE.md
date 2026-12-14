@@ -18,7 +18,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | ファイル | 概要 |
 | --- | --- |
 | `Hermit/Hermit.hpp` | `public.hpp` と `legacy.hpp` を取り込む互換用 aggregate header。新しい production source は必要な機能 header を直接 include する。 |
-| `Hermit/errors.hpp` | PascalCase の Hermit 例外階層、`ThrowException` / `ThrowNestedException` と Boost error_info 型別名。HTTP 実装の Boost.Beast 型は公開せず、Boost.System のエラーコードと整数ステータスを使用。 |
+| `Hermit/errors.hpp` | PascalCase の Hermit 例外階層、`ThrowException` / `ThrowNestedException` と Boost error_info 型別名。生成 helper は例外に runtime/internal の終了状態 tag を付ける。HTTP 実装の Boost.Beast 型は公開せず、Boost.System のエラーコードと整数ステータスを使用。 |
 | `Hermit/value.hpp` | 透過コンテナ別名、`StringHash`、`StringMap` / `StringViewMap` / unordered 版の文字列キー用コンテナ。 |
 | `Hermit/platform.hpp` | `BOOST_OS_*` platform 判定 macro のみを提供し、Windows SDK header は含めない。 |
 | `Hermit/platform/windows/windows_api.hpp` | Windows 専用翻訳単位で使う Windows SDK header と macro の隔離。 |
@@ -47,7 +47,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/media_config.hpp` | Style-Bert-VITS2 `SbParameters` は server/editor 接続、音声設定、output と editor dictionary word UUID を保持する。ComfyUI `CuParameters` と画像情報型 `ImageInfo` は ComfyUI 設定、filesystem `FileReader` による画像/userdata/API body 読込注入境界、generic HTTP/WebSocket/API path 設定、asset UUID/BLAKE3 hash を保持する。 |
 | `Hermit/stable_diffusion_config.hpp` | Stable Diffusion WebUI の mode、共通、text-to-image、image-to-image 設定型、生成 request の追加 JSON fields、API action/options/response header 表示、Gradio API info/queue status/reset/dependency index/API name/file input/output directory/session/path prefix。image-to-image 専用 seed resize 値は `-1` を既定値とし、未指定時は共通値を使う。 |
 | `Hermit/tg_kc_config.hpp` | Text Generation Web UI / KoboldCpp / OpenAI 互換 LLM server の設定型（`TgParameters`、`KcParameters`、`AdetailerParameters`、`AlwaysOnScripts` など）・要求応答 adapter。provider 固有の管理 credential、billing query、生成設定は各 provider 型が所有する。 |
-| `Hermit/config.hpp` | 全バックエンド設定を束ねる実行時構成型 `Config`。共通 HTTP 接続先/credential は `BackendConnectionParameters`、portable text generation overrides は `TextGenerationOptions`、Ollama/vLLM/llama.cpp 固有設定は各 provider parameters が所有する。vLLM-Omni duplex は `vllm_omni_duplex` に応答数と再接続設定を保持する。ログレベルは Boost.Log 非依存の `log::SeverityLevel` で保持する。 |
+| `Hermit/config.hpp` | 全バックエンド設定を束ねる実行時構成型 `Config`。共通 HTTP 接続先/credential は `BackendConnectionParameters`、portable text generation overrides は `TextGenerationOptions`、Ollama/vLLM/llama.cpp 固有設定は各 provider parameters が所有する。明示した `--random-seed` の状態を保持し、省略時に backend seed default を維持する。vLLM-Omni duplex は `vllm_omni_duplex` に応答数と再接続設定を保持する。ログレベルは Boost.Log 非依存の `log::SeverityLevel` で保持する。 |
 | `Hermit/builtin.hpp` | PascalCase の組み込み macro callback、macro context、file reader / environment / generate・summarize LLM HTTP executor の注入 API。登録される macro key は外部文法として小文字を維持する。 |
 | `Hermit/http.hpp` | URL パラメーター設定テンプレート `UrlParamsSetter`。 |
 | `Hermit/llm.hpp` | 互換集約用入口（`llm_api.hpp`、`llm_json_api.hpp`、`llm_tcp_api.hpp` を含む）。 `Completions` / `ChatCompletions`、`ListModels`、OpenAI-compatible `ListOpenaiModels` / `GetOpenaiModel`、llama.cpp / Ollama OpenAI-compatible speech、TG audio transcription、Ollama and KoboldCpp native-compatible chat/generate JSON/NDJSON streaming and System One、Ollama account/cloud-status/model-recommendation/health/blob/web-search/web-fetch operations、llama.cpp chat-template application / completion control / LoRA management / rerank / audio transcription and Realtime transcription, Ollama と vLLM の audio transcription/translation multipart API・Realtime transcription / rerank / pooling / classification / score / generative scoring / renderer / derenderer / LoRA management / Cohere Chat / Embed API、vLLM-Omni full-duplex session、OpenPI binary MessagePack policy session と video streaming input/output、segmentation/depth/bodies result and job lifecycle、embedding・model lifecycle・汎用 HTTP streaming（file reader 注入 overload を含む）・WebSocket handshake/frame/session API。 |
@@ -241,10 +241,10 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/cli/command_line_help.cpp` | CLI の static usage guide と dynamic options_description を Nowide stdout へ描画する。 |
 | `Hermit/string_utils.cpp` | 文字列変換・分割・URL 関連の共通処理。 |
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
-| `Hermit/log.cpp` | ログ出力とログレベル制御。 |
+| `Hermit/log.cpp` | ログ出力とログレベル制御。console sink は error 未満を stderr に出し、error severity は file sink のみに送る。file sink 初期化失敗時は command-line 層が stderr sink へ切り替える。 |
 | `Hermit/runtime_support.cpp` | 標準入力・日時 context の設定、filename sanitization、language identifier の拡張子変換。 |
 | `Hermit/iteration.cpp` | seed 設定、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
-| `Hermit/runtime_main.cpp` | CLI parse 後の dispatch、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。image/video handler 本体は delegated TU に委譲する。 |
+| `Hermit/runtime_main.cpp` | CLI parse 後の dispatch、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。例外は stderr へ利用者向け表示し、安定終了状態へ分類する。file log には機微な例外本文を渡さない。image/video handler 本体は delegated TU に委譲する。 |
 | `Hermit/runtime_kc_image_dispatch.cpp` | KoboldCpp image upscale/batch、interrogation、progress/result/options、sampler/upscaler/model/scheduler 一覧の dispatch。image output filename も処理する。 |
 | `Hermit/runtime_llm_image_dispatch.cpp` | KoboldCpp/vLLM-Omni image generation/edit/segmentation の dispatch と生成画像の保存。 |
 | `Hermit/runtime_vllm_omni_video_dispatch.cpp` | vLLM-Omni video command dispatch、streaming output、depth/body result と video file の保存。video result 型と Nowide file stream 実装を runtime coordinator から分離する。 |

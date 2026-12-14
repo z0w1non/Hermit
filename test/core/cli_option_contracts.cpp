@@ -93,6 +93,20 @@ TEST(ParseCommandLine, applies_backend_options)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, keeps_stable_diffusion_generation_defaults_in_wire_request)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(cfg.stable_diffusion.common.steps, 50);
+    EXPECT_EQ(cfg.stable_diffusion.common.width, 512);
+    EXPECT_EQ(cfg.stable_diffusion.common.height, 512);
+    const nlohmann::json request = hermit::sd::MakeRequest(cfg, "prompt", "negative");
+    EXPECT_EQ(request.at("steps"), 50);
+    EXPECT_EQ(request.at("width"), 512);
+    EXPECT_EQ(request.at("height"), 512);
+}
+
 TEST(ParseCommandLine, requires_finite_nonnegative_style_bert_vits2_split_interval)
 {
     for (const std::string value : { "0", "0.25", "600" })
@@ -494,7 +508,7 @@ TEST(ParseCommandLine, shares_top_a_and_top_n_sigma_with_backend_defaults)
         EXPECT_DOUBLE_EQ(backend == "text-generation-webui" ? default_cfg.tg.common.top_n_sigma : default_cfg.kc.common.nsigma, expected_top_n_sigma);
         const nlohmann::json default_request = default_cfg.llm.backend->GetRequestForCompletions(
             "hello", default_cfg.llm.backend->GetMaxTokens());
-        EXPECT_DOUBLE_EQ(default_request.at(backend == "text-generation-webui" ? "top_n_sigma" : "nsigma"), 0.0);
+        EXPECT_FALSE(default_request.contains(backend == "text-generation-webui" ? "top_n_sigma" : "nsigma"));
 
         CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--top-a", "2.5", "--top-n-sigma", "2.5" };
         hermit::Config cfg;
@@ -646,12 +660,31 @@ TEST(ParseCommandLine, shares_generation_seed_across_text_backends)
     {
         hermit::Config random_seed_cfg;
         random_seed_cfg.seed = -1;
+        random_seed_cfg.random_seed_explicit = true;
         hermit::SetSeed(random_seed_cfg);
         EXPECT_GE(random_seed_cfg.tg.common.seed, 1);
         EXPECT_LE(random_seed_cfg.tg.common.seed, 999999);
         EXPECT_EQ(random_seed_cfg.kc.common.sampler_seed, random_seed_cfg.tg.common.seed);
         EXPECT_EQ(random_seed_cfg.stable_diffusion.common.seed, random_seed_cfg.tg.common.seed);
     }
+
+    CommandLineArgs backend_defaults_args{ "Hermit.exe", "generate", "--backend", "ollama" };
+    hermit::Config backend_defaults_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(backend_defaults_args.argc(), backend_defaults_args.argv(), backend_defaults_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_FALSE(backend_defaults_cfg.random_seed_explicit);
+    hermit::SetSeed(backend_defaults_cfg);
+    EXPECT_EQ(backend_defaults_cfg.tg.common.seed, -1);
+    EXPECT_EQ(backend_defaults_cfg.kc.common.sampler_seed, -1);
+
+    CommandLineArgs explicit_random_args{ "Hermit.exe", "generate", "--backend", "ollama", "--random-seed", "-1" };
+    hermit::Config explicit_random_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(explicit_random_args.argc(), explicit_random_args.argv(), explicit_random_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_TRUE(explicit_random_cfg.random_seed_explicit);
+    hermit::SetSeed(explicit_random_cfg);
+    EXPECT_GE(explicit_random_cfg.kc.common.sampler_seed, 1);
+    EXPECT_LE(explicit_random_cfg.kc.common.sampler_seed, 999999);
 
     CommandLineArgs responses_args{ "Hermit.exe", "responses", "create", "--backend", "llama-cpp",
         "--request-json", R"({"model":"m","input":"hi"})", "--seed", "42" };
@@ -873,8 +906,8 @@ TEST(ParseCommandLine, shares_repetition_penalty_range_when_backend_semantics_ma
         EXPECT_EQ(backend == "text-generation-webui" ? cfg.tg.common.repetition_penalty_range : cfg.kc.common.rep_pen_range, 0);
         const nlohmann::json default_request = cfg.llm.backend->GetRequestForCompletions(
             "hello", cfg.llm.backend->GetMaxTokens());
-        EXPECT_DOUBLE_EQ(default_request.at(backend == "text-generation-webui" ? "repetition_penalty" : "rep_pen"), 1.0);
-        EXPECT_EQ(default_request.at(backend == "text-generation-webui" ? "repetition_penalty_range" : "rep_pen_range"), 0);
+        EXPECT_FALSE(default_request.contains(backend == "text-generation-webui" ? "repetition_penalty" : "rep_pen"));
+        EXPECT_FALSE(default_request.contains(backend == "text-generation-webui" ? "repetition_penalty_range" : "rep_pen_range"));
     }
 
     CommandLineArgs koboldcpp_args{ "Hermit.exe", "generate", "--backend", "koboldcpp",

@@ -103,6 +103,89 @@ TEST(ExceptionSafeMain, disables_log_sinks_when_log_file_path_is_empty)
     EXPECT_TRUE(console.str().empty());
 }
 
+TEST(ExceptionSafeMain, returns_usage_status_for_invalid_command_line)
+{
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "unknown-backend", "--config", "" };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 2);
+}
+
+TEST(ExceptionSafeMain, tags_logic_errors_with_internal_exit_status)
+{
+    try
+    {
+        hermit::ThrowException(hermit::LogicError{} << hermit::error_info::Description{ "internal test" });
+        FAIL() << "Expected LogicError";
+    }
+    catch (const boost::exception& exception)
+    {
+        const int* exit_status{ boost::get_error_info<hermit::error_info::FailureExitStatus>(exception) };
+        ASSERT_NE(exit_status, nullptr);
+        EXPECT_EQ(*exit_status, 70);
+    }
+}
+
+TEST(ExceptionSafeMain, reports_runtime_error_to_stderr_without_console_logging)
+{
+    const std::filesystem::path prompt_path{ std::filesystem::current_path()
+        / ("missing-prompt-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt") };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama", "--prompt-file", prompt_path.string(),
+        "--logging-file", "", "--config", "" };
+    const ScopedOstreamRedirect console{ boost::nowide::cerr };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
+    EXPECT_NE(console.str().find("Hermit: runtime error: Unable to open a required file."), std::string::npos);
+    EXPECT_EQ(console.str().find(prompt_path.string()), std::string::npos);
+}
+
+TEST(CommandLineAfterParse, falls_back_to_stderr_when_log_file_cannot_be_opened)
+{
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+    const std::filesystem::path log_path{ std::filesystem::current_path() / "logging-fallback-test.txt" };
+    std::filesystem::create_directory(log_path);
+    struct RemoveLogDirectory
+    {
+        std::filesystem::path path;
+        ~RemoveLogDirectory() { std::filesystem::remove_all(path); }
+    } remove_log_directory{ log_path };
+    hermit::Config cfg;
+    cfg.verbose = false;
+    cfg.log_file = log_path.string();
+    const ScopedOstreamRedirect console{ boost::nowide::cerr };
+
+    EXPECT_NO_THROW(hermit::command_line::AfterParse(cfg));
+    EXPECT_NE(console.str().find("file logging is unavailable"), std::string::npos);
+    EXPECT_NE(console.str().find("stderr logging"), std::string::npos);
+}
+
+TEST(CommandLine, does_not_log_user_defined_variable_values)
+{
+    const std::filesystem::path log_path{ std::filesystem::current_path()
+        / ("log-redaction-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt") };
+    struct RemoveLogFile
+    {
+        std::filesystem::path path;
+        ~RemoveLogFile() { std::filesystem::remove(path); }
+    } remove_log_file{ log_path };
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+    hermit::log::InitLog(false, log_path, hermit::log::SeverityLevel::kTrace);
+    hermit::Context context;
+
+    hermit::command_line::ParseUserDefinedVariables({ "credential=secret-sentinel" }, context);
+    hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo);
+    std::ifstream log_file{ log_path };
+    const std::string contents{ std::istreambuf_iterator<char>{ log_file }, std::istreambuf_iterator<char>{} };
+
+    EXPECT_NE(contents.find("Variable configured"), std::string::npos);
+    EXPECT_EQ(contents.find("credential"), std::string::npos);
+    EXPECT_EQ(contents.find("secret-sentinel"), std::string::npos);
+}
+
 TEST(ParseCommandLine, set_verbose)
 {
     CommandLineArgs args{ "Hermit.exe", "--logging-console" };
@@ -736,6 +819,16 @@ TEST(ParseCommandLine, uses_descriptive_text_generation_webui_count_options)
 
 TEST(ParseCommandLine, maps_text_generation_webui_native_options_to_request)
 {
+    CommandLineArgs defaults{ "Hermit.exe", "generate", "--backend", "text-generation-webui" };
+    hermit::Config default_cfg{};
+    ASSERT_EQ(hermit::command_line::Parse(defaults.argc(), defaults.argv(), default_cfg), hermit::command_line::ParseResult::kSuccess);
+    const nlohmann::json default_request = default_cfg.llm.backend->GetRequestForCompletions(
+        "prompt", default_cfg.llm.backend->GetMaxTokens());
+    for (const auto* field : { "max_tokens", "auto_max_new_tokens", "suffix", "echo", "n", "logprobs", "model", "user", "preset", "stop", "ban_eos_token" })
+    {
+        EXPECT_FALSE(default_request.contains(field)) << field;
+    }
+
     CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
         "--generation-mode", "completions", "--text-generation-webui-echo", "--text-generation-webui-logprobs", "2",
         "--text-generation-webui-suffix", "suffix",
@@ -787,6 +880,14 @@ TEST(ParseCommandLine, maps_text_generation_webui_native_options_to_request)
     const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "prompt"}} });
     const nlohmann::json chat_request = chat_cfg.llm.backend->GetRequestForChatCompletions(messages);
     EXPECT_EQ(chat_request.at("negative_prompt"), "avoid");
+
+    CommandLineArgs count_args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
+        "--text-generation-webui-response-count", "1" };
+    hermit::Config count_cfg{};
+    ASSERT_EQ(hermit::command_line::Parse(count_args.argc(), count_args.argv(), count_cfg), hermit::command_line::ParseResult::kSuccess);
+    const nlohmann::json count_request = count_cfg.llm.backend->GetRequestForCompletions(
+        "prompt", count_cfg.llm.backend->GetMaxTokens());
+    EXPECT_EQ(count_request.at("n"), 1);
 
     CommandLineArgs stream_args{ "Hermit.exe", "generate", "--backend", "text-generation-webui",
         "--generation-mode", "completions", "--text-generation-webui-stream" };

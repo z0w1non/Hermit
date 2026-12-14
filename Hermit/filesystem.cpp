@@ -187,7 +187,7 @@ namespace hermit
             const std::filesystem::path file_path{ filesystem::StringToPathByConfig(is_binary ? filepath : complemented, cfg) };
             writer(file_path, data, size, mode);
             const std::string_view file_type{ is_binary ? "binary" : "text" };
-            HERMIT_LOG(info) << "Write " << file_type << " to " << file_path;
+            HERMIT_LOG(info) << "Writing " << file_type;
         }
 
         void WriteFile(const Config& cfg, std::string_view data, std::string_view filepath, std::ios_base::openmode mode)

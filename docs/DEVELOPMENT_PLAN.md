@@ -69,7 +69,7 @@ REQ-006 の意味監査は consumer、command/backend scope、CLI/INI の受理�
 
 ## 実行順
 
-1. **直近の作業を選ぶ:** ユーザーの最新の指示を優先し、それ以外は `ISSUES.md` から保留中ではない最優先の次アクションを選ぶ。REQ-005 の作業は `ISS-030` と coverage 台帳を使い、結果は対応する正本へ記録する。
+1. **直近の作業を選ぶ:** 承認済みの例外・logging 横断改善 [`ISS-048`](ISSUES.md#iss-048) を次の実装作業とする。その完了後は [`ISS-030`](ISSUES.md#iss-030) に従い、主要タスクを代表する backend live smoke 範囲の選定と、意味が共通する backend 動作の横断回帰へ進む。実 server/version/model が利用できない操作は未検証と記録し、通常の CI を外部 server に依存させない。それ以外はユーザーの最新指示、または `ISSUES.md` の最優先・保留中でない次アクションに従う。REQ-005 の作業結果は coverage 台帳へ記録する。
 2. **API inventory を保守する:** 作業量と対応付けの現在値は「総作業見積もりと進捗」と coverage 台帳を参照します。既知 operation を再度列挙する作業は作らず、upstream 資料・版・実 server route などに新しい根拠が生じた範囲だけ coverage 台帳を更新します。
 3. **新たな operation gap を解決する:** 以後の調査で未実装 operation または operation 固有 regression の不足が見つかった場合は、`ISS-030` の一件の次アクションを更新して対応します。generic request forwarding だけでは operation 固有の対応済みとしません。保留中の vLLM Responses API は再開指示まで実装対象に戻しません。
 4. **各変更を検証・同期する:** Windows x64 launcher で Makefile/CMake差分buildと、影響範囲に対応する module/case test を実施する。影響範囲を限定できない場合は全 test target を選ぶ。公開 CLI・設定・backend 動作は `SPECIFICATION.md` と所管の CLI 台帳へ同期し、内部責務の変更は `DEVELOPMENT_REFERENCE.md` へ反映する。README は導入手順・代表例・利用機能の入口に影響するときに更新する。検証する platform は「現在の platform 対象」と ISS-040 に従います。

@@ -72,6 +72,23 @@ TEST(sd, serializes_shared_generation_seed_for_txt2img_and_img2img)
     EXPECT_EQ(img2img_request.at("seed"), 731);
 }
 
+TEST(sd, omits_unspecified_seed_to_preserve_upstream_random_default)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    const nlohmann::json txt2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative");
+    EXPECT_FALSE(txt2img_request.contains("seed"));
+
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
+    cfg.stable_diffusion.img2img.init_images = { "init.png" };
+    const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode)
+    {
+        return std::string{ "image" };
+    } };
+    const nlohmann::json img2img_request = hermit::sd::MakeRequest(cfg, "prompt", "negative", reader);
+    EXPECT_FALSE(img2img_request.contains("seed"));
+}
+
 TEST(sd, serializes_classifier_free_guidance_scales)
 {
     hermit::Config cfg;

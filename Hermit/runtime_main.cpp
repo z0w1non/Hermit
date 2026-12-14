@@ -1,13 +1,15 @@
+#include <algorithm>
 #include <exception>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
-#include <boost/exception/diagnostic_information.hpp>
 #include <boost/nowide/iostream.hpp>
 
 #include "builtin.hpp"
 #include "command_line.hpp"
 #include "config.hpp"
+#include "errors.hpp"
 #include "filesystem.hpp"
 #include "cu_generation_api.hpp"
 #include "cu_runtime_api.hpp"
@@ -29,6 +31,46 @@
 
 namespace hermit
 {
+    namespace
+    {
+        void WriteOutput(std::string_view output)
+        {
+            boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
+            boost::nowide::cout.flush();
+        }
+
+        void WritePublicError(std::string_view category, std::string_view message) noexcept
+        {
+            try
+            {
+                boost::nowide::cerr << "Hermit: " << category << ": ";
+                constexpr std::size_t max_message_length{ 4096 };
+                const std::size_t length{ std::min(message.size(), max_message_length) };
+                for (std::size_t index{}; index < length; ++index)
+                {
+                    const unsigned char ch{ static_cast<unsigned char>(message[index]) };
+                    boost::nowide::cerr << ((ch < 0x20 || ch == 0x7f) ? ' ' : static_cast<char>(ch));
+                }
+                if (message.size() > max_message_length) boost::nowide::cerr << "...";
+                boost::nowide::cerr << '\n' << std::flush;
+            }
+            catch (...) {}
+        }
+
+        std::string_view PublicErrorMessage(const boost::exception& exception)
+        {
+            if (const std::string* description{ boost::get_error_info<error_info::Description>(exception) })
+            {
+                return *description;
+            }
+            if (boost::get_error_info<error_info::Path>(exception))
+            {
+                return "Unable to open a required file.";
+            }
+            return "The command failed.";
+        }
+    }
+
     static bool IsLlmBackend(CommandMode mode)
     {
         return mode == CommandMode::kTg || mode == CommandMode::kKc || mode == CommandMode::kLmStudio
@@ -48,7 +90,7 @@ namespace hermit
             }
             else if (result == command_line::ParseResult::kProgramOptionsError)
             {
-                return -1;
+                return 2;
             }
             command_line::AfterParse(cfg);
 
@@ -275,8 +317,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     llm::StreamKcGeneration(cfg, stream_executor, writer);
@@ -286,8 +327,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     llm::StreamVllmCohereChat(cfg, stream_executor, writer);
@@ -297,8 +337,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     llm::StreamApiRequest(cfg, stream_executor, writer);
@@ -337,8 +376,7 @@ namespace hermit
                     }
                     if (response.is_binary)
                     {
-                        boost::nowide::cout.write(response.body.data(), static_cast<std::streamsize>(response.body.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(response.body);
                     }
                     else
                     {
@@ -350,8 +388,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     sd::StreamApiRequest(cfg, stream_executor, writer);
@@ -369,8 +406,7 @@ namespace hermit
                     const public_api::HttpResponseData response{ llm::MakeApiRequest(cfg, executor) };
                     if (response.is_binary)
                     {
-                        boost::nowide::cout.write(response.body.data(), static_cast<std::streamsize>(response.body.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(response.body);
                     }
                     else
                     {
@@ -388,8 +424,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     const std::string response{ llm::PredictLlamaCppVertexAi(cfg, executor, stream_executor, writer) };
@@ -405,8 +440,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     const std::string response{ cfg.command_mode == CommandMode::kCreateLmStudioChat
@@ -429,8 +463,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     const std::string response{ llm::CreateLlamaCppCompletion(cfg, executor, stream_executor, writer) };
@@ -441,8 +474,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     const std::string response{ llm::CreateLlamaCppInfill(cfg, executor, stream_executor, writer) };
@@ -535,8 +567,7 @@ namespace hermit
                     } };
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return static_cast<bool>(boost::nowide::cout);
                     } };
                     const public_api::WebsocketFrameSessionExecutor websocket_executor{ public_api::MakeWebsocketFrameSessionExecutor() };
@@ -551,8 +582,7 @@ namespace hermit
                     } };
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return static_cast<bool>(boost::nowide::cout);
                     } };
                     const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
@@ -668,8 +698,7 @@ namespace hermit
                         bool wrote_output{};
                         const public_api::HttpStreamHandler writer{ [&last_character, &wrote_output](std::string_view chunk)
                         {
-                            boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                            boost::nowide::cout.flush();
+                            WriteOutput(chunk);
                             if (!chunk.empty())
                             {
                                 last_character = chunk.back();
@@ -723,8 +752,7 @@ namespace hermit
                     } };
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return static_cast<bool>(boost::nowide::cout);
                     } };
                     const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
@@ -739,8 +767,7 @@ namespace hermit
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
                     {
-                        boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                        boost::nowide::cout.flush();
+                        WriteOutput(chunk);
                         return true;
                     } };
                     llm::ResumeLlamaCppStream(cfg, stream_executor, writer);
@@ -864,8 +891,7 @@ namespace hermit
                 if ((cfg.command_mode == CommandMode::kManageComfyuiApi && cu::ApiReturnsBinary(cfg.cu))
                     || (cfg.command_mode == CommandMode::kManageSdApi && cfg.stable_diffusion.api_action == "sysinfo-download"))
                 {
-                    boost::nowide::cout.write(response.data(), static_cast<std::streamsize>(response.size()));
-                    boost::nowide::cout.flush();
+                    WriteOutput(response);
                 }
                 else
                 {
@@ -885,18 +911,23 @@ namespace hermit
         }
         catch (const boost::exception& exception)
         {
-            HERMIT_LOG(error) << boost::diagnostic_information(exception);
-            return -1;
+            const int exit_status{ [&exception]
+            {
+                if (const int* status{ boost::get_error_info<error_info::FailureExitStatus>(exception) }) return *status;
+                return 70;
+            }() };
+            WritePublicError(exit_status == 1 ? "runtime error" : "internal error", PublicErrorMessage(exception));
+            return exit_status;
         }
         catch (const std::exception& exception)
         {
-            HERMIT_LOG(error) << exception.what();
-            return -1;
+            WritePublicError("internal error", exception.what());
+            return 70;
         }
         catch (...)
         {
-            HERMIT_LOG(error) << "Unknown exception caught.";
-            return -1;
+            WritePublicError("internal error", "The command failed.");
+            return 70;
         }
 
         return 0;

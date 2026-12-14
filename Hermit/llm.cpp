@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <ios>
 #include <stdexcept>
@@ -93,9 +94,101 @@ namespace hermit
             return request;
         }
 
+        static bool UsesNativeOllamaApi(const Config& cfg)
+        {
+            return cfg.llm.backend_name == "ollama" && !cfg.tg.openai_compatible;
+        }
+
+        static nlohmann::json StreamNativeOllamaResponse(const Config& cfg, std::string_view target,
+            const nlohmann::json& body, bool is_chat, const public_api::HttpStreamExecutor& executor)
+        {
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
+            request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
+
+            std::string pending;
+            std::string generated;
+            bool saw_record{};
+            bool saw_done{};
+            const public_api::HttpStreamHandler validator{ [&](std::string_view bytes)
+            {
+                pending.append(bytes);
+                std::size_t line_end{};
+                while ((line_end = pending.find('\n')) != std::string::npos)
+                {
+                    std::string line{ pending.substr(0, line_end) };
+                    pending.erase(0, line_end + 1);
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (line.empty() || saw_done)
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "Ollama generation stream contains an empty line or data after its terminal record" });
+                    }
+                    nlohmann::json record = nlohmann::json::parse(line);
+                    if (!record.is_object() || !record.contains("model") || !record.at("model").is_string()
+                        || record.at("model").get<std::string>().empty() || !record.contains("created_at")
+                        || !record.at("created_at").is_string() || !record.contains("done")
+                        || !record.at("done").is_boolean())
+                    {
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "Ollama generation stream returned an invalid record" });
+                    }
+                    if (is_chat)
+                    {
+                        if (!record.contains("message") || !record.at("message").is_object()
+                            || record.at("message").value("role", std::string{}) != "assistant"
+                            || (record.at("message").contains("content") && !record.at("message").at("content").is_string()))
+                        {
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                "Ollama chat stream returned an invalid assistant message" });
+                        }
+                        if (record.at("message").contains("content"))
+                            generated += record.at("message").at("content").get<std::string>();
+                    }
+                    else
+                    {
+                        if (!record.contains("response") || !record.at("response").is_string())
+                        {
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                "Ollama generate stream returned an invalid response fragment" });
+                        }
+                        generated += record.at("response").get<std::string>();
+                    }
+                    saw_record = true;
+                    saw_done = record.at("done").get<bool>();
+                }
+                return true;
+            } };
+
+            const public_api::HttpStreamResponseData response{ executor(request, validator) };
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
+            std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
+            {
+                return static_cast<char>(std::tolower(character));
+            });
+            if (content_type != "application/x-ndjson" || !pending.empty() || !saw_record || !saw_done)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama generation stream requires application/x-ndjson and a complete terminal record" });
+            }
+            if (is_chat) return nlohmann::json{ { "message", { { "role", "assistant" }, { "content", std::move(generated) } } } };
+            return nlohmann::json{ { "response", std::move(generated) } };
+        }
+
+        static bool IsTextGenerationWebUiStream(const Config& cfg)
+        {
+            return cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream;
+        }
+
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens)
         {
-            if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
+            if (IsTextGenerationWebUiStream(cfg) || UsesNativeOllamaApi(cfg))
             {
                 Tcp transport;
                 const public_api::HttpStreamExecutor executor{ public_api::MakeHttpStreamExecutor(
@@ -118,15 +211,17 @@ namespace hermit
 
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const Tcp::RequestExecutor& executor)
         {
-            if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
+            if (IsTextGenerationWebUiStream(cfg))
                 throw std::invalid_argument{ "Text Generation Web UI streaming requires an HTTP stream executor" };
+            if (UsesNativeOllamaApi(cfg))
+                throw std::invalid_argument{ "Ollama native generation defaults to NDJSON streaming and requires an HTTP stream executor" };
             const std::string_view host{ cfg.backend_connection.host };
             const std::string_view port{ cfg.backend_connection.port };
             const std::string_view target{ cfg.llm.completions_target };
 
             const std::string request_body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
-            HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
+            HERMIT_LOG(debug) << "Sending HTTP request body (" << request_body.size() << " bytes)";
 
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
             if (!cfg.backend_connection.api_key.empty())
@@ -138,15 +233,17 @@ namespace hermit
 
             const Tcp::Response response{ executor(host, port, request) };
             Tcp::EnsureSuccess(response);
-            HERMIT_LOG(trace) << "Receive JSON\n```\n" << response.body() << "\n```";
+            HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
 
             return params.ParseResponseForCompletions(response.body());
         }
 
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params, int max_tokens, const public_api::HttpExecutor& executor)
         {
-            if (cfg.llm.backend_name == "text-generation-webui" && cfg.tg.common.stream)
+            if (IsTextGenerationWebUiStream(cfg))
                 throw std::invalid_argument{ "Text Generation Web UI streaming requires an HTTP stream executor" };
+            if (UsesNativeOllamaApi(cfg))
+                throw std::invalid_argument{ "Ollama native generation defaults to NDJSON streaming and requires an HTTP stream executor" };
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
@@ -164,8 +261,16 @@ namespace hermit
         std::string SendCompletionsRequest(const Config& cfg, std::string_view prompt, const LlmBackendParameters& params,
             int max_tokens, const public_api::HttpStreamExecutor& executor)
         {
-            if (cfg.llm.backend_name != "text-generation-webui" || !cfg.tg.common.stream)
-                throw std::invalid_argument{ "HTTP stream executor is only valid for streamed Text Generation Web UI completions" };
+            if (UsesNativeOllamaApi(cfg))
+            {
+                const nlohmann::json body = AddOllamaOpenAiOptions(cfg,
+                    params.GetRequestForCompletions(prompt, max_tokens), false);
+                const nlohmann::json response = StreamNativeOllamaResponse(cfg, cfg.llm.completions_target,
+                    body, false, executor);
+                return params.ParseResponseForCompletions(response.dump());
+            }
+            if (!IsTextGenerationWebUiStream(cfg))
+                throw std::invalid_argument{ "HTTP stream executor requires Text Generation Web UI streaming or native Ollama" };
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
@@ -182,6 +287,18 @@ namespace hermit
 
         std::string SendChatCompletionsRequest(const Config& cfg, const LlmBackendParameters& params, const nlohmann::json& messages)
         {
+            if (UsesNativeOllamaApi(cfg))
+            {
+                Tcp transport;
+                const public_api::HttpStreamExecutor executor{ public_api::MakeHttpStreamExecutor(
+                    [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request,
+                        const Tcp::StreamHandler& handler)
+                    {
+                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
+                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).StreamRequest(request, handler);
+                    }) };
+                return SendChatCompletionsRequest(cfg, params, messages, executor);
+            }
             Tcp transport;
             return SendChatCompletionsRequest(cfg, params, messages,
                 [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
@@ -193,6 +310,8 @@ namespace hermit
 
         std::string SendChatCompletionsRequest(const Config& cfg, const LlmBackendParameters& params, const nlohmann::json& messages, const Tcp::RequestExecutor& executor)
         {
+            if (UsesNativeOllamaApi(cfg))
+                throw std::invalid_argument{ "Ollama native chat defaults to NDJSON streaming and requires an HTTP stream executor" };
             const std::string_view host{ cfg.backend_connection.host };
             const std::string_view port{ cfg.backend_connection.port };
             const std::string_view target{ cfg.llm.chat_completions_target };
@@ -208,7 +327,7 @@ namespace hermit
             }
             else
             {
-                HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
+                HERMIT_LOG(debug) << "Sending HTTP request body (" << request_body.size() << " bytes)";
             }
 
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
@@ -221,13 +340,15 @@ namespace hermit
 
             const Tcp::Response response{ executor(host, port, request) };
             Tcp::EnsureSuccess(response);
-            HERMIT_LOG(trace) << "Receive JSON\n```\n" << response.body() << "\n```";
+                HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
 
             return params.ParseResponseForChatCompletions(response.body());
         }
 
         std::string SendChatCompletionsRequest(const Config& cfg, const LlmBackendParameters& params, const nlohmann::json& messages, const public_api::HttpExecutor& executor)
         {
+            if (UsesNativeOllamaApi(cfg))
+                throw std::invalid_argument{ "Ollama native chat defaults to NDJSON streaming and requires an HTTP stream executor" };
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
@@ -240,6 +361,18 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             return params.ParseResponseForChatCompletions(response.body);
+        }
+
+        std::string SendChatCompletionsRequest(const Config& cfg, const LlmBackendParameters& params,
+            const nlohmann::json& messages, const public_api::HttpStreamExecutor& executor)
+        {
+            if (!UsesNativeOllamaApi(cfg))
+                throw std::invalid_argument{ "HTTP stream executor is only valid for native Ollama chat generation" };
+            const nlohmann::json body = AddOllamaOpenAiOptions(cfg,
+                params.GetRequestForChatCompletions(messages), true);
+            const nlohmann::json response = StreamNativeOllamaResponse(cfg, cfg.llm.chat_completions_target,
+                body, true, executor);
+            return params.ParseResponseForChatCompletions(response.dump());
         }
 
         static std::string CompletionsImpl(const Config& cfg, std::string_view prompt, const Context& ctx,
@@ -258,7 +391,7 @@ namespace hermit
             };
             const int initial_tokens{ count_tokens(expanded_prompt) };
 
-            HERMIT_LOG(info) << "Prompt created.\n```\n" << expanded_prompt << "\n```";
+            HERMIT_LOG(debug) << "Prompt created (" << expanded_prompt.size() << " bytes)";
 
             std::string current_prompt{ expanded_prompt };
             int current_tokens{ initial_tokens };

@@ -14,17 +14,18 @@
 | --- | --- | --- | --- |
 | [ISS-030](#iss-030) | 高 | 進行中 | REQ-005 の operation 回帰対応は完了。3 operation は指示により保留中。live availability・互換性は未確認。 |
 | [ISS-040](#iss-040) | 高 | 保留 | 非 Windows 環境の build/runtime 実測は、環境準備の見込みがないため無期限保留。 |
+| [ISS-048](#iss-048) | 中 | 未着手 | 例外表示・終了状態・ログ機微情報・初期化 fallback の残存リスクを監査し、回帰で固定する。 |
 | [ISS-042](#iss-042) | 中 | 保留 | Windows WSS の信頼済み証明書 handshake と一部 protocol 境界、POSIX runtime は未検証。 |
 
 ### ISS-030
 
 - **課題・影響:** REQ-005 対象9 backendの現行 API operation と回帰 test の対応付けは完了している。ユーザー指示で保留中の3 operation と、上流版・起動条件・モデル・拡張に依存する live availability/互換性は未確認である。
-- **状態メモ:** 9 backend の現行 operation は台帳化され、539件は実装・回帰 contract に対応し、3件（VLLM-003/094/095）は指示により保留中。inventory gate は退役重複 KC-040、LCP-028、LCP-046 を除く operation 数・保留数と DEVELOPMENT_PLAN の見積もりを照合する。残る確認範囲は上流版・起動 flag・モデル・拡張による live availability と実サーバー互換性。
-- **対応方針・完了条件:** 対象9 backend の現行 operation を公式根拠・実装・専用回帰 test に対応付け、未対応・未確認の操作と版・起動条件・model・extension による可変範囲を説明できる状態にする。保留中の vLLM Responses API 3 operation は、再開指示後に実装・検証する。
-- **根拠・依存:** 9 backend の route/operation と対応テストを [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) に記録。公式 route registry は版・起動 flag・model・extension で可変。REQ-005、実サーバー・モデル・任意拡張環境。
-- **次アクション:** API server/version/model/extension environment が利用可能になった時点で live route inventory と互換差分を記録する。Responses API 3 operation は再開指示まで保留する。
+- **状態メモ:** 9 backend の現行 operation は台帳化され、539件は実装・loopback 回帰 contract に対応し、3件（VLLM-003/094/095）は指示により保留中。loopback evidence は実 server/version/model での互換性を証明しない。次段階は全 operation の live test ではなく、主要タスクを代表する経路に絞った実環境確認と、意味が共通する backend 動作の横断回帰である。
+- **対応方針・完了条件:** 対象9 backend の現行 operation を公式根拠・実装・専用回帰 test に対応付け、未対応・未確認の操作と版・起動条件・model・extension による可変範囲を説明できる状態にする。backend ごとに主要タスクを代表する live smoke 経路を選び、server/version、起動条件、model、route、実行結果を秘匿情報なしで記録する。実 server が使えない場合は未検証のまま明記し、通常の CI を外部 server に依存させない。意味が共通するタスクの request mapping、timeout、認証、streaming、出力、失敗時動作を backend 横断回帰で確認し、異なる意味を無理に共通化しない。保留中の vLLM Responses API 3 operation は、再開指示後に実装・検証する。
+- **根拠・依存:** 9 backend の route/operation と loopback 回帰対応を [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) に記録。公式 route registry と feature availability は版・起動 flag・model・extension で可変。REQ-005、Windows x64/MSYS2/GCC、対象 server/model が利用できる場合の実環境。
+- **次アクション:** 主要タスク（text/image/audio など）から backend ごとの代表 smoke 経路を選定し、必要な server/version/model/起動条件と記録形式を定める。実環境が使える経路から opt-in smoke を行い、結果を既存 coverage 台帳に反映する。Responses API 3 operation は再開指示まで保留する。
 - **直近検証:** 2026-12-13: `check-cli-option-inventory` passed; 542 active API operations (539 non-held, 3 held), 340 source options, 266 direct Config bindings, 680 recognized GTest references, and 882 planned units reconcile. The gate does not verify live server availability.
-- **更新日:** 2026-12-13
+- **更新日:** 2026-12-14
 
 ### ISS-040
 
@@ -35,6 +36,16 @@
 - **次アクション:** POSIX 環境準備と検証を無期限保留し、Windows x64 の実装・資料整備を継続する。POSIX は明示的な再開指示後に着手する。
 - **直近検証:** 2026-12-12: Windows x64/MSYS2/GCC full CTest passed 13/13 modules (29.31 s). POSIX build/runtime verification remains unperformed and indefinitely on hold.
 - **更新日:** 2026-12-12
+
+### ISS-048
+
+- **課題・影響:** 例外・logging の基本設計と回帰は導入済みだが、stderr に表示する例外 description の情報安全性、全 logging call site の機微情報非記録、未分類例外と終了状態の境界、logger 初期化前後の fallback と stdout/stderr 分離を横断して固定する回帰が不足している。
+- **状態メモ:** ユーザーが改善計画を承認。作業は未着手。現在の実装では例外 description を制御文字除去・長さ制限後に stderr へ表示し、例外本文自体は log sink に送らない。既存の回帰は CLI/runtime exit status、file logging fallback、user variable の値非記録を確認するが、HTTP payload と例外 description の sentinel を使う end-to-end redaction coverage はない。
+- **対応方針・完了条件:** 例外表示に渡る値の由来を監査し、利用者に見せる診断と機微情報を分類する。標準・Boost・Hermit exception の終了状態分類を明確にし、0/1/2/70 の境界を回帰で固定する。logger の全 call site を監査し、prompt、生成結果、request/response body、credential、利用者指定値・path の非記録を request/response fixture と sentinel で検証する。logger 未初期化、file sink 失敗、console 有効時の fallback と重複有無を確認し、生成データ stdout と診断 stderr の分離を検証する。製品仕様・開発資料・AGENTS・test 対応表を結果へ同期し、未確認の動作を完了扱いしない。
+- **根拠・依存:** ユーザー承認済み改善計画（2026-12-14）。既存方針 UDEC-036、実装 `Hermit/runtime_main.cpp` / `Hermit/errors.hpp` / `Hermit/log.cpp`、関連 logging call site と `hermit_test_core_cli` / `hermit_test_core_runtime`。依存する外部 environment はない。
+- **次アクション:** `PublicErrorMessage` に届く全 Description の生成元と直接例外表示の情報を監査し、安全に表示できる内容・一般化すべき内容を分類して代表回帰ケースを定める。
+- **直近検証:** 2026-12-14: 既存の影響9 module（core、core_cli、core_runtime、llm、llm_backend、cu、stable_diffusion_webui、tcp、parser）は Windows x64/MSYS2/GCC launcher 経由で各々成功。既存回帰は file fallback、変数値 redaction、runtime status を含む。payload/exception description に対する包括監査は未実施。
+- **更新日:** 2026-12-14
 
 ### ISS-042
 

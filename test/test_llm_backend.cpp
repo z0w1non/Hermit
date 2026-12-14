@@ -26,6 +26,7 @@ TEST(llm_backend_parameters, builds_and_parses_text_generation_requests)
     hermit::TgParameters parameters;
     parameters.common.model = "test-model";
     parameters.common.max_tokens = 128;
+    parameters.common.explicitly_set_fields = { "max_tokens", "suffix", "echo", "n", "logprobs" };
     parameters.common.seed = 42;
     parameters.completions.suffix = "suffix";
     parameters.completions.echo = true;
@@ -42,6 +43,104 @@ TEST(llm_backend_parameters, builds_and_parses_text_generation_requests)
     EXPECT_EQ(parameters.ParseResponseForCompletions(R"({"choices":[{"text":"answer"}]})"), "answer");
     EXPECT_EQ(parameters.ParseResponseForTokenCount(R"({"length":7})"), 7);
     EXPECT_EQ(parameters.GetMaxTokens(), 128);
+}
+
+TEST(llm_backend_parameters, leaves_unspecified_generation_limits_to_backend_defaults)
+{
+    hermit::TgParameters textgen;
+    const nlohmann::json textgen_completion = textgen.GetRequestForCompletions("prompt", 512);
+    EXPECT_FALSE(textgen_completion.contains("max_tokens"));
+    EXPECT_FALSE(textgen_completion.contains("truncation_length"));
+    EXPECT_FALSE(textgen_completion.contains("auto_max_new_tokens"));
+    EXPECT_FALSE(textgen_completion.contains("suffix"));
+    EXPECT_FALSE(textgen_completion.contains("echo"));
+    EXPECT_FALSE(textgen_completion.contains("n"));
+    EXPECT_FALSE(textgen_completion.contains("logprobs"));
+    EXPECT_FALSE(textgen_completion.contains("model"));
+    EXPECT_FALSE(textgen_completion.contains("user"));
+    EXPECT_FALSE(textgen_completion.contains("preset"));
+    const nlohmann::json textgen_chat = textgen.GetRequestForChatCompletions(
+        nlohmann::json::array({ {{"role", "user"}, {"content", "prompt"}} }));
+    EXPECT_FALSE(textgen_chat.contains("max_tokens"));
+    EXPECT_FALSE(textgen_chat.contains("truncation_length"));
+    EXPECT_FALSE(textgen_chat.contains("auto_max_new_tokens"));
+    EXPECT_FALSE(textgen_chat.contains("model"));
+    EXPECT_FALSE(textgen_chat.contains("user"));
+    EXPECT_FALSE(textgen_chat.contains("preset"));
+
+    hermit::TgParameters openai;
+    openai.openai_compatible = true;
+    openai.common.model = "model";
+    const nlohmann::json openai_completion = openai.GetRequestForCompletions("prompt", 512);
+    const nlohmann::json openai_chat = openai.GetRequestForChatCompletions(
+        nlohmann::json::array({ {{"role", "user"}, {"content", "prompt"}} }));
+    EXPECT_FALSE(openai_completion.contains("max_tokens"));
+    EXPECT_FALSE(openai_chat.contains("max_tokens"));
+    EXPECT_EQ(openai.GetRequestForTokenCount("prompt").at("max_tokens"), 0);
+
+    hermit::KcParameters kobold;
+    const nlohmann::json kobold_completion = kobold.GetRequestForCompletions("prompt", 512);
+    const nlohmann::json kobold_chat = kobold.GetRequestForChatCompletions(
+        nlohmann::json::array({ {{"role", "user"}, {"content", "prompt"}} }));
+    EXPECT_FALSE(kobold_completion.contains("max_length"));
+    EXPECT_FALSE(kobold_chat.contains("max_tokens"));
+
+    hermit::KcParameters ollama;
+    ollama.ollama_compatible = true;
+    const nlohmann::json ollama_completion = ollama.GetRequestForCompletions("prompt", 512);
+    const nlohmann::json ollama_chat = ollama.GetRequestForChatCompletions(
+        nlohmann::json::array({ {{"role", "user"}, {"content", "prompt"}} }));
+    EXPECT_FALSE(ollama_completion.at("options").contains("num_predict"));
+    EXPECT_FALSE(ollama_chat.at("options").contains("num_predict"));
+    EXPECT_FALSE(ollama_completion.at("options").contains("seed"));
+    EXPECT_FALSE(ollama_chat.at("options").contains("seed"));
+    EXPECT_FALSE(ollama_completion.contains("stream"));
+    EXPECT_FALSE(ollama_chat.contains("stream"));
+    EXPECT_FALSE(ollama.GetRequestForTokenCount("prompt").at("stream").get<bool>());
+    ollama.common.sampler_seed = 42;
+    ollama.common.explicitly_set_fields = { "seed" };
+    EXPECT_EQ(ollama.GetRequestForCompletions("prompt", 512).at("options").at("seed"), 42);
+    EXPECT_EQ(ollama.GetRequestForChatCompletions(
+        nlohmann::json::array({ { {"role", "user"}, {"content", "prompt"} } })).at("options").at("seed"), 42);
+}
+
+TEST(llm_backend_parameters, consumes_native_ollama_default_ndjson_streams)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "ollama";
+    cfg.tg.openai_compatible = false;
+    cfg.backend_connection.host = "ollama-host";
+    cfg.backend_connection.port = "11434";
+    cfg.llm.completions_target = "/api/generate";
+    cfg.llm.chat_completions_target = "/api/chat";
+    hermit::KcParameters parameters;
+    parameters.ollama_compatible = true;
+    const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
+
+    const auto stream = [](std::string bytes, bool chat)
+    {
+        return hermit::public_api::HttpStreamExecutor{ [bytes = std::move(bytes), chat](const hermit::public_api::HttpRequestData& request,
+            const hermit::public_api::HttpStreamHandler& handler)
+        {
+            EXPECT_EQ(request.content_type, "application/json");
+            EXPECT_EQ(request.target, chat ? "/api/chat" : "/api/generate");
+            const nlohmann::json body = nlohmann::json::parse(request.body);
+            EXPECT_FALSE(body.contains("stream"));
+            for (std::size_t offset{}; offset < bytes.size(); offset += 9)
+                EXPECT_TRUE(handler(std::string_view{ bytes }.substr(offset, std::min<std::size_t>(9, bytes.size() - offset))));
+            return hermit::public_api::HttpStreamResponseData{ 200, "application/x-ndjson; charset=utf-8" };
+        } };
+    };
+    const std::string generate_records{
+        "{\"model\":\"test\",\"created_at\":\"now\",\"response\":\"hel\",\"done\":false}\n"
+        "{\"model\":\"test\",\"created_at\":\"now\",\"response\":\"lo\",\"done\":true}\n" };
+    EXPECT_EQ(hermit::llm::SendCompletionsRequest(cfg, "hello", parameters, 16, stream(generate_records, false)), "hello");
+
+    const std::string chat_records{
+        "{\"model\":\"test\",\"created_at\":\"now\",\"message\":{\"role\":\"assistant\",\"content\":\"hel\"},\"done\":false}\n"
+        "{\"model\":\"test\",\"created_at\":\"now\",\"message\":{\"role\":\"assistant\",\"content\":\"lo\"},\"done\":true}\n" };
+    EXPECT_EQ(hermit::llm::SendChatCompletionsRequest(cfg, parameters, messages, stream(chat_records, true)), "hello");
+
 }
 
 TEST(llm_backend_parameters, consumes_text_generation_webui_completion_sse)
@@ -11069,6 +11168,7 @@ TEST(llm_backend_parameters, merges_typed_ollama_openai_generation_fields)
     cfg.tg.openai_compatible = true;
     cfg.tg.common.model = "llama3.2";
     cfg.tg.common.max_tokens = 64;
+    cfg.tg.common.explicitly_set_fields = { "max_tokens" };
     const nlohmann::json messages = nlohmann::json::array({ { { "role", "user" }, { "content", "return JSON" } } });
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
     {
@@ -11098,6 +11198,7 @@ TEST(llm_backend_parameters, sends_lmstudio_legacy_rest_v0_chat_completions_cont
     parameters.common.model = "granite-3.0-2b-instruct";
     parameters.common.max_tokens = 64;
     parameters.common.temperature = 0.7;
+    parameters.common.explicitly_set_fields = { "max_tokens", "temperature" };
     const nlohmann::json messages = nlohmann::json::array({
         { {"role", "system"}, {"content", "Always answer in rhymes."} },
         { {"role", "user"}, {"content", "Introduce yourself."} }
@@ -11137,6 +11238,7 @@ TEST(llm_backend_parameters, sends_lmstudio_legacy_rest_v0_completions_contract)
     cfg.tg.common.frequency_penalty = 0.2;
     cfg.tg.common.presence_penalty = 0.1;
     cfg.tg.common.seed = 17;
+    cfg.tg.common.explicitly_set_fields = { "temperature", "top_p", "stop", "frequency_penalty", "presence_penalty" };
     const std::string prompt{ "the meaning of life is" };
     const std::string response{ R"({"id":"cmpl-example","object":"text_completion","created":1731990488,"model":"granite-3.0-2b-instruct","choices":[{"index":0,"text":" to find your purpose","logprobs":null,"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":5,"total_tokens":10},"stats":{"tokens_per_second":57.6,"time_to_first_token":0.3,"generation_time":0.16,"stop_reason":"maxPredictedTokensReached"},"model_info":{"arch":"granite","quant":"Q4_K_M","format":"gguf","context_length":4096},"runtime":{"name":"llama.cpp","version":"1.3.0","supported_formats":["gguf"]}})" };
     const hermit::public_api::HttpExecutor executor{ [&response, &prompt](const hermit::public_api::HttpRequestData& request)
@@ -11149,7 +11251,7 @@ TEST(llm_backend_parameters, sends_lmstudio_legacy_rest_v0_completions_contract)
         const nlohmann::json request_body = nlohmann::json::parse(request.body);
         EXPECT_EQ(request_body.at("model"), "granite-3.0-2b-instruct");
         EXPECT_EQ(request_body.at("prompt"), prompt);
-        EXPECT_EQ(request_body.at("max_tokens"), 16);
+        EXPECT_FALSE(request_body.contains("max_tokens"));
         EXPECT_DOUBLE_EQ(request_body.at("temperature").get<double>(), 0.7);
         EXPECT_DOUBLE_EQ(request_body.at("top_p").get<double>(), 0.9);
         EXPECT_EQ(request_body.at("stop"), nlohmann::json::array({ "\n" }));
@@ -11935,7 +12037,7 @@ TEST(llm_backend_parameters, shuts_down_local_koboldcpp_server)
         EXPECT_EQ(request.target, "/api/extra/shutdown");
         return hermit::public_api::HttpResponseData{ 200, R"({"success":false})", "application/json" };
     } };
-    EXPECT_THROW(hermit::llm::ManageKcServerFeature(cfg, failed_shutdown_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::llm::ManageKcServerFeature(cfg, failed_shutdown_executor), hermit::RuntimeException);
 }
 
 TEST(llm_backend_parameters, performs_backend_api_websocket_handshake_without_http_body)
@@ -14892,6 +14994,7 @@ TEST(llm_backend_parameters, builds_and_parses_openai_compatible_requests)
     parameters.common.top_p = 0.9;
     parameters.common.stop = { "END" };
     parameters.common.seed = 12;
+    parameters.common.explicitly_set_fields = { "max_tokens", "temperature", "top_p", "stop" };
 
     const nlohmann::json completion = parameters.GetRequestForCompletions("prompt", 20) ;
     EXPECT_EQ(completion.at("model"), "local-model");
@@ -14915,11 +15018,44 @@ TEST(llm_backend_parameters, builds_and_parses_openai_compatible_requests)
     EXPECT_EQ(parameters.ParseResponseForChatCompletions(R"({"choices":[{"message":{"content":"reply"}}]})"), "reply");
 }
 
+TEST(llm_backend_parameters, omits_unspecified_server_default_textgen_fields)
+{
+    hermit::TgParameters parameters;
+    const nlohmann::json completion = parameters.GetRequestForCompletions("prompt", 16);
+    const nlohmann::json messages = nlohmann::json::array({ { { "role", "user" }, { "content", "hello" } } });
+    const nlohmann::json chat = parameters.GetRequestForChatCompletions(messages);
+    for (const auto* field : { "temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty",
+             "repetition_penalty", "encoder_repetition_penalty", "no_repeat_ngram_size", "repetition_penalty_range",
+             "penalty_alpha", "dynamic_temperature", "dynatemp_low", "dynatemp_high", "dynatemp_exponent",
+             "smoothing_factor", "min_p", "typical_p", "xtc_threshold", "tfs", "top_a", "top_n_sigma",
+             "dry_multiplier", "mirostat_mode", "guidance_scale", "stop" })
+    {
+        EXPECT_FALSE(completion.contains(field)) << field;
+        EXPECT_FALSE(chat.contains(field)) << field;
+    }
+
+    parameters.common.temperature = 1.0;
+    parameters.common.explicitly_set_fields = { "temperature" };
+    const nlohmann::json explicit_default = parameters.GetRequestForCompletions("prompt", 16);
+    EXPECT_DOUBLE_EQ(explicit_default.at("temperature").get<double>(), 1.0);
+
+    hermit::TgParameters openai;
+    openai.openai_compatible = true;
+    const nlohmann::json openai_completion = openai.GetRequestForCompletions("prompt", 16);
+    const nlohmann::json openai_chat = openai.GetRequestForChatCompletions(messages);
+    for (const auto* field : { "temperature", "top_p", "stop", "frequency_penalty", "presence_penalty" })
+    {
+        EXPECT_FALSE(openai_completion.contains(field)) << field;
+        EXPECT_FALSE(openai_chat.contains(field)) << field;
+    }
+}
+
 TEST(llm_backend_parameters, includes_tfs_in_textgen_native_payload)
 {
     hermit::TgParameters parameters;
     parameters.common.tfs = 0.65;
     parameters.common.guidance_scale = 1.5;
+    parameters.common.explicitly_set_fields = { "tfs", "guidance_scale" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("tfs").get<double>(), 0.65);
@@ -14927,11 +15063,13 @@ TEST(llm_backend_parameters, includes_tfs_in_textgen_native_payload)
     EXPECT_FALSE(request.contains("seed"));
 }
 
-TEST(llm_backend_parameters, uses_valid_default_kobold_sampler_seed)
+TEST(llm_backend_parameters, preserves_kobold_server_seed_default)
 {
     hermit::KcParameters parameters;
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
-    EXPECT_EQ(request.at("sampler_seed"), 1);
+    EXPECT_FALSE(request.contains("sampler_seed"));
+    parameters.common.sampler_seed = 42;
+    EXPECT_EQ(parameters.GetRequestForCompletions("prompt", 20).at("sampler_seed"), 42);
 }
 
 TEST(llm_backend_parameters, includes_top_a_and_top_n_sigma_in_textgen_native_payload)
@@ -14939,6 +15077,7 @@ TEST(llm_backend_parameters, includes_top_a_and_top_n_sigma_in_textgen_native_pa
     hermit::TgParameters parameters;
     parameters.common.top_a = 0.35;
     parameters.common.top_n_sigma = 2.5;
+    parameters.common.explicitly_set_fields = { "top_a", "top_n_sigma" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("top_a").get<double>(), 0.35);
@@ -14950,6 +15089,7 @@ TEST(llm_backend_parameters, includes_xtc_controls_in_textgen_native_payload)
     hermit::TgParameters parameters;
     parameters.common.xtc_threshold = 0.25;
     parameters.common.xtc_probability = 0.75;
+    parameters.common.explicitly_set_fields = { "xtc_threshold", "xtc_probability" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("xtc_threshold").get<double>(), 0.25);
@@ -14962,6 +15102,7 @@ TEST(llm_backend_parameters, includes_dry_controls_in_textgen_native_payload)
     parameters.common.dry_multiplier = 0.8;
     parameters.common.dry_allowed_length = 4;
     parameters.common.dry_base = 1.9;
+    parameters.common.explicitly_set_fields = { "dry_multiplier", "dry_allowed_length", "dry_base" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("dry_multiplier").get<double>(), 0.8);
@@ -14975,6 +15116,7 @@ TEST(llm_backend_parameters, includes_mirostat_mode_in_textgen_native_payload)
     parameters.common.mirostat_mode = 2;
     parameters.common.mirostat_tau = 8.0;
     parameters.common.mirostat_eta = 0.05;
+    parameters.common.explicitly_set_fields = { "mirostat_mode", "mirostat_tau", "mirostat_eta" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_EQ(request.at("mirostat_mode"), 2);
@@ -14986,6 +15128,7 @@ TEST(llm_backend_parameters, includes_top_k_in_textgen_native_payload)
 {
     hermit::TgParameters parameters;
     parameters.common.top_k = 40;
+    parameters.common.explicitly_set_fields = { "top_k" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("top_k").get<double>(), 40.0);
@@ -14995,6 +15138,7 @@ TEST(llm_backend_parameters, includes_min_p_in_textgen_native_payload)
 {
     hermit::TgParameters parameters;
     parameters.common.min_p = 0.35;
+    parameters.common.explicitly_set_fields = { "min_p" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("min_p").get<double>(), 0.35);
@@ -15004,6 +15148,7 @@ TEST(llm_backend_parameters, includes_repetition_penalty_range_in_textgen_native
 {
     hermit::TgParameters parameters;
     parameters.common.repetition_penalty_range = 128;
+    parameters.common.explicitly_set_fields = { "repetition_penalty_range" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_EQ(request.at("repetition_penalty_range"), 128);
@@ -15013,6 +15158,7 @@ TEST(llm_backend_parameters, includes_repetition_penalty_in_textgen_native_paylo
 {
     hermit::TgParameters parameters;
     parameters.common.repetition_penalty = 0.8;
+    parameters.common.explicitly_set_fields = { "repetition_penalty" };
 
     const nlohmann::json request = parameters.GetRequestForCompletions("prompt", 20);
     EXPECT_DOUBLE_EQ(request.at("repetition_penalty").get<double>(), 0.8);
@@ -15031,9 +15177,11 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
     parameters.ollama_compatible = true;
     parameters.model = "llama3.2:latest";
     parameters.common.max_length = 64;
+    parameters.common.max_length_explicit = true;
     parameters.common.temperature = 0.3;
     parameters.common.top_p = 0.8;
     parameters.common.stop_sequence = { "END" };
+    parameters.common.explicitly_set_fields = { "seed", "temperature", "top_p", "stop_sequence" };
     parameters.common.sampler_seed = 19;
     parameters.ollama_generation.num_batch = 512;
     parameters.ollama_generation.repeat_last_n = 32;
@@ -15042,7 +15190,7 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
     const nlohmann::json completion = parameters.GetRequestForCompletions("prompt", 16) ;
     EXPECT_EQ(completion.at("model"), "llama3.2:latest");
     EXPECT_EQ(completion.at("prompt"), "prompt");
-    EXPECT_FALSE(completion.at("stream"));
+    EXPECT_FALSE(completion.contains("stream"));
     EXPECT_TRUE(completion.at("raw"));
     EXPECT_EQ(completion.at("options").at("num_predict"), 16);
     EXPECT_EQ(completion.at("options").at("num_batch"), 512);
@@ -15051,6 +15199,7 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
     EXPECT_EQ(parameters.ParseResponseForCompletions(R"({"response":"answer"})"), "answer");
 
     const nlohmann::json count = parameters.GetRequestForTokenCount("prompt") ;
+    EXPECT_FALSE(count.at("stream").get<bool>());
     EXPECT_EQ(count.at("options").at("num_predict"), 0);
     EXPECT_EQ(count.at("options").at("num_batch"), 512);
     EXPECT_FALSE(count.at("options").contains("repeat_last_n"));
@@ -15070,6 +15219,7 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
 
     const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
     const nlohmann::json chat = parameters.GetRequestForChatCompletions(messages) ;
+    EXPECT_FALSE(chat.contains("stream"));
     EXPECT_EQ(chat.at("model"), "llama3.2:latest");
     EXPECT_EQ(chat.at("messages"), messages);
     EXPECT_EQ(chat.at("options").at("num_predict"), 64);
@@ -15081,6 +15231,7 @@ TEST(llm_backend_parameters, builds_and_parses_ollama_native_requests)
 TEST(llm_backend_parameters, builds_and_parses_kobold_requests)
 {
     hermit::KcParameters parameters;
+    parameters.common.max_length_explicit = true;
     parameters.common.max_length = 64;
     parameters.common.max_context_length = 2048;
     parameters.common.temperature = 0.7;
@@ -15103,6 +15254,11 @@ TEST(llm_backend_parameters, builds_and_parses_kobold_requests)
     parameters.common.stop_sequence = { "END" };
     parameters.common.rep_pen = 1.15;
     parameters.common.rep_pen_range = 128;
+    parameters.common.explicitly_set_fields = {
+        "temperature", "top_p", "top_k", "min_p", "mirostat", "mirostat_tau", "mirostat_eta",
+        "dry_multiplier", "dry_allowed_length", "dry_base", "xtc_threshold", "xtc_probability",
+        "smoothing_factor", "tfs", "top_a", "nsigma", "stop_sequence", "rep_pen", "rep_pen_range"
+    };
     const nlohmann::json request = parameters.GetRequestForCompletions("hello", 12) ;
     EXPECT_EQ(request.at("prompt"), "hello");
     EXPECT_EQ(request.at("max_length"), 12);
@@ -15137,6 +15293,7 @@ TEST(llm_backend_parameters, maps_kobold_chat_settings_to_openai_fields)
 {
     hermit::KcParameters parameters;
     parameters.common.max_length = 64;
+    parameters.common.max_length_explicit = true;
     parameters.common.sampler_seed = 19;
     parameters.common.stop_sequence = { "END" };
     const nlohmann::json messages = nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} });
@@ -15190,6 +15347,14 @@ TEST(llm_backend_parameters, maps_kobold_common_generation_options_to_chat_reque
     common.render_special = true;
     common.bypass_eos = true;
     common.logprobs = true;
+    common.explicitly_set_fields = {
+        "temperature", "tfs", "top_a", "top_k", "top_p", "min_p", "typical", "presence_penalty",
+        "dynatemp_range", "smoothing_factor", "dynatemp_exponent", "mirostat", "mirostat_tau", "mirostat_eta",
+        "dry_multiplier", "dry_base", "dry_allowed_length", "dry_penalty_last_n", "dry_sequence_breakers",
+        "xtc_threshold", "xtc_probability", "nsigma", "rep_pen", "rep_pen_range", "use_default_badwordsids",
+        "banned_tokens", "sampler_order", "stop_sequence", "grammar", "grammar_retain_state", "trim_stop",
+        "render_special", "bypass_eos", "logprobs"
+    };
     const nlohmann::json messages = nlohmann::json::array({ { { "role", "user" }, { "content", "hello" } } });
 
     const nlohmann::json request = parameters.GetRequestForChatCompletions(messages);
@@ -15243,6 +15408,18 @@ TEST(llm_backend_parameters, omits_unspecified_optional_kobold_fields)
 
     const nlohmann::json completion_request = parameters.GetRequestForCompletions("hello", 16);
     const nlohmann::json chat_request = parameters.GetRequestForChatCompletions(messages);
+    for (const auto* field : { "temperature", "tfs", "top_a", "top_k", "top_p", "min_p", "typical",
+             "dynatemp_range", "mirostat", "dry_multiplier", "xtc_threshold", "nsigma", "rep_pen",
+             "rep_pen_range" })
+    {
+        EXPECT_FALSE(completion_request.contains(field)) << field;
+        EXPECT_FALSE(chat_request.contains(field)) << field;
+    }
+    EXPECT_FALSE(completion_request.contains("max_tokens"));
+    EXPECT_FALSE(chat_request.contains("max_tokens"));
+    EXPECT_FALSE(completion_request.contains("max_length"));
+    EXPECT_FALSE(chat_request.contains("max_length"));
+    EXPECT_EQ(chat_request.at("stop_sequence"), nlohmann::json::array({ "{{[INPUT]}}", "{{[OUTPUT]}}" }));
     EXPECT_FALSE(completion_request.contains("sampler_order"));
     EXPECT_FALSE(chat_request.contains("sampler_order"));
     EXPECT_FALSE(completion_request.contains("genkey"));
@@ -15250,6 +15427,7 @@ TEST(llm_backend_parameters, omits_unspecified_optional_kobold_fields)
 
     parameters.common.sampler_order = { 6, 0, 1, 3, 4, 2, 5 };
     parameters.common.genkey = "request-42";
+    parameters.common.explicitly_set_fields = { "sampler_order", "genkey" };
     const nlohmann::json configured_completion_request = parameters.GetRequestForCompletions("hello", 16);
     const nlohmann::json configured_chat_request = parameters.GetRequestForChatCompletions(messages);
     const nlohmann::json expected_order{ 6, 0, 1, 3, 4, 2, 5 };
@@ -15371,6 +15549,7 @@ TEST(llm_backend_parameters, builds_and_parses_chat_requests)
 
     hermit::TgParameters tg;
     tg.common.max_tokens = 32;
+    tg.common.explicitly_set_fields = { "max_tokens" };
     const nlohmann::json tg_request = tg.GetRequestForChatCompletions(messages) ;
     EXPECT_EQ(tg_request.at("messages"), messages);
     EXPECT_EQ(tg_request.at("max_tokens"), 32);
@@ -15378,6 +15557,7 @@ TEST(llm_backend_parameters, builds_and_parses_chat_requests)
 
     hermit::KcParameters kc;
     kc.common.max_length = 48;
+    kc.common.max_length_explicit = true;
     const nlohmann::json kc_request = kc.GetRequestForChatCompletions(messages) ;
     EXPECT_EQ(kc_request.at("messages"), messages);
     EXPECT_EQ(kc_request.at("max_tokens"), 48);

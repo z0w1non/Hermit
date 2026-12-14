@@ -58,12 +58,12 @@ namespace hermit
                     if (!key.empty())
                     {
                         ctx.set(key, value);
-                        HERMIT_LOG(info) << "Variable set " << key << " = " << value;
+                        HERMIT_LOG(info) << "Variable configured";
                     }
                 }
                 else
                 {
-                    HERMIT_LOG(warning) << "Invalid define format: " << key_value_pair << ". Expected key=value";
+                    HERMIT_LOG(warning) << "Invalid variable definition; expected key=value";
                 }
             }
         }
@@ -215,6 +215,7 @@ namespace hermit
             }
             const auto seed_option{ vm.find("seed") };
             const auto iteration_seed_option{ vm.find("random-seed") };
+            cfg.random_seed_explicit = iteration_seed_option != vm.end() && !iteration_seed_option->second.defaulted();
             if ((command == "generate" || openai_completion_command)
                 && seed_option != vm.end() && !seed_option->second.defaulted()
                 && iteration_seed_option != vm.end() && !iteration_seed_option->second.defaulted())
@@ -631,7 +632,15 @@ namespace hermit
             {
                 log_file_path = filesystem::StringToPathByConfig(filesystem::ComplementExtension(cfg.log_file, ".txt"), cfg);
             }
-            log::InitLog(cfg.verbose, log_file_path, cfg.log_level);
+            try
+            {
+                log::InitLog(cfg.verbose, log_file_path, cfg.log_level);
+            }
+            catch (...)
+            {
+                log::InitLog(true, std::nullopt, cfg.log_level);
+                boost::nowide::cerr << "Hermit: warning: file logging is unavailable; continuing with stderr logging.\n";
+            }
 
             ParseUserDefinedVariables(cfg.user_defined_variables, cfg.ctx);
         }

@@ -761,7 +761,7 @@ TEST(ParseCommandLine, maps_koboldcpp_instruct_placeholder_option_to_completion_
 
     const nlohmann::json request = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
     EXPECT_TRUE(request.at("replace_instruct_placeholders").get<bool>());
-    EXPECT_FALSE(request.at("use_default_badwordsids").get<bool>());
+    EXPECT_FALSE(request.contains("use_default_badwordsids"));
 }
 
 TEST(ParseCommandLine, rejects_koboldcpp_options_outside_their_generation_mode)
@@ -1030,8 +1030,7 @@ TEST(ParseCommandLine, validates_text_generation_webui_truncation_budget_in_cli_
             "--text-generation-webui-truncation-length", "1" },
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
             "--text-generation-webui-truncation-length", "1" },
-        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
-            "--text-generation-webui-truncation-length", "0" } })
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-truncation-length", "-1" } })
     {
         CommandLineArgs args{ arguments };
         hermit::Config cfg{};
@@ -1045,7 +1044,9 @@ TEST(ParseCommandLine, validates_text_generation_webui_truncation_budget_in_cli_
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--max-tokens", "600",
             "--text-generation-webui-truncation-length", "601" },
         std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
-            "--text-generation-webui-truncation-length", "2" } })
+            "--text-generation-webui-truncation-length", "2" },
+        std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "text-generation-webui", "--text-generation-webui-auto-max-new-tokens",
+            "--text-generation-webui-truncation-length", "0" } })
     {
         CommandLineArgs args{ arguments };
         hermit::Config cfg{};
@@ -1059,8 +1060,7 @@ TEST(ParseCommandLine, validates_text_generation_webui_truncation_budget_in_cli_
         "max-tokens=600\ntext-generation-webui-truncation-length=600\n",
         "max-tokens=0\ntext-generation-webui-truncation-length=1\n",
         "max-tokens=-1\ntext-generation-webui-truncation-length=1\n",
-        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=1\n",
-        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=0\n" })
+        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=1\n" })
     {
         {
             std::ofstream config_file{ config_path, std::ios::trunc };
@@ -1076,7 +1076,8 @@ TEST(ParseCommandLine, validates_text_generation_webui_truncation_budget_in_cli_
     for (const std::string& config_contents : {
         "max-tokens=100\ntext-generation-webui-truncation-length=101\n",
         "max-tokens=600\ntext-generation-webui-truncation-length=601\n",
-        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=2\n" })
+        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=2\n",
+        "text-generation-webui-auto-max-new-tokens=true\ntext-generation-webui-truncation-length=0\n" })
     {
         {
             std::ofstream config_file{ config_path, std::ios::trunc };
@@ -1441,6 +1442,72 @@ TEST(ParseCommandLine, maps_shared_mirostat_parameters_and_preserves_backend_def
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, preserves_backend_generation_limit_defaults_until_explicitly_set)
+{
+    for (const std::string backend : { "text-generation-webui", "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--prompt", "hello" };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess) << backend;
+        ASSERT_NE(cfg.llm.backend, nullptr) << backend;
+        const nlohmann::json completion = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
+        const nlohmann::json chat = cfg.llm.backend->GetRequestForChatCompletions(
+            nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} }));
+        EXPECT_FALSE(completion.contains("max_tokens")) << backend;
+        EXPECT_FALSE(chat.contains("max_tokens")) << backend;
+        EXPECT_FALSE(completion.contains("max_length")) << backend;
+        EXPECT_FALSE(completion.contains("truncation_length")) << backend;
+        if (backend == "koboldcpp")
+        {
+            EXPECT_EQ(cfg.kc.common.sampler_seed, -1);
+            EXPECT_FALSE(completion.contains("sampler_seed"));
+            EXPECT_FALSE(chat.contains("sampler_seed"));
+        }
+        else if (backend == "ollama")
+        {
+            EXPECT_EQ(cfg.kc.common.sampler_seed, -1);
+            EXPECT_FALSE(completion.at("options").contains("seed"));
+            EXPECT_FALSE(chat.at("options").contains("seed"));
+        }
+        else
+        {
+            EXPECT_EQ(cfg.tg.common.seed, -1) << backend;
+            EXPECT_FALSE(completion.contains("seed")) << backend;
+            EXPECT_FALSE(chat.contains("seed")) << backend;
+        }
+        if (backend == "ollama")
+        {
+            EXPECT_FALSE(completion.at("options").contains("num_predict"));
+            EXPECT_FALSE(chat.at("options").contains("num_predict"));
+            EXPECT_FALSE(completion.at("options").contains("seed"));
+            EXPECT_FALSE(chat.at("options").contains("seed"));
+        }
+        if (backend == "koboldcpp")
+        {
+            EXPECT_FALSE(completion.contains("sampler_seed"));
+            EXPECT_FALSE(chat.contains("sampler_seed"));
+            EXPECT_FALSE(completion.contains("use_default_badwordsids"));
+            EXPECT_FALSE(chat.contains("use_default_badwordsids"));
+        }
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_FALSE(completion.contains("stop"));
+        }
+        if (backend == "text-generation-webui")
+        {
+            EXPECT_EQ(cfg.tg.common.truncation_length, 0);
+            EXPECT_EQ(cfg.llm.backend->GetMaxTokens(), 512);
+        }
+    }
+
+    CommandLineArgs explicit_args{ "Hermit.exe", "generate", "--backend", "llama-cpp", "--prompt", "hello", "--max-tokens", "123" };
+    hermit::Config explicit_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(explicit_args.argc(), explicit_args.argv(), explicit_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(explicit_cfg.llm.backend->GetRequestForCompletions("hello", 123).at("max_tokens"), 123);
+    EXPECT_EQ(explicit_cfg.llm.backend->GetRequestForChatCompletions(
+        nlohmann::json::array({ {{"role", "user"}, {"content", "hello"}} })).at("max_tokens"), 123);
+}
+
 TEST(ParseCommandLine, maps_shared_mirostat_mode_to_supported_backends)
 {
     for (const std::string backend : { "text-generation-webui", "koboldcpp" })
@@ -1561,7 +1628,7 @@ TEST(ParseCommandLine, maps_shared_min_p_to_supported_backends)
             EXPECT_DOUBLE_EQ(default_value, 0.0) << backend;
             const nlohmann::json default_request = default_cfg.llm.backend->GetRequestForCompletions(
                 "hello", default_cfg.llm.backend->GetMaxTokens());
-            EXPECT_DOUBLE_EQ(default_request.at("min_p").get<double>(), 0.0) << backend;
+            EXPECT_FALSE(default_request.contains("min_p")) << backend;
         }
 
         CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--min-p", "0.35", "--prompt", "hello" };
@@ -2390,6 +2457,44 @@ TEST(ParseCommandLine, configures_koboldcpp_health_check)
     hermit::Config api_key_cfg;
     EXPECT_EQ(hermit::command_line::Parse(api_key_args.argc(), api_key_args.argv(), api_key_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(ParseCommandLine, preserves_ollama_server_defaults_for_unset_common_generation_options)
+{
+    for (const std::vector<std::string> arguments : {
+             std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "ollama", "--prompt", "hello" },
+             std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "ollama", "--generation-mode", "chat-completions", "--prompt", "hello" },
+             std::vector<std::string>{ "Hermit.exe", "generate", "--backend", "ollama", "--prompt", "hello", "--completions-target", "/v1/completions" } })
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        const nlohmann::json request = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
+        if (cfg.tg.openai_compatible)
+        {
+            EXPECT_FALSE(request.contains("temperature"));
+            EXPECT_FALSE(request.contains("top_p"));
+            EXPECT_FALSE(request.contains("stop"));
+        }
+        else
+        {
+            EXPECT_FALSE(request.at("options").contains("num_predict"));
+            EXPECT_FALSE(request.at("options").contains("temperature"));
+            EXPECT_FALSE(request.at("options").contains("top_p"));
+            EXPECT_FALSE(request.at("options").contains("stop"));
+        }
+    }
+
+    CommandLineArgs explicit_args{ "Hermit.exe", "generate", "--backend", "ollama", "--prompt", "hello",
+        "--temperature", "1", "--top-p", "1", "--max-tokens", "512", "--stop-sequence", "END" };
+    hermit::Config explicit_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(explicit_args.argc(), explicit_args.argv(), explicit_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    const nlohmann::json request = explicit_cfg.llm.backend->GetRequestForCompletions("hello", explicit_cfg.llm.backend->GetMaxTokens());
+    EXPECT_EQ(request.at("options").at("num_predict"), 512);
+    EXPECT_EQ(request.at("options").at("temperature"), 1.0);
+    EXPECT_EQ(request.at("options").at("top_p"), 1.0);
+    EXPECT_EQ(request.at("options").at("stop"), nlohmann::json::array({ "END" }));
 }
 
 

@@ -19,6 +19,7 @@
 - macro 展開は既定で有効とし、`--macros-enabled false` または同名 INI option で全体を無効化できます。無効時は placeholder を含む文字列を保持し、式や macro 関数を評価しません。
 - CLI の既定値・wire effect・併用制約は対象 backend の公式 API/guide を基準にし、Hermit 独自の挙動が異なる場合は上流契約へ合わせます。backend 間で仕様が異なる場合は、情報損失や意図しない副作用を防ぐ安全側の共通動作を選び、適用外・競合入力を明示的に拒否します。根拠不足や安全な選択肢が複数ある場合だけ [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) で確認します。詳細は [`docs/CLI_DESIGN.md`](docs/CLI_DESIGN.md) を参照します。
 - [`docs/USER_DECISIONS.md`](docs/USER_DECISIONS.md) の「採択済み判断」は継続適用する製品方針です。製品動作、CLI/backend option、API request、またはその test・資料を調査/変更する作業では、計画前に同資料を開き、対象範囲に関係する採択済み判断を特定します。表の状態は実装・test・資料への反映状況だけを示し、判断の適用を保留・任意化しません。実装、レビュー、test、資料更新では特定した判断を一貫して適用し、所管する正本と回帰根拠へ反映します。既決判断を再確認待ちに戻したり独自に再解釈したりせず、ユーザーが明示的に方針変更を指示した場合だけ更新します。特に、上流が定義する未指定時の server default/inheritance は field を省略し、効果がない・結果を捨てる・競合する指定は可能なら処理前に拒否し、生成データは stdout、diagnostic/logging は stderr に分離します。test のために OS trust store など外部状態を変更しません。
+- 例外境界では CLI usage/configuration error を終了状態2、既知の runtime error を1、予期しない例外と内部 logic error を70、成功を0に分類します。最終例外表示は logger 初期化状態によらず分類付きで stderr に一度出し、file log や診断ログへ例外本文、prompt、生成内容、HTTP body、credential、利用者指定の変数・path を記録しません。log file 初期化失敗時は警告し、stderr logging へ fallback します。公開動作は UDEC-036 と [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md)、実装責務は [`docs/DEVELOPMENT_REFERENCE.md`](docs/DEVELOPMENT_REFERENCE.md) を参照します。
 - 生成物やローカル環境設定を依頼なくコミット対象に含めません。
 - ユーザー名、ホームディレクトリ、メールアドレス、マシン名、ローカル SDK/tool 配置、認証情報など開発者の個人情報をソース・資料・ログ・生成物・コミットメッセージへ記録しません。診断ログは Git 管理外へ置くか、個人情報を置換します。新しいローカル生成物は `.gitignore` で管理し、commit 前には `git diff --check` と個人 path・email の検索を行います。
 

@@ -10,10 +10,22 @@
 #include "log.hpp"
 
 #include <chrono>
+#include <initializer_list>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 
 namespace
 {
+    void RemoveUnspecifiedFields(nlohmann::json& request, const std::set<std::string>& explicitly_set_fields,
+        std::initializer_list<std::string_view> fields)
+    {
+        for (const std::string_view field : fields)
+        {
+            if (!explicitly_set_fields.contains(std::string{ field })) request.erase(std::string{ field });
+        }
+    }
+
     void ApplyOllamaGenerationOptions(nlohmann::json& request_options, const hermit::OllamaGenerationOptions& options)
     {
         if (options.num_ctx) request_options["num_ctx"] = *options.num_ctx;
@@ -153,13 +165,13 @@ namespace hermit
             nlohmann::json json = nlohmann::json::object();
             json["model"] = common.model;
             json["prompt"] = prompt;
-            json["max_tokens"] = max_tokens;
-            json["temperature"] = common.temperature;
-            json["top_p"] = common.top_p;
-            json["stop"] = common.stop;
+            if (common.explicitly_set_fields.contains("max_tokens")) json["max_tokens"] = max_tokens;
             json["stream"] = false;
-            if (common.frequency_penalty != 0.0) json["frequency_penalty"] = common.frequency_penalty;
-            if (common.presence_penalty != 0.0) json["presence_penalty"] = common.presence_penalty;
+            if (common.explicitly_set_fields.contains("temperature")) json["temperature"] = common.temperature;
+            if (common.explicitly_set_fields.contains("top_p")) json["top_p"] = common.top_p;
+            if (common.explicitly_set_fields.contains("stop")) json["stop"] = common.stop;
+            if (common.explicitly_set_fields.contains("frequency_penalty")) json["frequency_penalty"] = common.frequency_penalty;
+            if (common.explicitly_set_fields.contains("presence_penalty")) json["presence_penalty"] = common.presence_penalty;
             if (common.seed != -1) json["seed"] = common.seed;
             return json;
         }
@@ -167,11 +179,27 @@ namespace hermit
         nlohmann::json json = nlohmann::json::object();
         json.update(nlohmann::json(common));
         json.update(nlohmann::json(completions));
+        RemoveUnspecifiedFields(json, common.explicitly_set_fields, {
+            "max_tokens", "truncation_length", "temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty", "repetition_penalty",
+            "encoder_repetition_penalty", "no_repeat_ngram_size", "repetition_penalty_range", "penalty_alpha",
+            "dynamic_temperature", "dynatemp_low", "dynatemp_high", "dynatemp_exponent", "smoothing_factor",
+            "smoothing_curve", "min_p", "typical_p", "xtc_threshold", "xtc_probability", "epsilon_cutoff",
+            "eta_cutoff", "tfs", "top_a", "top_n_sigma", "dry_multiplier", "dry_allowed_length", "dry_base",
+            "dry_sequence_breakers", "mirostat_mode", "mirostat_tau", "mirostat_eta", "do_sample", "temperature_last",
+            "ban_eos_token", "add_bos_token", "skip_special_tokens", "static_cache",
+            "auto_max_new_tokens", "max_tokens_second", "guidance_scale", "custom_token_bans", "grammar_string", "stop",
+            "suffix", "echo", "n", "logprobs"
+        });
+        if (common.model.empty()) json.erase("model");
+        if (common.user.empty()) json.erase("user");
+        if (common.preset.empty()) json.erase("preset");
         json.erase("seed");
         if (common.stream) json.erase("n");
 
         json["prompt"] = prompt;
-        json["max_tokens"] = max_tokens;
+        if (common.explicitly_set_fields.contains("max_tokens")) json["max_tokens"] = max_tokens;
+        if (common.explicitly_set_fields.contains("truncation_length") && common.truncation_length > 0)
+            json["truncation_length"] = common.truncation_length;
 
         if (common.seed != -1)
         {
@@ -192,6 +220,7 @@ namespace hermit
         if (openai_compatible)
         {
             nlohmann::json json = GetRequestForCompletions(prompt, 0) ;
+            json["max_tokens"] = 0;
             json["echo"] = true;
             return json;
         }
@@ -217,22 +246,37 @@ namespace hermit
             nlohmann::json json = nlohmann::json::object();
             json["model"] = common.model;
             json["messages"] = messages;
-            json["max_tokens"] = GetMaxTokens();
-            json["temperature"] = common.temperature;
-            json["top_p"] = common.top_p;
-            json["stop"] = common.stop;
+            if (common.explicitly_set_fields.contains("max_tokens")) json["max_tokens"] = GetMaxTokens();
             json["stream"] = false;
-            if (common.frequency_penalty != 0.0) json["frequency_penalty"] = common.frequency_penalty;
-            if (common.presence_penalty != 0.0) json["presence_penalty"] = common.presence_penalty;
+            if (common.explicitly_set_fields.contains("temperature")) json["temperature"] = common.temperature;
+            if (common.explicitly_set_fields.contains("top_p")) json["top_p"] = common.top_p;
+            if (common.explicitly_set_fields.contains("stop")) json["stop"] = common.stop;
+            if (common.explicitly_set_fields.contains("frequency_penalty")) json["frequency_penalty"] = common.frequency_penalty;
+            if (common.explicitly_set_fields.contains("presence_penalty")) json["presence_penalty"] = common.presence_penalty;
             if (common.seed != -1) json["seed"] = common.seed;
             return json;
         }
         nlohmann::json json = nlohmann::json::object();
         json.update(nlohmann::json(common));
         json.update(nlohmann::json(chat_completions));
+        RemoveUnspecifiedFields(json, common.explicitly_set_fields, {
+            "max_tokens", "truncation_length", "temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty", "repetition_penalty",
+            "encoder_repetition_penalty", "no_repeat_ngram_size", "repetition_penalty_range", "penalty_alpha",
+            "dynamic_temperature", "dynatemp_low", "dynatemp_high", "dynatemp_exponent", "smoothing_factor",
+            "smoothing_curve", "min_p", "typical_p", "xtc_threshold", "xtc_probability", "epsilon_cutoff",
+            "eta_cutoff", "tfs", "top_a", "top_n_sigma", "dry_multiplier", "dry_allowed_length", "dry_base",
+            "dry_sequence_breakers", "mirostat_mode", "mirostat_tau", "mirostat_eta", "do_sample", "temperature_last",
+            "ban_eos_token", "add_bos_token", "skip_special_tokens", "static_cache",
+            "auto_max_new_tokens", "max_tokens_second", "guidance_scale", "custom_token_bans", "grammar_string", "stop"
+        });
+        if (common.model.empty()) json.erase("model");
+        if (common.user.empty()) json.erase("user");
+        if (common.preset.empty()) json.erase("preset");
         json.erase("seed");
 
-        json["max_tokens"] = GetMaxTokens();
+        if (common.explicitly_set_fields.contains("max_tokens")) json["max_tokens"] = GetMaxTokens();
+        if (common.explicitly_set_fields.contains("truncation_length") && common.truncation_length > 0)
+            json["truncation_length"] = common.truncation_length;
 
         if (common.seed != -1)
         {
@@ -263,22 +307,28 @@ namespace hermit
             nlohmann::json json = nlohmann::json::object();
             json["model"] = model;
             json["prompt"] = prompt;
-            json["stream"] = false;
             json["raw"] = true;
-            json["options"] = {
-                { "num_predict", max_tokens },
-                { "temperature", common.temperature },
-                { "top_p", common.top_p }
-            };
-            if (!common.stop_sequence.empty()) json["options"]["stop"] = common.stop_sequence;
-            if (common.sampler_seed != -1) json["options"]["seed"] = common.sampler_seed;
-            if (common.frequency_penalty != 0.0) json["options"]["frequency_penalty"] = common.frequency_penalty;
-            if (common.presence_penalty != 0.0) json["options"]["presence_penalty"] = common.presence_penalty;
+            json["options"] = nlohmann::json::object();
+            if (common.max_length_explicit) json["options"]["num_predict"] = max_tokens;
+            if (common.explicitly_set_fields.contains("temperature")) json["options"]["temperature"] = common.temperature;
+            if (common.explicitly_set_fields.contains("top_p")) json["options"]["top_p"] = common.top_p;
+            if (common.explicitly_set_fields.contains("stop_sequence")) json["options"]["stop"] = common.stop_sequence;
+            if (common.explicitly_set_fields.contains("seed")) json["options"]["seed"] = common.sampler_seed;
+            if (common.explicitly_set_fields.contains("frequency_penalty")) json["options"]["frequency_penalty"] = common.frequency_penalty;
+            if (common.explicitly_set_fields.contains("presence_penalty")) json["options"]["presence_penalty"] = common.presence_penalty;
             ApplyOllamaGenerationOptions(json["options"], ollama_generation);
             return json;
         }
         nlohmann::json json = nlohmann::json::object();
         json.update(nlohmann::json(common));
+        RemoveUnspecifiedFields(json, common.explicitly_set_fields, {
+            "temperature", "tfs", "top_a", "top_k", "top_p", "min_p", "typical", "presence_penalty",
+            "dynatemp_range", "smoothing_factor", "dynatemp_exponent", "mirostat", "mirostat_tau", "mirostat_eta",
+            "dry_multiplier", "dry_base", "dry_allowed_length", "dry_penalty_last_n", "dry_sequence_breakers",
+            "xtc_threshold", "xtc_probability", "nsigma", "rep_pen", "rep_pen_range", "use_default_badwordsids",
+            "banned_tokens", "sampler_order", "stop_sequence", "grammar", "grammar_retain_state", "trim_stop",
+            "render_special", "bypass_eos", "logprobs", "sampler_seed"
+        });
         if (common.sampler_order.empty())
         {
             json.erase("sampler_order");
@@ -287,10 +337,13 @@ namespace hermit
         {
             json.erase("genkey");
         }
+        if (common.max_context_length < 1) json.erase("max_context_length");
         json.erase("frequency_penalty");
         json.update(nlohmann::json(completions));
+        RemoveUnspecifiedFields(json, common.explicitly_set_fields, { "memory", "replace_instruct_placeholders" });
 
         json["max_length"] = max_tokens;
+        if (!common.max_length_explicit) json.erase("max_length");
         json["prompt"] = prompt;
 
         if (common.sampler_seed != -1)
@@ -313,6 +366,7 @@ namespace hermit
         if (ollama_compatible)
         {
             nlohmann::json request = GetRequestForCompletions(prompt, 0);
+            request["stream"] = false;
             RemoveOllamaPredictionOptions(request.at("options"), ollama_generation);
             return request;
         }
@@ -337,22 +391,28 @@ namespace hermit
             nlohmann::json json{
                 { "model", model },
                 { "messages", request_messages },
-                { "stream", false },
-                { "options", {
-                    { "num_predict", common.max_length },
-                    { "temperature", common.temperature },
-                    { "top_p", common.top_p }
-                } }
+                { "options", nlohmann::json::object() }
             };
-            if (!common.stop_sequence.empty()) json["options"]["stop"] = common.stop_sequence;
-            if (common.sampler_seed != -1) json["options"]["seed"] = common.sampler_seed;
-            if (common.frequency_penalty != 0.0) json["options"]["frequency_penalty"] = common.frequency_penalty;
-            if (common.presence_penalty != 0.0) json["options"]["presence_penalty"] = common.presence_penalty;
+            if (common.max_length_explicit) json["options"]["num_predict"] = common.max_length;
+            if (common.explicitly_set_fields.contains("temperature")) json["options"]["temperature"] = common.temperature;
+            if (common.explicitly_set_fields.contains("top_p")) json["options"]["top_p"] = common.top_p;
+            if (common.explicitly_set_fields.contains("stop_sequence")) json["options"]["stop"] = common.stop_sequence;
+            if (common.explicitly_set_fields.contains("seed")) json["options"]["seed"] = common.sampler_seed;
+            if (common.explicitly_set_fields.contains("frequency_penalty")) json["options"]["frequency_penalty"] = common.frequency_penalty;
+            if (common.explicitly_set_fields.contains("presence_penalty")) json["options"]["presence_penalty"] = common.presence_penalty;
             ApplyOllamaGenerationOptions(json["options"], ollama_generation);
             return json;
         }
         nlohmann::json json = nlohmann::json::object();
         json.update(nlohmann::json(common));
+        RemoveUnspecifiedFields(json, common.explicitly_set_fields, {
+            "temperature", "tfs", "top_a", "top_k", "top_p", "min_p", "typical", "presence_penalty",
+            "dynatemp_range", "smoothing_factor", "dynatemp_exponent", "mirostat", "mirostat_tau", "mirostat_eta",
+            "dry_multiplier", "dry_base", "dry_allowed_length", "dry_penalty_last_n", "dry_sequence_breakers",
+            "xtc_threshold", "xtc_probability", "nsigma", "rep_pen", "rep_pen_range", "use_default_badwordsids",
+            "banned_tokens", "sampler_order", "stop_sequence", "grammar", "grammar_retain_state", "trim_stop",
+            "render_special", "bypass_eos", "logprobs", "sampler_seed"
+        });
         if (common.sampler_order.empty())
         {
             json.erase("sampler_order");
@@ -361,10 +421,13 @@ namespace hermit
         {
             json.erase("genkey");
         }
+        if (common.max_context_length < 1) json.erase("max_context_length");
         json.erase("frequency_penalty");
 
         //json["max_length"] = max_tokens;
-        json["max_tokens"] = GetMaxTokens();
+        if (common.max_length_explicit) json["max_tokens"] = GetMaxTokens();
+        else json.erase("max_tokens");
+        json.erase("max_length");
 
         if (common.sampler_seed != -1)
         {
@@ -402,7 +465,7 @@ namespace hermit
         transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
 
         const std::string request_body{ cfg.llm.backend->GetRequestForTokenCount(prompt).dump() };
-        HERMIT_LOG(trace) << "Send JSON\n```\n" << request_body << "\n```";
+        HERMIT_LOG(debug) << "Sending HTTP request body (" << request_body.size() << " bytes)";
 
         Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
         if (!cfg.backend_connection.api_key.empty()) request.set(boost::beast::http::field::authorization, "Bearer " + cfg.backend_connection.api_key);
@@ -410,7 +473,7 @@ namespace hermit
         request.prepare_payload();
 
         const Tcp::Response response{ transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request) };
-        HERMIT_LOG(trace) << "Recieve JSON\n```\n" << response.body() << "\n```";
+        HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
 
         return cfg.llm.backend->ParseResponseForTokenCount(response.body());
     }

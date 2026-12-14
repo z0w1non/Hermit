@@ -24,7 +24,7 @@ namespace hermit
                 if (last != std::string::npos)
                 {
                     const std::string::size_type remove_length{ (last + end_marker.size()) - first };
-                    HERMIT_LOG(info) << "Delimited section removed.\n```\n" << result.substr(first, remove_length) << "\n```\n";
+                    HERMIT_LOG(debug) << "Delimited section removed (" << remove_length << " bytes)";
                     result.erase(first, remove_length);
                 }
                 else
@@ -35,7 +35,7 @@ namespace hermit
 
             if (result != response)
             {
-                HERMIT_LOG(info) << "Delimited sections removed.\n```\n" << result << "\n```\n";
+                HERMIT_LOG(debug) << "Delimited sections removed";
             }
 
             return result;

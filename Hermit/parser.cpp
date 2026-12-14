@@ -127,7 +127,7 @@ namespace hermit
                 {
                     std::ostringstream description;
                     description << "Parse failed at: " << std::string{ iter, end };
-                    HERMIT_LOG(error) << description.str();
+                    HERMIT_LOG(debug) << "Macro evaluation failed";
                     hermit::ThrowException(MacroException{} << error_info::Description{ description.str() });
                 }
                 return abstract_syntax_tree;

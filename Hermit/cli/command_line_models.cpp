@@ -153,7 +153,7 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models editor-list は GET /api/models_info 専用です。API method、path、request body は変更できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
             cfg.llm.api_method = "GET";
             cfg.llm.api_path = "/api/models_info";
             cfg.command_mode = CommandMode::kRequestLlmApi;

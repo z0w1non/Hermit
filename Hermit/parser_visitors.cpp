@@ -19,7 +19,7 @@ namespace hermit::parser
         {
             const auto* expression{ boost::get<Expression>(&value.content) };
             const std::string evaluated{ ValueReferenceToString(EvaluateExpression(*expression, cfg, ctx)) };
-            HERMIT_LOG(trace) << "Placeholder evaluated (" << evaluated << ")";
+            HERMIT_LOG(trace) << "Placeholder evaluated";
             return evaluated;
         }
         catch (const MacroException&)
@@ -110,7 +110,7 @@ namespace hermit::parser
                 try
                 {
                     Value evaluated{ (*macro)({ evaluated_args, cfg, ctx }) };
-                    HERMIT_LOG(trace) << "Macro evaluated (" << expr.name << " => " << ValueToString(evaluated) << ")";
+                    HERMIT_LOG(trace) << "Macro evaluated";
                     return ValueAsValueToValueReference(evaluated);
                 }
                 catch (const boost::exception&)
@@ -133,10 +133,10 @@ namespace hermit::parser
         {
             if (Value* variable_value_ptr{ ctx.get(variable.name) }; variable_value_ptr)
             {
-                HERMIT_LOG(trace) << "Variable found (" << variable.name << "=" << ValueToString(*variable_value_ptr) << ")";
+                HERMIT_LOG(trace) << "Variable found";
                 return ValueAsReferenceToValueReference(*variable_value_ptr);
             }
-            HERMIT_LOG(trace) << "Variable not found (" << variable.name << ")";
+            HERMIT_LOG(trace) << "Variable not found";
             return UndefinedVariable{ variable.name };
         }
 

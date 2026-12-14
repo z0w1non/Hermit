@@ -1831,7 +1831,7 @@ TEST(ExceptionSafeMain, reports_koboldcpp_slots_as_unavailable_from_generic_cli)
         "--backend-port", server.port(), "--http-method", "GET", "--http-path", "/slots",
         "--http-headers", R"({"X-Proxy-Token":"kobold-slots-unavailable"})", "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), -1);
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
     server.Finish();
     EXPECT_TRUE(cout.str().empty());
 }

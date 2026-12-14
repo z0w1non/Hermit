@@ -772,7 +772,7 @@ TEST(ParseCommandLine, shares_stop_sequences_across_text_generation_backends)
     CommandLineArgs tg_defaults{ "Hermit.exe", "generate", "--backend", "text-generation-webui" };
     hermit::Config tg_cfg;
     ASSERT_EQ(hermit::command_line::Parse(tg_defaults.argc(), tg_defaults.argv(), tg_cfg), hermit::command_line::ParseResult::kSuccess);
-    EXPECT_EQ(tg_cfg.tg.common.stop, (std::vector<std::string>{ "\n\n", ":", "***" }));
+    EXPECT_TRUE(tg_cfg.tg.common.stop.empty());
     CommandLineArgs kobold_defaults{ "Hermit.exe", "generate", "--backend", "koboldcpp" };
     hermit::Config kobold_cfg;
     ASSERT_EQ(hermit::command_line::Parse(kobold_defaults.argc(), kobold_defaults.argv(), kobold_cfg), hermit::command_line::ParseResult::kSuccess);

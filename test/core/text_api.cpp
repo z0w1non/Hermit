@@ -112,9 +112,10 @@ TEST(ExceptionSafeMain, configures_log_sinks_and_severity_from_cli)
     std::ifstream log_file{ output_root / "logs" / "hermit.txt" };
     ASSERT_TRUE(log_file.is_open());
     const std::string log_contents{ std::istreambuf_iterator<char>{ log_file }, std::istreambuf_iterator<char>{} };
-    EXPECT_NE(log_contents.find("Variable set logging_probe = enabled"), std::string::npos);
-    EXPECT_NE(console.str().find("Variable set logging_probe = enabled"), std::string::npos);
+    EXPECT_NE(log_contents.find("Variable configured"), std::string::npos);
+    EXPECT_NE(console.str().find("Variable configured"), std::string::npos);
     EXPECT_NE(cout.str().find(R"({"ok":true})"), std::string::npos);
+    const std::size_t console_size_before_warning{ console.str().size() };
 
     LoopbackHttpServer warning_server{ [](const LoopbackHttpServer::Request& request)
     {
@@ -134,8 +135,8 @@ TEST(ExceptionSafeMain, configures_log_sinks_and_severity_from_cli)
     std::ifstream warning_log_file{ output_root / "logs" / "warning.txt" };
     ASSERT_TRUE(warning_log_file.is_open());
     const std::string warning_log_contents{ std::istreambuf_iterator<char>{ warning_log_file }, std::istreambuf_iterator<char>{} };
-    EXPECT_EQ(warning_log_contents.find("Variable set filtered_probe = hidden"), std::string::npos);
-    EXPECT_EQ(console.str().find("Variable set filtered_probe = hidden"), std::string::npos);
+    EXPECT_EQ(warning_log_contents.find("Variable configured"), std::string::npos);
+    EXPECT_EQ(console.str().substr(console_size_before_warning).find("Variable configured"), std::string::npos);
 }
 
 TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
@@ -2705,7 +2706,7 @@ TEST(ExceptionSafeMain, validates_ollama_running_models_response_for_custom_targ
     } };
     CommandLineArgs args{ "Hermit.exe", "models", "running", "--backend", "ollama", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--ollama-running-models-target", "/proxy/ollama/ps", "--logging-file", "" };
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), -1);
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
     server.Finish();
 }
 

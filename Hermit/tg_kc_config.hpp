@@ -2,6 +2,7 @@
 #define HERMIT_TG_KC_CONFIG_HPP
 
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,7 @@ namespace hermit
         std::vector<std::string> sampler_priority;
         std::string custom_token_bans;
         std::string grammar_string;
+        std::set<std::string> explicitly_set_fields;
     };
 
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
@@ -135,6 +137,8 @@ namespace hermit
         int max_context_length{};
         bool max_context_length_explicit{};
         int max_length{ 512 };
+        bool max_length_explicit{};
+        std::set<std::string> explicitly_set_fields;
 
         double temperature{ 1.0 };
         double tfs{};
@@ -170,7 +174,7 @@ namespace hermit
         std::vector<std::string> banned_tokens;
 
         std::vector<int> sampler_order;
-        int sampler_seed{ 1 };
+        int sampler_seed{ -1 };
         std::vector<std::string> stop_sequence;
 
         std::string genkey;

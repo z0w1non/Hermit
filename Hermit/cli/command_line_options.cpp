@@ -92,12 +92,15 @@ namespace hermit
             po::options_description iteration_options("反復処理設定");
             iteration_options.add_options()
                 ("iteration-count", po::value(&cfg.number_iterations)->default_value(1), "処理の反復回数。-1 は無限反復、1以上を指定 (既定値: 1)")
-                ("random-seed", po::value(&cfg.seed)->default_value(-1), "反復 seed。-1 は反復ごとに1..999999から決定する (既定値: -1)")
+                ("random-seed", po::value(&cfg.seed), "反復 seed を指定する。-1 は反復ごとに1..999999からランダムに選び、省略時は backend default を使う")
                 ;
 
             po::options_description max_tokens_options("Text generation request values");
             max_tokens_options.add_options()
-                ("max-tokens", po::value<int>()->notifier([&cfg](int value) { cfg.text_generation.max_tokens = value; }), "Maximum output tokens; default for generate: 512; overrides matching request-json fields only when supplied")
+                ("max-tokens", po::value<int>()->notifier([&cfg](int value) { cfg.text_generation.max_tokens = value; }),
+                    backend == "koboldcpp"
+                        ? "Maximum output tokens; generate defaults to the KoboldCpp server setting"
+                        : "Maximum output tokens; default for generate: 512; overrides matching request-json fields only when supplied")
                 ;
 
             po::options_description stop_sequence_options("Text generation request values");
@@ -143,7 +146,7 @@ namespace hermit
             po::options_description generation_seed_options("Generation seed");
             generation_seed_options.add_options()
                 ("seed", po::value<int>()->notifier([&cfg](int value) { cfg.text_generation.seed = value; }),
-                    "Generation seed (1..999999); omitted uses per-iteration randomness")
+                    "Generation seed (1..999999); omitted preserves backend defaults")
                 ;
 
             po::options_description shared_generation_behavior_options("Shared text generation behavior");
@@ -843,6 +846,12 @@ namespace hermit
 
             options_description.add(general_options);
             if (all_options || command == "generate") options_description.add(iteration_options);
+            const bool completions_create_command{
+                (command == "completions" || command == "chat-completions") && action == "create" };
+            const bool native_chat_create_command{ command == "native-chat" && action == "create" };
+            const bool native_generate_create_command{ command == "native-generate" && action == "create" };
+            const bool common_text_generation_command{
+                text_backend && (command == "generate" || completions_create_command) };
             const bool stable_diffusion_generation_headers_command{
                 command == "generate" && backend == "stable-diffusion-webui" };
             const bool comfyui_generation_headers_command{ command == "generate" && backend == "comfyui" };
@@ -857,37 +866,29 @@ namespace hermit
                 && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "ollama")))
             {
                 options_description.add(top_k_options);
-            }
-            if (all_options || (command == "generate" && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "ollama")))
-            {
                 options_description.add(min_p_options);
-            }
-            if (all_options || (command == "generate" && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "ollama")))
-            {
                 options_description.add(typical_p_options);
             }
             if (all_options || (command == "generate" && (backend == "text-generation-webui" || backend == "stable-diffusion-webui")))
             {
                 options_description.add(shared_guidance_options);
             }
-            if (all_options || (text_backend && (command == "generate"
-                || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && (backend == "lm-studio" || backend == "ollama" || backend == "koboldcpp"))
-                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
+            if (all_options || common_text_generation_command
+                || (native_chat_create_command && (backend == "lm-studio" || backend == "ollama" || backend == "koboldcpp"))
+                || (native_generate_create_command && (backend == "ollama" || backend == "koboldcpp"))
                 || (command == "responses" && action == "create"
                     && (backend == "koboldcpp" || backend == "lm-studio" || backend == "llama-cpp" || backend == "ollama")))
             {
                 options_description.add(generation_options);
             }
-            if (all_options || ((text_backend && backend != "koboldcpp"
-                && (command == "generate" || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && backend == "ollama")
-                || (command == "native-generate" && action == "create" && backend == "ollama")))
+            if (all_options || (common_text_generation_command && backend != "koboldcpp")
+                || (native_chat_create_command && backend == "ollama")
+                || (native_generate_create_command && backend == "ollama"))
             {
                 options_description.add(frequency_penalty_options);
             }
             if (all_options || (command == "generate" && (text_backend || backend == "stable-diffusion-webui"))
-                || (text_backend && (command == "completions" || command == "chat-completions") && action == "create"))
+                || common_text_generation_command)
             {
                 options_description.add(generation_seed_options);
             }
@@ -895,17 +896,15 @@ namespace hermit
             {
                 options_description.add(max_tokens_options);
             }
-            if (all_options || (text_backend && (command == "generate"
-                || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
-                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp")))
+            if (all_options || common_text_generation_command
+                || (native_chat_create_command && (backend == "ollama" || backend == "koboldcpp"))
+                || (native_generate_create_command && (backend == "ollama" || backend == "koboldcpp")))
             {
                 options_description.add(presence_penalty_options);
             }
-            if (all_options || (text_backend && (command == "generate" || (command == "messages" && action == "create")
-                || ((command == "completions" || command == "chat-completions") && action == "create")))
-                || (command == "native-chat" && action == "create" && (backend == "ollama" || backend == "koboldcpp"))
-                || (command == "native-generate" && action == "create" && (backend == "ollama" || backend == "koboldcpp")))
+            if (all_options || common_text_generation_command || (text_backend && command == "messages" && action == "create")
+                || (native_chat_create_command && (backend == "ollama" || backend == "koboldcpp"))
+                || (native_generate_create_command && (backend == "ollama" || backend == "koboldcpp")))
             {
                 options_description.add(stop_sequence_options);
             }

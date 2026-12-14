@@ -289,7 +289,8 @@ namespace hermit::llm
             throw std::invalid_argument{ "KoboldCpp server save response does not match its documented schema" };
 
         if (result.contains("success") && !result.at("success").get<bool>())
-            throw std::invalid_argument{ result.value("error", "KoboldCpp server feature operation failed") };
+            hermit::ThrowException(RuntimeException{} << error_info::Description{
+                result.value("error", "KoboldCpp server feature operation failed") });
         return response.body;
     }
 }

@@ -22,7 +22,7 @@ namespace hermit
         std::string prompt;
         std::string negative_prompt;
         std::vector<std::string> styles;
-        int seed{};
+        int seed{ -1 };
         int subseed{};
         double subseed_strength{};
         int seed_resize_from_h{};
@@ -44,6 +44,14 @@ namespace hermit
         double s_tmax{};
         double s_tmin{};
         double s_noise{};
+        bool eta_explicit{};
+        bool restore_faces_explicit{};
+        bool tiling_explicit{};
+        bool s_min_uncond_explicit{};
+        bool s_churn_explicit{};
+        bool s_tmax_explicit{};
+        bool s_tmin_explicit{};
+        bool s_noise_explicit{};
         nlohmann::json override_settings;
         bool override_settings_restore_afterwards{};
         std::string refiner_checkpoint;

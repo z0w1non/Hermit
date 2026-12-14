@@ -59,6 +59,7 @@ CLI configuration stream and scoped CLI/INI schema tests live in `test/core/conf
 | Changed area | Suggested targets | Notes |
 | --- | --- | --- |
 | `Hermit/cli/` | `hermit_test_core_cli` | Add `TEST_FILTER="ParseCommandLine.*"` for parser/configuration cases. |
+| `Hermit/runtime_main.cpp`, `Hermit/log.cpp` | `hermit_test_core_cli` | CLI error status and log initialization fallback cases live in `test/core/cli.cpp`. |
 | `Hermit/parser*` | `hermit_test_parser`; `hermit_test_core_runtime` for runtime macro behavior | Parser grammar and runtime expansion have separate coverage. |
 | `Hermit/builtin*` | `hermit_test_builtin`; `hermit_test_core_runtime` for orchestration | Runtime target covers built-in use in generation/runtime flows. |
 | `Hermit/filesystem*` | `hermit_test_filesystem`; `hermit_test_core` or `hermit_test_core_runtime` when used by a workflow | File helpers and end-to-end consumers are separate layers. |

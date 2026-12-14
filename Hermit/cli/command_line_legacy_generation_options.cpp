@@ -56,7 +56,7 @@ namespace hermit
                 ("text-generation-webui-add-bos-token", po::value<bool>(&cfg.tg.common.add_bos_token)->default_value(true)->implicit_value(true), "Add a BOS token to the prompt when supported by the loader")
                 ("text-generation-webui-skip-special-tokens", po::value<bool>(&cfg.tg.common.skip_special_tokens)->default_value(true)->implicit_value(true), "Omit special tokens when decoding generated output")
                 ("text-generation-webui-static-cache", po::bool_switch(&cfg.tg.common.static_cache)->default_value(false), "Use a fixed-size Transformers KV cache when supported")
-                ("text-generation-webui-truncation-length", po::value(&cfg.tg.common.truncation_length)->default_value(4096), "Maximum prompt plus generation context length (Text Generation Web UI)")
+                ("text-generation-webui-truncation-length", po::value(&cfg.tg.common.truncation_length)->default_value(0), "Maximum prompt plus generation context length; 0 preserves the server default")
                 ("text-generation-webui-sampler-priority", po::value(&cfg.tg.common.sampler_priority)->multitoken()->default_value(default_sampler_priority, boost::algorithm::join(default_sampler_priority, " ")), "Sampler order from first applied to last")
                 ("text-generation-webui-custom-token-bans", po::value(&cfg.tg.common.custom_token_bans)->default_value(""), "Comma-separated tokenizer token IDs to suppress during generation")
                 ("text-generation-webui-negative-prompt", po::value(&cfg.tg.chat_completions.negative_prompt)->default_value(""), "Negative prompt for classifier-free guidance (requires guidance-scale != 1)")

@@ -32,7 +32,7 @@ namespace hermit
             );
         }
         connected_ = true;
-        HERMIT_LOG(info) << "Connect " << host << ":" << port;
+        HERMIT_LOG(info) << "Connecting to backend";
     }
 
     void Tcp::Close() noexcept

@@ -47,7 +47,7 @@ namespace hermit
             const std::string_view port{ cfg.stable_diffusion.port };
             const nlohmann::json json = MakeRequest(cfg, prompt, negative_prompt, reader);
             const std::string request_body{ json.dump() };
-            HERMIT_LOG(info) << "Send JSON\n```\n" << request_body << "\n```";
+            HERMIT_LOG(debug) << "Sending HTTP request body (" << request_body.size() << " bytes)";
 
             const std::string target{ StableDiffusionModeToTarget(cfg.stable_diffusion.mode, cfg) };
             Tcp::Request request{ Tcp::MakePostJsonRequest(host, target, request_body) };
@@ -56,7 +56,7 @@ namespace hermit
 
             const Tcp::Response response{ executor(host, port, request) };
             Tcp::EnsureSuccess(response);
-            HERMIT_LOG(trace) << "Receive JSON\n```\n" << response.body() << "\n```";
+            HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
             const nlohmann::json response_json = nlohmann::json::parse(response.body());
             const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
             if (base64_image_data.empty())
