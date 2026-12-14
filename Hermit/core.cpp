@@ -34,7 +34,7 @@ namespace hermit
         {
             return iter->second;
         }
-        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown mode string " + std::string{ name } });
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown mode string" });
     }
 
     std::string ValueToString(const Value& value)
@@ -97,7 +97,7 @@ namespace hermit
     {
         if (name == "txt2img") return StableDiffusionMode::kTxt2img;
         if (name == "img2img") return StableDiffusionMode::kImg2img;
-        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown stable-diffusion-webui-mode string " + std::string{ name } });
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown stable-diffusion-webui mode string" });
     }
 
     std::string StableDiffusionModeToTarget(StableDiffusionMode mode, const Config& cfg)
@@ -119,7 +119,7 @@ namespace hermit
         std::replace(normalized.begin(), normalized.end(), '-', '_');
         if (normalized == "completions") return LlmMode::kCompletions;
         if (normalized == "chat_completions") return LlmMode::kChatCompletions;
-        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown generation-mode string " + std::string{ name } });
+        hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unknown generation-mode string" });
     }
 
     std::string LlmModeToTarget(LlmMode mode, const Config& cfg)

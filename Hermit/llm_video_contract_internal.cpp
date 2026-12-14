@@ -33,7 +33,7 @@ namespace hermit::llm::internal
         {
             if (!allowed_fields.contains(name))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video segmentation has an unsupported request field: " + name });
+                    "vLLM-Omni video segmentation contains an unsupported request field" });
             if (name == "prompt" && !value.is_string())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video segmentation prompt must be a string" });
@@ -180,7 +180,7 @@ namespace hermit::llm::internal
         {
             if (!allowed_fields.contains(name))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video depth has an unsupported request field: " + name });
+                    "vLLM-Omni video depth contains an unsupported request field" });
             if (name == "input_size" && (!value.is_number_integer() || value < 14 || value > 1022
                 || value.get<std::int64_t>() % 14 != 0))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

@@ -45,9 +45,9 @@ namespace hermit::llm
             {
                 internal::AddApiHeaders(cfg, request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -87,10 +87,10 @@ namespace hermit::llm
                 }
                 return static_cast<int>(context_length);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    std::string{ "Invalid KoboldCpp /api/v1/config/max_context_length response: " } + error.what() });
+                    "Invalid KoboldCpp /api/v1/config/max_context_length response" });
             }
         }
 
@@ -122,10 +122,10 @@ namespace hermit::llm
                 }
                 return static_cast<int>(max_length);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    std::string{ "Invalid KoboldCpp /api/v1/config/max_length response: " } + error.what() });
+                    "Invalid KoboldCpp /api/v1/config/max_length response" });
             }
         }
 
@@ -141,9 +141,9 @@ namespace hermit::llm
             {
                 internal::AddApiHeaders(cfg, request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);

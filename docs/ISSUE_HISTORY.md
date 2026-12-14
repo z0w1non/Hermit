@@ -10,6 +10,7 @@
   - [ISS-030](#iss-030)
   - [ISS-042](#iss-042)
   - [ISS-046](#iss-046)
+  - [ISS-048](#iss-048)
   - [ISS-038](#iss-038)
 - [過去の課題台帳・実装履歴](#過去の課題台帳実装履歴)
   - [個別の課題記録](#個別の課題記録)
@@ -19,6 +20,10 @@
 ## 課題の進捗履歴
 
 課題表の行を短く保つため、長期作業の履歴はここへ分離しています。API operation 単位の現状は coverage 台帳を参照してください。
+
+### ISS-048
+
+- 2026-12-14: UDEC-036 の例外・logging 情報安全性を監査。CLI parse 中の `generation-mode` 変換例外が runtime error status 1 になり得るため、parse boundary で usage/configuration status 2、logic error status 70 に分類し直し regression を追加。任意の例外本文、server error body/frame、未解析 macro、variable 名、request field 名、question ID、unsupported backend/action を最終診断に含めないよう固定説明へ変更。既存 unknown-option 名表示は識別用 option 名に限定。ログ call site は prompt/content/body を出力せず byte 数のみを記録し、macro/variable 識別子と値を出力しないことを確認。`hermit_test_core_cli`、`hermit_test_core_runtime`、`hermit_test_llm_backend` が Windows x64/MSYS2/GCC launcher 経由で成功。`SPECIFICATION.md`、`DEVELOPMENT_REFERENCE.md`、`AGENTS.md` と UDEC-036 を同期。
 
 ### ISS-040
 

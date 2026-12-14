@@ -609,7 +609,7 @@ namespace hermit
             else
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "unsupported ComfyUI API action: " + cfg.cu.api_action });
+                    "unsupported ComfyUI API action" });
             }
 
             const bool is_internal_route{ generic_request && (target == "/internal" || target.starts_with("/internal/")) };

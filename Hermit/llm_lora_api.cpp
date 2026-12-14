@@ -64,9 +64,9 @@ namespace hermit
             {
                 internal::AddApiHeaders(cfg, request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -140,9 +140,9 @@ namespace hermit
             {
                 internal::AddApiHeaders(cfg, request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -173,9 +173,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             {
                 internal::AddApiHeaders(cfg, request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -226,9 +226,9 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             {
                 internal::AddApiHeaders(cfg, request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);

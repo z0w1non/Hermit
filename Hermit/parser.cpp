@@ -1,5 +1,4 @@
 #include <memory>
-#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -125,10 +124,8 @@ namespace hermit
                 const bool parsed{ boost::spirit::qi::parse(iter, end, grammar_instance, abstract_syntax_tree) };
                 if (!parsed || iter != end)
                 {
-                    std::ostringstream description;
-                    description << "Parse failed at: " << std::string{ iter, end };
                     HERMIT_LOG(debug) << "Macro evaluation failed";
-                    hermit::ThrowException(MacroException{} << error_info::Description{ description.str() });
+                    hermit::ThrowException(MacroException{} << error_info::Description{ "Macro expression parse failed" });
                 }
                 return abstract_syntax_tree;
             }

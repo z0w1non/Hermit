@@ -28,7 +28,7 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
         if (backend != "text-generation-webui" && backend != "koboldcpp" && backend != "lm-studio" && backend != "llama-cpp"
             && backend != "vllm" && backend != "ollama" && backend != "stable-diffusion-webui" && backend != "style-bert-vits2" && backend != "comfyui")
         {
-            boost::nowide::cerr << "未対応の生成バックエンドです: " << backend << '\n';
+            boost::nowide::cerr << "未対応の生成バックエンドです。対応一覧は --help を参照してください。\n";
             return ParseResult::kProgramOptionsError;
         }
         if (backend == "style-bert-vits2" && (cfg.sb.model_id < 0 || cfg.sb.speaker_id < 0))
@@ -454,9 +454,9 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
 
             }
         }
-        catch (const std::exception& error)
+        catch (const std::exception&)
         {
-            boost::nowide::cerr << error.what() << '\n';
+            boost::nowide::cerr << "Invalid generation option value.\n";
             return ParseResult::kProgramOptionsError;
         }
         return ParseResult::kSuccess;

@@ -238,9 +238,9 @@ namespace hermit
             boost::nowide::args _(argc, argv);
             return ExceptionSafeMain(argc, argv);
         }
-        catch (const std::exception& e)
+        catch (const std::exception&)
         {
-            std::cerr << "Initialization error: " << e.what() << '\n';
+            std::cerr << "Initialization failed.\n";
         }
 
         return -1;

@@ -168,10 +168,10 @@ namespace hermit::llm
             {
                 return DecodeOpenPiValue(std::move(value));
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenPI server returned an invalid NumPy value: " + std::string{ error.what() } });
+                    "OpenPI server returned an invalid NumPy value" });
             }
         }
 
@@ -383,18 +383,18 @@ namespace hermit::llm
             {
                 if (endpoint == "infer") expected_sample_count = GetOpenPiRequestedSampleCount(request);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request sample count is invalid" });
             }
             request["endpoint"] = endpoint;
             try
             {
                 requests.push_back({ endpoint, expected_sample_count, internal::EncodeOpenPiMessage(PrepareOpenPiValue(std::move(request))) });
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request contains an invalid value" });
             }
         }
 
@@ -408,9 +408,9 @@ namespace hermit::llm
         {
             request = internal::BuildApiRequestData(request_config, reader, "GET", "/v1/realtime/robot/openpi");
         }
-        catch (const std::exception& error)
+        catch (const std::exception&)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unable to build OpenPI WebSocket request" });
         }
         if (!cfg.backend_connection.api_key.empty()) request.options.authorization = "Api-Key " + cfg.backend_connection.api_key;
 
@@ -433,27 +433,24 @@ namespace hermit::llm
         {
             if (!message.binary)
             {
-                const std::string detail{ message.data.empty() ? "unspecified text frame" : message.data };
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server text error: " + detail });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server returned a text error frame" });
             }
             nlohmann::json response;
             try
             {
                 response = internal::DecodeOpenPiMessage(message.data);
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenPI server returned invalid MessagePack: " + std::string{ error.what() } });
+                    "OpenPI server returned invalid MessagePack" });
             }
             if (!response.is_object())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server MessagePack frame must contain an object" });
 
             if (response.contains("type") && response.at("type") == "error")
             {
-                const std::string detail{ response.contains("message") && response.at("message").is_string()
-                    ? response.at("message").get<std::string>() : response.dump() };
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server error: " + detail });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server reported an error" });
             }
 
             nlohmann::json output;
@@ -463,10 +460,10 @@ namespace hermit::llm
                 {
                     ValidateOpenPiPolicyConfig(response);
                 }
-                catch (const std::exception& error)
+                catch (const std::exception&)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenPI server returned invalid policy capabilities: " + std::string{ error.what() } });
+                        "OpenPI server returned invalid policy capabilities" });
                 }
                 policy_config = response;
                 handshake_received = true;
@@ -491,10 +488,10 @@ namespace hermit::llm
                     {
                         throw;
                     }
-                    catch (const std::exception& error)
+                    catch (const std::exception&)
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "OpenPI inference response violates advertised policy capabilities: " + std::string{ error.what() } });
+                            "OpenPI inference response violates advertised policy capabilities" });
                     }
                 }
                 else result = DecodeOpenPiResponseValue(std::move(response));

@@ -302,7 +302,7 @@ namespace hermit
             else
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "unsupported Ollama model action: " + cfg.llm.model_action });
+                    "unsupported Ollama model action" });
             }
 
             public_api::HttpTransportOptions options;

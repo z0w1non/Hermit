@@ -149,10 +149,7 @@ namespace hermit::llm
             }
             if (event_name == "speech.audio.error")
             {
-                const std::string message{ payload.contains("error") && payload.at("error").is_object()
-                    && payload.at("error").contains("message") && payload.at("error").at("message").is_string()
-                    ? payload.at("error").at("message").get<std::string>() : "vLLM-Omni speech generation failed" };
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ message });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni speech generation failed" });
             }
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni speech stream contains an unsupported event" });

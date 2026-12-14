@@ -115,12 +115,12 @@ namespace hermit::parser
                 }
                 catch (const boost::exception&)
                 {
-                    HERMIT_LOG(warning) << "Evaluation failed (" << expr.name << ")";
+                    HERMIT_LOG(warning) << "Macro evaluation failed";
                     ThrowNestedException(MacroException{});
                 }
             }
 
-            HERMIT_LOG(warning) << "Macro not found (" << expr.name << ")";
+            HERMIT_LOG(warning) << "Macro not found";
             hermit::ThrowException(MacroException{});
         }
 

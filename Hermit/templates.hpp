@@ -38,9 +38,9 @@ namespace hermit
             return boost::lexical_cast<std::string>(Unwrap(value_reference));
         }
 
-        [[noreturn]] std::string operator()(const UndefinedVariable& undefined_variable) const
+        [[noreturn]] std::string operator()(const UndefinedVariable&) const
         {
-            HERMIT_LOG(warning) << "Failed to convert undefined variable to string (" << undefined_variable.name << ")";
+            HERMIT_LOG(warning) << "Failed to convert undefined variable to string";
             hermit::ThrowException(MacroException{});
         }
     };

@@ -244,7 +244,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/log.cpp` | ログ出力とログレベル制御。console sink は error 未満を stderr に出し、error severity は file sink のみに送る。file sink 初期化失敗時は command-line 層が stderr sink へ切り替える。 |
 | `Hermit/runtime_support.cpp` | 標準入力・日時 context の設定、filename sanitization、language identifier の拡張子変換。 |
 | `Hermit/iteration.cpp` | seed 設定、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
-| `Hermit/runtime_main.cpp` | CLI parse 後の dispatch、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。例外は stderr へ利用者向け表示し、安定終了状態へ分類する。file log には機微な例外本文を渡さない。image/video handler 本体は delegated TU に委譲する。 |
+| `Hermit/runtime_main.cpp` | CLI parse、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。parse 中の変換失敗を usage status 2、parse 内部 logic error と予期しない例外を70、runtime error を1に分類する。例外は安全な固定説明で stderr へ一度表示し、任意の `what()` や server/user-provided body は表示・記録しない。CLI parser は識別用の unknown-option 名だけを例外表示の限定例外として出力する。image/video handler 本体は delegated TU に委譲する。 |
 | `Hermit/runtime_kc_image_dispatch.cpp` | KoboldCpp image upscale/batch、interrogation、progress/result/options、sampler/upscaler/model/scheduler 一覧の dispatch。image output filename も処理する。 |
 | `Hermit/runtime_llm_image_dispatch.cpp` | KoboldCpp/vLLM-Omni image generation/edit/segmentation の dispatch と生成画像の保存。 |
 | `Hermit/runtime_vllm_omni_video_dispatch.cpp` | vLLM-Omni video command dispatch、streaming output、depth/body result と video file の保存。video result 型と Nowide file stream 実装を runtime coordinator から分離する。 |

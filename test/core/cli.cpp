@@ -10,6 +10,7 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -105,8 +106,34 @@ TEST(ExceptionSafeMain, disables_log_sinks_when_log_file_path_is_empty)
 
 TEST(ExceptionSafeMain, returns_usage_status_for_invalid_command_line)
 {
-    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "unknown-backend", "--config", "" };
+    constexpr std::string_view sentinel{ "unsupported-backend-secret" };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", std::string{ sentinel }, "--config", "" };
+    const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
+
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 2);
+    EXPECT_EQ(stderr_capture.str().find(sentinel), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, does_not_echo_invalid_option_values)
+{
+    constexpr std::string_view sentinel{ "invalid-option-secret-sentinel" };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama", "--macros-enabled",
+        std::string{ sentinel }, "--config", "" };
+    const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 2);
+    EXPECT_EQ(stderr_capture.str().find(sentinel), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, classifies_generation_mode_parse_error_as_usage_error)
+{
+    constexpr std::string_view sentinel{ "invalid-generation-mode-secret" };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "ollama", "--generation-mode", std::string{ sentinel },
+        "--config", "" };
+    const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 2);
+    EXPECT_EQ(stderr_capture.str(), "Hermit: usage error: Invalid command-line or configuration value.\n");
 }
 
 TEST(ExceptionSafeMain, tags_logic_errors_with_internal_exit_status)
@@ -135,6 +162,27 @@ TEST(ExceptionSafeMain, reports_runtime_error_to_stderr_without_console_logging)
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
     EXPECT_NE(console.str().find("Hermit: runtime error: Unable to open a required file."), std::string::npos);
     EXPECT_EQ(console.str().find(prompt_path.string()), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, generalizes_unexpected_exception_text)
+{
+    constexpr std::string_view sentinel{ "server-response-secret-sentinel" };
+    LoopbackHttpServer server{ [sentinel](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/v1/models");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.body() = std::string{ sentinel };
+        return response;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "loras", "list", "--backend", "vllm", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--logging-file", "", "--config", "" };
+    const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 70);
+    server.Finish();
+    EXPECT_EQ(stderr_capture.str(), "Hermit: internal error: The command failed.\n");
+    EXPECT_EQ(stderr_capture.str().find(sentinel), std::string::npos);
 }
 
 TEST(CommandLineAfterParse, falls_back_to_stderr_when_log_file_cannot_be_opened)
@@ -184,6 +232,36 @@ TEST(CommandLine, does_not_log_user_defined_variable_values)
     EXPECT_NE(contents.find("Variable configured"), std::string::npos);
     EXPECT_EQ(contents.find("credential"), std::string::npos);
     EXPECT_EQ(contents.find("secret-sentinel"), std::string::npos);
+}
+
+TEST(CommandLine, does_not_log_user_supplied_macro_or_variable_names)
+{
+    const std::filesystem::path log_path{ std::filesystem::current_path()
+        / ("log-name-redaction-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt") };
+    struct RemoveLogFile
+    {
+        std::filesystem::path path;
+        ~RemoveLogFile() { std::filesystem::remove(path); }
+    } remove_log_file{ log_path };
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+    hermit::log::InitLog(false, log_path, hermit::log::SeverityLevel::kTrace);
+
+    hermit::Config cfg;
+    hermit::Context context;
+    EXPECT_TRUE(hermit::parser::Evaluate("{{macro_name_secret_sentinel()}}", cfg, context).empty());
+    EXPECT_THROW(hermit::ValueReferenceToString(hermit::UndefinedVariable{ "variable_name_secret_sentinel" }),
+        hermit::MacroException);
+
+    hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo);
+    std::ifstream log_file{ log_path };
+    const std::string contents{ std::istreambuf_iterator<char>{ log_file }, std::istreambuf_iterator<char>{} };
+    EXPECT_NE(contents.find("Macro not found"), std::string::npos);
+    EXPECT_NE(contents.find("Failed to convert undefined variable to string"), std::string::npos);
+    EXPECT_EQ(contents.find("macro_name_secret_sentinel"), std::string::npos);
+    EXPECT_EQ(contents.find("variable_name_secret_sentinel"), std::string::npos);
 }
 
 TEST(ParseCommandLine, set_verbose)

@@ -67,7 +67,7 @@ namespace hermit
                 if (!response_json.at("answers").contains(question_id))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio System One response is missing an answer for question: " + question_id });
+                    "LM Studio System One response is missing a required answer" });
                 }
             }
             return response.body;
@@ -184,7 +184,7 @@ namespace hermit
                     || !response_json.at("answers").at(question_id).is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama System One response is missing an answer for question: " + question_id });
+                    "Ollama System One response is missing a required answer" });
                 }
             }
             return response.body;
@@ -287,7 +287,7 @@ namespace hermit
                 if (!response_json.at("answers").contains(question_id) || !response_json.at("answers").at(question_id).is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM System One response is missing an answer for question: " + question_id });
+                    "vLLM System One response is missing a required answer" });
                 }
             }
             return response.body;

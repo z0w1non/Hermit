@@ -138,7 +138,7 @@ namespace hermit
             {
                 return iter->second;
             }
-            hermit::ThrowException(LogicError{} << error_info::Description{ std::string{ log_level } });
+            hermit::ThrowException(LogicError{} << error_info::Description{ "Unknown logging severity level" });
         }
 
         void InitLog(bool verbose, const std::optional<std::filesystem::path> log_file, const SeverityLevel log_level)

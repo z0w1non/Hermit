@@ -2291,6 +2291,27 @@ TEST(llm_backend_parameters, creates_vllm_omni_speech_and_streams_raw_audio)
         EXPECT_THROW(hermit::llm::CreateVllmOmniSpeech(cfg, {}, invalid_sse_executor), hermit::CommandLineException);
     }
 
+    const std::string error_sse{
+        "event: speech.audio.error\ndata: {\"type\":\"speech.audio.error\",\"error\":{\"message\":\"speech-server-secret-sentinel\"}}\n\n" };
+    const hermit::public_api::HttpStreamExecutor error_sse_executor{ [&error_sse](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler& handler)
+    {
+        EXPECT_TRUE(handler(error_sse));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    try
+    {
+        (void)hermit::llm::CreateVllmOmniSpeech(cfg, {}, error_sse_executor);
+        FAIL() << "vLLM-Omni speech error events should terminate the request";
+    }
+    catch (const hermit::CommandLineException& error)
+    {
+        const std::string* description{ boost::get_error_info<hermit::error_info::Description>(error) };
+        ASSERT_NE(description, nullptr);
+        EXPECT_EQ(*description, "vLLM-Omni speech generation failed");
+        EXPECT_EQ(description->find("speech-server-secret-sentinel"), std::string::npos);
+    }
+
     for (const auto& request_body : { "{}", R"({"input":3})", R"({"input":"Hello","speed":5})",
         R"({"input":"Hello","response_format":"aac"})", R"({"input":"Hello","stream":true,"speed":1.5})" })
     {
@@ -3453,9 +3474,21 @@ TEST(llm_backend_parameters, runs_vllm_omni_openpi_binary_policy_session)
     {
         hermit::public_api::WebsocketMessage outgoing;
         EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kWait);
-        const nlohmann::json unavailable{ nlohmann::json::object({ { "type", "error" }, { "message", "Robot policy not available" } }) };
+        const nlohmann::json unavailable{ nlohmann::json::object({
+            { "type", "error" }, { "message", "openpi-server-secret-sentinel" } }) };
         const std::vector<std::uint8_t> error_bytes{ nlohmann::json::to_msgpack(unavailable) };
-        EXPECT_THROW(handler({ std::string{ error_bytes.begin(), error_bytes.end() }, true }), hermit::CommandLineException);
+        try
+        {
+            handler({ std::string{ error_bytes.begin(), error_bytes.end() }, true });
+            ADD_FAILURE() << "OpenPI server error should terminate the session";
+        }
+        catch (const hermit::CommandLineException& error)
+        {
+            const std::string* description{ boost::get_error_info<hermit::error_info::Description>(error) };
+            ASSERT_NE(description, nullptr);
+            EXPECT_EQ(*description, "OpenPI server MessagePack frame must contain an object");
+            EXPECT_EQ(description->find("openpi-server-secret-sentinel"), std::string::npos);
+        }
         EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kWait);
     } };
     EXPECT_THROW(hermit::llm::RunVllmOmniOpenPiSession(cfg, unavailable_executor, reader, writer), hermit::CommandLineException);
@@ -3465,7 +3498,7 @@ TEST(llm_backend_parameters, runs_vllm_omni_openpi_binary_policy_session)
     {
         hermit::public_api::WebsocketMessage outgoing;
         EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kWait);
-        handler({ "Robot policy not available", false });
+        handler({ "openpi-text-error-secret-sentinel", false });
     } };
     try
     {
@@ -3476,7 +3509,8 @@ TEST(llm_backend_parameters, runs_vllm_omni_openpi_binary_policy_session)
     {
         const std::string* description = boost::get_error_info<hermit::error_info::Description>(error);
         ASSERT_NE(description, nullptr);
-        EXPECT_THAT(*description, testing::HasSubstr("Robot policy not available"));
+        EXPECT_EQ(*description, "OpenPI server returned a text error frame");
+        EXPECT_EQ(description->find("openpi-text-error-secret-sentinel"), std::string::npos);
     }
 
     cfg.llm.api_options = R"({"requests":[{}]})";
@@ -5369,7 +5403,7 @@ TEST(llm_backend_parameters, explains_rust_frontend_501_for_vllm_messages_and_re
     const hermit::public_api::HttpExecutor rust_frontend{ [](const hermit::public_api::HttpRequestData& request)
     {
         const std::string message{ "POST " + request.target + " is not supported by the Rust frontend yet. "
-            "Set VLLM_USE_RUST_FRONTEND=0 to use the Python frontend." };
+            "Set VLLM_USE_RUST_FRONTEND=0 to use the Python frontend. rust-server-secret-sentinel" };
         return hermit::public_api::HttpResponseData{ 501,
             nlohmann::json{ { "error", { { "message", message }, { "type", "NotImplementedError" }, { "code", 501 } } } }.dump(),
             "application/json" };
@@ -5386,6 +5420,7 @@ TEST(llm_backend_parameters, explains_rust_frontend_501_for_vllm_messages_and_re
             const std::string* description = boost::get_error_info<hermit::error_info::Description>(error);
             ASSERT_NE(description, nullptr);
             EXPECT_NE(description->find("VLLM_USE_RUST_FRONTEND=0"), std::string::npos);
+            EXPECT_EQ(description->find("rust-server-secret-sentinel"), std::string::npos);
         }
     };
     expect_python_frontend_hint([&] { (void)hermit::llm::CreateAnthropicMessages(cfg, rust_frontend); });

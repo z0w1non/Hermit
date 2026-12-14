@@ -1085,13 +1085,13 @@ name                   = identifier ;
 
 ## ファイルとログ
 
-ログは `--logging-level` 以上の severity を記録します。`--logging-console` が有効なら error 未満の診断ログを標準エラーへ出力し、`--logging-file` が空でなければファイルにも追記します。例外による最終エラーは分類を付けて `--logging-console` の設定にかかわらず標準エラーへ一度表示します。例外本文は重複や機微情報の記録を避けるため log sink へ送りません。ログファイルを開けない場合は警告を標準エラーに表示し、その実行中は標準エラーへログを継続します。ログファイルのパスは `--variable` 登録前に初期化時の macro context で展開され、その後は同じファイルに書き続けます。ログには prompt、生成内容、HTTP request/response body、認証情報、利用者指定の変数値や path を記録しません。HTTP body や prompt の診断は byte 数だけを trace/debug log に記録します。
+ログは `--logging-level` 以上の severity を記録します。`--logging-console` が有効なら error 未満の診断ログを標準エラーへ出力し、`--logging-file` が空でなければファイルにも追記します。例外による最終エラーは分類を付けて `--logging-console` の設定にかかわらず標準エラーへ一度表示します。例外本文は重複や機微情報の記録を避けるため log sink へ送りません。ログファイルを開けない場合は警告を標準エラーに表示し、その実行中は標準エラーへログを継続します。ログファイルのパスは `--variable` 登録前に初期化時の macro context で展開され、その後は同じファイルに書き続けます。ログには prompt、生成内容、HTTP request/response body、認証情報、利用者指定の変数名・値や path を記録しません。HTTP body や prompt の診断は byte 数だけを trace/debug log に記録します。例外表示と CLI validation error は分類・固定説明を使い、server error body、任意の例外 `what()`、macro 名、未解析入力をそのまま診断へ含めません。
 
 `--output-file` を受け付ける operation は、その契約に従って結果をファイルへ保存します。テキスト生成結果は追記し、画像・音声・動画などのバイナリ結果は operation ごとの形式・命名規則で書き込みます。出力先の親ディレクトリは必要に応じて作成します。標準出力には生成テキストのほか、API response や raw bytes を返す operation の結果を出力します。診断ログは標準エラーへ分離します。
 
 ## エラーと終了状態
 
-成功と help は `0`、CLI usage/configuration error は `2`、処理中の既知の runtime error は `1`、予期しない例外と内部 logic error は `70` で終了します。例外メッセージは分類名とともに標準エラーへ一行で表示し、改行・制御文字は空白へ置き換えます。長い例外表示は4096 byteで打ち切ります。例外本文は log sink へ記録しません。例外発生時の表示は logger 初期化前後を問わず行います。生成データ・通常の API response は従来どおり stdout または指定 output file に出力します。
+成功と help は `0`、CLI usage/configuration error は `2`、処理中の既知の runtime error は `1`、予期しない例外と内部 logic error は `70` で終了します。CLI parse 中の option/configuration 変換例外は usage error として `2` に分類し、parse 中に発生した内部 logic error は `70` を維持します。未知 option の診断は識別に必要な option 名だけを表示し、無効な値や任意の例外本文は表示しません。例外表示は分類名と安全な固定説明で標準エラーへ一行で表示し、改行・制御文字は空白へ置き換えます。予期しない `std::exception` は本文を表示せず一般化します。長い例外表示は4096 byteで打ち切ります。例外本文は log sink へ記録しません。例外発生時の表示は logger 初期化前後を問わず行います。生成データ・通常の API response は従来どおり stdout または指定 output file に出力します。
 
 ## 関連資料
 

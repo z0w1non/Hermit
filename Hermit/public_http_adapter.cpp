@@ -62,7 +62,7 @@ namespace hermit::public_api
             if (const std::string message{ GetRustFrontendNotSupportedMessage(response) }; !message.empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Rust frontend does not support this operation: " + message });
+                    "vLLM Rust frontend does not support this operation; set VLLM_USE_RUST_FRONTEND=0 to use the Python frontend" });
             }
             hermit::ThrowException
             (

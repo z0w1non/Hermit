@@ -101,9 +101,9 @@ namespace hermit::command_line::internal
                     throw std::invalid_argument{ "stable-diffusion-api gradio-call files must be a JSON object mapping data indexes to paths" };
                 }
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                boost::nowide::cerr << error.what() << '\n';
+                boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.stable_diffusion.api_action = action;
@@ -131,9 +131,9 @@ namespace hermit::command_line::internal
                     throw std::invalid_argument{ "stable-diffusion-api gradio files must be a JSON object mapping input indexes to paths" };
                 }
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                boost::nowide::cerr << error.what() << '\n';
+                boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.command_mode = CommandMode::kGradioSdApi;
@@ -195,9 +195,9 @@ namespace hermit::command_line::internal
                     throw std::invalid_argument{ "stable-diffusion-api gradio-reset requires session_hash and non-negative fn_index" };
                 }
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                boost::nowide::cerr << error.what() << '\n';
+                boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.stable_diffusion.api_action = action;
@@ -228,9 +228,9 @@ namespace hermit::command_line::internal
                     }
                 }
             }
-            catch (const std::exception& error)
+            catch (const std::exception&)
             {
-                boost::nowide::cerr << error.what() << '\n';
+                boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
                 return ParseResult::kProgramOptionsError;
             }
             cfg.stable_diffusion.api_action = action;

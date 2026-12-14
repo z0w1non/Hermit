@@ -165,8 +165,7 @@ namespace hermit::llm
                         || !session_capabilities.at(capability_name).get<bool>())
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni duplex event '" + type + "' requires advertised capability '"
-                                + std::string{ capability } + "'" });
+                            "vLLM-Omni duplex event requires an unavailable advertised capability" });
                     }
                 };
                 if (response_pending && type == "response.create")
@@ -237,13 +236,8 @@ namespace hermit::llm
             const std::string& type{ event.at("type").get_ref<const std::string&>() };
             if (type == "error")
             {
-                const nlohmann::json* detail{};
-                if (event.contains("error")) detail = &event.at("error");
-                const std::string description{ detail == nullptr ? event.dump()
-                    : detail->is_object() && detail->contains("message") && detail->at("message").is_string()
-                        ? detail->at("message").get<std::string>() : detail->dump() };
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni duplex server error: " + description });
+                    "vLLM-Omni duplex server reported an error" });
             }
             if (!event.contains("server_event_seq")
                 || (!event.at("server_event_seq").is_number_unsigned()
@@ -301,7 +295,7 @@ namespace hermit::llm
                 if (type == "session.resync_required" || type == "session.expired" || type == "session.replaced")
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni duplex resume cannot continue: " + event.dump() });
+                        "vLLM-Omni duplex resume cannot continue because the server session is unavailable" });
                 }
                 if (type == "response.done")
                 {

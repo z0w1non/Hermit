@@ -157,9 +157,14 @@ namespace hermit
                     if (cfg.llm.api_path.empty()) cfg.llm.api_path = "/";
                 }
             }
-            catch (boost::program_options::error& error)
+            catch (const boost::program_options::unknown_option& error)
             {
                 boost::nowide::cerr << error.what() << '\n';
+                return ParseResult::kProgramOptionsError;
+            }
+            catch (const boost::program_options::error&)
+            {
+                boost::nowide::cerr << "Invalid command-line or configuration value.\n";
                 return ParseResult::kProgramOptionsError;
             }
 

@@ -666,7 +666,7 @@ namespace hermit
             else
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "unsupported LM Studio model action: " + cfg.llm.model_action });
+                    "unsupported LM Studio model action" });
             }
 
             public_api::HttpTransportOptions options;
@@ -685,7 +685,7 @@ namespace hermit
             if (!IsLmStudioModelManagementResponse(response_json, cfg.llm.model_action, expected_instance_id, expected_job_id))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio model management response does not match the documented schema for " + cfg.llm.model_action });
+                    "LM Studio model management response does not match the documented schema" });
             }
             return response.body;
         }

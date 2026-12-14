@@ -83,7 +83,37 @@ namespace hermit
         {
             Config cfg;
 
-            const command_line::ParseResult result{ command_line::Parse(argc, argv, cfg) };
+            command_line::ParseResult result{};
+            try
+            {
+                result = command_line::Parse(argc, argv, cfg);
+            }
+            catch (const boost::exception& exception)
+            {
+                const int* failure_status{ boost::get_error_info<error_info::FailureExitStatus>(exception) };
+                if (failure_status != nullptr && *failure_status == 70)
+                {
+                    WritePublicError("internal error", "The command failed.");
+                    return 70;
+                }
+                WritePublicError("usage error", "Invalid command-line or configuration value.");
+                return 2;
+            }
+            catch (const std::bad_alloc&)
+            {
+                WritePublicError("internal error", "The command failed.");
+                return 70;
+            }
+            catch (const std::exception&)
+            {
+                WritePublicError("usage error", "Invalid command-line or configuration value.");
+                return 2;
+            }
+            catch (...)
+            {
+                WritePublicError("internal error", "The command failed.");
+                return 70;
+            }
             if (result == command_line::ParseResult::kHelp)
             {
                 return 0;
@@ -919,9 +949,9 @@ namespace hermit
             WritePublicError(exit_status == 1 ? "runtime error" : "internal error", PublicErrorMessage(exception));
             return exit_status;
         }
-        catch (const std::exception& exception)
+        catch (const std::exception&)
         {
-            WritePublicError("internal error", exception.what());
+            WritePublicError("internal error", "The command failed.");
             return 70;
         }
         catch (...)

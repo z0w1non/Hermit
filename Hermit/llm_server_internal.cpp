@@ -13,9 +13,9 @@ namespace hermit::llm::internal
         {
             public_api::AddHttpHeaders(cfg.http_headers, request);
         }
-        catch (const std::invalid_argument& error)
+        catch (const std::invalid_argument&)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{ error.what() });
+            hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
         }
     }
 }
