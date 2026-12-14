@@ -7,7 +7,7 @@
 - Hermit の実行ファイルが使えること。
 - Ollama がインストールされ、API server が起動していること。
 - Ollama に生成に使うモデルが用意されていること。以下の例では `llama3.2` を使います。別のモデルを使う場合は、コマンドの model 名を読み替えてください。
-- 以下のコマンドは PowerShell で実行します。`Hermit.exe` が PATH にない場合は、実行ファイルの場所へ移動するか、フルパスを指定してください。
+- 以下のコマンドは PowerShell で実行します。`hermit.exe` が PATH にない場合は、実行ファイルの場所へ移動するか、フルパスを指定してください。
 
 作業用ディレクトリを作り、そこへ移動します。
 
@@ -21,7 +21,7 @@ Set-Location hermit-tutorial
 まず、Ollama server が応答することを確認します。
 
 ```powershell
-Hermit.exe health check --backend ollama
+hermit.exe health check --backend ollama
 ```
 
 成功すると `Ollama is running` が表示されます。接続できない場合は、Ollama server が起動しているか確認してください。Ollama の既定接続先は `localhost:11434` です。
@@ -29,7 +29,7 @@ Hermit.exe health check --backend ollama
 利用可能なモデルは次のように一覧できます。
 
 ```powershell
-Hermit.exe models list --backend ollama
+hermit.exe models list --backend ollama
 ```
 
 一覧に `llama3.2` がなければ、Ollama 側にモデルを用意し、以降のコマンドでは一覧に表示された model 名を指定してください。
@@ -39,7 +39,7 @@ Hermit.exe models list --backend ollama
 `generate` に backend、model、prompt を指定します。
 
 ```powershell
-Hermit.exe generate --backend ollama --model llama3.2 --prompt "雨の日に読む短い物語を、3文で書いてください。" --output-file story.txt
+hermit.exe generate --backend ollama --model llama3.2 --prompt "雨の日に読む短い物語を、3文で書いてください。" --output-file story.txt
 ```
 
 生成結果は `story.txt` に保存されます。テキスト生成の `--output-file` は結果を追記するため、同じファイルへ再実行すると内容が追加されます。新しく生成し直したい場合は、別の出力ファイル名を指定するか、既存ファイルを自分で退避・削除してください。
@@ -61,7 +61,7 @@ $prompt = @'
 prompt file を指定して生成します。
 
 ```powershell
-Hermit.exe generate --backend ollama --model llama3.2 --prompt-file prompt.txt --output-file library-intro.txt
+hermit.exe generate --backend ollama --model llama3.2 --prompt-file prompt.txt --output-file library-intro.txt
 ```
 
 `--prompt` と `--prompt-file` の両方を指定し、`--prompt` が空でなければ、inline の値が優先されて file は読み込まれません。`--prompt` が空なら `--prompt-file` を読み込みます。通常はどちらか一方を指定してください。
@@ -76,7 +76,7 @@ $prompt = @'
 '@
 [System.IO.File]::WriteAllText('prompt.txt', $prompt, [System.Text.UTF8Encoding]::new($false))
 
-Hermit.exe generate --backend ollama --model llama3.2 --prompt-file prompt.txt --iteration-count 3 --output-file library-variants.txt
+hermit.exe generate --backend ollama --model llama3.2 --prompt-file prompt.txt --iteration-count 3 --output-file library-variants.txt
 ```
 
 この例では3回生成し、各結果を `library-variants.txt` に追記します。モデルの応答は実行ごとに異なる場合があります。比較をやり直すときは、別の出力ファイル名を使ってください。
@@ -96,17 +96,17 @@ iteration-count = 2
 設定ファイルを読み込んで実行します。
 
 ```powershell
-Hermit.exe generate
+hermit.exe generate
 ```
 
 Hermit は既定で作業ディレクトリの `config.ini` を読み込みます。別のファイルを使う場合は `--config` で指定します。command line で同じ option を指定した値は INI の値より優先されます。たとえば出力先だけ変える場合:
 
 ```powershell
-Hermit.exe generate --output-file another-run.txt
+hermit.exe generate --output-file another-run.txt
 ```
 
 ## 次に試す
 
 - 他の backend、画像・音声生成、ComfyUI workflow は [README](../README.md) の操作例を参照してください。
-- command ごとの option は `Hermit.exe <command> --help` で確認できます。
+- command ごとの option は `hermit.exe <command> --help` で確認できます。
 - backend ごとの操作、利用条件、option の既定値と適用範囲は[技術仕様書](SPECIFICATION.md)を参照してください。

@@ -23,13 +23,13 @@ launcher が project-local toolchain を準備し、`build-network\hermit.exe` �
 Hermit の実行ファイルと利用する backend を用意し、backend の API server を起動します。ソースから build する場合は上記の手順を使います。Ollama でテキストを生成する例:
 
 ```powershell
-Hermit.exe generate --backend ollama --model llama3.2 --prompt "短い自己紹介を書いてください。"
+hermit.exe generate --backend ollama --model llama3.2 --prompt "短い自己紹介を書いてください。"
 ```
 
 生成結果をファイルに保存する場合は `--output-file` を指定します。
 
 ```powershell
-Hermit.exe generate --backend ollama --model llama3.2 --prompt "短い自己紹介を書いてください。" --output-file answer.txt
+hermit.exe generate --backend ollama --model llama3.2 --prompt "短い自己紹介を書いてください。" --output-file answer.txt
 ```
 
 長い prompt は `--prompt-file` に置けます。よく使う設定は `config.ini` に保存でき、command line から指定した値が優先されます。反復生成では prompt 内の `{{iteration}}` を1から始まる反復番号として使えます。macro 展開は既定で有効です。停止する場合は `--macros-enabled false` または INI の `macros-enabled = false` を指定します。
@@ -47,19 +47,19 @@ Hermit は Ollama、LM Studio、llama.cpp、vLLM、Text Generation Web UI、Kobo
 
 ```powershell
 # 画像生成
-Hermit.exe generate --backend stable-diffusion-webui --stable-diffusion-webui-prompt "夕焼けの風景"
+hermit.exe generate --backend stable-diffusion-webui --stable-diffusion-webui-prompt "夕焼けの風景"
 
 # 音声合成
-Hermit.exe generate --backend style-bert-vits2 --style-bert-vits2-text "こんにちは"
+hermit.exe generate --backend style-bert-vits2 --style-bert-vits2-text "こんにちは"
 
 # ComfyUI API 形式の workflow file
-Hermit.exe generate --backend comfyui --comfyui-prompt-file workflow.json
+hermit.exe generate --backend comfyui --comfyui-prompt-file workflow.json
 
 # command の使い方を表示
-Hermit.exe generate --help
+hermit.exe generate --help
 ```
 
-backend 接続先や各 command の option は `Hermit.exe <command> --help` で確認できます。すべての backend が同じ機能や option を持つわけではありません。共通 CLI と backend 固有の設定については[技術仕様書](docs/SPECIFICATION.md)を参照してください。
+backend 接続先や各 command の option は `hermit.exe <command> --help` で確認できます。すべての backend が同じ機能や option を持つわけではありません。共通 CLI と backend 固有の設定については[技術仕様書](docs/SPECIFICATION.md)を参照してください。
 
 ## 資料
 

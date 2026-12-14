@@ -23,13 +23,13 @@ The launcher prepares the project-local toolchain and creates `build-network\her
 Prepare a Hermit executable (build it from source above if needed) and the backend you want to use, then start its API server. To generate text with Ollama:
 
 ```powershell
-Hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction."
+hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction."
 ```
 
 Save the result to a file with `--output-file`:
 
 ```powershell
-Hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction." --output-file answer.txt
+hermit.exe generate --backend ollama --model llama3.2 --prompt "Write a short introduction." --output-file answer.txt
 ```
 
 For longer prompts, use `--prompt-file`. Frequently used settings can go in `config.ini`; values provided on the command line take precedence. In repeated generation, use `{{iteration}}` in a prompt to refer to its one-based iteration number. Macro expansion is enabled by default; disable it with `--macros-enabled false` or `macros-enabled = false` in the INI file.
@@ -47,19 +47,19 @@ Hermit supports backends including Ollama, LM Studio, llama.cpp, vLLM, Text Gene
 
 ```powershell
 # Image generation
-Hermit.exe generate --backend stable-diffusion-webui --stable-diffusion-webui-prompt "A landscape at sunset"
+hermit.exe generate --backend stable-diffusion-webui --stable-diffusion-webui-prompt "A landscape at sunset"
 
 # Speech synthesis
-Hermit.exe generate --backend style-bert-vits2 --style-bert-vits2-text "Hello"
+hermit.exe generate --backend style-bert-vits2 --style-bert-vits2-text "Hello"
 
 # ComfyUI API-format workflow file
-Hermit.exe generate --backend comfyui --comfyui-prompt-file workflow.json
+hermit.exe generate --backend comfyui --comfyui-prompt-file workflow.json
 
 # Show command help
-Hermit.exe generate --help
+hermit.exe generate --help
 ```
 
-Run `Hermit.exe <command> --help` to see connection settings and options. Backends do not all provide the same features or options. See the [specification](../../SPECIFICATION.md) for details about the shared CLI and backend-specific settings.
+Run `hermit.exe <command> --help` to see connection settings and options. Backends do not all provide the same features or options. See the [specification](../../SPECIFICATION.md) for details about the shared CLI and backend-specific settings.
 
 ## Documentation
 
