@@ -498,7 +498,27 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 
 vLLM の route 登録は対応 task、`VLLM_SERVER_DEV_MODE`、sleep/fault-tolerance flags、FastAPI docs flags で変わる。endpoint plugin は `VLLM_PLUGINS` の明示 allowlist と task 条件を満たすと core route を追加または同じ method/path で置換でき、`--middleware` も認証挙動を変更できる。標準 `--api-key` middleware が保護する path prefix は `/v1`、`/v2`、`/inference`、`/cohere` に限られる。管理 route は専用 command を使う前に接続先の frontend、task、feature flags、plugin/middleware、外部認証を確認する。
 
-テキスト生成バックエンドでは `--generation-mode completions`（既定）または `chat-Completions` を選べます。Completions はプロンプト文字列を API に送り、トークン数を確認しながら複数回に分けて生成を継続できます。backend が context length を公開しない場合、prompt truncation は入力を保持し、各 request に backend の max-token 値を使います。Text Generation Web UI は `/v1/internal/token-count` に `{text}` を送り、`length` を読みます。OpenAI-compatible backends は標準 Completions/chat request JSON を使い、token count を `usage.prompt_tokens` から読みます。Ollama は native generate/chat JSON を使い、token count は `prompt_eval_count` から読みます。Chat Completions は会話 JSON を保存します。画像入力は既存の chat message 形式で送信します。専用 adapter のない HTTP operation は `backend-api request` で呼び出せます。SSE 等の HTTP streaming response は `backend-api stream` で raw chunk を逐次転送します。Text Generation Web UI の typed `generate --text-generation-webui-stream` は completions SSE を検証し、`choices[0].text` を生成結果へ集約します。Text Generation Web UI、KoboldCpp、vLLM、Ollama、LM Studio、llama.cpp の OpenAI-compatible Completions/chat streams は request mode、SSE choice/usage fields、`[DONE]` 終端を検証します。LM Studio は OpenAI-compatible `/v1/*` に加え、旧 REST v0 の `/api/v0/completions` と `/api/v0/chat/completions` を同じ validator で扱います。llama.cpp の `/completions` と `/chat/completions` unversioned aliases も同じ validator を使い、query string と元の response chunks を保持します。llama.cpp router `/models/sse` は `model` / `event` と optional `data` envelope を検証します。KoboldCpp stream が `finish_reason: "error"` または error object を返した場合、Hermit は raw chunk を転送した後に command failure を返します。`backend-api handshake` は WebSocket Upgrade と normal close を実行し、application frame は処理しません。`backend-api websocket` は JSON object text frame と raw binary file frame を送信し、text/binary の受信 frame を出力します。binary file frames は JSON text frames の後に指定順で送ります。WebSocket connect、handshake、frame 操作、close はそれぞれ設定した network connect/request timeout を TCP stream の期限として適用します。backend の route と request field は、この章の operation 一覧と各 option の説明を参照してください。
+テキスト生成バックエンドでは `--generation-mode completions`（既定）または `chat-completions` を選べます。Completions はプロンプト文字列を API に送り、トークン数を確認しながら複数回に分けて生成を継続できます。
+
+backend が context length を公開しない場合、prompt truncation は入力を保持し、各 request に backend の max-token 値を使います。Text Generation Web UI は `/v1/internal/token-count` に `{text}` を送り、`length` を読みます。
+
+OpenAI-compatible backends は標準 Completions/chat request JSON を使い、token count を `usage.prompt_tokens` から読みます。Ollama は native generate/chat JSON を使い、token count は `prompt_eval_count` から読みます。
+
+Chat Completions は会話 JSON を保存します。画像入力は既存の chat message 形式で送信します。
+
+専用 adapter のない HTTP operation は `backend-api request` で呼び出せます。SSE 等の HTTP streaming response は `backend-api stream` で raw chunk を逐次転送します。
+
+Text Generation Web UI の typed `generate --text-generation-webui-stream` は completions SSE を検証し、`choices[0].text` を生成結果へ集約します。Text Generation Web UI、KoboldCpp、vLLM、Ollama、LM Studio、llama.cpp の OpenAI-compatible Completions/chat streams は request mode、SSE choice/usage fields、`[DONE]` 終端を検証します。
+
+LM Studio は OpenAI-compatible `/v1/*` に加え、旧 REST v0 の `/api/v0/completions` と `/api/v0/chat/completions` を同じ validator で扱います。llama.cpp の `/completions` と `/chat/completions` unversioned aliases も同じ validator を使い、query string と元の response chunks を保持します。
+
+llama.cpp router `/models/sse` は `model` / `event` と optional `data` envelope を検証します。KoboldCpp stream が `finish_reason: "error"` または error object を返した場合、Hermit は raw chunk を転送した後に command failure を返します。
+
+`backend-api handshake` は WebSocket Upgrade と normal close を実行し、application frame は処理しません。`backend-api websocket` は JSON object text frame と raw binary file frame を送信し、text/binary の受信 frame を出力します。
+
+binary file frames は JSON text frames の後に指定順で送ります。WebSocket connect、handshake、frame 操作、close はそれぞれ設定した network connect/request timeout を TCP stream の期限として適用します。
+
+backend の route と request field は、この章の operation 一覧と各 option の説明を参照してください。
 
 KoboldCpp の `completions create --http-path` は `/v1/completions` に加え、公式 alias `/v1/completion` と `/completions` を受け付けます。
 
@@ -546,15 +566,43 @@ KoboldCpp の `completions create --http-path` は `/v1/completions` に加え�
 | `--network-request-timeout` | — | `300`（vLLM `speech duplex` / `robot-policy session` は省略時600 s） | backend HTTP/TCP request と WebSocket operation の timeout。1..2147483 を許可し、適用単位は transport に従う。 |
 | `--backend-host` | — | `localhost` | 選択 backend API の host。Ollama hosted API は `https://` scheme も指定できる。Style-Bert-VITS2 generate は専用 host option を使う。 |
 | `--backend-port` | — | command/backend default（schema default `5000`） | backend API の port。明示値は ASCII 数字の1..65535。Style-Bert-VITS2 generate は専用 port option を使う。 |
-| `--api-key` | — | 空 | 対応 backend operation の認証 credential。通常は Bearer Authorization。詳細な scheme 差と route scope は CLI option inventory に記載する。 |
+| `--api-key` | — | 空 | 対応 operation の認証 credential。多くは Bearer Authorization を使いますが、認証方式と option scope は operation ごとに異なります。各 command の説明を確認してください。 |
 
 #### 共通テキスト生成値と sampler
 
-`--max-tokens`、`--temperature`、`--top-p` は6 text backend の `generate` と OpenAI-compatible completions/chat create、KoboldCpp/LM Studio/llama.cpp/Ollama の Responses create、LM Studio/Ollama/KoboldCpp の native-chat create、Ollama/KoboldCpp の native-generate create で使用する。同じ task meaning を backend adapter ごとに API field へ変換する。`--max-tokens` は1以上、`--temperature` と `--top-p` は有限値0..1。`generate` の未指定 token limit は wire request から省略し、backend の既定値を使う。Hermit のローカル反復予算は KoboldCpp では `/api/v1/config/max_length`、他 backend では512を初期値にするが、この値は API へ送らない。明示した `--max-tokens` だけを request field に設定する。temperature/top-p の Config 初期値は1.0だが、6 text backend は API が server/model default を使う未指定 field として扱い、明示値だけ送信する。API create も未指定値を JSON に追加せず、明示値のみ対応 field を上書きする。vLLM chat-completions の token limit は `max_completion_tokens`、OpenAI-compatible/Responses/native の各 field 差は option inventory に示す。Anthropic Messages create は `--max-tokens` のみ受け付け、sampling option は受け付けない。これらの option は上記 operation scope 外の command と画像・音声・workflow backend では受け付けない。`--stop-sequence` は `generate` の6 backendで共通化する。明示値は Text Generation Web UI/LM Studio/llama.cpp/vLLM の `stop`、KoboldCpp の `stop_sequence`、Ollama の `options.stop` に反映する。省略時は各 backend の停止条件を維持し、request に stop field を注入しない。KoboldCpp の stop sequence の trim behavior と seed は provider option のままとする。`--presence-penalty` は有限値 -2..2、未指定時0とする。`generate` と OpenAI-compatible create の6 text backend、および Ollama/KoboldCpp native-compatible chat/generate create で使え、明示時は各 `presence_penalty` field へ変換する。未指定の generate は0 fieldを省き、raw request create は既存 field を保持して値を追加しない。Responses、Messages、LM Studio native-chat には登録しない。`--frequency-penalty` は意味とAPI fieldが一致する Text Generation Web UI、LM Studio、llama.cpp、vLLM、Ollamaに限定し、text `generate`、OpenAI-compatible completion/chat create、および Ollama native-compatible chat/generate create で明示時のみ反映する。範囲は有限値 -2..2。Ollama native APIでは `options.frequency_penalty` を使う。KoboldCpp native-compatible API は同名 field を `presence_penalty` の alias として扱うため、`--frequency-penalty` は KoboldCpp のどの operation にも登録しない。省略時は request JSON に値を追加しない。
+`--max-tokens`、`--temperature`、`--top-p` は6 text backend の `generate` と OpenAI-compatible completions/chat create、KoboldCpp/LM Studio/llama.cpp/Ollama の Responses create、LM Studio/Ollama/KoboldCpp の native-chat create、Ollama/KoboldCpp の native-generate create で使用する。同じ task meaning を backend adapter ごとに API field へ変換する。
+
+`--max-tokens` は1以上、`--temperature` と `--top-p` は有限値0..1。`generate` の未指定 token limit は wire request から省略し、backend の既定値を使う。
+
+Hermit のローカル反復予算は KoboldCpp では `/api/v1/config/max_length`、他 backend では512を初期値にするが、この値は API へ送らない。明示した `--max-tokens` だけを request field に設定する。
+
+temperature/top-p の Config 初期値は1.0だが、6 text backend は API が server/model default を使う未指定 field として扱い、明示値だけ送信する。API create も未指定値を JSON に追加せず、明示値のみ対応 field を上書きする。
+
+vLLM Chat Completions は `max_completion_tokens`、KoboldCpp Responses は `max_tokens`、他の Responses API は `max_output_tokens` を使います。各 command の field mapping は、この節の option 表に記載します。Anthropic Messages create は `--max-tokens` のみを受け付け、sampling option は受け付けません。
+
+これらの option は上記 operation scope 外の command と画像・音声・workflow backend では受け付けない。`--stop-sequence` は `generate` の6 backendで共通化する。
+
+明示値は Text Generation Web UI/LM Studio/llama.cpp/vLLM の `stop`、KoboldCpp の `stop_sequence`、Ollama の `options.stop` に反映する。省略時は各 backend の停止条件を維持し、request に stop field を注入しない。
+
+KoboldCpp の stop sequence の trim behavior と seed は provider option のままとする。`--presence-penalty` は有限値 -2..2、未指定時0とする。
+
+`generate` と OpenAI-compatible create の6 text backend、および Ollama/KoboldCpp native-compatible chat/generate create で使え、明示時は各 `presence_penalty` field へ変換する。未指定の generate は0 fieldを省き、raw request create は既存 field を保持して値を追加しない。
+
+Responses、Messages、LM Studio native-chat には登録しない。`--frequency-penalty` は意味とAPI fieldが一致する Text Generation Web UI、LM Studio、llama.cpp、vLLM、Ollamaに限定し、text `generate`、OpenAI-compatible completion/chat create、および Ollama native-compatible chat/generate create で明示時のみ反映する。
+
+範囲は有限値 -2..2。Ollama native APIでは `options.frequency_penalty` を使う。
+
+KoboldCpp native-compatible API は同名 field を `presence_penalty` の alias として扱うため、`--frequency-penalty` は KoboldCpp のどの operation にも登録しない。省略時は request JSON に値を追加しない。
 
 `generate --backend ollama` の native `/api/generate` と `/api/chat` は、Ollama API の既定 `stream:true` に従い、`stream` field を省略する。Hermit は NDJSON を内部で検証・集約して通常の生成文字列として返す。token-count preflight は同期 JSON を必要とするため `stream:false` を指定する。Ollama OpenAI-compatible route は選択した OpenAI API の streaming 設定に従う。
 
-KoboldCpp completion と chat serializer は `KcCommonParameters` を JSON に変換して request body に含め、sampler option は CLI/INI で明示された field だけを残す。省略 field は KoboldCpp の server-side defaults / `--gendefaults` に委ねる。completion は prompt と実効 context length を確定し、最大生成長は明示時だけ `max_length` として送る。chat は `frequency_penalty` を除去し、明示された token limit、sampler seed、stop、messages を chat API 形式で設定する。chat の画像 option は user message content に変換する。TextGen native API も server の `shared.args` 由来の既定値を維持し、sampler priority と Hermit の truncation/auto-max guardrail など API に必要な値だけを送る。Ollama backend は別分岐で sampling field を `options` object に配置する。Config の field 名だけでは wire 上の field と同一とは限らないため、適用範囲と変換は CLI option inventory の consumer map に記録する。
+KoboldCpp Completions / Chat Completions では、sampler option は明示した値だけを request に含めます。省略した値は server 設定や `--gendefaults` に委ねます。
+
+Completions は prompt と実効 context length を使い、`--max-tokens` が明示された場合だけ `max_length` を送ります。Chat Completions は `frequency_penalty` を除き、messages と明示値を API request に反映します。画像入力は user message content に変換します。
+
+Text Generation Web UI では、server 側の既定 sampler 値を保ちます。sampler priority や prompt truncation など生成処理に必要な値は別途 request に設定します。
+
+Ollama native API では sampler 値を `options` object に入れます。各 option の適用 command と値域は、この節の option 表に記載します。
 
 `generate --backend text-generation-webui|koboldcpp|ollama` では、Typical-P の意味と0から1の範囲が一致するため `--typical-p` を共有する。未指定時は3 backendすべてで field を送らず、server/model default を保つ。明示値は Text Generation Web UI の `typical_p`、KoboldCpp の `typical`、Ollama native route の `options.typical_p` へ変換する。Ollama の current schema は per-request `typical_p` を受け付けるが deprecated として request 時に warning を記録する。Ollama OpenAI-compatible route と token-count preflight では使わない。以前のbackend別名は受け付けない。
 
@@ -761,9 +809,29 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--ollama-draft-num-predict` | `generate --backend ollama` の native route | `options.draft_num_predict` に0以上の整数を設定する。0は speculative drafting を無効にし、正数は draft model または speculative decoding mode がある場合の draft token 上限を指定する。この option は draft model を提供しない。生成 request のみで使用し、token-count preflight から除外する。 |
 | `--ollama-repeat-last-n` | `generate --backend ollama` の native route | `options.repeat_last_n` に -1 以上の整数を設定する。-1 は context window、0 は repetition lookback 無効、正数は token window を指定する。省略時は field を省略し、Ollama/model の既定値（現行 Modelfile docs は64）を使う。token-count preflight から除外する。 |
 | `--ollama-repeat-penalty` | `generate --backend ollama` の native route | `options.repeat_penalty` に正の有限値を設定する。省略時は field を省略し、Ollama/model 設定に委ねる。Modelfile docs の既定値は1.0で、1.0は中立、1.0より大きい値は反復抑制を強め、0〜1.0の値は弱める。token-count preflight から除外する。 |
-Text Generation Web UI (`text-generation-webui`) は既定 port 5000 の OpenAI-compatible API を使います。生成時は stop field を未指定なら省略して server 側の停止文字列設定を使い、`--stop-sequence` の明示値は request の `stop` に送ります。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。Text Generation Web UI の `embeddings create` は `/v1/embeddings` に入力と `encoding_format` を送り、文字列入力には `--prompt` / `--embedding-input`、token ID 入力には `--embedding-token-ids` の JSON 配列または配列 batch を使います。vLLM の `/v1/embeddings` も同じ option で token ID を受け付けます。これら入力方法は併用できません。Text Generation Web UI のモデルはサーバー起動時の `OPENEDAI_EMBEDDING_MODEL` / `OPENEDAI_EMBEDDING_DEVICE` で選択するため `--model` は不要ですが、vLLM は `--model` を指定します。Text Generation Web UI の embedding handler は `numpy` / `transformers` を必要とし、実行時に `sentence-transformers` package と選択 model weights を読み込みます。model loading は遅延されるため、route が登録されていても依存 package / model / device が利用可能とは限りません。
+Text Generation Web UI (`text-generation-webui`) は既定 port 5000 の OpenAI-compatible API を使います。生成時は stop field を未指定なら省略して server 側の停止文字列設定を使い、`--stop-sequence` の明示値は request の `stop` に送ります。
 
-LM Studio (`lm-studio`)、llama.cpp server (`llama-cpp`)、vLLM (`vllm`) は OpenAI 互換 Completions / Chat Completions / Embeddings API を利用できます。既定 port はそれぞれ 1234 / 9931 / 8000 です。`--model` にサーバーが返す model ID を指定してください。LM Studio 0.3.6+ の legacy REST v0 Completions、Chat Completions、Embeddings は、それぞれ `--completions-target /api/v0/completions`、`--chat-completions-target /api/v0/chat/completions`、`--embedding-target /api/v0/embeddings` で選択できます。REST v0 embeddings は単一のテキスト入力を送り、OpenAI 専用の `encoding_format` は送信しません。Text Generation Web UI の生成時は `--stop-sequence` の明示値だけを `stop` field に送り、省略時は field を送らず server の停止文字列設定を使います。token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。OpenAI-compatible `embeddings create` は `/v1/embeddings` に `--embedding-input` のテキスト配列（省略時は `--prompt`）を送り、返された JSON を標準出力へ出します。 llama.cpp では `--embedding-target` で native `/embedding`（`content` / `embd_normalize`。`content` は native `prompt_string` / `multimodal_data` object も可）、全 token pooling の `/embeddings`、multimodal object input を受け付ける `/v1/embeddings` を選択できます。`--embedding-options` は encoding format や server 固有 field を JSON object で指定します。対象サーバーで embedding 対応モデルを読み込んでください。`rerank create --backend vllm` は `/v1/rerank` へ query/documents を送り、各結果の index と relevance score を検証します。llama.cpp は `--rerank`/`--reranking` 起動時に `/reranking` と3 aliasを使え、Jina `documents` / object response と TEI `texts` / array response を検証します。
+token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。Text Generation Web UI の `embeddings create` は `/v1/embeddings` に入力と `encoding_format` を送り、文字列入力には `--prompt` / `--embedding-input`、token ID 入力には `--embedding-token-ids` の JSON 配列または配列 batch を使います。
+
+vLLM の `/v1/embeddings` も同じ option で token ID を受け付けます。これら入力方法は併用できません。
+
+Text Generation Web UI のモデルはサーバー起動時の `OPENEDAI_EMBEDDING_MODEL` / `OPENEDAI_EMBEDDING_DEVICE` で選択するため `--model` は不要ですが、vLLM は `--model` を指定します。Text Generation Web UI の embedding handler は `numpy` / `transformers` を必要とし、実行時に `sentence-transformers` package と選択 model weights を読み込みます。
+
+model loading は遅延されるため、route が登録されていても依存 package / model / device が利用可能とは限りません。
+
+LM Studio (`lm-studio`)、llama.cpp server (`llama-cpp`)、vLLM (`vllm`) は OpenAI 互換 Completions / Chat Completions / Embeddings API を利用できます。既定 port はそれぞれ 1234 / 9931 / 8000 です。
+
+`--model` にサーバーが返す model ID を指定してください。LM Studio 0.3.6+ の legacy REST v0 Completions、Chat Completions、Embeddings は、それぞれ `--completions-target /api/v0/completions`、`--chat-completions-target /api/v0/chat/completions`、`--embedding-target /api/v0/embeddings` で選択できます。
+
+REST v0 embeddings は単一のテキスト入力を送り、OpenAI 専用の `encoding_format` は送信しません。Text Generation Web UI の生成時は `--stop-sequence` の明示値だけを `stop` field に送り、省略時は field を送らず server の停止文字列設定を使います。
+
+token count は `/v1/completions` に `max_tokens: 0` と `echo: true` を付けて問い合わせ、`usage.prompt_tokens` を読みます。OpenAI-compatible `embeddings create` は `/v1/embeddings` に `--embedding-input` のテキスト配列（省略時は `--prompt`）を送り、返された JSON を標準出力へ出します。
+
+ llama.cpp では `--embedding-target` で native `/embedding`（`content` / `embd_normalize`。`content` は native `prompt_string` / `multimodal_data` object も可）、全 token pooling の `/embeddings`、multimodal object input を受け付ける `/v1/embeddings` を選択できます。
+
+`--embedding-options` は encoding format や server 固有 field を JSON object で指定します。対象サーバーで embedding 対応モデルを読み込んでください。
+
+`rerank create --backend vllm` は `/v1/rerank` へ query/documents を送り、各結果の index と relevance score を検証します。llama.cpp は `--rerank`/`--reranking` 起動時に `/reranking` と3 aliasを使え、Jina `documents` / object response と TEI `texts` / array response を検証します。
 
 Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使い、既定 port は 11434 です。`--model` には model name/tag を指定します。token count は `/api/generate` に `stream: false` と `options.num_predict: 0` を送り、`prompt_eval_count` を読みます。`embeddings create` は `/api/embed` に入力テキスト配列を送り、`--embedding-options` で native route 用の text/image/audio object を指定できます。画像・音声は Base64 raw bytes で渡し、応答 vector は入力数と次元を検証します。
 
@@ -778,7 +846,8 @@ vLLM `pooling create` は model の pooling task を `/pooling` へ送り、任�
 | --- | --- | --- |
 | `--stable-diffusion-webui-host` | `localhost` | Stable Diffusion WebUI の接続先 host。`generate --backend stable-diffusion-webui` の txt2img/img2img request と `stable-diffusion-api` の HTTP/WebSocket operation に使う。port は別 option `--stable-diffusion-webui-port` で設定する。 |
 | `--stable-diffusion-webui-port` | `7860` | Stable Diffusion WebUI の接続先 port/service name。`generate --backend stable-diffusion-webui` と `stable-diffusion-api` の接続に使い、string のまま HTTP/TCP transport に渡す。CLI 側では数値形式・1〜65535の範囲を検証せず、接続時に transport/resolver が解決する。 |
-| `--stable-diffusion-api-options` | `""` | `stable-diffusion-api` の JSON input を指定する。許可 action と型は consumer ごとに異なる。汎用 `request/stream` は JSON object/array body を受け、`--stable-diffusion-api-body-file` とは排他。`progress` は `skip_current_image` query 用 object、`internal-progress` は JSON object body。`gradio` / `gradio-call` は component 入力順 JSON array、`gradio-info` は optional `serialize` boolean、`gradio-reset` は `session_hash` と非負 `fn_index` の object。画像/interrogate、settings、embedding/hypernetwork 作成・学習 action は action 別 object schema を検証する。固定 route action と WebSocket では受け付けない。全 action の schema/registration は [CLI option inventory](CLI_OPTION_INVENTORY.md#stable-diffusion-webui-api-option-consumer-map) を参照。 |
+| `--stable-diffusion-api-options` | `""` | `stable-diffusion-api` の JSON input。`request` / `stream` は object/array、`gradio` / `gradio-call` は component 入力順 array、`progress` / `internal-progress` / `gradio-info` / `gradio-reset` は action 固有 fields を使う。画像、settings、embedding/hypernetwork action では、その command の説明にある object fields を指定する。固定 route action と WebSocket では受け付けない。 |
+
 | `--stable-diffusion-api-method` | `GET` | `stable-diffusion-api request\|stream` 専用の HTTP method。大文字で GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS のいずれかを完全一致で指定する。小文字や TRACE など未許可 method は CLI/INI で拒否する。WebSocket は GET 固定で、この option は受け付けない。typed action も endpoint 固有 method を使う。 |
 | `--stable-diffusion-api-path` | `/openapi.json` | `stable-diffusion-api request\|stream\|websocket` 用の absolute local path。`/` で始まり、authority (`//`)、fragment、backslash、traversal segment、空白、制御文字を含められない。query は許可する。percent decode 後にも traversal と authority を検査する。Gradio `/file=` payload path 内の encoded separator は許可する。 |
 | `--stable-diffusion-api-body-file` | `""` | `stable-diffusion-api request\|stream` 専用の任意 raw/binary body file。空 default は file body なしを表し、指定時は path macro を展開してから相対 path を設定 base path 基準で解決し、binary mode で全 byte を読み込む。`--stable-diffusion-api-options` と併用できず、`websocket` と typed action では登録されない。Content-Type は別 option `--stable-diffusion-api-content-type` で指定する。 |
@@ -964,7 +1033,7 @@ OpenAI-compatible `completions create` / `chat-completions create` で `--stop-s
 | `--input-image` | 空。Chat Completions で画像を送信 |
 | `--input-audio`, `--input-video` | どちらも空。`--input-audio` は `generate --backend koboldcpp\|llama-cpp\|ollama\|vllm`、`--input-video` は llama.cpp / vLLM の Chat Completions と vLLM `videos segment\|depth\|bodies` で使う。各 backend の wire schema に変換し、vLLM video analysis は file を multipart 送信する。 |
 | `--backend-host`, `--backend-port` | Host は `localhost`。port の option schema default は `5000` だが、未指定時は command/backend の標準 port に置き換える。CLI/INI で明示した port が優先される。各 backend の既定 port は本書の該当 command/backend 記述に従う。 |
-| `--api-key` | 空。Text Generation Web UI token count など API key 対応 route で Bearer Authorization を付ける |
+| `--api-key` | 空。対応 operation に credential を送り、方式と適用範囲は各 command の説明に従う。 |
 | `--text-generation-webui-admin-key` | 空。Text Generation Web UI の `models list\|load\|unload` と `loras list\|load\|unload` では `--api-key` に fallback |
 | `--completions-target` | `text-generation-webui` / LM Studio / llama.cpp / vLLM: `/v1/completions`; `koboldcpp`: `/api/v1/generate`; Ollama: `/api/generate` default, `/v1/completions` for OpenAI-compatible completion requests |
 | `--token-count-target` | `text-generation-webui`: `/v1/internal/token-count`; `koboldcpp`: `/api/extra/tokencount`; OpenAI-compatible: `/v1/completions`; Ollama: `/api/generate` |
@@ -1038,7 +1107,17 @@ name                   = identifier ;
 
 空白は構文上の区切りとして扱われます。文字列リテラルは `"..."`、文字リテラルは `'...'` で記述し、エスケープを使用できます。式の評価結果は文字列化して展開します。制御構文は使用できません。`if`、`else`、`while` は通常の識別子ですが、`true`、`false` は boolean literal です。
 
-変数の値は bool, int, char, double, string です。`context::erase` は現在のスコープの値を消去し、親スコープに同名値があればそれを再び参照します。公開placeholderからの変数代入は無効です。`--variable` で起動時に `key=value` を渡せます。分割は最初の `=` で行い、後続定義は同じ key の値を置き換えます。`=` を含まない定義は警告して無視し、空の key は無視します。CLI/INI の定義は runtime context に登録され、shared macro expander を使う入力 consumer（設定対象 path、対応する生成入力など）で参照できます。ただし `--logging-file` は user variable 登録前に初期化されるため、この path からは参照できません。runtime builtin は、その実行経路が値を設定するときだけ同名の user variable を上書きします。`generate` の反復 loop は `stdin` を開始前に、`iteration` と date/time を反復ごとに設定します。loop 前に終了する one-shot API command は原則これらの runtime 値を設定しませんが、Style-Bert-VITS2 Editor synthesis は出力 filename の解決直前に date/time を設定します。マクロ評価でエラーが発生した場合、そのマクロ全体を空文字にし警告を記録します。
+変数の値は bool, int, char, double, string です。`context::erase` は現在のスコープの値を消去し、親スコープに同名値があればそれを再び参照します。
+
+公開placeholderからの変数代入は無効です。`--variable` で起動時に `key=value` を渡せます。
+
+分割は最初の `=` で行い、後続定義は同じ key の値を置き換えます。`=` を含まない定義は警告して無視し、空の key は無視します。
+
+CLI/INI の定義は runtime context に登録され、shared macro expander を使う入力 consumer（設定対象 path、対応する生成入力など）で参照できます。ただし `--logging-file` は user variable 登録前に初期化されるため、この path からは参照できません。
+
+runtime builtin は、その実行経路が値を設定するときだけ同名の user variable を上書きします。`generate` の反復 loop は `stdin` を開始前に、`iteration` と date/time を反復ごとに設定します。
+
+loop 前に終了する one-shot API command は原則これらの runtime 値を設定しませんが、Style-Bert-VITS2 Editor synthesis は出力 filename の解決直前に date/time を設定します。マクロ評価でエラーが発生した場合、そのマクロ全体を空文字にし警告を記録します。
 
 組み込み `file` は設定に基づいてテキストファイルを読み込みます。ファイルが読めない場合は macro error となり、該当 placeholder は空文字へ置き換わり warning が記録されます。
 

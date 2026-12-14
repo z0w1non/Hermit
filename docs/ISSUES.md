@@ -44,7 +44,7 @@
 - **根拠・依存:** [WinHTTP secure WebSocket upgrade](https://learn.microsoft.com/en-us/windows/win32/api/winhttp/nf-winhttpwebsocketcompleteupgrade)、[libcurl WebSocket/WSS API](https://curl.se/docs/websocket.html)、[libcurl 7.86.0 minimum](https://curl.se/libcurl/c/CURLOPT_CONNECT_ONLY.html)。WinHTTP は Windows system component、POSIX は libcurl 7.86 以降と OS ごとの証明書設定に依存する。
 - **次アクション:** UDEC-033 に従いテスト用証明書ストアは変更しない。OS trust path で検証できる証明書 fixture が得られた場合に Windows の handshake 成功を確認する。POSIX runtime は ISS-040 の再開後に検証する。
 - **直近検証:** 2026-12-07: HTTPS transport の注入テスト4件が成功。WinHTTP は SAN が一致する自己署名 WSS 証明書を HTTP Upgrade 前に拒否（error 12175）。Windows CTest は11/11 suites すべて成功。信頼済みチェーンでの handshake 成功と POSIX runtime は未検証。詳細は [UDEC-033](USER_DECISIONS.md) と [ISSUE_HISTORY.md](ISSUE_HISTORY.md) を参照。
-- **更新日:** 2026-12-12
+- **更新日:** 2026-12-14
 
 ## 完了済み課題
 

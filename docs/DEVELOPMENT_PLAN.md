@@ -79,7 +79,22 @@ REQ-006 の意味監査は consumer、command/backend scope、CLI/INI の受理�
 
 詳細な日付付き実装ログは本計画書から削除し、課題単位の進捗・解決履歴は [`ISSUE_HISTORY.md`](ISSUE_HISTORY.md) へ移しました。課題ごとの状態と次アクションは [`ISSUES.md`](ISSUES.md)、backend operation の対応は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、再利用する技術的根拠は [`DEVELOPMENT_KNOWLEDGE.md`](DEVELOPMENT_KNOWLEDGE.md) を参照してください。過去の実装経緯がこれらの正本に記録されていない場合は、必要な判断材料に限って該当する正本へ追記し、時系列ログを復元しません。
 
-## 現行計画: Windows 検証
+## 現行計画: 資料品質改善
+
+**目的:** repository の Markdown 資料を所管する正本と新しい AGENTS.md 規範に照らして監査し、利用者・保守者が目的の情報へ到達でき、正本間の記述が矛盾せず、Markdown 構造と参照が壊れていない状態にする。
+
+**完了条件:** 全ての repository 管理下 Markdown を対象に、責務・正本・重複、現行実装との整合、利用者と開発者の読み順、内部リンク、見出し・表・コード fence を確認する。根拠のある改善点を所管資料へ反映し、変更した正本と直接参照文書を再監査する。検証可能な静的 gate が通り、残る非対応環境・外部 server・upstream 可変性などは所管資料に未確認範囲として正確に記載され、追加の資料変更を要する既知事項がないこと。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 資料構成と読者導線 | 資料一覧、各資料の正本・読者・リンクを整合 | 現在の AGENTS.md、USER_DECISIONS.md、既存資料ガイド | 全資料を一覧化し、内部リンク・役割重複・README/TUTORIAL の規範適合を確認 | 完了（32 Markdown の local link、table/fence 構造を監査） |
+| 2. 利用者向け資料 | README、TUTORIAL、SPECIFICATION の読み順・情報粒度・現行挙動 | 段階1の責務境界 | 現行 CLI/source と照合し、代表操作から完全な仕様へ迷わず進めること | 完了 |
+| 3. 開発・管理資料 | plan、issues/history、decisions、development reference と専門資料の責務・状態整合 | 段階1の正本一覧 | 採択済み判断を維持し、現行状態・履歴・次作業の二重管理や矛盾を除く | 完了 |
+| 4. API/option 台帳と全体再監査 | coverage/option inventory、残る専門資料、全 Markdown の構造・参照 | 段階2・3の責務確定 | 各台帳を source/test に照合し、ローカルリンク、表列数、コード fence、正本間参照を再検査 | 完了 |
+
+現行計画の全段階が完了しました。repository 管理下 Markdown 32件について、local link、見出し anchor、Markdown table の列数、code fence の対を確認し、欠落リンク・表構造・fence の不整合はありませんでした。日本語版・英語版 README は導入、代表例、利用者向け参照に範囲を揃え、TUTORIAL の Ollama 接続・設定・出力説明を source/test と照合しました。SPECIFICATION の長大な説明を話題単位に分け、option/API の適用範囲と wire mapping を利用者向けに記述し、内部実装・inventory への参照を除去して `chat-Completions` の誤記を修正しました。開発・管理資料では正本と履歴の役割を確認し、ISS-042 の更新日を状態メモの直近調査日に合わせました。API 台帳は545 ID 行のうち退役重複3件を分離し、542 operation（対応証拠539、保留3）を確認しました。option 台帳の現行数は340件です。変更資料全体と静的構造を再確認しました。
+
+## 既存計画: Windows 検証
 
 **目的:** Windows x64/MSYS2/GCC で例外・logging の安全性を固め、実環境を用意できる範囲で backend と WSS の代表経路を検証します。
 
