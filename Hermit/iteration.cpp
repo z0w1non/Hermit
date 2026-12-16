@@ -209,11 +209,6 @@ namespace hermit
                 cfg.kc.common.max_length = llm::GetKcMaxLength(cfg, executor);
         }
 
-        if (IsLlmBackend(cfg.command_mode))
-        {
-            cfg.lru_cache.FromFile(cfg);
-        }
-
         for (int iteration_count{}; cfg.number_iterations == -1 || iteration_count < cfg.number_iterations; iteration_count += 1)
         {
             SetSeed(cfg);
@@ -223,11 +218,6 @@ namespace hermit
             cfg.ctx.set("iteration", iteration);
 
             GenerateAndOutput(cfg);
-
-            if (IsLlmBackend(cfg.command_mode))
-            {
-                cfg.lru_cache.ToFile(cfg);
-            }
         }
     }
 

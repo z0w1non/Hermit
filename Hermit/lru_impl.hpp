@@ -1,15 +1,10 @@
 #ifndef HERMIT_LRU_IMPL_HPP
 #define HERMIT_LRU_IMPL_HPP
 
-#include <cstdint>
-#include <filesystem>
-#include <ios>
-#include <vector>
-#include "nlohmann/json.hpp"
-#include "config.hpp"
-#include "errors.hpp"
-#include "filesystem.hpp"
-#include "log.hpp"
+#include <string>
+#include <string_view>
+
+#include "lru.hpp"
 
 namespace hermit
 {
@@ -40,68 +35,6 @@ namespace hermit
         return tokens;
     }
 
-    template<std::size_t Capacity>
-    void LruCache<Capacity>::ToFile(const Config& cfg) const
-    {
-        nlohmann::json cache = nlohmann::json::array();
-        for (const TokenCountString& element : get<ByLru>())
-        {
-            cache.push_back({ { "string", element.str }, { "tokens", element.tokens } });
-        }
-        const nlohmann::json json{ { "cache", std::move(cache) } };
-        const std::vector<std::uint8_t> cbor{ nlohmann::json::to_cbor(json) };
-        filesystem::WriteFile(cfg, reinterpret_cast<const char*>(cbor.data()), cbor.size(), ".token_cache.bin", std::ios::binary);
-    }
-
-    template<std::size_t Capacity>
-    void LruCache<Capacity>::ToFile(const Config& cfg, const filesystem::FileWriter& writer) const
-    {
-        nlohmann::json cache = nlohmann::json::array();
-        for (const TokenCountString& element : get<ByLru>())
-        {
-            cache.push_back({ { "string", element.str }, { "tokens", element.tokens } });
-        }
-        const nlohmann::json json{ { "cache", std::move(cache) } };
-        const std::vector<std::uint8_t> cbor{ nlohmann::json::to_cbor(json) };
-        filesystem::WriteFile(cfg, reinterpret_cast<const char*>(cbor.data()), cbor.size(), ".token_cache.bin", std::ios::binary, writer);
-    }
-
-    template<std::size_t Capacity>
-    void LruCache<Capacity>::FromFile(const Config& cfg)
-    {
-        FromFile(cfg, [](const std::filesystem::path& file, std::ios_base::openmode mode)
-        {
-            return filesystem::ReadFileToString(file, mode);
-        });
-    }
-
-    template<std::size_t Capacity>
-    void LruCache<Capacity>::FromFile(const Config& cfg, const filesystem::FileReader& reader)
-    {
-        const std::filesystem::path cache_path{ filesystem::StringToPathByConfig(".token_cache.bin", cfg) };
-        try
-        {
-            const std::string bytes{ reader(cache_path, std::ios::binary) };
-            const std::vector<std::uint8_t> cbor{ bytes.begin(), bytes.end() };
-            const nlohmann::json json = nlohmann::json::from_cbor(cbor) ;
-            if (!json.is_object() || !json.contains("cache") || !json["cache"].is_array()) return;
-            LruCache temp_lru_cache{ callback_ };
-            for (const nlohmann::json& cache : json["cache"])
-            {
-                if (cache.is_object() && cache.contains("string") && cache.contains("tokens"))
-                    temp_lru_cache.insert({ cache["string"].get<std::string>(), cache["tokens"].get<int>() });
-            }
-            *this = std::move(temp_lru_cache);
-        }
-        catch (const FileOpenException&)
-        {
-            return;
-        }
-        catch (const nlohmann::json::exception&)
-        {
-            HERMIT_LOG(warning) << "Tokenizer cache file is invalid";
-        }
-    }
 }
 
 #endif

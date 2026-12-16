@@ -2,7 +2,7 @@
 
 Language: [日本語](../../../README.md) | English
 
-![Hermit workflow: prompt through connected AI backends to generated outputs](../../../assets/branding/hermit-workflow-hero.png)
+![Hermit workflow: prompt through connected AI backends to generated outputs](../../../assets/branding/hermit-workflow-hero-v2.png)
 
 Hermit is a C++20 command-line tool for using local or remote generative AI servers. One CLI connects to multiple backends for text, image, and speech generation, plus supported API operations.
 

@@ -2,17 +2,16 @@
 #define HERMIT_LRU_HPP
 
 #include <functional>
+#include <string>
 #include <string_view>
 #include <boost/multi_index_container.hpp>
 #include <boost/multi_index/hashed_index.hpp>
 #include <boost/multi_index/member.hpp>
 #include <boost/multi_index/sequenced_index.hpp>
 #include "context.hpp"
-#include "filesystem.hpp"
 
 namespace hermit
 {
-    struct Config;
     namespace detail::lru_cache
     {
         struct ByKey {};
@@ -35,10 +34,6 @@ namespace hermit
         LruCache& operator=(const LruCache&) = default;
         LruCache& operator=(LruCache&&) = default;
         int GetTokens(std::string_view str);
-        void ToFile(const Config& cfg) const;
-        void ToFile(const Config& cfg, const filesystem::FileWriter& writer) const;
-        void FromFile(const Config& cfg);
-        void FromFile(const Config& cfg, const filesystem::FileReader& reader);
     private:
         Callback callback_;
     };

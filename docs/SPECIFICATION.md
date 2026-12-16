@@ -1158,7 +1158,7 @@ loop 前に終了する one-shot API command は原則これらの runtime 値�
 
 組み込み macro 名はこの表にある名前だけを受け付けます。旧名は alias として受理しません。既存 prompt を移行する場合は `head_tail` → `head_and_tail`、`json_literal` → `json_escape`、`getenv` / `setenv` → `get_env` / `set_env`、`generated` / `summary` → `generate` / `summarize`、`root` / `parent` / `stem` / `extension` → `root_path` / `parent_path` / `file_stem` / `file_extension`、`N` → `iteration` に置き換えてください。
 
-`head` / `tail` / `head_and_tail` は有効なテキスト LLM backend が提供する token count API に依存します。画像・音声などテキスト LLM を使わない backend の prompt でこれらを評価すると macro error になり、該当 placeholder は空文字へ置き換わって warning が記録されます。backend の確認は token count cache の参照より先に行うため、非 LLM backend では cache hit を含め token count API やネットワークを使用しません。LLM prompt の切り詰めも同 API を利用します。トークン数キャッシュの容量は 1000 件で、テキスト生成モード間の実行中に利用し、ファイルへ読み書きして再利用します。
+`head` / `tail` / `head_and_tail` は有効なテキスト LLM backend が提供する token count API に依存します。画像・音声などテキスト LLM を使わない backend の prompt でこれらを評価すると macro error になり、該当 placeholder は空文字へ置き換わって warning が記録されます。backend の確認は token count cache の参照より先に行うため、非 LLM backend では cache hit を含め token count API やネットワークを使用しません。LLM prompt の切り詰めも同 API を利用します。token count cache は最大 1000 件のプロセス内 LRU で、実行中に重複する token count 呼び出しを再利用します。プロセス終了時に破棄し、ファイルへ保存・復元しません。
 
 `generate` / `summarize` は有効なテキスト LLM backend への追加 Completions request を行います。非 LLM backend の prompt で評価すると macro error になり、該当 placeholder は空文字へ置き換わって warning が記録されます。backend の確認を request/token-count 処理より先に行うため、HTTP executor、token-count cache、network は使いません。
 

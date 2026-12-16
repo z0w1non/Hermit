@@ -13,6 +13,8 @@
 
 namespace hermit
 {
+    struct Config;
+
     struct TgCommonParameters
     {
         std::string model;

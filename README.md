@@ -2,7 +2,7 @@
 
 Language: 日本語 | [English](docs/README/en/README.md)
 
-![Hermit workflow: prompt through connected AI backends to generated outputs](assets/branding/hermit-workflow-hero.png)
+![Hermit workflow: prompt through connected AI backends to generated outputs](assets/branding/hermit-workflow-hero-v2.png)
 
 Hermit は、ローカルまたはリモートの生成 AI server を command line から使う C++20 ツールです。1つの CLI から複数の backend に接続し、テキスト・画像・音声の生成や、対応する API 操作を実行できます。
 
