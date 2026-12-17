@@ -48,13 +48,15 @@ Release builds default to `-O1 -DNDEBUG -pipe` to reduce compile time during dev
 
 The launcher preserves the generated build tree when toolchain settings match and lets CMake recompile only affected sources after ordinary changes. For refactoring work, use repeated incremental builds in the same tree to measure affected translation units and iteration time; after several incremental checks, run a clean full build to validate the accumulated state. Choose cadence from change scope and recent measurements instead of repeating full builds after every edit.
 
-`check-runtime-dispatch` compares HTTP handler command modes in `ExceptionSafeMain` and delegated runtime dispatch translation units with the modes admitted by its HTTP dispatch condition. The gate reads the delegated handler sources registered in `scripts/check_runtime_dispatch_coverage.cmake`. In the current scope, run it through `.\build.ps1 check-runtime-dispatch`; the POSIX equivalent is retained for possible future resumption. This prevents a handler from silently becoming unreachable when a new command mode is added.
+`check-runtime-dispatch` compares command-mode references in the HTTP dispatch condition and handler blocks in both directions. The gate reads the delegated handler sources registered in `scripts/check_runtime_dispatch_coverage.cmake`. In the current scope, run it through `.\build.ps1 check-runtime-dispatch`; the POSIX equivalent is retained for possible future resumption. The check is syntactic and does not establish runtime reachability. Use the corresponding runtime regression tests as well.
 
 All test executables share one compiled `hermit_test_main` object. The core tests are selected as three CTest modules: `hermit_test_core` for shared process/context/utility contracts, `hermit_test_core_cli` for CLI and INI configuration, and `hermit_test_core_runtime` for backend dispatch and runtime orchestration. `hermit_test_core` keeps its existing target and Google Test case names, while its tests are compiled from responsibility-focused translation units under `test/core/foundation_*.cpp`. Filters work the same while `test-affected` can build and run only the relevant group.
 
 CLI configuration stream and scoped CLI/INI schema tests live in `test/core/config.cpp` and `test/core/cli*.cpp` under `hermit_test_core_cli`. Backend API and generation/output integration tests in `test/core/*_api.cpp`, `text_media.cpp`, and `runtime.cpp` use `hermit_test_core_runtime`. Shared process, context, cache, media, and utility contracts use focused `foundation_*.cpp` translation units under `hermit_test_core`; `test/test_core.cpp` remains the CMake module anchor for that target.
 
 ## Production area to test module
+
+For changed repository-relative paths, `scripts/suggest-affected-tests.ps1 -Paths <path>,<path>` prints suggested Windows launcher commands. It does not execute them. Unknown paths recommend the full test suite. Review the suggestions against the behavior changed, especially for shared code and loopback tests. Run the printed launcher commands with the permissions described above.
 
 | Changed area | Suggested targets | Notes |
 | --- | --- | --- |

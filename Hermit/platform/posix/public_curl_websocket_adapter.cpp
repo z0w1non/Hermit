@@ -270,7 +270,7 @@ namespace hermit::public_api
                         const auto remaining{ std::chrono::duration_cast<std::chrono::milliseconds>(
                             *deadline - std::chrono::steady_clock::now()).count() };
                         if (remaining <= 0) throw std::runtime_error{ "WebSocket request timed out" };
-                        timeout = static_cast<int>(std::min<std::int64_t>(remaining, std::numeric_limits<int>::max()));
+                        timeout = static_cast<int>(std::min<std::int64_t>(remaining, timeout));
                     }
                     pollfd descriptor{ static_cast<int>(socket_), events, 0 };
                     const int result{ poll(&descriptor, 1, timeout) };

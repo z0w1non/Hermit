@@ -684,6 +684,10 @@ OpenAI-compatible Chat Completions ではvLLM adapterのみ `max_completion_toke
 | `--http-method` | `GET` | 大文字の operation-specific allowlist 値のみ受理し、大小文字は正規化しない。`backend-api request\|stream` は GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS、vLLM server ping は GET/POST、Ollama health check は GET/HEAD。handshake/WebSocket は GET 固定で登録せず、MCP は POST 固定。 |
 | `--http-path` | `/` | `backend-api request\|stream\|handshake\|websocket` と、documented endpoint alias を持つ typed operation のみで登録する。fixed route 操作と `mcp` では受け付けない。authority、fragment、traversal、空白を含められない。 |
 | `--request-json` | — | `backend-api request\|stream\|mcp`、admin-state save/load、shared-story set と任意 status body、server-saves load/save、対応 typed request と vLLM server invocations/run/fault-tolerance-apply の operation-specific JSON body/input。vLLM-Omni server sleep は `{"stage_ids":[0],"level":1}` または level 2、wake-up は `{"stage_ids":[0]}`、run は object `stage_input` と任意の非負整数 `replica_id` を指定する。run は experimental endpoint 用で upstream flag と trusted caller が必要。vLLM-Omni `videos create\|create-sync\|segment\|depth\|bodies` は multipart の JSON fields として送信し、`videos stream` は session.config、`videos stream-output` は `prompt` を含む session.start の設定を指定する。bodies では frames/intrinsics JSON を inline 指定できる。KoboldCpp `images cached-result` は `genkey` のみを受け付ける。固定 body/status-only operation では受け付けない。Ollama の OpenAI-compatible `generate` target では限定された追加 generation fields を指定できる。 |
+| `--request-json-file` | — | `--request-json` と同じ操作で JSON ファイルまたは `-` による標準入力を指定する。 |
+| `--request-merge-patch` | — | JSON object に Merge Patch を適用する。 |
+| `--request-set` | — | JSON Pointer と JSON 値を `/path=<JSON>` で指定する。繰り返し指定できる。 |
+| `--request-inspect` | — | `validate`、`preview`、`schema`、`template`、`wire` で通信せず入力を確認する。wire は embeddings create と backend-api request/stream に対応する。 |
 | `--llama-cpp-conversation-id` | `""` | llama.cpp native completion stream の再接続 ID。`stream:true` の開始時に `X-Conversation-Id` として送信する。`stream-session resume\|cancel` では `conv_id` query に使う。lookup は `--request-json` の `conversation_ids` を使う。control character と non-streaming completion との併用は拒否する。ID は session capability として秘匿する。信頼できない利用者が同じ server を共有する場合は server 側認証と利用者間の session 分離を構成する。client-side restriction は upstream semantics を変えるため設けない。 |
 | `--llama-cpp-stream-offset` | `0` | `stream-session resume` の `from` query に送る `uint64_t` SSE byte offset。範囲外・保持済み buffer より古い位置の可否は server が判断する。 |
 | `--llama-cpp-slot-id` | `-1` | llama.cpp `slot-cache save\|restore\|erase` の対象 slot ID。0以上を指定する。slot の存在と実際の上限は接続先 server が判断する。 |
@@ -1016,6 +1020,16 @@ txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 
 `--stable-diffusion-webui-seed-resize-from-height/w` は txt2img と img2img の sampling noise source dimensions です。両方の effective value が正数の場合に AUTOMATIC1111 は各寸法を8で整数除算した latent noise を中央 crop/pad して適用します。これは main seed noise と、variation seed blending 時の subseed noise に作用します。img2img だけに異なる寸法を使う場合は専用 height/width option を指定し、専用値 `-1` は対応する共通値を引き継ぎます。Hermit は pair・値域・8刻みを検証しません。画像生成のステップ数オプション名は `--stable-diffusion-webui-steps` です。
 パス区切りは `/` を使用します。相対パスは `--path-base` を基準にします。拡張子の補完・置換は option と operation ごとに異なり、各 option の説明に従います。例えば `--prompt-file` の既定名 `prompt` は `prompt.txt` になり、画像・音声・動画の出力は response format に応じた拡張子が付く場合があります。テキスト入力 file は文字コード変換や UTF-8 BOM の除去を行わないため、prompt file は UTF-8（BOM なし）で保存してください。出力先の親ディレクトリは自動作成されます。
 
+### JSON 入力とオフライン確認
+
+`--request-json <JSON>` は操作固有の JSON を指定します。同じ操作で `--request-json-file <path>` により UTF-8 JSON ファイルを指定できます。値 `-` は標準入力を読みます。相対 path は `--path-base` を基準にします。inline と file は排他的です。raw bytes を扱う `--request-body-file` とは併用できません。JSON 入力は最大16 MiB、入れ子は128階層までで、同一 object 内の重複キーを拒否します。ファイル名を inline JSON として自動解釈しません。
+
+`--request-merge-patch <JSON>` は object に JSON Merge Patch を適用します。null は該当キーを削除し、配列は全体を置換します。続いて繰り返し指定した `--request-set '/path=<JSON>'` を順に適用します。JSON Pointer の親は存在する必要があります。配列では既存の要素だけを変更できます。最後に操作が対応する明示的な typed option が適用されます。省略した typed option は JSON の値を上書きしません。予約 field と操作固有の競合は各操作の規則に従います。
+
+`--request-inspect validate|preview|schema|template` は操作の引数を解析した後、通信せず結果を stdout に出します。validate は JSON 入力の構文と編集を確認します。preview は値とキー名を表示せず JSON の型、要素数、入力元の種類を示します。schema は入力で観測した object のキーと型から JSON Schema を生成します。template はキーを維持し、値を空文字、0、false、空配列または null に置き換えます。schema と template はキー名を出力するため、機密キーを含む入力では出力の取り扱いに注意してください。通常の入力確認では backend の実行時契約を検証しません。wire は対応操作の typed option 適用後に request を構築します。
+
+JSON 整数は符号付きまたは符号なし64 bit の範囲を受け付けます。小数・指数表記は有限の倍精度浮動小数点数として扱います。JSON object の未知 field は操作ごとの adapter が許可する範囲で保持または拒否します。追加 fields 専用の `--embedding-options` と `--tokenize-json` は各操作固有の予約 field 検証を引き続き受けます。
+
 ### テキスト生成オプション
 
 共通の task option と Text Generation Web UI / KoboldCpp で共有する sampler option は次の通りです。backend固有の追加samplerや停止文字列の出力制御は `--text-generation-webui-*` / `--koboldcpp-*` に残ります。
@@ -1053,6 +1067,8 @@ Chat Completions はプロンプトを user message として追加し、必要�
 - `style-bert-vits2` は `--style-bert-vits2-*` で指定したテキスト、モデル、話者、言語等を Style-Bert-VITS2 API に送り、音声をバイナリ保存します。既定の port は `5000`、voice target は `/voice`、audio retrieval target は `/tools/get_audio`、出力名は `{{datetime}}.wav` です。モデル名は非空なら model ID より優先し、話者名も非空なら speaker ID より優先します。name が空の場合は既定 ID `0` を使用します。ID は0以上に限定され、負数はCLI/INIで拒否します。`--style-bert-vits2-audio-path` を指定すると、音声合成を行わず server-side WAV を取得します。Editor synthesis は出力 path を解決する直前に date/time builtin を設定し、既定 filename の datetime macro を展開します。`generate`、typed Editor 操作、`models editor-list` は `--http-headers` で追加 header を指定できます。
 - `comfyui` は `--comfyui-*` で指定した ComfyUI prompt JSON を送信します。`--http-headers` で追加した header は prompt、history、画像 upload/download と ComfyUI HTTP/WebSocket API operation に送信されます。`--comfyui-user-id` は `comfy-user` header として HTTP および WebSocket session に送ります。既定 host は `localhost`、port は `8188`、target は `/prompt`。画像のアップロード指定、サーバー側サブディレクトリ保持も設定できます。
 - 各 mode の prompt/text の直接指定が空の場合、対応するファイルから読み込みます。`stable-diffusion-webui` の正負 prompt と `style-bert-vits2` の text は送信前にマクロ展開されます。
+
+wire は対応操作の typed option 適用後の request を通信せず構築し、本文の byte 数、JSON 型と要素数、header 数、認証設定の有無を出力します。本文、header 値、接続先は出力しません。非対応操作では終了状態2になります。
 
 ## マクロ言語
 

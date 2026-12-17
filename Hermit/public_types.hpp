@@ -2,6 +2,7 @@
 #define HERMIT_PUBLIC_TYPES_HPP
 
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -81,6 +82,8 @@ namespace hermit::public_api
     {
         int status_code{};
         std::string content_type;
+        bool stopped_by_handler{};
+        std::size_t delivered_bytes{};
     };
     using HttpStreamExecutor = std::function<HttpStreamResponseData(const HttpRequestData&, const HttpStreamHandler&)>;
 

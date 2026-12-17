@@ -1,0 +1,37 @@
+{
+  "text-generation-webui": {
+    "source": "https://github.com/oobabooga/textgen/blob/c93f8871239550de2ccfe1e95d469aa82616f07e/modules/api/typing.py",
+    "source_revision": "c93f8871239550de2ccfe1e95d469aa82616f07e",
+    "source_checked": "2026-12-17",
+    "operation": "completions",
+    "target": "/v1/completions",
+    "request": { "model": "fixture-model", "prompt": "hello", "stream": false },
+    "response": { "choices": [{ "text": "world" }] }
+  },
+  "ollama": {
+    "source": "https://docs.ollama.com/api/generate",
+    "source_checked": "2026-12-16",
+    "operation": "generate",
+    "target": "/api/generate",
+    "request": { "model": "fixture-model", "prompt": "hello", "raw": true, "options": {} },
+    "response": { "model": "fixture-model", "created_at": "2026-01-01T00:00:00Z", "response": "world", "done": true }
+  },
+  "stable-diffusion-webui": {
+    "source": "https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/API",
+    "source_revision": "fbff21b0d67505cc760904cfab80bc2acfba76b1",
+    "source_checked": "2026-12-17",
+    "operation": "txt2img",
+    "target": "/sdapi/v1/txt2img",
+    "request": { "prompt": "blue square", "negative_prompt": "blur" },
+    "response": { "images": ["aW1hZ2U="] }
+  },
+  "style-bert-vits2": {
+    "source": "https://github.com/litagin02/Style-Bert-VITS2/blob/66de777e06392c0f313600be03c43ef96658b244/server_fastapi.py",
+    "source_revision": "66de777e06392c0f313600be03c43ef96658b244",
+    "source_checked": "2026-12-17",
+    "operation": "voice",
+    "target": "/voice",
+    "request": {},
+    "response_content_type": "audio/wav"
+  }
+}

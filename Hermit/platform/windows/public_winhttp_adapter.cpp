@@ -237,7 +237,7 @@ namespace hermit::public_api
             WinHttpRequestHandles handles{ OpenRequest(data) };
             HINTERNET request{ handles.request.get() };
             HttpStreamResponseData response{ static_cast<int>(QueryStatus(request)), QueryContentType(request) };
-            ReadResponse(request, handler, nullptr);
+            response.stopped_by_handler = !ReadResponse(request, handler, nullptr);
             return response;
         };
     }

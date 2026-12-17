@@ -5,9 +5,11 @@
 #include <string_view>
 
 #include <boost/nowide/iostream.hpp>
+#include <nlohmann/json.hpp>
 
 #include "builtin.hpp"
 #include "command_line.hpp"
+#include "cli/request_json_input_internal.hpp"
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
@@ -19,6 +21,7 @@
 #include "sd_gradio_api.hpp"
 #include "sd_tcp_api.hpp"
 #include "llm_tcp_api.hpp"
+#include "llm_http_api_internal.hpp"
 #include "log.hpp"
 #include "lru.hpp"
 #include "public_http_adapter.hpp"
@@ -71,12 +74,6 @@ namespace hermit
         }
     }
 
-    static bool IsLlmBackend(CommandMode mode)
-    {
-        return mode == CommandMode::kTg || mode == CommandMode::kKc || mode == CommandMode::kLmStudio
-            || mode == CommandMode::kLlamaCpp || mode == CommandMode::kVllm || mode == CommandMode::kOllama;
-    }
-
     int ExceptionSafeMain(int argc, char** argv) noexcept
     {
         try
@@ -121,6 +118,60 @@ namespace hermit
             else if (result == command_line::ParseResult::kProgramOptionsError)
             {
                 return 2;
+            }
+            if (!cfg.llm.api_json_inspect.empty())
+            {
+                try
+                {
+                    if (cfg.llm.api_json_inspect == "wire")
+                    {
+                        const auto reader = [](const std::filesystem::path& path, std::ios_base::openmode mode)
+                        {
+                            return filesystem::ReadFileToString(path, mode);
+                        };
+                        const auto request = cfg.command_mode == CommandMode::kCreateEmbeddings
+                            ? llm::internal::BuildEmbeddingRequest(cfg)
+                            : cfg.command_mode == CommandMode::kRequestLlmApi || cfg.command_mode == CommandMode::kStreamLlmApi
+                                ? llm::internal::BuildApiRequestData(cfg, reader)
+                                : throw std::invalid_argument{ "Wire inspection is unavailable for this operation" };
+                        nlohmann::json summary = { { "scope", "wire" }, { "body_bytes", request.body.size() },
+                            { "header_count", request.headers.size() }, { "authenticated", request.options.authorization.has_value() } };
+                        // Expose only fixed option names, never arbitrary values or variable names.
+                        nlohmann::json origins = nlohmann::json::object();
+                        for (const auto& [name, source] : cfg.explicit_option_origins)
+                        {
+                            if (name == "model" || name == "request-json" || name == "request-json-file"
+                                || name == "embedding-options" || name == "embedding-input" || name == "prompt"
+                                || name == "temperature" || name == "max-tokens" || name == "top-p")
+                                origins[name] = source;
+                        }
+                        if (!origins.contains("model") && !cfg.llm.model.empty()) origins["model"] = "configured";
+                        if (!cfg.llm.api_options.empty())
+                            origins["request_body"] = !cfg.llm.api_json_file.empty()
+                                ? (cfg.llm.api_json_file == "-" ? "stdin" : "file")
+                                : origins.contains("request-json") ? "inline" : "edits";
+                        summary["explicit_options"] = std::move(origins);
+                        if (request.content_type == "application/json" && !request.body.empty())
+                        {
+                            const auto body = nlohmann::json::parse(request.body);
+                            summary["body_type"] = body.type_name();
+                            if (body.is_structured()) summary["members"] = body.size();
+                        }
+                        WriteOutput(summary.dump() + "\n");
+                    }
+                    else WriteOutput(command_line::detail::InspectRequestJson(cfg) + "\n");
+                    return 0;
+                }
+                catch (const boost::exception&)
+                {
+                    WritePublicError("usage error", "Unable to inspect the request.");
+                    return 2;
+                }
+                catch (const std::exception&)
+                {
+                    WritePublicError("usage error", "Invalid request inspection mode or JSON input.");
+                    return 2;
+                }
             }
             command_line::AfterParse(cfg);
 
@@ -917,7 +968,9 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kDetokenize ? (cfg.llm.backend_name == "text-generation-webui"
                         ? llm::DecodeTgTokens(cfg, executor) : llm::Detokenize(cfg, executor))
                     : cfg.command_mode == CommandMode::kConvertKcJsonToGrammar ? llm::ConvertKcJsonToGrammar(cfg, executor)
-                    : llm::ManageKcGeneration(cfg, executor) };
+                    : (cfg.command_mode == CommandMode::kCheckKcGeneration || cfg.command_mode == CommandMode::kAbortKcGeneration
+                        || cfg.command_mode == CommandMode::kGetKcLogprobs) ? llm::ManageKcGeneration(cfg, executor)
+                    : throw std::logic_error{ "Unhandled HTTP command mode" } };
                 if ((cfg.command_mode == CommandMode::kManageComfyuiApi && cu::ApiReturnsBinary(cfg.cu))
                     || (cfg.command_mode == CommandMode::kManageSdApi && cfg.stable_diffusion.api_action == "sysinfo-download"))
                 {

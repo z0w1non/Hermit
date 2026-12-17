@@ -8,6 +8,7 @@
 #include "command_line_llm_task_internal.hpp"
 #include "command_line_api_options_internal.hpp"
 #include "config.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -29,7 +30,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "llama-cpp";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kLlamaCpp)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateLlamaCppChatControl;
             return ParseResult::kSuccess;
         }
@@ -50,7 +51,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "llama-cpp";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kLlamaCpp)->default_port : cfg.backend_connection.port;
             cfg.command_mode = action == "resume" ? CommandMode::kResumeLlamaCppStream
                 : action == "lookup" ? CommandMode::kLookupLlamaCppStreams : CommandMode::kCancelLlamaCppStream;
             return ParseResult::kSuccess;
@@ -70,7 +71,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "llama-cpp";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kLlamaCpp)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateLlamaCppApplyTemplate;
             return ParseResult::kSuccess;
         }
@@ -91,7 +92,7 @@ namespace hermit::command_line::internal
             const ParseResult model_result{ ApplyModelOption(cfg, vm, "batch-chat") };
             if (model_result != ParseResult::kSuccess) return model_result;
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateVllmBatchChat;
             return ParseResult::kSuccess;
         }
@@ -127,7 +128,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = backend;
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (llama_cpp_backend ? "9931" : "8000") : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(backend)->default_port : cfg.backend_connection.port;
             cfg.command_mode = llama_cpp_backend ? CommandMode::kCreateLlamaCppRerank : CommandMode::kCreateVllmRerank;
             return ParseResult::kSuccess;
         }
@@ -148,7 +149,7 @@ namespace hermit::command_line::internal
             const ParseResult model_result{ ApplyModelOption(cfg, vm, command) };
             if (model_result != ParseResult::kSuccess) return model_result;
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = command == "pooling" ? CommandMode::kCreateVllmPooling : CommandMode::kCreateVllmClassify;
             return ParseResult::kSuccess;
         }
@@ -175,7 +176,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateVllmScore;
             return ParseResult::kSuccess;
         }
@@ -196,7 +197,7 @@ namespace hermit::command_line::internal
             const ParseResult model_result{ ApplyModelOption(cfg, vm, "generative-score") };
             if (model_result != ParseResult::kSuccess) return model_result;
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateVllmGenerativeScore;
             return ParseResult::kSuccess;
         }
@@ -210,7 +211,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateVllmTokenGeneration;
             return ParseResult::kSuccess;
         }
@@ -239,7 +240,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = command == "render" ? CommandMode::kCreateVllmRender : CommandMode::kCreateVllmDerender;
             return ParseResult::kSuccess;
         }
@@ -260,7 +261,7 @@ namespace hermit::command_line::internal
             const ParseResult model_result{ ApplyModelOption(cfg, vm, "cohere-embed") };
             if (model_result != ParseResult::kSuccess) return model_result;
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateVllmCohereEmbed;
             return ParseResult::kSuccess;
         }
@@ -281,7 +282,7 @@ namespace hermit::command_line::internal
             const ParseResult model_result{ ApplyModelOption(cfg, vm, "cohere-chat") };
             if (model_result != ParseResult::kSuccess) return model_result;
             cfg.llm.backend_name = "vllm";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = action == "stream" ? CommandMode::kStreamVllmCohereChat : CommandMode::kCreateVllmCohereChat;
             return ParseResult::kSuccess;
         }
@@ -300,7 +301,7 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = "text-generation-webui";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kTg)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateTgModerations;
             return ParseResult::kSuccess;
         }
@@ -339,7 +340,7 @@ namespace hermit::command_line::internal
             }
             cfg.llm.backend_name = "vllm";
             cfg.llm.api_method = "GET";
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             if (timeout_option != vm.end() && timeout_option->second.defaulted()) cfg.timeout_request = 600;
             cfg.command_mode = CommandMode::kRunVllmOmniOpenPiSession;
             return ParseResult::kSuccess;

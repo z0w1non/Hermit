@@ -16,6 +16,8 @@
 #include "filesystem.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "token_usage_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -164,6 +166,15 @@ namespace hermit
                 || total_tokens != prompt_tokens + completion_tokens)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI-compatible streaming usage must contain consistent non-negative prompt, completion, and total token counts" });
+            try
+            {
+                internal::ParseOpenAiTokenUsage(usage);
+            }
+            catch (const std::invalid_argument&)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenAI-compatible streaming token details are invalid" });
+            }
         }
 
         static void ValidateOpenAiChatDelta(const nlohmann::json& delta)
@@ -329,7 +340,7 @@ namespace hermit
             const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, include_usage,
                 continuous_usage_stats, &saw_usage, &saw_done, &saw_error](std::string_view chunk)
             {
-                event_buffer.append(chunk);
+                internal::AppendStreamEvent(event_buffer, chunk);
                 while (event_buffer.find("\r\n") != std::string::npos)
                 {
                     const std::size_t line_ending{ event_buffer.find("\r\n") };
@@ -342,6 +353,7 @@ namespace hermit
 
             const public_api::HttpStreamResponseData response{ executor(request, validating_handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            if (response.stopped_by_handler) return response;
             std::string content_type{ response.content_type };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(),
                 [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
@@ -372,7 +384,7 @@ namespace hermit
             const public_api::HttpStreamHandler validating_handler{ [&event_buffer, &completion_text, include_usage,
                 continuous_usage_stats, &saw_usage, &saw_done, &saw_error](std::string_view chunk)
             {
-                event_buffer.append(chunk);
+                internal::AppendStreamEvent(event_buffer, chunk);
                 while (event_buffer.find("\r\n") != std::string::npos)
                 {
                     const std::size_t line_ending{ event_buffer.find("\r\n") };
@@ -385,6 +397,7 @@ namespace hermit
 
             const public_api::HttpStreamResponseData response{ executor(request, validating_handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            if (response.stopped_by_handler) return completion_text;
             std::string content_type{ response.content_type };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(),
                 [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
@@ -438,7 +451,7 @@ namespace hermit
                     &continuous_usage_stats, &saw_usage, &saw_done, &saw_kc_error,
                     recognize_kc_error = cfg.llm.backend_name == "koboldcpp"](std::string_view chunk)
                 {
-                    event_buffer.append(chunk);
+                    internal::AppendStreamEvent(event_buffer, chunk);
                     while ((event_buffer.find("\r\n")) != std::string::npos)
                     {
                         const std::size_t line_ending{ event_buffer.find("\r\n") };
@@ -452,7 +465,7 @@ namespace hermit
                 : is_llama_cpp_router_models_stream
                 ? public_api::HttpStreamHandler{ [&handler, &event_buffer](std::string_view chunk)
                 {
-                    event_buffer.append(chunk);
+                    internal::AppendStreamEvent(event_buffer, chunk);
                     std::size_t line_ending{};
                     while ((line_ending = event_buffer.find("\r\n")) != std::string::npos)
                         event_buffer.replace(line_ending, 2, "\n");
@@ -462,7 +475,7 @@ namespace hermit
                 : IsVllmAudioTranscriptionTarget(cfg)
                 ? public_api::HttpStreamHandler{ [&handler, &event_buffer](std::string_view chunk)
                 {
-                    event_buffer.append(chunk);
+                    internal::AppendStreamEvent(event_buffer, chunk);
                     std::size_t line_ending{};
                     while ((line_ending = event_buffer.find("\r\n")) != std::string::npos)
                         event_buffer.replace(line_ending, 2, "\n");
@@ -477,6 +490,7 @@ namespace hermit
                 : handler };
             const public_api::HttpStreamResponseData response{ executor(request, forwarding_handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            if (response.stopped_by_handler) return response;
             if (is_openai_completion)
             {
                 if (response.content_type.find("text/event-stream") == std::string::npos)

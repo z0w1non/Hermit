@@ -21,20 +21,15 @@
 #include "lru.hpp"
 #include "public_http_adapter.hpp"
 #include "runtime.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit
 {
-    static bool IsLlmBackend(CommandMode mode)
-    {
-        return mode == CommandMode::kTg || mode == CommandMode::kKc || mode == CommandMode::kLmStudio
-            || mode == CommandMode::kLlamaCpp || mode == CommandMode::kVllm || mode == CommandMode::kOllama;
-    }
-
     static void GenerateAndOutputImpl(const Config& cfg, const filesystem::FileWriter* writer,
         const Tcp::RequestExecutor* tcp_executor, const public_api::HttpExecutor* http_executor,
         const filesystem::FileReader* reader)
     {
-        if (IsLlmBackend(cfg.command_mode))
+        if (FindTextBackend(cfg.command_mode))
         {
             const std::string prompt{ filesystem::PromptFromStringOrFilePath(cfg.llm.prompt, cfg.llm.prompt_file, cfg) };
             if (cfg.llm.mode == LlmMode::kCompletions && writer)

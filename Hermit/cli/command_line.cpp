@@ -30,10 +30,12 @@
 #include "cli/command_line_stable_diffusion_api_internal.hpp"
 #include "cli/command_line_text_api_internal.hpp"
 #include "cli/command_line_text_generation_internal.hpp"
+#include "cli/request_json_input_internal.hpp"
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "log.hpp"
 #include "string_utils.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit
 {
@@ -138,16 +140,34 @@ namespace hermit
                     MakeOptionsDescription(cfg, command, action, backend));
                 vm.clear();
                 ParseCommandLine(*options_description, argc, argv, vm);
+                cfg.explicit_option_origins.clear();
+                for (const auto& [name, value] : vm)
+                    if (!value.defaulted()) cfg.explicit_option_origins.emplace_back(name, "cli");
                 if (!config_file.empty())
                 {
                     std::ifstream config_stream{ filesystem::StringToPathByBasePath(config_file, base_path) };
                     if (config_stream.is_open())
                     {
                         ParseConfigStream(*options_description, config_stream, vm);
+                        for (const auto& [name, value] : vm)
+                            if (!value.defaulted() && std::none_of(cfg.explicit_option_origins.begin(),
+                                cfg.explicit_option_origins.end(), [&name](const auto& entry) { return entry.first == name; }))
+                                cfg.explicit_option_origins.emplace_back(name, "ini");
                     }
                 }
 
                 boost::program_options::notify(vm);
+                if (!detail::PrepareRequestJson(cfg, boost::nowide::cin)) return ParseResult::kProgramOptionsError;
+                if (!cfg.llm.api_json_inspect.empty())
+                {
+                    const auto& mode{ cfg.llm.api_json_inspect };
+                    if (mode != "validate" && mode != "preview" && mode != "schema" && mode != "template" && mode != "wire")
+                    {
+                        boost::nowide::cerr << "Invalid request-inspect mode.\n";
+                        return ParseResult::kProgramOptionsError;
+                    }
+                    if (mode != "wire" && vm.find("help") == vm.end()) return ParseResult::kSuccess;
+                }
                 const bool llm_api_backend{ backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                     || backend == "llama-cpp" || backend == "vllm" || backend == "ollama" || backend == "style-bert-vits2" };
                 if (llm_api_backend)
@@ -520,62 +540,34 @@ namespace hermit
                     boost::nowide::cerr << "embeddings create には --model が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
-                if (cfg.llm.backend_name == "lm-studio")
-                {
-                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "1234" : cfg.backend_connection.port;
-                    if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = "/v1/embeddings";
-                }
-                else if (cfg.llm.backend_name == "text-generation-webui")
-                {
-                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
-                    if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = "/v1/embeddings";
-                }
-                else if (cfg.llm.backend_name == "llama-cpp")
-                {
-                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
-                    if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = "/v1/embeddings";
-                }
-                else if (cfg.llm.backend_name == "vllm")
-                {
-                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
-                    if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = "/v1/embeddings";
-                }
-                else if (cfg.llm.backend_name == "ollama")
-                {
-                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
-                    if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = "/api/embed";
-                }
-                else if (cfg.llm.backend_name == "koboldcpp")
-                {
-                    cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
-                    if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = "/api/embed";
-                }
-                else
+                const auto* backend{ FindTextBackend(cfg.llm.backend_name) };
+                if (!backend)
                 {
                     boost::nowide::cerr << "embeddings create はこの backend に対応していません: " << cfg.llm.backend_name << '\n';
                     return ParseResult::kProgramOptionsError;
                 }
+                if (vm.at("backend-port").defaulted()) cfg.backend_connection.port = backend->default_port;
+                if (cfg.llm.embedding_target.empty()) cfg.llm.embedding_target = backend->embedding_target;
                 cfg.command_mode = CommandMode::kCreateEmbeddings;
             }
             else if (command == "tokenize" && action_iterator != vm.end())
             {
                 const auto backend_iterator{ vm.find("backend") };
                 const std::string action{ action_iterator->second.as<std::string>() };
-                if (backend_iterator == vm.end() || (backend_iterator->second.as<std::string>() != "llama-cpp"
-                    && backend_iterator->second.as<std::string>() != "text-generation-webui" && backend_iterator->second.as<std::string>() != "koboldcpp"
-                    && backend_iterator->second.as<std::string>() != "vllm"))
+                const auto* backend{ backend_iterator == vm.end() ? nullptr
+                    : FindTextBackend(backend_iterator->second.as<std::string>()) };
+                if (!backend || backend->tokenize_target.empty())
                 {
                     boost::nowide::cerr << "tokenize には --backend llama-cpp、text-generation-webui、koboldcpp、または vllm が必要です。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = backend_iterator->second.as<std::string>();
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (cfg.llm.backend_name == "text-generation-webui" ? "5000"
-                    : cfg.llm.backend_name == "koboldcpp" ? "5001" : cfg.llm.backend_name == "vllm" ? "8000" : "9931") : cfg.backend_connection.port;
+                if (vm.at("backend-port").defaulted())
+                    cfg.backend_connection.port = backend->default_port;
                 if (action == "encode")
                 {
-                    if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/tokenize";
-                    if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/api/extra/tokencount";
-                    if (cfg.llm.backend_name == "vllm" && cfg.llm.tokenize_target.empty()) cfg.llm.tokenize_target = "/tokenize";
+                    if (cfg.llm.backend_name != "text-generation-webui" && cfg.llm.tokenize_target.empty())
+                        cfg.llm.tokenize_target = backend->tokenize_target;
                     cfg.command_mode = CommandMode::kTokenize;
                 }
                 else if (action == "decode")
@@ -590,9 +582,8 @@ namespace hermit
                         boost::nowide::cerr << "--token-ids には0以上の整数を指定してください。\n";
                         return ParseResult::kProgramOptionsError;
                     }
-                    if (cfg.llm.backend_name == "llama-cpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/detokenize";
-                    if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/api/extra/detokenize";
-                    if (cfg.llm.backend_name == "vllm" && cfg.llm.detokenize_target.empty()) cfg.llm.detokenize_target = "/detokenize";
+                    if (cfg.llm.backend_name != "text-generation-webui" && cfg.llm.detokenize_target.empty())
+                        cfg.llm.detokenize_target = backend->detokenize_target;
                     cfg.command_mode = CommandMode::kDetokenize;
                 }
                 else
@@ -612,7 +603,7 @@ namespace hermit
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "koboldcpp";
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
+                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kKc)->default_port : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kConvertKcJsonToGrammar;
             }
             else

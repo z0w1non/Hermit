@@ -29,6 +29,7 @@
 #include "app_types.hpp"
 #include "builtin.hpp"
 #include "cli/command_line_models_internal.hpp"
+#include "cli/request_json_input_internal.hpp"
 #include "command_line.hpp"
 #include "config.hpp"
 #include "context.hpp"
@@ -54,6 +55,139 @@
 
 
 #include "core/loopback_http_server.hpp"
+
+TEST(RequestJsonInput, validates_and_edits_without_exposing_values)
+{
+    hermit::Config cfg;
+    cfg.llm.api_json_file = "-";
+    cfg.llm.api_merge_patch = R"({"nested":{"removed":null,"added":2}})";
+    cfg.llm.api_json_sets = { R"(/nested/items/0="changed")" };
+    cfg.llm.api_json_inspect = "preview";
+    std::istringstream input{ R"({"nested":{"removed":1,"items":["secret"]}})" };
+    ASSERT_TRUE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    const auto document = nlohmann::json::parse(cfg.llm.api_options);
+    EXPECT_FALSE(document["nested"].contains("removed"));
+    EXPECT_EQ(document["nested"]["added"], 2);
+    EXPECT_EQ(document["nested"]["items"][0], "changed");
+    EXPECT_EQ(hermit::command_line::detail::InspectRequestJson(cfg).find("changed"), std::string::npos);
+}
+
+TEST(RequestJsonInput, rejects_duplicate_keys_conflicts_and_invalid_pointers)
+{
+    for (const std::string& source : { R"({"a":1,"a":2})", R"({"a":{"b":1,"b":2}})",
+        R"({"n":18446744073709551616})", "{broken" })
+    {
+        hermit::Config cfg;
+        cfg.llm.api_options = source;
+        std::istringstream input;
+        EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    }
+    hermit::Config conflict;
+    conflict.llm.api_options = "{}";
+    conflict.llm.api_json_file = "-";
+    std::istringstream input{ "{}" };
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(conflict, input));
+    hermit::Config pointer;
+    pointer.llm.api_options = "{}";
+    pointer.llm.api_json_sets = { "/missing/child=1" };
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(pointer, input));
+}
+
+TEST(RequestJsonInput, configures_json_options_on_supported_operations)
+{
+    hermit::Config cfg;
+    auto options = hermit::command_line::MakeOptionsDescription(cfg, "backend-api", "request", "ollama");
+    EXPECT_NE(options.find_nothrow("request-json-file", false), nullptr);
+    std::istringstream input{ "{}" };
+    EXPECT_TRUE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    // Parsing stdin is covered by the injected stream test above.
+    CommandLineArgs file_args{ "hermit", "backend-api", "request", "--backend", "ollama", "--http-path", "/test",
+        "--request-json", "{}", "--request-merge-patch", "{}", "--request-set", "/key=1",
+        "--request-inspect", "preview", "--config", "" };
+    EXPECT_EQ(hermit::command_line::Parse(file_args.argc(), file_args.argv(), cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(nlohmann::json::parse(cfg.llm.api_options)["key"], 1);
+    EXPECT_EQ(cfg.llm.api_json_inspect, "preview");
+    CommandLineArgs invalid_scope{ "hermit", "models", "list", "--backend", "ollama",
+        "--request-json-file", "input.json", "--config", "" };
+    hermit::Config invalid_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(invalid_scope.argc(), invalid_scope.argv(), invalid_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
+TEST(RequestJsonInput, records_only_option_origins_for_inspection)
+{
+    CommandLineArgs args{ "hermit", "embeddings", "create", "--backend", "ollama", "--model", "private-model",
+        "--prompt", "private-prompt", "--request-inspect", "wire", "--config", "" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_NE(std::find(cfg.explicit_option_origins.begin(), cfg.explicit_option_origins.end(),
+        std::pair<std::string, std::string>{ "model", "cli" }), cfg.explicit_option_origins.end());
+    for (const auto& [name, source] : cfg.explicit_option_origins)
+    {
+        EXPECT_EQ(source, "cli");
+        EXPECT_NE(name, "private-model");
+        EXPECT_NE(name, "private-prompt");
+    }
+}
+
+TEST(RequestJsonInput, inspection_templates_and_schema_omit_values)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"prompt":"private","n":42,"flags":[true]})";
+    cfg.llm.api_json_inspect = "template";
+    const auto template_json = nlohmann::json::parse(hermit::command_line::detail::InspectRequestJson(cfg));
+    EXPECT_EQ(template_json["prompt"], "");
+    EXPECT_EQ(template_json["n"], 0);
+    EXPECT_TRUE(template_json["flags"].empty());
+    cfg.llm.api_json_inspect = "schema";
+    const auto schema = nlohmann::json::parse(hermit::command_line::detail::InspectRequestJson(cfg));
+    EXPECT_EQ(schema["properties"]["n"]["type"], "integer");
+    EXPECT_EQ(schema.dump().find("private"), std::string::npos);
+    cfg.llm.api_json_inspect = "validate";
+    EXPECT_EQ(nlohmann::json::parse(hermit::command_line::detail::InspectRequestJson(cfg))["valid"], true);
+}
+
+TEST(RequestJsonInput, file_and_inline_inputs_are_equivalent)
+{
+    const auto path = std::filesystem::current_path() / "request-json-input-test.json";
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
+    } cleanup{ path };
+    {
+        std::ofstream file{ path, std::ios::binary };
+        ASSERT_TRUE(file.is_open());
+        file << R"({"value":[1,null,18446744073709551615]})";
+    }
+    hermit::Config file_cfg;
+    file_cfg.base_path = path.parent_path().string();
+    file_cfg.llm.api_json_file = path.filename().string();
+    hermit::Config inline_cfg;
+    inline_cfg.llm.api_options = R"({"value":[1,null,18446744073709551615]})";
+    std::istringstream input;
+    ASSERT_TRUE(hermit::command_line::detail::PrepareRequestJson(file_cfg, input));
+    ASSERT_TRUE(hermit::command_line::detail::PrepareRequestJson(inline_cfg, input));
+    EXPECT_EQ(nlohmann::json::parse(file_cfg.llm.api_options), nlohmann::json::parse(inline_cfg.llm.api_options));
+}
+
+TEST(RequestJsonInput, rejects_oversized_stream_and_invalid_edits)
+{
+    hermit::Config cfg;
+    cfg.llm.api_json_file = "-";
+    std::istringstream oversized{ std::string(16 * 1024 * 1024 + 1, ' ') };
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(cfg, oversized));
+    for (const std::string& assignment : { "bad", "/missing/child=1", "/items/1=2", "/items/0=invalid" })
+    {
+        hermit::Config edited;
+        edited.llm.api_options = R"({"items":[0]})";
+        edited.llm.api_json_sets = { assignment };
+        std::istringstream input;
+        EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(edited, input));
+        EXPECT_EQ(edited.llm.api_options, R"({"items":[0]})");
+    }
+}
 
 TEST(ParseCommandLine, configures_global_macro_toggle_from_cli_and_ini)
 {

@@ -121,6 +121,14 @@ text-generation-webui-admin-key, request-body-file, request-content-type, http-h
 
 ## 設計原則
 
+### JSON 入力の合成
+
+操作が `--request-json` を受け付ける場合、同じ scope で `--request-json-file`、`--request-merge-patch`、`--request-set`、`--request-inspect` を登録する。inline/file は排他的で、入力、Merge Patch、順序付き Pointer 編集、操作固有の明示 typed option の順に処理する。省略した typed option は上書きしない。
+
+JSON の読み込みと構文検証は CLI 境界で共有し、予約 field、route、型、必須 field と wire 変換は操作の adapter が担当する。raw body、multipart、WebSocket event は各 transport の既存契約を維持する。追加 field 専用の `--embedding-options` と `--tokenize-json` は固有の予約 field 検証を持つため独立した option とする。
+
+オフライン inspection は入力構造に限定し、実 server の schema や送信 body の保証を行わない。preview は値とキー名を表示しない。schema/template は利用者が入力したキー名を含むため、秘密情報のない入力を使用する。
+
 1. 共通 option は値の意味、単位、既定値、検証規則が同一で、adapter が意味を保って変換できる場合に限る。同じ語の API field があるだけでは共有しない。
 2. option の所有範囲は task/command を基準に決める。`llm` を画像・音声・汎用 backend API を含む root namespace にしない。
 3. backend 固有機能は backend ID と feature を示す namespace に置く。共有のため provider-specific semantics を隠さない。
@@ -130,6 +138,8 @@ text-generation-webui-admin-key, request-body-file, request-content-type, http-h
 7. option と INI key は小文字 kebab-case。command/task/backend の意味順で命名し、同義語と無用な領域 prefix を重ねない。`ws` など機能名の略記を避け、`websocket` のように読み下せる語を使う。
 8. REQ-005 で対象とする backend API operation の網羅性を維持する。option の scope 整理と周辺機能の縮小は分けて評価し、backend 統合に直接関わらない機能は利用価値・保守負荷・移行影響を見直してユーザー判断に従う。
 9. Sampler option はbackend間で意味が一致する場合に共有する。DRY (Don't Repeat Yourself)、XTC (Exclude Top Choices)、Min-P、Top-K、Mirostatのような上流が定める手法名はCLI名に残せるが、helpとguideには略称の展開と役割を記載する。Text Generation Web UI では guide に従い、Mirostat と Dynamic Temperature の同時指定を拒否する。API field名はwire mapping用の識別子であり、利用者向けoption名の規範にはしない。
+
+wire inspection は embeddings create と backend-api request/stream の request builder を使用します。認証値と本文を表示せず、未対応操作では明示的に失敗します。操作固有の response 検証は通信後に行います。
 
 ## 仕様差のある backend 機能を統合する手順
 

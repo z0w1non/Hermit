@@ -4,6 +4,7 @@
 #include "core.hpp"
 #include "templates.hpp"
 #include "lru_impl.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit
 {
@@ -16,15 +17,10 @@ namespace hermit
 
     CommandMode StringToCommandMode(std::string_view name)
     {
+        if (const auto* backend{ FindTextBackend(name) }) return backend->mode;
         using Map = StringViewUnorderedMap<CommandMode>;
         static const Map macros
         {
-            { "text-generation-webui", CommandMode::kTg },
-            { "koboldcpp", CommandMode::kKc },
-            { "lm-studio", CommandMode::kLmStudio },
-            { "llama-cpp", CommandMode::kLlamaCpp },
-            { "vllm", CommandMode::kVllm },
-            { "ollama", CommandMode::kOllama },
             { "stable-diffusion-webui", CommandMode::kSd },
             { "style-bert-vits2", CommandMode::kSb },
             { "comfyui", CommandMode::kCu }

@@ -33,6 +33,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | 資料 | 役割 |
 | --- | --- |
 | [CLI_DESIGN.md](CLI_DESIGN.md) | command/option の共有範囲、命名、適用範囲、移行方針。 |
+| [BACKEND_INTEGRATION_WORKFLOW.md](BACKEND_INTEGRATION_WORKFLOW.md) | backend 操作の追加・更新、上流差分、障害再現と効果測定の開発手順。 |
 | [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) | REQ-005 の唯一の upstream operation inventory と、Hermit の実装・test 対応状況。 |
 | [CLI_OPTION_INVENTORY.md](CLI_OPTION_INVENTORY.md) | option の登録、source group、config binding、consumer の照合表。設計上の意味と scope は `CLI_DESIGN.md` にあります。 |
 | [IDENTIFIERS.md](IDENTIFIERS.md) | 資料間で使う固定 ID の形式と参照規則。 |

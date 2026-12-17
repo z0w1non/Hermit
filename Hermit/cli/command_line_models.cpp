@@ -6,6 +6,7 @@
 #include <boost/program_options/variables_map.hpp>
 
 #include "config.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -132,7 +133,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models admin-list には KoboldCpp Admin password を --api-key で指定してください。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kListKcAdminOptions;
         }
         else if (action == "reload-config" && cfg.llm.backend_name == "koboldcpp")
@@ -142,7 +142,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models reload-config には --koboldcpp-config-filename が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kReloadKcConfig;
         }
         else if (action == "editor-list" && cfg.llm.backend_name == "style-bert-vits2")
@@ -153,7 +152,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models editor-list は GET /api/models_info 専用です。API method、path、request body は変更できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
             cfg.llm.api_method = "GET";
             cfg.llm.api_path = "/api/models_info";
             cfg.command_mode = CommandMode::kRequestLlmApi;
@@ -163,28 +161,21 @@ namespace hermit::command_line::internal
             || action == "version" || action == "true-max-context-length" || action == "performance" || action == "preloadstory")
             && cfg.llm.backend_name == "koboldcpp")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kGetKcInfo;
         }
         else if (action == "info" && cfg.llm.backend_name == "text-generation-webui")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetTgModelInfo;
         }
         else if (action == "list" && cfg.llm.backend_name == "text-generation-webui")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
             if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/v1/internal/model/list";
             cfg.command_mode = CommandMode::kListModels;
         }
         else if (action == "openai-list" && (cfg.llm.backend_name == "text-generation-webui" || cfg.llm.backend_name == "koboldcpp"
             || cfg.llm.backend_name == "lm-studio" || cfg.llm.backend_name == "ollama"))
         {
-            const std::string default_port{ cfg.llm.backend_name == "text-generation-webui" ? "5000"
-                : cfg.llm.backend_name == "koboldcpp" ? "5001"
-                : cfg.llm.backend_name == "lm-studio" ? "1234" : "11434" };
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kListOpenAiModels;
         }
         else if (action == "openai-show" && (cfg.llm.backend_name == "text-generation-webui" || cfg.llm.backend_name == "ollama"))
@@ -194,13 +185,10 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models openai-show には --model が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            const std::string default_port{ cfg.llm.backend_name == "text-generation-webui" ? "5000" : "11434" };
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetOpenAiModel;
         }
         else if (action == "list" && cfg.llm.backend_name == "lm-studio")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "1234" : cfg.backend_connection.port;
             if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/api/v1/models";
             cfg.command_mode = CommandMode::kListModels;
         }
@@ -211,12 +199,10 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models show には --model が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "1234" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kShowModel;
         }
         else if (action == "list" && cfg.llm.backend_name == "llama-cpp")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/v1/models";
             cfg.command_mode = CommandMode::kListModels;
         }
@@ -228,7 +214,6 @@ namespace hermit::command_line::internal
                     << " には --model が必要で、--model-action-json は使用できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kManageLlamaCppModel;
         }
@@ -239,7 +224,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "llama.cpp models download には --model-action-json が必要で、--model は使用できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kDownloadLlamaCppModel;
         }
@@ -250,19 +234,16 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "llama.cpp models delete には --model が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kDeleteLlamaCppModel;
         }
         else if (action == "list" && cfg.llm.backend_name == "vllm")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
             if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/v1/models";
             cfg.command_mode = CommandMode::kListModels;
         }
         else if ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp") && action == "list")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (cfg.llm.backend_name == "koboldcpp" ? "5001" : "11434") : cfg.backend_connection.port;
             if (cfg.llm.models_target.empty()) cfg.llm.models_target = "/api/tags";
             cfg.command_mode = CommandMode::kListModels;
         }
@@ -273,29 +254,24 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models show には --model が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (cfg.llm.backend_name == "koboldcpp" ? "5001" : "11434") : cfg.backend_connection.port;
             if (cfg.ollama.model_info_target.empty()) cfg.ollama.model_info_target = "/api/show";
             cfg.command_mode = CommandMode::kShowModel;
         }
         else if ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp") && action == "running")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (cfg.llm.backend_name == "koboldcpp" ? "5001" : "11434") : cfg.backend_connection.port;
             if (cfg.ollama.running_models_target.empty()) cfg.ollama.running_models_target = "/api/ps";
             cfg.command_mode = CommandMode::kListRunningModels;
         }
         else if (cfg.llm.backend_name == "ollama" && action == "version")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetOllamaVersion;
         }
         else if (cfg.llm.backend_name == "koboldcpp" && action == "ollama-version")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kGetOllamaVersion;
         }
         else if (cfg.llm.backend_name == "ollama" && action == "recommendations")
         {
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kListOllamaModelRecommendations;
         }
         else if (cfg.llm.backend_name == "ollama" && (action == "create" || action == "copy" || action == "delete"
@@ -306,7 +282,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models " << action << " には --model-action-json が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (cfg.llm.backend_name == "koboldcpp" ? "5001" : "11434") : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kManageOllamaModel;
         }
@@ -322,7 +297,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models unload では --model-action-json を指定できません。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kManageTgModel;
         }
@@ -334,7 +308,6 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "models " << action << " には --model-action-json が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "1234" : cfg.backend_connection.port;
             cfg.llm.model_action = action;
             cfg.command_mode = CommandMode::kManageLmStudioModel;
         }
@@ -344,6 +317,8 @@ namespace hermit::command_line::internal
             return ParseResult::kProgramOptionsError;
         }
 
+        if (const auto* backend{ FindTextBackend(cfg.llm.backend_name) }; backend && vm.at("backend-port").defaulted())
+            cfg.backend_connection.port = backend->default_port;
         return ParseResult::kSuccess;
     }
 }

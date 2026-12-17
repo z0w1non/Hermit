@@ -14,6 +14,8 @@
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
+#include "token_usage_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -95,8 +97,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Ollama chat response message role must be assistant" });
                 }
-                for (const char* field : { "total_duration", "load_duration", "prompt_eval_count", "prompt_eval_duration",
-                    "prompt_eval_cached_count", "eval_count", "eval_duration" })
+                for (const char* field : { "total_duration", "load_duration", "prompt_eval_duration", "eval_duration" })
                 {
                     if (chunk.contains(field) && (!chunk.at(field).is_number_integer()
                         || chunk.at(field).get<std::int64_t>() < 0))
@@ -104,6 +105,17 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama chat response metrics must be non-negative integers" });
                     }
+                }
+                try
+                {
+                    for (const char* field : { "prompt_eval_count", "prompt_eval_cached_count", "eval_count" })
+                        if (chunk.contains(field) && chunk.at(field).is_null()) throw std::invalid_argument{ "Null count" };
+                    static_cast<void>(internal::ParseOllamaTokenUsage(chunk));
+                }
+                catch (const std::invalid_argument&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "Ollama chat token counts must be non-negative integers" });
                 }
                 if (chunk.contains("done_reason") && !chunk.at("done_reason").is_string())
                 {
@@ -136,8 +148,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Ollama generate returned an invalid response record" });
                 }
-                for (const char* field : { "total_duration", "load_duration", "prompt_eval_count", "prompt_eval_duration",
-                    "prompt_eval_cached_count", "eval_count", "eval_duration" })
+                for (const char* field : { "total_duration", "load_duration", "prompt_eval_duration", "eval_duration" })
                 {
                     if (chunk.contains(field) && (!chunk.at(field).is_number_integer()
                         || chunk.at(field).get<std::int64_t>() < 0))
@@ -145,6 +156,17 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama generate response metrics must be non-negative integers" });
                     }
+                }
+                try
+                {
+                    for (const char* field : { "prompt_eval_count", "prompt_eval_cached_count", "eval_count" })
+                        if (chunk.contains(field) && chunk.at(field).is_null()) throw std::invalid_argument{ "Null count" };
+                    static_cast<void>(internal::ParseOllamaTokenUsage(chunk));
+                }
+                catch (const std::invalid_argument&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "Ollama generate token counts must be non-negative integers" });
                 }
                 if (chunk.contains("done_reason") && !chunk.at("done_reason").is_string())
                 {
@@ -225,7 +247,7 @@ namespace hermit
             bool saw_done{};
             const public_api::HttpStreamHandler validator{ [&](std::string_view chunk)
             {
-                pending.append(chunk);
+                internal::AppendStreamEvent(pending, chunk);
                 std::size_t line_end{};
                 while ((line_end = pending.find('\n')) != std::string::npos)
                 {
@@ -251,6 +273,7 @@ namespace hermit
 
             const public_api::HttpStreamResponseData response{ stream_executor(request, validator) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            if (response.stopped_by_handler) return {};
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
             {

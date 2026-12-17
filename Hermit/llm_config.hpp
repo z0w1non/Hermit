@@ -91,6 +91,8 @@ namespace hermit
         std::string tokenize_target, detokenize_target, tokenize_options;
         std::string model_action, model_action_options;
         std::string api_method, api_path, api_options, api_body_file, api_content_type;
+        std::string api_json_file, api_merge_patch, api_json_inspect;
+        std::vector<std::string> api_json_sets;
         std::vector<std::string> api_websocket_messages;
         std::vector<std::string> api_websocket_binary_files;
         int api_websocket_receive_count{};

@@ -11,6 +11,8 @@
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
+#include "token_usage_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -267,19 +269,21 @@ namespace hermit
             {
                 return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
             };
-            const bool valid_usage{ response_json.is_object() && response_json.contains("usage")
-                && (response_json.at("usage").is_null() || (response_json.at("usage").is_object()
-                    && response_json.at("usage").contains("input_tokens")
-                    && is_non_negative_integer(response_json.at("usage").at("input_tokens"))
-                    && response_json.at("usage").contains("output_tokens")
-                    && is_non_negative_integer(response_json.at("usage").at("output_tokens"))
-                    && response_json.at("usage").contains("total_tokens")
-                    && is_non_negative_integer(response_json.at("usage").at("total_tokens"))
-                    && response_json.at("usage").at("input_tokens").get<std::uint64_t>()
-                        <= response_json.at("usage").at("total_tokens").get<std::uint64_t>()
-                    && response_json.at("usage").at("output_tokens").get<std::uint64_t>()
-                        == response_json.at("usage").at("total_tokens").get<std::uint64_t>()
-                            - response_json.at("usage").at("input_tokens").get<std::uint64_t>())) };
+            bool valid_usage{};
+            if (response_json.is_object() && response_json.contains("usage"))
+            {
+                const auto& usage = response_json.at("usage");
+                if (usage.is_null()) valid_usage = true;
+                else if (usage.is_object())
+                {
+                    try
+                    {
+                        const auto counts = internal::ParseOpenAiResponsesTokenUsage(usage);
+                        valid_usage = counts.input && counts.output && counts.total;
+                    }
+                    catch (const std::invalid_argument&) {}
+                }
+            }
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || response_json.at("id").get_ref<const std::string&>().empty()
                 || !response_json.contains("object") || response_json.at("object") != "response.compaction"
@@ -332,7 +336,7 @@ namespace hermit
             OpenAiResponsesSseState stream_state;
             const public_api::HttpStreamHandler validating_handler{ [&stream_state, &handler](const std::string_view chunk)
             {
-                stream_state.event_buffer.append(chunk);
+                internal::AppendStreamEvent(stream_state.event_buffer, chunk);
                 ConsumeOpenAiResponsesSseEvents(stream_state, false);
                 const bool keep_streaming{ handler(chunk) };
                 if (!keep_streaming) stream_state.consumer_cancelled = true;
@@ -345,6 +349,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI Responses streaming API did not return text/event-stream" });
             }
+            if (stream_state.consumer_cancelled || response.stopped_by_handler) return response;
             ConsumeOpenAiResponsesSseEvents(stream_state, true);
             if (!stream_state.consumer_cancelled && !stream_state.saw_terminal_event)
             {

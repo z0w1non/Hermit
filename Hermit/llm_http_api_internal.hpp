@@ -34,6 +34,7 @@ namespace hermit::llm::internal
     public_api::HttpRequestData BuildApiRequestData(const Config& cfg, const filesystem::FileReader& reader,
         std::string_view method_override = {}, std::string_view path_override = {},
         std::string_view content_type_override = {}, bool validate_backend_body = true);
+    public_api::HttpRequestData BuildEmbeddingRequest(const Config& cfg);
 }
 
 #endif

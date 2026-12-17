@@ -12,6 +12,7 @@
 #include "public_http_adapter.hpp"
 #include "platform/platform_http_adapter.hpp"
 #include "errors.hpp"
+#include "backend_failure_internal.hpp"
 
 namespace hermit::public_api
 {
@@ -67,6 +68,7 @@ namespace hermit::public_api
             hermit::ThrowException
             (
                 HttpStatusException{}
+                << hermit::internal::FailureInfo{ hermit::internal::ClassifyFailure(response.status_code, false, true, false) }
                 << error_info::http::response::Status{ response.status_code }
                 << error_info::http::response::Reason{ std::to_string(response.status_code) }
             );
@@ -203,7 +205,25 @@ namespace hermit::public_api
         if (!secure_executor) secure_executor = MakePlatformHttpsStreamExecutor();
         return [executor = std::move(executor), secure_executor = std::move(secure_executor)](const HttpRequestData& data, const HttpStreamHandler& handler)
         {
-            if (data.secure_transport) return secure_executor(data, handler);
+            bool stopped{};
+            std::size_t delivered{};
+            const auto forwarding_handler = [&handler, &stopped, &delivered](std::string_view chunk)
+            {
+                if (stopped) return false;
+                if (chunk.size() > std::numeric_limits<std::size_t>::max() - delivered)
+                    throw std::length_error{ "Stream byte count exceeds its range" };
+                delivered += chunk.size();
+                const bool proceed{ handler(chunk) };
+                stopped = !proceed;
+                return proceed;
+            };
+            if (data.secure_transport)
+            {
+                auto response = secure_executor(data, forwarding_handler);
+                response.stopped_by_handler = response.stopped_by_handler || stopped;
+                response.delivered_bytes = delivered;
+                return response;
+            }
             const auto method{ data.method == HttpMethod::kGet ? boost::beast::http::verb::get
                 : data.method == HttpMethod::kPut ? boost::beast::http::verb::put
                 : data.method == HttpMethod::kPatch ? boost::beast::http::verb::patch
@@ -226,9 +246,9 @@ namespace hermit::public_api
             }
             if (data.options.authorization) request.set(boost::beast::http::field::authorization, *data.options.authorization);
             for (const auto& [name, value] : data.headers) request.set(name, value);
-            const Tcp::StreamResponse response{ executor(data.host, data.port, request, handler) };
+            const Tcp::StreamResponse response{ executor(data.host, data.port, request, forwarding_handler) };
             return HttpStreamResponseData{ static_cast<int>(response.result_int()),
-                std::string{ response[boost::beast::http::field::content_type] } };
+                std::string{ response[boost::beast::http::field::content_type] }, stopped, delivered };
         };
     }
 

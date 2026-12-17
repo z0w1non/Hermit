@@ -45,6 +45,8 @@ namespace hermit
 
         CommandMode command_mode;
         std::string base_path;
+        // Option names and origins only. Values may contain credentials or prompts.
+        std::vector<std::pair<std::string, std::string>> explicit_option_origins;
         log::SeverityLevel log_level{ log::SeverityLevel::kInfo };
         std::string log_file;
         std::string config_file;

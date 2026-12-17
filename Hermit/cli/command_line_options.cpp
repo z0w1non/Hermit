@@ -481,6 +481,14 @@ namespace hermit
             po::options_description request_json_options("Operation-specific JSON input");
             request_json_options.add_options()
                 ("request-json", po::value(&cfg.llm.api_options)->default_value(""), "Operation-specific JSON request or session input")
+                ("request-json-file", po::value(&cfg.llm.api_json_file)->default_value(""), "JSON request file, or - for standard input")
+                ("request-merge-patch", po::value(&cfg.llm.api_merge_patch)->default_value(""), "JSON Merge Patch applied before typed options")
+                ("request-set", po::value(&cfg.llm.api_json_sets)->composing(), "Set an existing parent JSON Pointer using /pointer=<JSON>; repeatable")
+                ;
+
+            po::options_description request_inspect_options("Offline request inspection");
+            request_inspect_options.add_options()
+                ("request-inspect", po::value(&cfg.llm.api_json_inspect)->default_value(""), "Inspect input offline: validate, preview, schema, template, or wire")
                 ;
 
             po::options_description output_file_options("Generated output file");
@@ -845,6 +853,9 @@ namespace hermit
                 };
 
             options_description.add(general_options);
+            if (!all_options && request_json_command) options_description.add(request_json_options).add(request_inspect_options);
+            if (!all_options && command == "embeddings" && action == "create")
+                options_description.add(request_inspect_options);
             if (all_options || command == "generate") options_description.add(iteration_options);
             const bool completions_create_command{
                 (command == "completions" || command == "chat-completions") && action == "create" };
@@ -1116,7 +1127,6 @@ namespace hermit
                 {
                     options_description.add(http_method_options);
                 }
-                if (request_json_command) options_description.add(request_json_options);
                 const bool generation_input{ command == "generate" && text_backend };
                 const bool audio_generation{ generation_input
                     && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "ollama" || backend == "vllm") };
@@ -1266,7 +1276,7 @@ namespace hermit
                 options_description.add(http_path_options);
                 options_description.add(prompt_options).add(prompt_file_options).add(generation_input_options)
                     .add(generation_endpoint_options).add(models_target_options);
-                options_description.add(request_json_options).add(request_body_file_options).add(request_content_type_options)
+                options_description.add(request_json_options).add(request_inspect_options).add(request_body_file_options).add(request_content_type_options)
                     .add(ollama_blob_options);
                 detail::AddOllamaGenerationOptions(cfg, options_description);
                 options_description.add(ollama_account_options).add(ollama_usage_options).add(ollama_web_options)

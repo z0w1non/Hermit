@@ -10,13 +10,13 @@
 
 #include "command_line.hpp"
 #include "config.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::text_generation
 {
     bool IsOpenAiCompatibleTextBackend(std::string_view backend_name)
     {
-        return backend_name == "text-generation-webui" || backend_name == "koboldcpp" || backend_name == "lm-studio"
-            || backend_name == "llama-cpp" || backend_name == "vllm" || backend_name == "ollama";
+        return FindTextBackend(backend_name) != nullptr;
     }
 
     bool IsIsoCalendarDate(std::string_view value)
@@ -42,9 +42,8 @@ namespace hermit::command_line::text_generation
 
     static std::string GetOpenAiCompatibleTextPort(std::string_view backend_name)
     {
-        return backend_name == "text-generation-webui" ? "5000"
-            : backend_name == "koboldcpp" ? "5001" : backend_name == "lm-studio" ? "1234"
-            : backend_name == "llama-cpp" ? "9931" : backend_name == "vllm" ? "8000" : "11434";
+        const auto* backend{ FindTextBackend(backend_name) };
+        return backend ? std::string{ backend->default_port } : std::string{};
     }
 
     static bool IsOpenAiCompatibleTextRoute(std::string_view command, std::string_view backend_name, std::string_view path)

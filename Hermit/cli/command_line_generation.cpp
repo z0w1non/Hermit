@@ -12,6 +12,7 @@
 #include "command_line_generation_internal.hpp"
 #include "config.hpp"
 #include "string_utils.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -25,8 +26,8 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
             return ParseResult::kProgramOptionsError;
         }
         const std::string backend{ backend_iterator->second.as<std::string>() };
-        if (backend != "text-generation-webui" && backend != "koboldcpp" && backend != "lm-studio" && backend != "llama-cpp"
-            && backend != "vllm" && backend != "ollama" && backend != "stable-diffusion-webui" && backend != "style-bert-vits2" && backend != "comfyui")
+        const TextBackendInfo* text_backend{ FindTextBackend(backend) };
+        if (!text_backend && backend != "stable-diffusion-webui" && backend != "style-bert-vits2" && backend != "comfyui")
         {
             boost::nowide::cerr << "未対応の生成バックエンドです。対応一覧は --help を参照してください。\n";
             return ParseResult::kProgramOptionsError;
@@ -316,8 +317,7 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
                 return ParseResult::kProgramOptionsError;
             }
         }
-        const bool supports_text_generation{ backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
-            || backend == "llama-cpp" || backend == "vllm" || backend == "ollama" };
+        const bool supports_text_generation{ text_backend != nullptr };
         const bool has_media_input{ !cfg.llm.image_file.empty() || !cfg.llm.audio_file.empty() || !cfg.llm.video_file.empty() };
         if (has_media_input && cfg.llm.mode != LlmMode::kChatCompletions)
         {
@@ -344,6 +344,8 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
         {
             cfg.llm.backend_name = backend;
             cfg.command_mode = StringToCommandMode(backend);
+            if (text_backend && vm.at("backend-port").defaulted())
+                cfg.backend_connection.port = text_backend->default_port;
             cfg.kc.common.max_length_explicit = is_explicit_option("max-tokens");
             remember_explicit_fields(cfg.tg.common.explicitly_set_fields, {
                 { "max-tokens", "max_tokens" }, { "temperature", "temperature" }, { "top-p", "top_p" }, { "stop-sequence", "stop" },
@@ -373,9 +375,6 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
                 if (cfg.llm.chat_completions_target.empty()) cfg.llm.chat_completions_target = "/v1/chat/completions";
                 if (cfg.llm.token_count_target.empty()) cfg.llm.token_count_target = backend == "text-generation-webui"
                     ? "/v1/internal/token-count" : "/v1/completions";
-                if (backend == "lm-studio" && vm.at("backend-port").defaulted()) cfg.backend_connection.port = "1234";
-                if (backend == "llama-cpp" && vm.at("backend-port").defaulted()) cfg.backend_connection.port = "9931";
-                if (backend == "vllm" && vm.at("backend-port").defaulted()) cfg.backend_connection.port = "8000";
             }
             else if (backend == "koboldcpp" || backend == "ollama")
             {
@@ -412,7 +411,6 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
                         if (cfg.llm.chat_completions_target.empty()) cfg.llm.chat_completions_target = "/api/chat";
                     }
                     if (cfg.llm.token_count_target.empty()) cfg.llm.token_count_target = cfg.llm.completions_target;
-                    if (vm.at("backend-port").defaulted()) cfg.backend_connection.port = "11434";
                     if (cfg.kc.ollama_generation.HasValues() && cfg.tg.openai_compatible)
                     {
                         boost::nowide::cerr << "Ollama native-only generation options require a native /api/generate or /api/chat target; they are not accepted by OpenAI-compatible routes.\n";

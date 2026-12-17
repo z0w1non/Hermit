@@ -6,6 +6,7 @@
 
 #include "command_line_backend_management_internal.hpp"
 #include "config.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -20,7 +21,6 @@ namespace hermit::command_line::internal
             {
                 cfg.llm.backend_name = "vllm";
                 cfg.llm.model_action = action;
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "8000" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kCheckVllmHealth;
             }
             else if (action == "check" && backend_option != vm.end()
@@ -33,7 +33,6 @@ namespace hermit::command_line::internal
                 }
                 cfg.llm.backend_name = "llama-cpp";
                 if (cfg.llm.api_path == "/") cfg.llm.api_path = "/health";
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kCheckLlamaCppHealth;
             }
             else if (action == "check" && backend_option != vm.end()
@@ -45,14 +44,12 @@ namespace hermit::command_line::internal
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "ollama";
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "11434" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kCheckOllamaHealth;
             }
             else if (action == "check" && backend_option != vm.end()
                 && backend_option->second.as<std::string>() == "koboldcpp")
             {
                 cfg.llm.backend_name = "koboldcpp";
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5001" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kCheckKcHealth;
             }
             else
@@ -64,9 +61,10 @@ namespace hermit::command_line::internal
                     return ParseResult::kProgramOptionsError;
                 }
                 cfg.llm.backend_name = "text-generation-webui";
-                cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "5000" : cfg.backend_connection.port;
                 cfg.command_mode = CommandMode::kCheckTgHealth;
             }
+            if (vm.at("backend-port").defaulted())
+                cfg.backend_connection.port = FindTextBackend(cfg.llm.backend_name)->default_port;
             return ParseResult::kSuccess;
         }
         else if (command == "loras")
@@ -106,7 +104,8 @@ namespace hermit::command_line::internal
                 return ParseResult::kProgramOptionsError;
             }
             cfg.llm.backend_name = backend;
-            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? (backend == "text-generation-webui" ? "5000" : backend == "vllm" ? "8000" : backend == "koboldcpp" ? "5001" : "9931") : cfg.backend_connection.port;
+            if (vm.at("backend-port").defaulted())
+                cfg.backend_connection.port = FindTextBackend(backend)->default_port;
             cfg.llm.model_action = action;
             cfg.command_mode = backend == "text-generation-webui"
                 ? action == "list" ? CommandMode::kListTgLoras : CommandMode::kManageTgLoras

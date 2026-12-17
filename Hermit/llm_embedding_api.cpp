@@ -9,6 +9,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "backend_operation_contract.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -16,9 +17,10 @@
 
 namespace hermit::llm
 {
-    std::string CreateEmbeddings(const Config& cfg, const public_api::HttpExecutor& executor)
+    public_api::HttpRequestData internal::BuildEmbeddingRequest(const Config& cfg)
     {
-        if (cfg.llm.model.empty() && cfg.llm.backend_name != "text-generation-webui")
+        const auto* contract{ internal::FindEmbeddingContract(cfg.llm.backend_name, cfg.llm.embedding_target) };
+        if (cfg.llm.model.empty() && (contract ? contract->model_required : cfg.llm.backend_name != "text-generation-webui"))
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{ "embeddings create requires --model" });
         }
@@ -40,7 +42,8 @@ namespace hermit::llm
         const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
             && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings
             || vllm_openai_embeddings };
-        const std::string_view input_key{ llama_cpp_native_embedding ? "content" : ollama_legacy_embeddings ? "prompt" : "input" };
+        const std::string_view input_key{ contract ? contract->input_field
+            : llama_cpp_native_embedding ? "content" : ollama_legacy_embeddings ? "prompt" : "input" };
         nlohmann::json input = cfg.llm.prompt;
         nlohmann::json token_id_input;
         if (!cfg.llm.embedding_token_ids.empty())
@@ -75,7 +78,7 @@ namespace hermit::llm
         }
         if (!cfg.llm.embedding_inputs.empty())
         {
-            if (lmstudio_rest_v0 || llama_cpp_native_embedding || ollama_legacy_embeddings || kc_native_embeddings)
+            if (contract && contract->batch == internal::Capability::kUnsupported)
             {
                 if (cfg.llm.embedding_inputs.size() != 1)
                 {
@@ -224,6 +227,21 @@ namespace hermit::llm
             cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.embedding_target, body.dump(), std::move(options)) };
         request.content_type = "application/json";
         internal::AddApiHeaders(cfg, request);
+        return request;
+    }
+
+    std::string CreateEmbeddings(const Config& cfg, const public_api::HttpExecutor& executor)
+    {
+        const bool lmstudio_rest_v0{ cfg.llm.backend_name == "lm-studio" && cfg.llm.embedding_target == "/api/v0/embeddings" };
+        const bool kc_native_embeddings{ cfg.llm.backend_name == "koboldcpp" && cfg.llm.embedding_target == "/api/extra/embeddings" };
+        const bool ollama_legacy_embeddings{ cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embeddings" };
+        const bool ollama_compatible_embeddings{ (cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
+            && cfg.llm.embedding_target == "/api/embed" };
+        const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
+            && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings
+            || (cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings") };
+        const auto request = internal::BuildEmbeddingRequest(cfg);
+        const auto body = nlohmann::json::parse(request.body);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (lmstudio_rest_v0)

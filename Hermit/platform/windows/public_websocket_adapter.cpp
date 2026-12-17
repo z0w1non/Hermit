@@ -196,6 +196,12 @@ namespace hermit::public_api
                 websocket_.reset();
             }
 
+            void ShutdownSend() noexcept
+            {
+                if (websocket_)
+                    WinHttpWebSocketShutdown(websocket_.get(), WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+            }
+
         private:
             WinHttpHandle session_;
             WinHttpHandle connection_;
@@ -288,6 +294,8 @@ namespace hermit::public_api
                 {
                     source_error = std::current_exception();
                     stop.store(true);
+                    // WinHTTP permits send-side shutdown during a receive.
+                    connection.ShutdownSend();
                 }
             } };
 
@@ -308,8 +316,8 @@ namespace hermit::public_api
             }
             stop.store(true);
             sender.join();
-            if (receive_error) std::rethrow_exception(receive_error);
             if (source_error) std::rethrow_exception(source_error);
+            if (receive_error) std::rethrow_exception(receive_error);
             connection.Close();
         };
     }

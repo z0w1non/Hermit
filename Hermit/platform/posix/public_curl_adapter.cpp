@@ -336,7 +336,7 @@ namespace hermit::public_api
             else
             {
                 HttpResponseData response{ GetResponse(handle.get(), state) };
-                return { response.status_code, std::move(response.content_type) };
+                return { response.status_code, std::move(response.content_type), state.stopped_by_handler };
             }
         }
     }

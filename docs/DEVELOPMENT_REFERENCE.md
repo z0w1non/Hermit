@@ -26,6 +26,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/llm_types.hpp` | LLM バックエンド共通インターフェース（GetRequestForCompletions / ParseResponseForCompletions / GetRequestForTokenCount / ParseResponseForTokenCount / GetRequestForChatCompletions / ParseResponseForChatCompletions / GetMaxTokens / GetTruncationLength）と生成モード。 |
 | `Hermit/command_line.hpp` | CLI 解析 API と `ParseResult` の軽量宣言。Boost.Program_options/Describe は実装境界へ限定。 |
 | `Hermit/cli/command_line_api_options_internal.hpp` | model option の適用と画像 command の設定を担う CLI 内部 helper 宣言。 |
+| `Hermit/cli/request_json_input_internal.hpp` / `request_json_input.cpp` | JSON 入力の読み込み、重複キー・数値の検証、Merge Patch と JSON Pointer の適用、オフライン概要・schema・template の生成。操作固有の検証と wire 変換は adapter が担当する。 |
 | `Hermit/cli/command_line_backend_api_internal.hpp` | 汎用 backend API command の設定 helper 宣言。 |
 | `Hermit/cli/command_line_backend_management_internal.hpp` | backend 管理 command の設定 helper 宣言。 |
 | `Hermit/cli/command_line_comfyui_internal.hpp` | ComfyUI command 設定 helper 宣言。 |
@@ -39,6 +40,11 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/cli/command_line_text_api_internal.hpp` | text API command の設定 helper 宣言。 |
 | `Hermit/cli/command_line_text_generation_internal.hpp` | text generation option 検証・設定 helper の private 宣言。 |
 | `Hermit/app_types.hpp` | 実行モード `CommandMode` を定義する。command/action と公開 option の対応は本書の CLI 仕様を参照する。 |
+| `Hermit/text_backend_catalog.hpp` | テキスト backend の名前、生成モード、既定 port、embedding と tokenize の既定 route を共有する。空の tokenize route は未対応を示す。重複した名前とモードはコンパイル時に拒否し、固有の wire 契約は各 handler が検証する。 |
+| `Hermit/backend_operation_contract.hpp` | embedding route の入力 field、model 必須条件、batch 対応と条件を共有し、重複宣言をコンパイル時に検出する。 |
+| `Hermit/backend_failure_internal.hpp` | HTTP 失敗分類と再試行可否の内部情報を定義する。送信済み request の自動再送は行わない。 |
+| `Hermit/token_usage_internal.hpp` / `token_usage.cpp` | backend ごとの token 使用量を欠測とゼロを区別して解析する。 |
+| `Hermit/stream_buffer_internal.hpp` | SSE/NDJSON の未処理 event buffer に16 MiBの上限を適用する。 |
 | `Hermit/string_utils.hpp` | `Base64Encode` / `UnescapeString` など文字列、Base64、エスケープ、トークン処理 API。prompt truncation は token-count callback を受け取れる。 |
 | `Hermit/filesystem.hpp` | `ReadFileToString` / `WriteFile` などのファイル入出力、パス解決、画像 MIME 変換 API。`FileReader` / `FileWriter` callback で読み書きの最終パスと mode を受け取る。 |
 | `Hermit/tcp.hpp` | `Tcp` transport 型と HTTP request/response/callback alias、TCP 接続、HTTP リクエスト、タイムアウト API。注入 transport を含む HTTP response status の検証境界。応答 body は最大128 MiBに制限する。 |
@@ -271,6 +277,9 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `test/core/cli_comfyui.cpp` | ComfyUI typed command と option scope の契約。 |
 | `test/core/cli_embeddings.cpp` | embedding、tokenize、detokenize、および関連する local LLM option の契約。 |
 | `test/core/cli_option_contracts.cpp` | backend 共通 option 名と backend 間 option compatibility の契約。 |
+| `test/core/cli_backend_contract.cpp` | CLI/INI の指定状態、wire field、移行時の差異と接続設定を検証する。 |
+| `test/core/backend_contract_api.cpp` | 固定契約に基づく text・image・voice の変換、stream 終了、失敗を検証する。 |
+| `test/core/fixtures/backend-contracts.json` | 上流資料への参照と代表操作の合成 request/response を保持する。live 互換性の証明には使わない。 |
 | `test/core/text_api.cpp` | text backend API と request/response dispatch の integration 契約。 |
 | `test/core/text_media.cpp` | text backend media、streaming、generation dispatch の integration 契約。 |
 | `test/core/sd_vllm_api.cpp` | Stable Diffusion と vLLM API dispatch の integration 契約。 |
@@ -293,7 +302,13 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `CMakeLists.txt` | C++20 library/application target と個別 test module target を定義するビルド構成。 |
 | `scripts/check_cli_option_inventory.cmake` | source option 名と `CLI_OPTION_INVENTORY.md`、source 宣言と inventory の重複名、直接 Config binding、認識済み test reference を検査し、backend API 台帳と DEVELOPMENT_PLAN の件数 gate を読み込む launcher 用 CMake script。 |
 | `scripts/check_backend_api_inventory.cmake` | backend API operation ID の重複を拒否し、退役重複行を除いた現行 operation 数・保留数と、API/CLI別・合計の作業 unit 数が DEVELOPMENT_PLAN と一致するか検査する。 |
-| `scripts/check_runtime_dispatch_coverage.cmake` | `ExceptionSafeMain` の HTTP dispatch 条件に、runtime main と委譲先 translation unit の handler が使う command mode がすべて含まれることを確認する launcher 用 CMake script。 |
+| `scripts/check_runtime_dispatch_coverage.cmake` | HTTP dispatch 条件と runtime main・委譲先の handler 参照にある command mode を双方向に照合する launcher 用 CMake script。構文上の参照を検査し、実行時の到達性は回帰テストで確認する。 |
+| `scripts/suggest-affected-tests.ps1` | 変更パスから Windows の対象テストと gate の実行候補を表示する。未知のパスでは全体テストを推奨する。 |
+| `scripts/compare-backend-schema.ps1` | ローカルの OpenAPI JSON を比較し、追加・削除・変更された JSON path を表示する。上流資料の差分調査に使う。 |
+| `scripts/measure-backend-change.ps1` | 指定 revision と作業ツリーの差分を production、test、script、資料に分けて集計する。 |
+| `scripts/measure-backend-dependencies.ps1` | GCC の生成済み依存ファイルから header ごとの production 翻訳単位数を集計する。 |
+| `scripts/compare-backend-registration.ps1` | 指定 revision と現行の登録箇所を仮想追加用の anchor で比較する。実ファイルは変更しない。 |
+| `scripts/minimize-contract-json.ps1` | 障害例から指定した JSON field だけを抽出する。出力は共有前に機密情報がないか確認する。 |
 | `Makefile` | Unix Makefiles または MinGW Makefiles generator を指定する入口。検出論理 thread 数の整数半分−1（最低1 job）を上限に並列化し、ccache launcher と既存 CMake build tree の差分依存判定を利用する。MSYS2 の launcher path は CMake cache と同じ形式に正規化し、設定不一致による不要な再configureを避ける。 |
 | `bootstrap-toolchain.ps1` / `bootstrap-posix-toolchain.sh` | Windows またはPOSIXのpackage managerからbuild toolchainと依存を取得し、Makefile targetを呼び出すbootstrap入口。Windows は `pacman -Q` で必要 package の不足を確認してから system update を行い、照会エラーは不足と区別して終了する。POSIXでは `bash` から実行する。 |
 
@@ -403,19 +418,19 @@ builtin_llm.cpp: builtin.hpp errors.hpp llm_api.hpp config.hpp string_utils.hpp 
 builtin_path.cpp: builtin.hpp templates.hpp <filesystem> <functional> <string>
 builtin_registry.cpp: builtin.hpp errors.hpp
 builtin.cpp: <cstdint> <filesystem> <iterator> <limits> <locale> <sstream> <string> boost/lexical_cast.hpp builtin.hpp config.hpp errors.hpp filesystem.hpp string_utils.hpp templates.hpp
-cli/command_line_backend_api.cpp: <string> boost/nowide/iostream.hpp command_line_backend_api_internal.hpp config.hpp
-cli/command_line_backend_management.cpp: <optional> <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp command_line_backend_management_internal.hpp config.hpp
+cli/command_line_backend_api.cpp: <string> boost/nowide/iostream.hpp command_line_backend_api_internal.hpp config.hpp text_backend_catalog.hpp
+cli/command_line_backend_management.cpp: <optional> <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp command_line_backend_management_internal.hpp config.hpp text_backend_catalog.hpp
 cli/command_line_comfyui_options.cpp: <charconv> <string> <string_view> <vector> boost/program_options.hpp command_line_comfyui_options_internal.hpp config.hpp string_utils.hpp
 cli/command_line_comfyui.cpp: <string> boost/nowide/iostream.hpp nlohmann/json.hpp command_line_comfyui_internal.hpp config.hpp
 cli/command_line_generation_backend_options.cpp: <cmath> <string> <string_view> <vector> boost/program_options.hpp nlohmann/json.hpp command_line_generation_backend_options_internal.hpp config.hpp string_utils.hpp
-cli/command_line_generation.cpp: <array> <cmath> <exception> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/program_options.hpp command_line_generation_internal.hpp config.hpp string_utils.hpp
+cli/command_line_generation.cpp: <array> <cmath> <exception> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/program_options.hpp command_line_generation_internal.hpp config.hpp string_utils.hpp text_backend_catalog.hpp
 cli/command_line_help.cpp: boost/nowide/iostream.hpp boost/program_options.hpp command_line_help_internal.hpp
 cli/command_line_legacy_generation_options.cpp: <string> <string_view> <vector> boost/program_options.hpp boost/algorithm/string.hpp command_line_legacy_generation_options_internal.hpp config.hpp string_utils.hpp
 cli/command_line_llamacpp_session_options.cpp: <cstdint> <limits> <string> <string_view> <vector> boost/any.hpp boost/program_options.hpp command_line_llamacpp_session_options_internal.hpp config.hpp
-cli/command_line_llm_task.cpp: <optional> <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp command_line_llm_task_internal.hpp command_line_api_options_internal.hpp config.hpp
+cli/command_line_llm_task.cpp: <optional> <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp command_line_llm_task_internal.hpp command_line_api_options_internal.hpp config.hpp text_backend_catalog.hpp
 cli/command_line_media_routes.cpp: <optional> <string> <string_view> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp command_line_media_internal.hpp command_line_api_options_internal.hpp config.hpp
 cli/command_line_media.cpp: <string> <string_view> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp cli/command_line_api_options_internal.hpp config.hpp
-cli/command_line_models.cpp: command_line_models_internal.hpp <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp config.hpp
+cli/command_line_models.cpp: command_line_models_internal.hpp <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp config.hpp text_backend_catalog.hpp
 cli/command_line_ollama_generation_options.cpp: <cmath> <string> boost/program_options.hpp config.hpp command_line_ollama_generation_options_internal.hpp
 cli/command_line_ollama_service.cpp: <algorithm> <string> <string_view> boost/nowide/iostream.hpp boost/program_options.hpp command_line_ollama_service_internal.hpp config.hpp http.hpp
 cli/command_line_options.cpp: <charconv> <cmath> <limits> <string> <string_view> <vector> boost/program_options.hpp nlohmann/json.hpp command_line.hpp command_line_legacy_generation_options_internal.hpp command_line_comfyui_options_internal.hpp command_line_generation_backend_options_internal.hpp command_line_llamacpp_session_options_internal.hpp command_line_ollama_generation_options_internal.hpp command_line_stable_diffusion_api_options_internal.hpp command_line_vllm_server_options_internal.hpp command_line_vllm_video_options_internal.hpp config.hpp log.hpp string_utils.hpp
@@ -425,11 +440,11 @@ cli/command_line_server.cpp: <algorithm> <cstdint> <limits> <string> <string_vie
 cli/command_line_stable_diffusion_api_options.cpp: <string> <string_view> <vector> boost/program_options.hpp config.hpp command_line_stable_diffusion_api_options_internal.hpp
 cli/command_line_stable_diffusion_api.cpp: command_line_stable_diffusion_api_internal.hpp <exception> <stdexcept> <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp config.hpp
 cli/command_line_text_api.cpp: <optional> <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp command_line_text_api_internal.hpp command_line_api_options_internal.hpp command_line_text_generation_internal.hpp config.hpp
-cli/command_line_text_generation.cpp: <chrono> <cstddef> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line.hpp config.hpp
+cli/command_line_text_generation.cpp: <chrono> <cstddef> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line.hpp config.hpp text_backend_catalog.hpp
 cli/command_line_vllm_server_options.cpp: <cmath> <string> <string_view> <vector> boost/program_options.hpp config.hpp command_line_vllm_server_options_internal.hpp
 cli/command_line_vllm_video_options.cpp: <string> <string_view> <vector> boost/program_options.hpp config.hpp command_line_vllm_video_options_internal.hpp
-cli/command_line.cpp: <algorithm> <charconv> <cmath> <filesystem> <fstream> <memory> <optional> <string> <string_view> <utility> <vector> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line.hpp command_line_help_internal.hpp cli/command_line_api_options_internal.hpp cli/command_line_generation_internal.hpp cli/command_line_backend_api_internal.hpp cli/command_line_backend_management_internal.hpp cli/command_line_comfyui_internal.hpp cli/command_line_llm_task_internal.hpp cli/command_line_media_internal.hpp cli/command_line_models_internal.hpp cli/command_line_ollama_service_internal.hpp cli/command_line_sb_editor_internal.hpp cli/command_line_server_internal.hpp cli/command_line_stable_diffusion_api_internal.hpp cli/command_line_text_api_internal.hpp cli/command_line_text_generation_internal.hpp config.hpp filesystem.hpp log.hpp string_utils.hpp
-core.cpp: <algorithm> <string> core.hpp templates.hpp lru_impl.hpp
+cli/command_line.cpp: <algorithm> <charconv> <cmath> <filesystem> <fstream> <memory> <optional> <string> <string_view> <utility> <vector> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line.hpp command_line_help_internal.hpp cli/command_line_api_options_internal.hpp cli/command_line_generation_internal.hpp cli/command_line_backend_api_internal.hpp cli/command_line_backend_management_internal.hpp cli/command_line_comfyui_internal.hpp cli/command_line_llm_task_internal.hpp cli/command_line_media_internal.hpp cli/command_line_models_internal.hpp cli/command_line_ollama_service_internal.hpp cli/command_line_sb_editor_internal.hpp cli/command_line_server_internal.hpp cli/command_line_stable_diffusion_api_internal.hpp cli/command_line_text_api_internal.hpp cli/command_line_text_generation_internal.hpp config.hpp filesystem.hpp log.hpp string_utils.hpp text_backend_catalog.hpp
+core.cpp: <algorithm> <string> core.hpp templates.hpp lru_impl.hpp text_backend_catalog.hpp
 cu_asset_api.cpp: <algorithm> <cctype> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp cu_asset_api_internal.hpp cu_manage_validation_internal.hpp
 cu_generation.cpp: <chrono> <string> <string_view> <thread> <vector> boost/url.hpp nlohmann/json.hpp errors.hpp config.hpp cu_generation_api.hpp cu_websocket_api.hpp log.hpp public_http_adapter.hpp tcp.hpp
 cu_manage_api_response.cpp: <stdexcept> <string> nlohmann/json.hpp config.hpp cu_asset_api_internal.hpp cu_manage_api_internal.hpp public_http_api.hpp
@@ -440,7 +455,7 @@ cu_output.cpp: <algorithm> <chrono> <filesystem> <ios> <string> <vector> boost/u
 cu_websocket.cpp: <algorithm> <cctype> <chrono> <iterator> <stdexcept> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/url.hpp nlohmann/json.hpp config.hpp cu_websocket_api.hpp filesystem.hpp http.hpp public_http_api.hpp public_websocket_adapter.hpp string_utils.hpp
 cu.cpp: <algorithm> <chrono> <cctype> <cstdint> <filesystem> <iomanip> <ios> <random> <sstream> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp errors.hpp cu_manage_validation_internal.hpp filesystem.hpp cu_upload_api.hpp http.hpp log.hpp public_http_adapter.hpp string_utils.hpp tcp.hpp
 filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp <iterator>
-iteration.cpp: <chrono> <iostream> <random> <filesystem> <stdexcept> <string> <string_view> <vector> boost/nowide/args.hpp builtin.hpp config.hpp filesystem.hpp cu_generation_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_tcp_api.hpp llm_tcp_api.hpp log.hpp lru.hpp public_http_adapter.hpp runtime.hpp
+iteration.cpp: <chrono> <iostream> <random> <filesystem> <stdexcept> <string> <string_view> <vector> boost/nowide/args.hpp builtin.hpp config.hpp filesystem.hpp cu_generation_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_tcp_api.hpp llm_tcp_api.hpp log.hpp lru.hpp public_http_adapter.hpp runtime.hpp text_backend_catalog.hpp
 llm_anthropic_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_audio_transcription_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_audio_internal.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_chat_output.cpp: <algorithm> <cctype> <cstdint> <filesystem> <iomanip> <ios> <locale> <map> <ostream> <sstream> <string> <string_view> <utility> boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp nlohmann/json.hpp builtin.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_json_api.hpp llm_tcp_api.hpp log.hpp string_utils.hpp templates.hpp

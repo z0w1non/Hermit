@@ -4,6 +4,7 @@
 
 #include "command_line_backend_api_internal.hpp"
 #include "config.hpp"
+#include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -70,11 +71,8 @@ namespace hermit::command_line::internal
             if (backend_host_defaulted) cfg.backend_connection.host = cfg.sb.host;
             if (backend_port_defaulted) cfg.backend_connection.port = cfg.sb.port;
         }
-        else if (cfg.llm.backend_name == "lm-studio") cfg.backend_connection.port = backend_port_defaulted ? "1234" : cfg.backend_connection.port;
-        else if (cfg.llm.backend_name == "llama-cpp") cfg.backend_connection.port = backend_port_defaulted ? "9931" : cfg.backend_connection.port;
-        else if (cfg.llm.backend_name == "vllm") cfg.backend_connection.port = backend_port_defaulted ? "8000" : cfg.backend_connection.port;
-        else if (cfg.llm.backend_name == "ollama") cfg.backend_connection.port = backend_port_defaulted ? "11434" : cfg.backend_connection.port;
-        else if (cfg.llm.backend_name == "koboldcpp") cfg.backend_connection.port = backend_port_defaulted ? "5001" : cfg.backend_connection.port;
+        else if (const auto* backend{ FindTextBackend(cfg.llm.backend_name) }; backend && backend_port_defaulted)
+            cfg.backend_connection.port = backend->default_port;
         cfg.command_mode = action == "mcp" ? CommandMode::kCallKcMcp
             : action == "stream" ? CommandMode::kStreamLlmApi
             : action == "handshake" ? CommandMode::kLlmApiWebSocketHandshake

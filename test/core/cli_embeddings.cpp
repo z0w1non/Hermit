@@ -43,6 +43,8 @@
 #include "media_config.hpp"
 #include "parser.hpp"
 #include "runtime.hpp"
+#include "public_types.hpp"
+#include "llm_api.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"
 #include "tcp.hpp"
@@ -96,6 +98,27 @@ TEST(ParseCommandLine, configures_embedding_routes_for_local_llm_backends)
     EXPECT_EQ(hermit::command_line::Parse(lmstudio_rest_v0_args.argc(), lmstudio_rest_v0_args.argv(), lmstudio_rest_v0_cfg),
         hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(lmstudio_rest_v0_cfg.llm.embedding_target, "/api/v0/embeddings");
+}
+
+TEST(ParseCommandLine, embedding_route_override_reaches_injected_http_request)
+{
+    CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "ollama", "--model", "embed-model",
+        "--prompt", "hello", "--backend-port", "12345", "--embedding-target", "/custom/embed" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    bool called{};
+    const hermit::public_api::HttpExecutor executor{ [&called](const hermit::public_api::HttpRequestData& request)
+    {
+        called = true;
+        EXPECT_EQ(request.port, "12345");
+        EXPECT_EQ(request.target, "/custom/embed");
+        const auto body = nlohmann::json::parse(request.body);
+        EXPECT_EQ(body.at("model"), "embed-model");
+        EXPECT_EQ(body.at("input"), "hello");
+        return hermit::public_api::HttpResponseData{ 200, R"({"embeddings":[[0.5]]})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::CreateEmbeddings(cfg, executor), R"({"embeddings":[[0.5]]})");
+    EXPECT_TRUE(called);
 }
 
 TEST(ParseCommandLine, requires_model_and_rejects_unsupported_embedding_backends)
