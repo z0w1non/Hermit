@@ -212,7 +212,7 @@ int main(int argc, char** argv)
         Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
         result = run({ {"backend", "llama-cpp"}, {"operation", "tokenize"}, {"prompt", "hello"} });
         Require(result.status == 0 && Json::parse(result.data).at("tokens").size() == 2);
-        result = run({ {"backend", "llama-cpp"}, {"operation", "router-models"}, {"reload", true} });
+        result = run({ {"backend", "llama-cpp"}, {"operation", "router-models"}, {"parameters", {{"reload", true}}} });
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("data").is_array());
         std::string events;
         result = library.Execute(Json{ {"backend", "llama-cpp"}, {"operation", "router-model-events"},

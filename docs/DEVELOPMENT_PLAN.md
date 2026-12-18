@@ -33,7 +33,7 @@
 
 計画の記録は目的・成果・範囲・完了条件を冒頭に置き、段階表には少なくとも「段階」「成果物」「依存・開始条件」「検証ゲート」「状態」を含めます。現行段階と次の作業を明示し、計画を課題一覧や作業履歴へ複製しません。
 
-## 次期計画: llama.cpp backend 対応の拡充
+## 現行計画: llama.cpp backend 対応の拡充
 
 **目的:** llama.cpp server の公開 API と Hermit の対応を照合し、利用価値のある不足を CLI と C++ ライブラリへ反映する。既存の llama-cpp 対応を土台に、上流契約と router/single-model の差を明確にする。
 
@@ -43,13 +43,15 @@
 
 | 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
 | --- | --- | --- | --- | --- |
-| 1. 契約監査 | 上流版・起動条件を固定し、生成、token、model、音声、管理、tools の route と CLI/DLL 対応を棚卸し | 既存 LCP 台帳と公開 API | route・alias・制約を公式 handler と照合し、未対応と対象外を分類 | 未着手 |
-| 2. model/router | model 一覧・load/unload/download/delete、sidecar、SSE の差分を評価し、必要な操作と進捗取消を実装 | 段階1 | query encoding、single/router、非同期イベント、破壊的操作の入力拒否を fixture で確認 | 未着手 |
-| 3. 推論と音声 | completion/chat/responses、embedding、rerank、token、realtime の option と省略時動作を照合し不足を補う | 段階1 | JSON/SSE/WS、モデル選択、入力競合、部分応答・取消を loopback で確認 | 未着手 |
-| 4. 管理と tools | slots、props、LoRA、stream 制御、tools/task API の専用化要否を判断。実験的機能と proxy は権限・副作用を評価 | 段階1、2 | 空操作の専用化を避け、管理操作の送信前検証と認証・失敗応答を確認 | 未着手 |
-| 5. 公開と回帰 | 採用操作を CLI/DLL・仕様・台帳へ同期し、独立 consumer で代表操作を確認 | 段階2〜4 | Windows 全 CTest と両 gate、資料整合を確認。実 server 未検証を記録 | 未着手 |
+| 1. 契約監査 | 上流版・起動条件を固定し、生成、token、model、音声、管理、tools の route と CLI/DLL 対応を棚卸し | 既存 LCP 台帳と公開 API | route・alias・制約を公式 guide と照合し、未対応と対象外を分類 | 完了（既存台帳と guide を照合） |
+| 2. model/router | model 一覧・load/unload/download/delete、sidecar、SSE の差分を評価し、必要な操作と進捗取消を実装 | 段階1 | query encoding、single/router、非同期イベント、破壊的操作の入力拒否を fixture で確認 | 完了（既存管理操作を再利用し DLL に一覧再読込・SSE を追加） |
+| 3. 推論と音声 | completion/chat/responses、embedding、rerank、token、realtime の option と省略時動作を照合し不足を補う | 段階1 | JSON/SSE/WS、モデル選択、入力競合、部分応答・取消を loopback で確認 | 完了（既存 LCP の専用 handler と回帰を確認） |
+| 4. 管理と tools | slots、props、LoRA、stream 制御、tools/task API の専用化要否を判断。実験的機能と proxy は権限・副作用を評価 | 段階1、2 | 空操作の専用化を避け、管理操作の送信前検証と認証・失敗応答を確認 | 完了（既存管理 handler と汎用 tools 経路を採用） |
+| 5. 公開と回帰 | 採用操作を CLI/DLL・仕様・台帳へ同期し、独立 consumer で代表操作を確認 | 段階2〜4 | Windows 全 CTest と両 gate、資料整合を確認。実 server 未検証を記録 | 完了 |
 
 各段階の見積もりは監査後に操作数・固有 option 数・検証経路数から更新する。上流の権限依存機能や安全に公開できない操作は条件と見送り理由を台帳へ残す。
+
+2026-12-19 の照合では LCP 台帳の52行を起点に、生成・音声・管理の既存専用操作を維持した。router 一覧は CLI の models target と DLL の router-models、イベントは CLI の backend-api stream と DLL の router-model-events を使用する。tools/task は server 側の有効化と権限に依存し、ファイル操作やコマンド実行を伴い得るため、専用の自動実行は追加せず、明示的な HTTP/stream 経路を維持する。proxy も汎用経路を使用する。実 server と非 Windows は未検証。Windows 全 CTest 16/16 と inventory/dispatch gate が成功した。
 
 ## C++ ライブラリ公開範囲の拡張
 

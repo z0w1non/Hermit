@@ -122,7 +122,7 @@ namespace
         else cfg.llm.models_target = "/v1/models";
         const auto operation{ input.at("operation").get<std::string>() };
         if (operation == "router-models" && backend == "llama-cpp")
-            cfg.llm.models_target = input.value("reload", false) ? "/models?reload=1" : "/models";
+            cfg.llm.models_target = input.value("parameters", Json::object()).value("reload", false) ? "/models?reload=1" : "/models";
         if (operation == "router-model-events" && backend == "llama-cpp")
         {
             if (input.contains("method") && cfg.llm.api_method != "GET")
@@ -251,7 +251,7 @@ namespace
                 "pause_mode", "checkpoint_mode", "sleep_mode", "sleep_level", "sleep_reset_connector",
                 "reset_running_requests", "reset_external_cache", "world_size_include_dp", "wake_up_tags",
                 "abort_request_ids", "gradio_fn_index", "gradio_api_name", "gradio_files", "gradio_session_hash",
-                "gradio_path_prefix", "gradio_output" };
+                "gradio_path_prefix", "gradio_output", "reload" };
             for (const auto& [name, value] : parameters.items())
             {
                 static_cast<void>(value);

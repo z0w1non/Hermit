@@ -57,6 +57,7 @@ int main()
 | operation | backend |
 | --- | --- |
 | models, embeddings | text-generation-webui、koboldcpp、lm-studio、llama-cpp、vllm、ollama |
+| router-models, router-model-events | llama-cpp。前者は parameters.reload で再読込、後者は callback 必須の SSE |
 | tokenize, detokenize | text-generation-webui、koboldcpp、llama-cpp、vllm |
 | generate, chat | text backend。Ollama は native API、LM Studio の chat は native API |
 | completion, infill, apply-template, vertex-predict | llama-cpp |
