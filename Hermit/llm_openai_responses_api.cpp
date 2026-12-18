@@ -8,6 +8,8 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
+#include "json_object_keys_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -24,6 +26,7 @@ namespace hermit
             struct OpenAiResponsesSseState
             {
                 std::string event_buffer;
+                std::size_t scanned{};
                 bool saw_terminal_event{};
                 bool saw_error_event{};
                 bool consumer_cancelled{};
@@ -66,12 +69,12 @@ namespace hermit
                 nlohmann::json payload;
                 try
                 {
-                    payload = nlohmann::json::parse(data);
+                    payload = hermit::internal::ParseJsonWithUniqueKeys(data);
                 }
-                catch (const nlohmann::json::exception&)
+                catch (const std::exception&)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI Responses SSE data must contain valid JSON" });
+                        "OpenAI Responses SSE data must contain valid JSON with unique keys and at most 128 nesting levels" });
                 }
                 if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                     || payload.at("type").get_ref<const std::string&>().empty())
@@ -100,30 +103,23 @@ namespace hermit
 
             void ConsumeOpenAiResponsesSseEvents(OpenAiResponsesSseState& state, const bool flush)
             {
-                for (;;)
+                internal::ConsumeStreamFrames(state.event_buffer, state.scanned, [&](std::string_view frame)
                 {
-                    const std::size_t lf_end{ state.event_buffer.find("\n\n") };
-                    const std::size_t crlf_end{ state.event_buffer.find("\r\n\r\n") };
-                    if (lf_end == std::string::npos && crlf_end == std::string::npos) break;
-                    const bool crlf{ crlf_end != std::string::npos
-                        && (lf_end == std::string::npos || crlf_end <= lf_end) };
-                    const std::size_t event_end{ crlf ? crlf_end : lf_end };
-                    ValidateOpenAiResponsesSseEvent(state,
-                        std::string_view{ state.event_buffer }.substr(0, event_end));
-                    state.event_buffer.erase(0, event_end + (crlf ? 4U : 2U));
-                }
+                    ValidateOpenAiResponsesSseEvent(state, frame);
+                }, true);
                 if (flush && !state.event_buffer.empty())
                 {
                     // SSE dispatches an event only after its blank-line terminator.
                     // An unterminated trailing frame is discarded at end of stream.
                     state.event_buffer.clear();
+                    state.scanned = 0;
                 }
             }
 
         }
         std::string CreateOpenAiResponse(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array()))
@@ -159,7 +155,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || !response_json.contains("output") || !response_json.at("output").is_array())
             {
@@ -182,11 +178,12 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("object")
                 || response_json.at("object") != "response.input_tokens" || !response_json.contains("input_tokens")
                 || !response_json.at("input_tokens").is_number_integer()
-                || response_json.at("input_tokens").get<std::int64_t>() < 0)
+                || (!response_json.at("input_tokens").is_number_unsigned()
+                    && response_json.at("input_tokens").get<std::int64_t>() < 0))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI-compatible input token count returned an invalid response object" });
@@ -196,7 +193,7 @@ namespace hermit
 
         std::string CountOpenAiResponseInputTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (cfg.llm.backend_name != "llama-cpp"
                 || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/responses/input_tokens"
                     && cfg.llm.api_path != "/responses/input_tokens") || !body.is_object()
@@ -213,7 +210,7 @@ namespace hermit
 
         std::string CountOpenAiChatCompletionInputTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (cfg.llm.backend_name != "llama-cpp"
                 || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/"
                     && cfg.llm.api_path != "/v1/chat/completions/input_tokens"
@@ -242,7 +239,7 @@ namespace hermit
 
         std::string CompactOllamaResponse(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (cfg.llm.backend_name != "ollama" || !body.is_object()
                 || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty()
@@ -264,7 +261,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const auto is_non_negative_integer = [](const nlohmann::json& value)
             {
                 return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
@@ -307,7 +304,7 @@ namespace hermit
         public_api::HttpStreamResponseData CreateOpenAiResponseStream(const Config& cfg,
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -336,15 +333,18 @@ namespace hermit
             OpenAiResponsesSseState stream_state;
             const public_api::HttpStreamHandler validating_handler{ [&stream_state, &handler](const std::string_view chunk)
             {
-                internal::AppendStreamEvent(stream_state.event_buffer, chunk);
-                ConsumeOpenAiResponsesSseEvents(stream_state, false);
+                internal::FeedStreamChunks(stream_state.event_buffer, chunk, [&](std::size_t)
+                {
+                    ConsumeOpenAiResponsesSseEvents(stream_state, false);
+                    return true;
+                });
                 const bool keep_streaming{ handler(chunk) };
                 if (!keep_streaming) stream_state.consumer_cancelled = true;
                 return keep_streaming;
             } };
             const public_api::HttpStreamResponseData response{ executor(request, validating_handler) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
-            if (response.content_type.find("text/event-stream") == std::string::npos)
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+            if (!internal::IsEventStreamContentType(response.content_type))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI Responses streaming API did not return text/event-stream" });
@@ -367,7 +367,7 @@ namespace hermit
         std::string CreateOpenAiResponse(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (body.is_object() && body.contains("stream") && body.at("stream").is_boolean() && body.at("stream").get<bool>())
             {
                 CreateOpenAiResponseStream(cfg, stream_executor, handler);

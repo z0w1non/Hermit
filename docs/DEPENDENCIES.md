@@ -1,5 +1,7 @@
 # Dependencies and licenses
 
+Windows 配布 smoke は同梱する DLL を MSYS2 の package metadata と照合します。`scripts/inspect-windows-runtime-notices.ps1 -DllNames <dll-name>` は package、版、license、notice file 数を報告します。metadata が見つからない DLL は隔離 smoke を失敗させ、notice が不足する場合は要確認として表示します。notice の存在は再配布条件の充足を保証しません。実際の配布前に各 notice の内容と GCC runtime exception の条件を確認してください。`-SelfTest` で metadata parser を検証できます。
+
 Hermit's own source is distributed under the MIT License; the canonical license text and copyright notice are in the repository root [`LICENSE`](../LICENSE). This project license does not replace or change the licenses of bundled, linked, or build-time components listed below. Preserve each component's required notices when redistributing it.
 
 POSIX-only license note: the retained Linux/macOS adapters use external libcurl. Linux/macOS environment setup and runtime verification are indefinitely deferred under [`ISS-040`](ISSUES.md#未解決課題). Their selected TLS backend and transitive runtime notices must be reviewed if that work resumes or those binaries are packaged. This is separate from the current Windows x64 dependency set.

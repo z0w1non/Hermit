@@ -10,9 +10,11 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -29,7 +31,7 @@ namespace hermit
         std::string StreamVllmCohereChat(const Config& cfg, const public_api::HttpStreamExecutor& stream_executor,
             const public_api::HttpStreamHandler& handler)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyCohereModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("messages")
@@ -63,6 +65,7 @@ namespace hermit
             bool saw_start{};
             bool saw_end{};
             std::string event_buffer;
+            std::size_t scanned{};
             const auto consume_event = [&saw_start, &saw_end](std::string_view event)
             {
                 std::string data;
@@ -83,7 +86,7 @@ namespace hermit
                     start = end + 1;
                 }
                 if (data.empty()) return;
-                const nlohmann::json value = nlohmann::json::parse(data);
+                const nlohmann::json value = internal::ParseStreamJson(data);
                 static const std::vector<std::string_view> event_types{
                     "message-start", "content-start", "content-delta", "content-end", "tool-plan-delta",
                     "tool-call-start", "tool-call-delta", "tool-call-end", "citation-start", "citation-end", "debug", "message-end" };
@@ -115,23 +118,21 @@ namespace hermit
                 cfg.backend_connection.host, cfg.backend_connection.port, "/cohere/v2/chat", body.dump(), std::move(options)) };
             request.content_type = "application/json";
             internal::AddApiHeaders(cfg, request);
-            const public_api::HttpStreamHandler validating_handler{ [&event_buffer, &consume_event, &handler](std::string_view chunk)
+            const public_api::HttpStreamHandler validating_handler{ [&event_buffer, &scanned, &consume_event, &handler](std::string_view chunk)
             {
-                event_buffer.append(chunk);
-                while (true)
+                internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t)
                 {
-                    const std::size_t lf_end{ event_buffer.find("\n\n") };
-                    const std::size_t crlf_end{ event_buffer.find("\r\n\r\n") };
-                    const bool crlf{ crlf_end != std::string::npos && (lf_end == std::string::npos || crlf_end < lf_end) };
-                    const std::size_t end{ crlf ? crlf_end : lf_end };
-                    if (end == std::string::npos) break;
-                    consume_event(std::string_view{ event_buffer }.substr(0, end));
-                    event_buffer.erase(0, end + (crlf ? 4 : 2));
-                }
+                    internal::ConsumeStreamFrames(event_buffer, scanned, [&](std::string_view frame)
+                    {
+                        consume_event(frame);
+                    }, true);
+                    return true;
+                });
                 return handler(chunk);
             } };
             const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+            if (response.stopped_by_handler) return {};
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
             {
@@ -145,7 +146,7 @@ namespace hermit
 
         std::string CreateVllmCohereChat(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyCohereModelOverride(cfg, body);
             const auto has_invalid_message = [](const nlohmann::json& message)
             {
@@ -183,7 +184,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || response_json.at("id").get<std::string>().empty() || !response_json.contains("finish_reason")
                 || !response_json.at("finish_reason").is_string() || !response_json.contains("message")
@@ -201,7 +202,7 @@ namespace hermit
 
         std::string CreateVllmCohereEmbed(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (body.is_object() && !cfg.llm.model.empty()) body["model"] = cfg.llm.model;
             const auto has_non_empty_array = [](const nlohmann::json& value)
             {
@@ -242,7 +243,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const std::size_t input_count{ body.at(has_texts ? "texts" : has_images ? "images" : "inputs").size() };
             const nlohmann::json requested_types = body.value("embedding_types", nlohmann::json::array({ "float" }));
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()

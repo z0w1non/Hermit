@@ -707,7 +707,7 @@ TEST(ParseCommandLine, configures_comfyui_queue_and_control_operations)
         else if (action == "jobs-cancel")
         {
             arguments.emplace_back("--comfyui-api-options");
-            arguments.emplace_back(R"({"job_ids":["job-1"]})");
+            arguments.emplace_back(R"({"job_ids":["01234567-89ab-cdef-0123-456789abcdef"]})");
         }
         else if (action == "user-create")
         {

@@ -13,6 +13,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_audio_internal.hpp"
@@ -78,7 +79,7 @@ namespace hermit::llm
     static public_api::HttpResponseData CreateOpenAiSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
         const public_api::HttpStreamExecutor& stream_executor, const bool ollama_backend)
     {
-        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         const bool valid_input_length{ !ollama_backend || !body.is_object() || !body.contains("input")
             || !body.at("input").is_string()
             || std::count_if(body.at("input").get_ref<const std::string&>().begin(),
@@ -143,8 +144,9 @@ namespace hermit::llm
                 audio_data.append(chunk);
                 return true;
             } };
-            const public_api::HttpStreamResponseData stream_response{ stream_executor(request, audio_handler) };
-            response = { stream_response.status_code, std::move(audio_data), stream_response.content_type, true };
+            public_api::HttpStreamResponseData stream_response{ stream_executor(request, audio_handler) };
+            response = { stream_response.status_code, std::move(audio_data), std::move(stream_response.content_type), true,
+                std::move(stream_response.headers) };
         }
         else
         {
@@ -182,7 +184,7 @@ namespace hermit::llm
     public_api::HttpResponseData CreateKcTts(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp TTS HTTP executor is required" };
-        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         const bool xtts_compatible{ cfg.llm.api_path == "/tts_to_audio" };
         const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/speech"
             || cfg.llm.api_path == "/audio/speech" };

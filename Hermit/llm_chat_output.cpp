@@ -8,6 +8,7 @@
 #include <map>
 #include <ostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "llm_api.hpp"
 #include "llm_json_api.hpp"
 #include "llm_tcp_api.hpp"
+#include "json_object_keys_internal.hpp"
 #include "log.hpp"
 #include "string_utils.hpp"
 #include "templates.hpp"
@@ -75,7 +77,20 @@ namespace hermit
             }
             else
             {
-                messages = nlohmann::json::parse(chat_file_content);
+                try
+                {
+                    messages = hermit::internal::ParseJsonWithUniqueKeys(chat_file_content);
+                }
+                catch (const std::invalid_argument&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "Chat history requires unique JSON keys and at most 128 nesting levels" });
+                }
+                if (!messages.is_array())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "Chat history must be a JSON message array" });
+                }
             }
 
             const std::string expanded_prompt{ ExpandMacro(prompt, cfg, ctx) };

@@ -12,6 +12,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
@@ -46,7 +47,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp speaker list response must use a JSON content type" });
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (xtts_details && (!response_json.is_array() || !std::all_of(response_json.begin(), response_json.end(),
             [](const nlohmann::json& speaker) { return speaker.is_object(); })))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -82,7 +83,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni voice list response must use a JSON content type" });
-        const nlohmann::json body = nlohmann::json::parse(response.body);
+        const nlohmann::json body = internal::ParseResponseJson(response.body);
         const auto string_array = [](const nlohmann::json& value)
         {
             return value.is_array() && std::all_of(value.begin(), value.end(),
@@ -184,7 +185,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni voice upload response must use a JSON content type" });
-        const nlohmann::json result = nlohmann::json::parse(response.body);
+        const nlohmann::json result = internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("success") || result.at("success") != true
             || !result.contains("voice") || !result.at("voice").is_object()
             || !result.at("voice").contains("name") || result.at("voice").at("name") != cfg.vllm_omni_voice.name)
@@ -211,7 +212,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni voice deletion response must use a JSON content type" });
-        const nlohmann::json result = nlohmann::json::parse(response.body);
+        const nlohmann::json result = internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("success") || result.at("success") != true)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni voice deletion response must confirm success" });

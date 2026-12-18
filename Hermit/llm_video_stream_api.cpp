@@ -16,6 +16,7 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -38,7 +39,7 @@ namespace hermit::llm
 
         using Json = nlohmann::json;
         const std::filesystem::path events_path{ filesystem::StringToPathByConfig(cfg.vllm_omni_video.stream_events_file, cfg) };
-        const Json input_events = Json::parse(filesystem::ReadFileToString(events_path, std::ios::binary, reader));
+        const Json input_events = internal::ParseGenerationJson(filesystem::ReadFileToString(events_path, std::ios::binary, reader));
         if (!input_events.is_array() || input_events.empty())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -91,7 +92,7 @@ namespace hermit::llm
                 "vLLM-Omni video stream requires at least one frame and one query" });
         }
 
-        Json session_config = cfg.llm.api_options.empty() ? Json::object() : Json::parse(cfg.llm.api_options);
+        Json session_config = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!session_config.is_object() || session_config.contains("type"))
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -169,7 +170,7 @@ namespace hermit::llm
         {
             if (message.binary)
                 throw std::runtime_error{ "vLLM-Omni streaming video input returned an unexpected binary event" };
-            const Json event = Json::parse(message.data);
+            const Json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
                 throw std::runtime_error{ "vLLM-Omni streaming video response requires an object with a string type" };
             const std::string& type{ event.at("type").get_ref<const std::string&>() };
@@ -227,7 +228,7 @@ namespace hermit::llm
         {
             const std::filesystem::path controls_path{ filesystem::StringToPathByConfig(
                 cfg.vllm_omni_video.output_controls_file, cfg) };
-            const Json input_controls = Json::parse(filesystem::ReadFileToString(controls_path, std::ios::binary, reader));
+            const Json input_controls = internal::ParseGenerationJson(filesystem::ReadFileToString(controls_path, std::ios::binary, reader));
             if (!input_controls.is_array())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video output controls file must contain a JSON array" });
@@ -274,7 +275,8 @@ namespace hermit::llm
                             && !event.at("interaction").at("event_id").is_string())
                         || (event.at("interaction").contains("transition_chunks")
                             && (!event.at("interaction").at("transition_chunks").is_number_integer()
-                                || event.at("interaction").at("transition_chunks").get<std::int64_t>() < 0)))
+                                || (!event.at("interaction").at("transition_chunks").is_number_unsigned()
+                                    && event.at("interaction").at("transition_chunks").get<std::int64_t>() < 0))))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "session.interaction controls require an event object and valid optional event_id/transition_chunks" });
@@ -302,7 +304,7 @@ namespace hermit::llm
                 previous_at = at;
             }
         }
-        Json start = cfg.llm.api_options.empty() ? Json::object() : Json::parse(cfg.llm.api_options);
+        Json start = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!start.is_object() || start.contains("type")
             || !start.contains("prompt") || !start.at("prompt").is_string()
             || start.at("prompt").get_ref<const std::string&>().empty()
@@ -372,20 +374,16 @@ namespace hermit::llm
             {
                 if (!message.binary || message.data.size() != expected_bytes)
                     throw std::runtime_error{ "vLLM-Omni video.chunk_metadata must be followed by a binary frame of byte_length bytes" };
-                if (!output_started)
-                {
-                    filesystem::WriteFile(cfg, "", 0U, output_path, std::ios::binary | std::ios::trunc, writer);
-                    output_started = true;
-                }
                 filesystem::WriteFile(cfg, message.data.data(), message.data.size(), output_path,
-                    std::ios::binary | std::ios::app, writer);
+                    std::ios::binary | (output_started ? std::ios::app : std::ios::trunc), writer);
+                output_started = true;
                 chunk_pending = false;
                 return true;
             }
             if (message.binary)
                 throw std::runtime_error{ "vLLM-Omni video output returned binary data without chunk metadata" };
 
-            const Json event = Json::parse(message.data);
+            const Json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
                 throw std::runtime_error{ "vLLM-Omni video output event requires an object with a string type" };
             const std::string& type{ event.at("type").get_ref<const std::string&>() };
@@ -426,8 +424,8 @@ namespace hermit::llm
             {
                 if (!started || completed || !event.contains("request_id") || event.at("request_id") != request_id
                     || !event.contains("chunks") || !event.at("chunks").is_number_integer()
-                    || event.at("chunks").get<std::int64_t>() < 0
-                    || static_cast<std::uint64_t>(event.at("chunks").get<std::int64_t>()) != chunk_count
+                    || (!event.at("chunks").is_number_unsigned() && event.at("chunks").get<std::int64_t>() < 0)
+                    || event.at("chunks").get<std::uint64_t>() != chunk_count
                     || !event.contains("stopped") || !event.at("stopped").is_boolean())
                     throw std::runtime_error{ "vLLM-Omni session.done has an invalid chunk count, request ID, or lifecycle" };
                 completed = true;

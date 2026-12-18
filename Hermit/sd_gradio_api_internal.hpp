@@ -16,6 +16,7 @@ namespace hermit
     {
         std::string MakeGradioSessionHash(std::string_view configured_session_hash);
         std::string EncodeGradioFilePath(std::string_view path);
+        bool IsValidGradioUploadedPath(const nlohmann::json& value);
         public_api::HttpRequestData BuildGradioApiRequest(const Config&, std::string_view method,
             std::string target, std::string body, std::string content_type);
         void CallModernGradioApi(const Config&, const public_api::HttpExecutor&,

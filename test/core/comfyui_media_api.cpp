@@ -31,6 +31,8 @@
 #include "command_line.hpp"
 #include "config.hpp"
 #include "context.hpp"
+#include "cu_asset_api_internal.hpp"
+#include "cu_manage_api_internal.hpp"
 #include "core.hpp"
 #include "filesystem.hpp"
 #include "errors.hpp"
@@ -54,6 +56,45 @@
 
 #include "core/loopback_http_server.hpp"
 #include "core/websocket_test_support.hpp"
+
+TEST(ComfyUiManageResponse, rejects_duplicate_catalog_and_settings_keys)
+{
+    hermit::Config cfg;
+    hermit::public_api::HttpResponseData response{};
+    response.status_code = 200;
+    cfg.cu.api_action = "settings-get";
+    response.body = R"({"setting":1})";
+    EXPECT_EQ(hermit::cu::detail::ValidateManageApiResponse(cfg, response), response.body);
+    response.body = R"({"setting":1,"setting":2})";
+    EXPECT_THROW(hermit::cu::detail::ValidateManageApiResponse(cfg, response), std::invalid_argument);
+    cfg.cu.api_action = "node-replacements";
+    response.body = R"({"old":[{"new_node_id":"","new_node_id":"new"}]})";
+    EXPECT_THROW(hermit::cu::detail::ValidateManageApiResponse(cfg, response), std::invalid_argument);
+    cfg.cu.api_action = "models-experimental";
+    response.body = R"([{"name":"a","name":"b","folders":[],"extensions":[]}])";
+    EXPECT_THROW(hermit::cu::detail::ValidateManageApiResponse(cfg, response), std::invalid_argument);
+}
+
+TEST(ComfyUiAssetResponse, rejects_duplicate_keys_before_validating_records)
+{
+    using namespace hermit::cu::detail;
+    hermit::public_api::HttpResponseData response{};
+    response.status_code = 200;
+    response.body = R"({"assets":[],"total":0,"has_more":false})";
+    EXPECT_NO_THROW(ValidateAssetListResponse(response));
+    response.body = R"({"assets":[],"total":-1,"total":0,"has_more":false})";
+    EXPECT_THROW(ValidateAssetListResponse(response), std::invalid_argument);
+    response.body = R"({"status":"failed","status":"completed","marked":0})";
+    EXPECT_THROW(ValidateAssetPruneResponse(response), std::invalid_argument);
+    response.body = R"({"id":"a","name":"n","created_new":true,"created_at":"t","updated_at":"t","tags":[],"user_metadata":{"x":1,"x":2}})";
+    response.status_code = 201;
+    EXPECT_THROW(ValidateAssetCreatedResponse(response), std::invalid_argument);
+    response.status_code = 200;
+    response.body = R"({"id":"a","name":"n","created_at":"t","updated_at":"t","tags":[],"user_metadata":{}})";
+    EXPECT_NO_THROW(ValidateAssetResponse(response));
+    response.body = R"({"id":"a","name":"n","created_at":"t","updated_at":"t","tags":[],"user_metadata":{},"size":-1})";
+    EXPECT_THROW(ValidateAssetResponse(response), std::runtime_error);
+}
 
 TEST(ExceptionSafeMain, maps_comfyui_asset_export_task_id_to_status_request)
 {
@@ -518,8 +559,9 @@ TEST(ExceptionSafeMain, maps_comfyui_job_options_and_ids_to_loopback_requests)
             R"({"job_id":"job/one","status":"running"})" },
         { "job-cancel", "", "job/one", boost::beast::http::verb::post, "/api/jobs/job%2Fone/cancel", "{}",
             R"({"status":"cancelled"})" },
-        { "jobs-cancel", R"({"job_ids":["job-1","job-2"]})", "", boost::beast::http::verb::post, "/api/jobs/cancel",
-            R"({"job_ids":["job-1","job-2"]})", R"({"cancelled":["job-1","job-2"]})" }
+        { "jobs-cancel", R"({"job_ids":["01234567-89ab-cdef-0123-456789abcdef","11234567-89ab-cdef-0123-456789abcdef"]})", "", boost::beast::http::verb::post, "/api/jobs/cancel",
+            R"({"job_ids":["01234567-89ab-cdef-0123-456789abcdef","11234567-89ab-cdef-0123-456789abcdef"]})",
+            R"({"cancelled":["01234567-89ab-cdef-0123-456789abcdef"]})" }
     };
     for (const Case& test_case : cases)
     {
@@ -557,6 +599,26 @@ TEST(ExceptionSafeMain, maps_comfyui_job_options_and_ids_to_loopback_requests)
         EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0) << test_case.action;
         server.Finish();
         EXPECT_EQ(cout.str(), test_case.response + "\n") << test_case.action;
+    }
+}
+
+TEST(ExceptionSafeMain, rejects_invalid_comfyui_jobs_cancel_options)
+{
+    const std::vector<std::string> invalid_options
+    {
+        R"({})", R"({"job_ids":[]})", R"({"job_ids":"invalid"})",
+        R"({"job_ids":["invalid"]})", R"({"job_ids":[42]})",
+        R"({"job_ids":["01234567-89ab-cdef-0123-456789abcdef"],"extra":true})"
+    };
+    std::vector<std::string> options{ invalid_options };
+    nlohmann::json too_many = nlohmann::json::array();
+    for (int index{ 0 }; index < 101; ++index)
+        too_many.push_back("01234567-89ab-cdef-0123-456789abcdef");
+    options.push_back(nlohmann::json{ { "job_ids", too_many } }.dump());
+    for (const std::string& value : options)
+    {
+        CommandLineArgs args{ "Hermit.exe", "comfyui", "jobs-cancel", "--comfyui-api-options", value, "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
     }
 }
 
@@ -1678,6 +1740,51 @@ TEST(ExceptionSafeMain, preserves_successful_vllm_speech_batch_outputs_when_item
     EXPECT_NE(cout.str().find("\"succeeded\": 1"), std::string::npos);
     EXPECT_NE(cout.str().find("\"failed\": 1"), std::string::npos);
     EXPECT_NE(cout.str().find("Input text cannot be empty"), std::string::npos);
+}
+
+TEST(ExceptionSafeMain, stops_vllm_speech_batch_writes_after_output_failure)
+{
+    const auto root = std::filesystem::current_path() / "runtime-vllm-speech-batch-write-failure-test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "batch-0002.wav");
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    const nlohmann::json usage{ { "input_tokens", 1 }, { "output_tokens", 1 }, { "total_tokens", 2 },
+        { "input_token_details", { { "text_tokens", 1 }, { "audio_tokens", 0 } } } };
+    nlohmann::json results = nlohmann::json::array();
+    for (unsigned index{}; index < 3; ++index)
+        results.push_back({ { "index", index }, { "status", "success" }, { "audio_data", "AQIDBA==" },
+            { "media_type", "audio/wav" }, { "usage", usage } });
+    const nlohmann::json response{ { "id", "batch-write-failure" }, { "total", 3 }, { "succeeded", 3 },
+        { "failed", 0 }, { "results", results } };
+    std::size_t calls{};
+    LoopbackHttpServer server{ [&](const LoopbackHttpServer::Request&)
+    {
+        ++calls;
+        LoopbackHttpServer::Response reply{ boost::beast::http::status::ok, 11 };
+        reply.set(boost::beast::http::field::content_type, "application/json");
+        reply.body() = response.dump();
+        return reply;
+    } };
+    CommandLineArgs args{ "Hermit.exe", "speech", "batch", "--backend", "vllm", "--model", "tts-model",
+        "--request-json", R"({"items":[{"input":"one"},{"input":"two"},{"input":"three"}]})",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--path-base", root.string(),
+        "--logging-file", "", "--output-file", "batch.wav" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
+    server.Finish();
+    EXPECT_EQ(calls, 1U);
+    std::ifstream first{ root / "batch-0001.wav", std::ios::binary };
+    ASSERT_TRUE(first.is_open());
+    EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ first }, std::istreambuf_iterator<char>{} }),
+        (std::string{ "\x01\x02\x03\x04", 4 }));
+    first.close();
+    EXPECT_TRUE(std::filesystem::is_directory(root / "batch-0002.wav"));
+    EXPECT_FALSE(std::filesystem::exists(root / "batch-0003.wav"));
+    EXPECT_TRUE(cout.str().empty());
 }
 
 TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)

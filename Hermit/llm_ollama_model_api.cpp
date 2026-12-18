@@ -12,11 +12,16 @@
 
 #include <nlohmann/json.hpp>
 
+#include "backend_operation_contract.hpp"
+#include "model_action_json_internal.hpp"
+#include "json_object_keys_internal.hpp"
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "thinking_descriptor_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -40,24 +45,7 @@ namespace hermit
                 return "/api/blobs/" + digest;
             }
 
-            bool IsOllamaThinkingDescriptor(const nlohmann::json& thinking)
-            {
-                if (!thinking.is_object() || !thinking.contains("values") || !thinking.at("values").is_array()
-                    || thinking.at("values").empty() || !thinking.contains("default"))
-                {
-                    return false;
-                }
-                const nlohmann::json& values{ thinking.at("values") };
-                for (std::size_t index{}; index < values.size(); ++index)
-                {
-                    const nlohmann::json& value{ values.at(index) };
-                    if (!value.is_boolean() && (!value.is_string() || value.get_ref<const std::string&>().empty())) return false;
-                    if (std::find(values.begin(), values.begin() + index, value) != values.begin() + index) return false;
-                }
-                const nlohmann::json& default_value{ thinking.at("default") };
-                return (default_value.is_boolean() || default_value.is_string())
-                    && std::find(values.begin(), values.end(), default_value) != values.end();
-            }
+            using internal::IsOllamaThinkingDescriptor;
 
             bool IsOllamaModelRecommendations(const nlohmann::json& response_json)
             {
@@ -105,8 +93,13 @@ namespace hermit
                 std::vector<nlohmann::json> records;
                 try
                 {
-                    const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                    const nlohmann::json response_json = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                     records.push_back(response_json);
+                }
+                catch (const std::invalid_argument&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "Ollama model action response requires unique JSON keys and at most 128 nesting levels" });
                 }
                 catch (const nlohmann::json::exception&)
                 {
@@ -121,7 +114,12 @@ namespace hermit
                         {
                             try
                             {
-                                records.push_back(nlohmann::json::parse(line));
+                                records.push_back(hermit::internal::ParseJsonWithUniqueKeys(std::string{ line }));
+                            }
+                            catch (const std::invalid_argument&)
+                            {
+                                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                    "Ollama model action response requires unique JSON keys and at most 128 nesting levels" });
                             }
                             catch (const nlohmann::json::exception&)
                             {
@@ -166,7 +164,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("version") || !response_json.at("version").is_string()
                 || response_json.at("version").get_ref<const std::string&>().empty())
             {
@@ -219,7 +217,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const bool valid_source{ response_json.is_object() && response_json.contains("cloud")
                 && response_json.at("cloud").is_object() && response_json.at("cloud").contains("disabled")
                 && response_json.at("cloud").at("disabled").is_boolean() && response_json.at("cloud").contains("source")
@@ -246,7 +244,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!IsOllamaModelRecommendations(response_json))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -255,9 +253,9 @@ namespace hermit
             return response.body;
         }
 
-        std::string ManageOllamaModel(const Config& cfg, const public_api::HttpExecutor& executor)
+        public_api::HttpRequestData internal::BuildOllamaModelActionRequest(const Config& cfg)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
+            const nlohmann::json body = internal::ParseModelActionJson(cfg.llm.model_action_options);
             if (!body.is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -274,30 +272,34 @@ namespace hermit
             };
 
             public_api::HttpRequestData request;
+            const auto* contract{ internal::FindModelActionContract("ollama", cfg.llm.model_action) };
+            if (!contract)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "unsupported Ollama model action" });
+            const std::string target{ contract->target };
             if (cfg.llm.model_action == "create")
             {
                 require_string("model");
-                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, "/api/create", body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump());
             }
             else if (cfg.llm.model_action == "copy")
             {
                 require_string("source");
                 require_string("destination");
-                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, "/api/copy", body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump());
             }
             else if (cfg.llm.model_action == "delete")
             {
                 require_string("model");
-                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, "/api/delete", body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump());
                 request.method = public_api::HttpMethod::kDelete;
             }
             else if (cfg.llm.model_action == "pull" || cfg.llm.model_action == "push")
             {
                 require_string("model");
-                const std::string target{ cfg.ollama.model_action_target.empty()
-                    ? cfg.llm.model_action == "pull" ? "/api/pull" : "/api/push"
+                const std::string transfer_target{ cfg.ollama.model_action_target.empty()
+                    ? target
                     : cfg.ollama.model_action_target };
-                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump());
+                request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, transfer_target, body.dump());
             }
             else
             {
@@ -311,6 +313,12 @@ namespace hermit
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             request.options = std::move(options);
             internal::AddApiHeaders(cfg, request);
+            return request;
+        }
+
+        std::string ManageOllamaModel(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const auto request{ internal::BuildOllamaModelActionRequest(cfg) };
             const public_api::HttpResponseData response{ executor(request) };
             EnsureOllamaModelActionSucceeded(response, cfg.llm.model_action);
             return response.body;

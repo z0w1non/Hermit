@@ -11,10 +11,13 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "http.hpp"
 #include "public_http_api.hpp"
+#include "path_segment_internal.hpp"
+#include "uuid_internal.hpp"
 
 namespace hermit::llm
 {
@@ -39,7 +42,7 @@ namespace hermit::llm
 
         bool IsNonNegativeInteger(const nlohmann::json& value)
         {
-            return value.is_number_integer() && value.get<std::int64_t>() >= 0;
+            return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
         }
 
         bool HasNonEmptyString(const nlohmann::json& object, std::string_view key)
@@ -162,22 +165,7 @@ namespace hermit::llm
 
         bool IsUuidString(const nlohmann::json& value)
         {
-            if (!value.is_string()) return false;
-            const std::string& uuid{ value.get_ref<const std::string&>() };
-            if (uuid.size() != 36) return false;
-            for (std::size_t index{}; index < uuid.size(); ++index)
-            {
-                if (index == 8 || index == 13 || index == 18 || index == 23)
-                {
-                    if (uuid[index] != '-') return false;
-                }
-                else if (!((uuid[index] >= '0' && uuid[index] <= '9')
-                    || (uuid[index] >= 'a' && uuid[index] <= 'f') || (uuid[index] >= 'A' && uuid[index] <= 'F')))
-                {
-                    return false;
-                }
-            }
-            return true;
+            return value.is_string() && hermit::internal::IsCanonicalUuid(value.get_ref<const std::string&>());
         }
 
         bool ValidateOllamaAccountResponse(const nlohmann::json& response)
@@ -213,7 +201,7 @@ namespace hermit::llm
             const public_api::HttpResponseData response{ executor(request) };
             if (validate_user && response.status_code == 401)
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = internal::ParseGenerationJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("error")
                     || response_json.at("error") != "unauthorized" || !HasNonEmptyString(response_json, "signin_url")
                     || !response_json.at("signin_url").get_ref<const std::string&>().starts_with("https://ollama.com/connect?"))
@@ -223,11 +211,11 @@ namespace hermit::llm
             public_api::EnsureSuccess(response);
             if (validate_user)
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = internal::ParseGenerationJson(response.body);
                 if (!ValidateOllamaAccountResponse(response_json))
                     ThrowInvalidOllamaAccountResponse("profile response does not match the documented schema");
             }
-            else if (!response.body.empty() && !nlohmann::json::parse(response.body).is_null())
+            else if (!response.body.empty() && !internal::ParseGenerationJson(response.body).is_null())
             {
                 ThrowInvalidOllamaAccountResponse("signout response must be JSON null or empty");
             }
@@ -258,7 +246,7 @@ namespace hermit::llm
         {
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseGenerationJson(response.body);
             const bool valid{ operation == "usage" ? ValidateOllamaUsageResponse(response_json, cfg)
                 : ValidateOllamaBalanceResponse(response_json) };
             if (!valid) ThrowInvalidOllamaCloudResponse(std::string{ operation } + " response does not match the documented schema");
@@ -288,7 +276,7 @@ namespace hermit::llm
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseGenerationJson(response.body);
             if (!validate(response_json)) ThrowInvalidOllamaCloudResponse(
                 std::string{ operation } + " response does not match the documented schema");
             return response.body;
@@ -336,9 +324,9 @@ namespace hermit::llm
 
     std::string DisconnectOllamaAccount(const Config& cfg, const public_api::HttpExecutor& executor)
     {
-        if (cfg.ollama.account_encoded_key.empty())
+        if (!hermit::internal::IsSafeIdentifierSegment(cfg.ollama.account_encoded_key))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama account disconnect requires --ollama-account-encoded-key" });
+                "Ollama account disconnect requires a non-empty, non-dot key without control characters" });
 
         boost::urls::url target{ "/api/user/keys" };
         target.segments().push_back(cfg.ollama.account_encoded_key);

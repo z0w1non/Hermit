@@ -15,6 +15,7 @@ namespace hermit
 
     namespace cu
     {
+        using HistoryClock = std::function<std::chrono::steady_clock::time_point()>;
         void SendRequest(const Config&, std::string_view);
         void SendRequest(const Config&, std::string_view, const Tcp::RequestExecutor&);
         void SendRequest(const Config&, std::string_view, const Tcp::RequestExecutor&, const public_api::BinaryStorage&);
@@ -28,6 +29,8 @@ namespace hermit
             const Tcp::RequestExecutor&, const WaitFunction&);
         std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config&, std::string_view,
             const public_api::HttpExecutor&, const WaitFunction&);
+        std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config&, std::string_view,
+            const public_api::HttpExecutor&, const WaitFunction&, const HistoryClock&);
         std::vector<GeneratedFileInfo> ReceiveGeneratedFileInfo(const Config&, std::string_view,
             const public_api::HttpExecutor&);
     }

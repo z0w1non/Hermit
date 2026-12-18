@@ -40,7 +40,7 @@ if ($RecompileSource) {
     $markedTime = [IO.File]::GetLastWriteTimeUtc($source)
 }
 try {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $command | Out-Host
+    & pwsh -NoProfile -Command $command | Out-Host
     $exitCode = $LASTEXITCODE
 } finally {
     if ($source -and [IO.File]::GetLastWriteTimeUtc($source) -eq $markedTime) {

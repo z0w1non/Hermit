@@ -1,0 +1,194 @@
+[CmdletBinding()]
+param([string]$BuildDirectory = 'build-network')
+
+$ErrorActionPreference = 'Stop'
+$project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$build = (Resolve-Path -LiteralPath $BuildDirectory).Path
+if (!$build.StartsWith($project + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Build directory must be inside the project.'
+}
+$exe = Join-Path $build 'hermit.exe'
+$bin = Join-Path $project '.tools/msys64/ucrt64/bin'
+if (!(Test-Path -LiteralPath $exe)) { throw 'Build hermit first.' }
+$stage = Join-Path $build ('config-smoke-' + [guid]::NewGuid().ToString('N'))
+
+function Remove-ChildProxySettings {
+    param([Diagnostics.ProcessStartInfo]$Start)
+    foreach ($key in @('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY')) {
+        $Start.EnvironmentVariables.Remove($key)
+    }
+}
+
+function Invoke-IsolatedCommand {
+    param([string]$Arguments)
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $exe
+    $start.Arguments = $Arguments
+    $start.WorkingDirectory = $stage
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.EnvironmentVariables['PATH'] = $bin + ';' + [Environment]::SystemDirectory + ';' + $env:SystemRoot
+    Remove-ChildProxySettings $start
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (!$process.WaitForExit(15000)) { $process.Kill(); $process.WaitForExit(); throw 'CLI smoke timed out.' }
+        [pscustomobject]@{ Status = $process.ExitCode; Output = $stdout.Result; Error = $stderr.Result }
+    } finally { $process.Dispose() }
+}
+
+try {
+    [void](New-Item -ItemType Directory -Path $stage)
+    # The deliberately invalid backend proves that the local INI was read.
+    [IO.File]::WriteAllText((Join-Path $stage 'config.ini'), "backend=invalid-backend`n")
+    $invalid = Invoke-IsolatedCommand 'backend-api request --http-path /fixture --request-inspect validate'
+    if ($invalid.Status -ne 2 -or $invalid.Output.Length -ne 0 -or !$invalid.Error.Length) {
+        throw 'Default INI selection was not observed.'
+    }
+    $override = Invoke-IsolatedCommand 'backend-api request --backend ollama --http-path /fixture --request-inspect validate'
+    if ($override.Status -ne 0 -or $override.Error.Length -ne 0 -or !($override.Output | ConvertFrom-Json).valid) {
+        throw 'CLI did not override INI.'
+    }
+    $disabled = Invoke-IsolatedCommand 'backend-api request --config "" --backend ollama --http-path /fixture --request-inspect validate'
+    if ($disabled.Status -ne 0 -or $disabled.Error.Length -ne 0 -or !($disabled.Output | ConvertFrom-Json).valid) {
+        throw 'Explicit configuration disable failed.'
+    }
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $exe
+    $start.Arguments = 'backend-api request --config "" --backend ollama --http-path /fixture --request-inspect validate --request-json-file -'
+    $start.WorkingDirectory = $stage
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.EnvironmentVariables['PATH'] = $bin + ';' + [Environment]::SystemDirectory + ';' + $env:SystemRoot
+    Remove-ChildProxySettings $start
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        # Hold the command on stdin until the output pipe has been closed.
+        $process.StandardOutput.Close()
+        $process.StandardInput.Write('{}')
+        $process.StandardInput.Close()
+        $errorTask = $process.StandardError.ReadToEndAsync()
+        if (!$process.WaitForExit(15000)) { $process.Kill(); $process.WaitForExit(); throw 'Closed pipe smoke timed out.' }
+        if ($process.ExitCode -ne 1 -or $errorTask.Result -notmatch 'Unable to write standard output') {
+            throw "Closed output pipe was not reported (exit $($process.ExitCode)): $($errorTask.Result)"
+        }
+    } finally { $process.Dispose() }
+    foreach ($mode in @('stream', 'request', 'text-request')) {
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $client = $null
+        $process = $null
+        try {
+            $port = $listener.LocalEndpoint.Port
+            $start = [Diagnostics.ProcessStartInfo]::new()
+            $start.FileName = $exe
+            $command = if ($mode -eq 'text-request') { 'request' } else { $mode }
+            $start.Arguments = 'backend-api {1} --config "" --backend ollama --backend-host 127.0.0.1 --backend-port {0} --http-method GET --http-path /fixture' -f $port, $command
+            $start.WorkingDirectory = $stage
+            $start.UseShellExecute = $false
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.EnvironmentVariables['PATH'] = $bin + ';' + [Environment]::SystemDirectory + ';' + $env:SystemRoot
+            Remove-ChildProxySettings $start
+            $accept = $listener.AcceptTcpClientAsync()
+            $process = [Diagnostics.Process]::Start($start)
+            $process.StandardOutput.Close()
+            $errorTask = $process.StandardError.ReadToEndAsync()
+            if (!$accept.Wait(15000)) { throw 'Stream smoke did not connect.' }
+            $client = $accept.Result
+            $stream = $client.GetStream()
+            $stream.ReadTimeout = 15000
+            $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
+            try {
+                while ($true) {
+                    $line = $reader.ReadLine()
+                    if ($null -eq $line) { throw 'Stream request ended early.' }
+                    if ($line.Length -eq 0) { break }
+                }
+                $contentType = if ($mode -eq 'request') { 'application/octet-stream' } else { 'text/plain' }
+                $length = if ($mode -eq 'stream') { 1048576 } else { 4096 }
+                $response = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: $contentType`r`nContent-Length: $length`r`n`r`n" + ('x' * 4096))
+                $stream.Write($response, 0, $response.Length)
+                if (!$process.WaitForExit(15000)) { throw 'Stream did not stop after output failure.' }
+                if ($process.ExitCode -ne 1 -or $errorTask.Result -notmatch 'Unable to write standard output' -or $listener.Pending()) {
+                    throw "Stream output failure was not reported without retry (exit $($process.ExitCode))."
+                }
+            } finally { $reader.Dispose() }
+        } finally {
+            if ($null -ne $client) { $client.Dispose() }
+            $listener.Stop()
+            if ($null -ne $process) {
+                if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+                $process.Dispose()
+            }
+        }
+    }
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $client = $null
+    $process = $null
+    $sha1 = [Security.Cryptography.SHA1]::Create()
+    try {
+        $port = $listener.LocalEndpoint.Port
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $exe
+        $start.Arguments = 'backend-api websocket --config "" --backend ollama --backend-host 127.0.0.1 --backend-port {0} --http-path /fixture --websocket-receive-count 1' -f $port
+        $start.WorkingDirectory = $stage
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.EnvironmentVariables['PATH'] = $bin + ';' + [Environment]::SystemDirectory + ';' + $env:SystemRoot
+        Remove-ChildProxySettings $start
+        $accept = $listener.AcceptTcpClientAsync()
+        $process = [Diagnostics.Process]::Start($start)
+        $process.StandardOutput.Close()
+        $errorTask = $process.StandardError.ReadToEndAsync()
+        if (!$accept.Wait(15000)) { throw 'WebSocket smoke did not connect.' }
+        $client = $accept.Result
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 15000
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
+        try {
+            $key = $null
+            while ($true) {
+                $line = $reader.ReadLine()
+                if ($null -eq $line) { throw 'WebSocket upgrade ended early.' }
+                if ($line.Length -eq 0) { break }
+                if ($line -match '^Sec-WebSocket-Key:\s*(.+)$') { $key = $Matches[1].Trim() }
+            }
+            if (!$key) { throw 'WebSocket upgrade key missing.' }
+            $digest = $sha1.ComputeHash([Text.Encoding]::ASCII.GetBytes($key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
+            $acceptKey = [Convert]::ToBase64String($digest)
+            $upgrade = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 101 Switching Protocols`r`nUpgrade: websocket`r`nConnection: Upgrade`r`nSec-WebSocket-Accept: $acceptKey`r`n`r`n")
+            $stream.Write($upgrade, 0, $upgrade.Length)
+            # A single unmasked server text frame.
+            $frame = [byte[]]@(0x81, 0x07) + [Text.Encoding]::ASCII.GetBytes('fixture')
+            $stream.Write($frame, 0, $frame.Length)
+            if (!$process.WaitForExit(15000)) { throw 'WebSocket did not stop after output failure.' }
+            if ($process.ExitCode -ne 1 -or $errorTask.Result -notmatch 'Unable to write standard output' -or $listener.Pending()) {
+                throw "WebSocket output failure was not reported without retry (exit $($process.ExitCode)): $($errorTask.Result)"
+            }
+        } finally { $reader.Dispose() }
+    } finally {
+        $sha1.Dispose()
+        if ($null -ne $client) { $client.Dispose() }
+        $listener.Stop()
+        if ($null -ne $process) {
+            if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+            $process.Dispose()
+        }
+    }
+    'Isolated CLI configuration and output smoke passed.'
+} finally {
+    if (Test-Path -LiteralPath $stage) {
+        $resolved = (Resolve-Path -LiteralPath $stage).Path
+        if (!$resolved.StartsWith($build + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Refusing to remove staging directory outside build directory.'
+        }
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}

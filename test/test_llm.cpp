@@ -1,4 +1,5 @@
 #include <filesystem>
+#include <fstream>
 #include <ios>
 #include <map>
 #include <string>
@@ -20,6 +21,18 @@ TEST(llm, removes_delimited_sections)
     EXPECT_EQ(hermit::llm::RemoveDelimitedSections("before<open>kept", "<open>", "</close>"), "before<open>kept");
     EXPECT_EQ(hermit::llm::RemoveDelimitedSections("unchanged", "", "</internal>"), "unchanged");
     EXPECT_EQ(hermit::llm::RemoveDelimitedSections("unchanged", "<internal>", ""), "unchanged");
+}
+
+TEST(llm, removes_sections_with_long_overlapping_markers)
+{
+    const std::string start{ std::string(32, 'a') + "b" };
+    const std::string end{ std::string(32, 'a') + "c" };
+    const std::string prefix(200000, 'a');
+    const std::string input{ prefix + "bhidden" + end + "kept" + start + "unclosed" };
+    const std::string expected{ std::string(prefix.size() - 32, 'a') + "kept" + start + "unclosed" };
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections(input, start, end), expected);
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections(prefix, start, end), prefix);
+    EXPECT_EQ(hermit::llm::RemoveDelimitedSections(start + "x" + start, start, start), "");
 }
 
 TEST(llm, writes_generation_suffix_once_for_tg_and_kc)
@@ -80,6 +93,69 @@ TEST(llm, writes_generation_suffix_once_for_tg_and_kc)
         EXPECT_EQ(written_data, "answer_suffix");
         EXPECT_EQ(output.str(), "answer_suffix");
     }
+}
+
+TEST(llm, truncates_expanded_prompt_and_prefix_before_generation)
+{
+    hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
+    cfg.tg.common.truncation_length = 8;
+    cfg.tg.common.max_tokens = 2;
+    cfg.llm.max_completion_iterations = 1;
+    cfg.llm.min_completion_tokens = 1;
+    cfg.llm.generation_prefix = "{{prefix}}";
+    cfg.llm.token_count_target = "/count";
+    cfg.llm.completions_target = "/complete";
+    cfg.llm.output_file = "answer.txt";
+    hermit::Context ctx;
+    ctx.set("input", std::string{"abc\n"});
+    ctx.set("prefix", std::string{"defgh"});
+    int generations{};
+    const hermit::public_api::HttpExecutor executor{ [&generations](const hermit::public_api::HttpRequestData& request)
+    {
+        const auto body = nlohmann::json::parse(request.body);
+        if (request.target == "/count")
+            return hermit::public_api::HttpResponseData{ 200,
+                nlohmann::json{{"length", body.at("text").get<std::string>().size()}}.dump(), "application/json" };
+        EXPECT_EQ(request.target, "/complete");
+        EXPECT_EQ(body.at("prompt"), "abc");
+        ++generations;
+        return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"text":"answer"}]})", "application/json" };
+    } };
+    const hermit::filesystem::FileWriter writer{ [](const auto&, const char*, std::size_t, std::ios_base::openmode) {} };
+    const ScopedOstreamRedirect output{ boost::nowide::cout };
+    hermit::llm::CompletionsAndWriteFile(cfg, "{{input}}", ctx, writer, executor);
+    EXPECT_EQ(generations, 1);
+    EXPECT_EQ(output.str(), "answer");
+}
+
+TEST(llm, preserves_only_the_retained_prefix_in_generated_output)
+{
+    hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
+    cfg.tg.common.truncation_length = 8;
+    cfg.tg.common.max_tokens = 2;
+    cfg.llm.max_completion_iterations = 1;
+    cfg.llm.min_completion_tokens = 1;
+    cfg.llm.generation_prefix = "{{prefix}}";
+    cfg.llm.token_count_target = "/count";
+    cfg.llm.completions_target = "/complete";
+    cfg.llm.output_file = "answer.txt";
+    hermit::Context ctx;
+    ctx.set("prefix", std::string{"de\nfghij"});
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const auto body = nlohmann::json::parse(request.body);
+        if (request.target == "/count")
+            return hermit::public_api::HttpResponseData{ 200,
+                nlohmann::json{{"length", body.at("text").get<std::string>().size()}}.dump(), "application/json" };
+        EXPECT_EQ(body.at("prompt"), "abcde");
+        return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"text":"answer"}]})", "application/json" };
+    } };
+    const hermit::filesystem::FileWriter writer{ [](const auto&, const char*, std::size_t, std::ios_base::openmode) {} };
+    const ScopedOstreamRedirect output{ boost::nowide::cout };
+    hermit::llm::CompletionsAndWriteFile(cfg, "abc", ctx, writer, executor);
+    EXPECT_EQ(output.str(), "deanswer");
 }
 
 TEST(llm, injects_request_executor_for_completions)
@@ -256,6 +332,48 @@ TEST(llm, attaches_audio_and_video_files_to_multimodal_chat_messages)
     EXPECT_EQ(written_files.at(cfg.llm.output_file), "description");
     EXPECT_NE(written_files.at(cfg.llm.chat_file).find("input_audio"), std::string::npos);
     EXPECT_NE(written_files.at(cfg.llm.chat_file).find("input_video"), std::string::npos);
+}
+
+TEST(llm, rejects_invalid_chat_history_before_sending_or_writing)
+{
+    const auto root{ std::filesystem::current_path() / std::filesystem::path{ hermit::llm::GenerateChatFilename() } };
+    ASSERT_TRUE(std::filesystem::create_directory(root));
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup() { std::filesystem::remove_all(path); }
+    } cleanup{ root };
+    const auto history{ root / "history.json" };
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.tg.openai_compatible = true;
+    cfg.llm.backend = &cfg.tg;
+    cfg.llm.chat_file = history.string();
+    bool sent{};
+    bool written{};
+    const hermit::public_api::HttpExecutor executor{ [&sent](const auto&)
+    {
+        sent = true;
+        return hermit::public_api::HttpResponseData{ 200, "{}" };
+    } };
+    const hermit::filesystem::FileWriter writer{ [&written](const auto&, const char*, std::size_t, auto)
+    {
+        written = true;
+    } };
+    const hermit::filesystem::FileReader reader{ [](const auto&, auto) { return std::string{}; } };
+    hermit::Context ctx;
+    for (const char* invalid : { R"([{"role":"user","content":"a","content":"b"}])", R"({"role":"user"})" })
+    {
+        {
+            std::ofstream file{ history, std::ios::binary };
+            ASSERT_TRUE(file.is_open());
+            file << invalid;
+        }
+        EXPECT_THROW(hermit::llm::ChatCompletionsAndWriteFile(cfg, "hello", ctx, writer, executor, reader),
+            hermit::CommandLineException);
+        EXPECT_FALSE(sent);
+        EXPECT_FALSE(written);
+    }
 }
 
 TEST(llm, maps_multimodal_files_to_vllm_chat_content_contract)

@@ -66,6 +66,14 @@ The Abseil-derived portion is marked `MIT AND Apache-2.0` in the vendored header
 
 ## External build and runtime dependencies
 
+### Windows GCC runtime
+
+The Windows x64/UCRT64 build inspected with `scripts/test-windows-distribution.ps1` imports `libgcc_s_seh-1.dll`, `libstdc++-6.dll`, and `libwinpthread-1.dll`. Recheck imports for each build and toolchain version. Windows system DLLs are supplied by Windows.
+
+For the GCC runtime libraries, retain the resolved package's copyright notices, [GPLv3](LICENSES/GPL-3.0.txt) and [GCC Runtime Library Exception 3.1](LICENSES/GCC-runtime-exception-3.1.txt). The exception applies to eligible files and compilations under its terms. For `libwinpthread-1.dll`, retain the package's [winpthreads notices](LICENSES/winpthreads-COPYING.txt), including the mingw-w64 and Lockless notices.
+
+Before distributing binaries, verify the exact package licenses, exception eligibility and applicable corresponding-source obligations for the shipped versions. The static import check does not identify dynamically loaded libraries or establish redistribution compliance.
+
 - **libcurl (POSIX builds):** libcurl is resolved from the platform package manager and is not vendored in this repository. Its license is identified as `curl` (the curl license, an MIT/X derivative). A binary package that redistributes libcurl must include the copyright and permission notice from the exact resolved libcurl package. Review and include any separate notices for the TLS backend actually linked by that package. See the [upstream curl license and copyright notice](https://curl.se/docs/copyright.html).
 - **Boost binaries:** builds obtain compiled Boost libraries from the selected toolchain. Their license is Boost Software License 1.0; preserve the toolchain package's copyright notices when redistributing those libraries.
 - **Windows system libraries:** WinHTTP and other Windows libraries are provided by the target operating system and are not vendored here.

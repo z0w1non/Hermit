@@ -10,12 +10,33 @@
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_video_contract_internal.hpp"
 #include "string_utils.hpp"
 
 namespace hermit::llm::internal
 {
+    std::string DecodeVideoMedia(const nlohmann::json& value, std::string_view operation,
+        std::string_view label, bool npz_archive)
+    {
+        const std::string& encoded{ value.get_ref<const std::string&>() };
+        if (!string_utils::IsBase64(encoded, 4U))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " must contain valid base64" });
+        std::string bytes{ string_utils::Base64Decode(encoded) };
+        const bool valid_mp4{ !npz_archive && bytes.size() >= 12U && std::string_view{ bytes }.substr(4U, 4U) == "ftyp" };
+        const bool valid_npz{ npz_archive && bytes.size() >= 4U && bytes[0] == 'P' && bytes[1] == 'K'
+            && ((static_cast<unsigned char>(bytes[2]) == 3U && static_cast<unsigned char>(bytes[3]) == 4U)
+                || (static_cast<unsigned char>(bytes[2]) == 5U && static_cast<unsigned char>(bytes[3]) == 6U)
+                || (static_cast<unsigned char>(bytes[2]) == 7U && static_cast<unsigned char>(bytes[3]) == 8U)) };
+        if (!valid_mp4 && !valid_npz)
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " does not have the expected "
+                + (npz_archive ? "NPZ/ZIP" : "MP4") + " signature" });
+        return bytes;
+    }
+
     bool IsNonEmptyString(const nlohmann::json& value)
     {
         return value.is_string() && !value.get_ref<const std::string&>().empty();
@@ -24,7 +45,7 @@ namespace hermit::llm::internal
     nlohmann::json BuildVideoSegmentationOptions(const Config& cfg)
     {
         nlohmann::json fields = cfg.llm.api_options.empty()
-            ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+            ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
         static const std::set<std::string> allowed_fields{ "prompt", "prompts", "mask_video", "model" };
         if (!fields.is_object())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -83,7 +104,7 @@ namespace hermit::llm::internal
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video segmentation dimensions and frame count are inconsistent" });
         const std::uint64_t pixel_count{ width * height };
-        std::set<std::int64_t> object_ids;
+        std::set<std::uint64_t> object_ids;
         for (const nlohmann::json& object : result.at("objects"))
         {
             if (!object.is_object() || !object.contains("id") || !object.at("id").is_number_integer()
@@ -92,7 +113,7 @@ namespace hermit::llm::internal
                 || (!object.at("mask_video").is_null() && !object.at("mask_video").is_string()))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video segmentation objects require non-negative id, prompt, and optional mask_video" });
-            const std::int64_t id{ object.at("id").get<std::int64_t>() };
+            const std::uint64_t id{ object.at("id").get<std::uint64_t>() };
             if (!object_ids.insert(id).second)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video segmentation object IDs must be unique" });
@@ -101,11 +122,13 @@ namespace hermit::llm::internal
                     "vLLM-Omni video segmentation mask_video request requires a mask video per object" });
             if (object.at("mask_video").is_string())
             {
-                std::string mask_video;
-                try { mask_video = string_utils::Base64Decode(object.at("mask_video").get<std::string>()); }
-                catch (...) { hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni segmentation mask_video must contain valid base64" }); }
-                if (mask_video.size() < 12U || std::string_view{ mask_video }.substr(4U, 4U) != "ftyp")
+                const auto& encoded{ object.at("mask_video").get_ref<const std::string&>() };
+                if (!string_utils::IsBase64(encoded, 16U))
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni segmentation mask_video must contain valid base64" });
+                // Only the MP4 signature is needed here; the encoded response is retained.
+                const std::string prefix{ string_utils::Base64Decode(std::string_view{ encoded }.substr(0, 16)) };
+                if (prefix.size() < 12U || std::string_view{ prefix }.substr(4U, 4U) != "ftyp")
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni segmentation mask_video must decode to MP4 bytes" });
             }
@@ -133,7 +156,7 @@ namespace hermit::llm::internal
                     || !instance.contains("mask") || !instance.at("mask").is_object())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni segmentation instances require id, score, box, and RLE mask" });
-                const std::int64_t id{ instance.at("id").get<std::int64_t>() };
+                const std::uint64_t id{ instance.at("id").get<std::uint64_t>() };
                 const nlohmann::json& box{ instance.at("box") };
                 if (!object_ids.contains(id)
                     || !std::all_of(box.begin(), box.end(), [](const nlohmann::json& coordinate)
@@ -170,7 +193,7 @@ namespace hermit::llm::internal
     nlohmann::json BuildVideoDepthOptions(const Config& cfg)
     {
         nlohmann::json fields = cfg.llm.api_options.empty()
-            ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+            ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
         static const std::set<std::string> allowed_fields{
             "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
         if (!fields.is_object())

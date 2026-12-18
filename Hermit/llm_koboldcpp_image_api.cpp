@@ -14,6 +14,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
@@ -30,7 +31,7 @@ namespace hermit::llm
     {
         public_api::HttpResponseData DecodeKcImageResponse(const public_api::HttpResponseData& response)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("created") || !response_json.at("created").is_number_integer()
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || response_json.at("data").size() != 1U || !response_json.at("data").front().is_object()
@@ -44,7 +45,7 @@ namespace hermit::llm
             std::string image_data;
             try
             {
-                image_data = string_utils::Base64Decode(response_json.at("data").front().at("b64_json").get<std::string>());
+                image_data = string_utils::Base64Decode(response_json.at("data").front().at("b64_json").get_ref<const std::string&>());
             }
             catch (const std::exception&)
             {
@@ -62,7 +63,7 @@ namespace hermit::llm
 
         public_api::HttpResponseData DecodeKcA1111ImageResponse(const public_api::HttpResponseData& response)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("images") || !response_json.at("images").is_array()
                 || response_json.at("images").size() != 1U || !response_json.at("images").front().is_string()
                 || !response_json.contains("parameters") || !response_json.at("parameters").is_object()
@@ -84,7 +85,7 @@ namespace hermit::llm
             std::string image_data;
             try
             {
-                image_data = string_utils::Base64Decode(response_json.at("images").front().get<std::string>());
+                image_data = string_utils::Base64Decode(response_json.at("images").front().get_ref<const std::string&>());
             }
             catch (const std::exception&)
             {
@@ -100,20 +101,12 @@ namespace hermit::llm
             return { response.status_code, std::move(image_data), "image/png", true };
         }
 
-        public_api::HttpResponseData DecodeKcUpscaleResponse(const public_api::HttpResponseData& response)
+        public_api::HttpResponseData DecodeKcUpscaleImage(int status_code, const std::string& encoded_image)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
-            if (!response_json.is_object() || !response_json.contains("image") || !response_json.at("image").is_string()
-                || response_json.at("image").get_ref<const std::string&>().empty()
-                || !response_json.contains("html_info") || !response_json.at("html_info").is_string())
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image upscale response must contain base64 image and string html_info" });
-            }
             std::string image_data;
             try
             {
-                image_data = string_utils::Base64Decode(response_json.at("image").get<std::string>());
+                image_data = string_utils::Base64Decode(encoded_image);
             }
             catch (const std::exception&)
             {
@@ -132,7 +125,20 @@ namespace hermit::llm
             else
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "KoboldCpp image upscale response must be PNG, JPEG, or WebP data" });
-            return { response.status_code, std::move(image_data), std::move(content_type), true };
+            return { status_code, std::move(image_data), std::move(content_type), true };
+        }
+
+        public_api::HttpResponseData DecodeKcUpscaleResponse(const public_api::HttpResponseData& response)
+        {
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
+            if (!response_json.is_object() || !response_json.contains("image") || !response_json.at("image").is_string()
+                || response_json.at("image").get_ref<const std::string&>().empty()
+                || !response_json.contains("html_info") || !response_json.at("html_info").is_string())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp image upscale response must contain base64 image and string html_info" });
+            }
+            return DecodeKcUpscaleImage(response.status_code, response_json.at("image").get_ref<const std::string&>());
         }
 
         bool IsValidKcUpscaleOptions(const nlohmann::json& options)
@@ -193,7 +199,7 @@ namespace hermit::llm
     public_api::HttpResponseData CreateKcImageGeneration(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp image generation HTTP executor is required" };
-        const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
         const bool a1111_route{ cfg.llm.api_path == "/sdapi/v1/txt2img" };
         if (a1111_route)
         {
@@ -232,7 +238,7 @@ namespace hermit::llm
         if (!executor) throw std::invalid_argument{ "KoboldCpp image edit HTTP executor is required" };
         if (!reader) throw std::invalid_argument{ "KoboldCpp image edit file reader is required" };
 
-        const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options);
         const bool a1111_route{ cfg.llm.api_path == "/sdapi/v1/img2img" };
         if (a1111_route)
         {
@@ -352,7 +358,7 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp image interrogation requires exactly one image file and does not accept additional images or a mask" });
 
-        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : internal::ParseGenerationJson(cfg.llm.api_options);
         if (!options.is_object() || options.size() > 1U
             || (options.contains("model") && (!options.at("model").is_string()
                 || (options.at("model") != "clip" && options.at("model") != "deepdanbooru"))))
@@ -378,7 +384,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         if (!response_json.is_object() || !response_json.contains("caption")
             || (!response_json.at("caption").is_string() && !response_json.at("caption").is_null()))
         {
@@ -391,7 +397,7 @@ namespace hermit::llm
     std::string GetKcImageProgress(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp image progress HTTP executor is required" };
-        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : internal::ParseGenerationJson(cfg.llm.api_options);
         bool has_unknown_option{};
         if (options.is_object())
         {
@@ -424,7 +430,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         if (!response_json.is_object() || !response_json.contains("progress") || !response_json.at("progress").is_number()
             || response_json.at("progress") < 0 || response_json.at("progress") > 1
             || !response_json.contains("eta_relative") || !response_json.at("eta_relative").is_number()
@@ -443,7 +449,7 @@ namespace hermit::llm
     std::string GetKcImageResult(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp cached image result HTTP executor is required" };
-        const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options);
         if (!options.is_object() || options.size() != 1U || !options.contains("genkey")
             || !options.at("genkey").is_string() || options.at("genkey").get_ref<const std::string&>().empty())
         {
@@ -463,7 +469,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         if (!response_json.is_object())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -488,7 +494,7 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp image batch upscale requires at least two image files" });
 
-        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : internal::ParseGenerationJson(cfg.llm.api_options);
         if (!IsValidKcUpscaleOptions(options))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp image batch upscale options must use documented A1111 field names and types; show_extras_results must be true" });
@@ -519,7 +525,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         if (!response_json.is_object() || !response_json.contains("images") || !response_json.at("images").is_array()
             || response_json.at("images").size() != image_paths.size()
             || !response_json.contains("html_info") || !response_json.at("html_info").is_string())
@@ -535,10 +541,7 @@ namespace hermit::llm
             if (!image.is_string() || image.get_ref<const std::string&>().empty())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "KoboldCpp image batch upscale response images must be non-empty base64 strings" });
-            const public_api::HttpResponseData single_image_response{ response.status_code,
-                nlohmann::json{{"image", image}, {"html_info", response_json.at("html_info")}}.dump(),
-                response.content_type, false };
-            images.push_back(DecodeKcUpscaleResponse(single_image_response));
+            images.push_back(DecodeKcUpscaleImage(response.status_code, image.get_ref<const std::string&>()));
         }
         return images;
     }
@@ -551,7 +554,7 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp image upscale requires exactly one image file and does not accept additional images or a mask" });
 
-        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+        const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object() : internal::ParseGenerationJson(cfg.llm.api_options);
         if (!IsValidKcUpscaleOptions(options))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp image upscale options must use documented A1111 field names and types; show_extras_results must be true" });

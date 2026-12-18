@@ -6,6 +6,7 @@
 #include "config.hpp"
 #include "cu_asset_api_internal.hpp"
 #include "cu_manage_api_internal.hpp"
+#include "json_object_keys_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -41,7 +42,7 @@ namespace hermit
             if (cfg.cu.api_action == "models-experimental" || cfg.cu.api_action == "models-experimental-folder")
             {
                 if (response.status_code != 200) throw std::runtime_error{ "ComfyUI experimental model listing must return HTTP 200" };
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!result.is_array()) throw std::runtime_error{ "ComfyUI experimental model listing must return an array" };
                 for (const auto& entry : result)
                 {
@@ -64,7 +65,7 @@ namespace hermit
             if (cfg.cu.api_action == "settings-get")
             {
                 if (response.status_code != 200) throw std::runtime_error{ "ComfyUI settings GET must return HTTP 200" };
-                const nlohmann::json value = nlohmann::json::parse(response.body);
+                const nlohmann::json value = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (cfg.cu.api_setting_id.empty() && !value.is_object())
                     throw std::runtime_error{ "ComfyUI settings GET must return a JSON object" };
             }
@@ -73,7 +74,7 @@ namespace hermit
             if (cfg.cu.api_action == "subgraphs" || cfg.cu.api_action == "node-replacements")
             {
                 if (response.status_code != 200) throw std::runtime_error{ "ComfyUI catalog GET must return HTTP 200" };
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!result.is_object()) throw std::runtime_error{ "ComfyUI catalog GET must return a JSON object" };
                 if (cfg.cu.api_action == "subgraphs")
                 {
@@ -103,7 +104,7 @@ namespace hermit
             if (cfg.cu.api_action == "subgraph")
             {
                 if (response.status_code != 200) throw std::runtime_error{ "ComfyUI subgraph GET must return HTTP 200" };
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!result.is_null() && (!result.is_object() || !result.contains("source") || !result.at("source").is_string()
                     || !result.contains("name") || !result.at("name").is_string() || !result.contains("info")
                     || !result.at("info").is_object() || !result.contains("data") || !result.at("data").is_string()

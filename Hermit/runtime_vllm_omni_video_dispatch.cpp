@@ -14,6 +14,7 @@
 #include "llm_video_types.hpp"
 #include "public_websocket_adapter.hpp"
 #include "runtime_vllm_omni_video_dispatch.hpp"
+#include "runtime_output_internal.hpp"
 
 namespace hermit::runtime_internal
 {
@@ -78,8 +79,8 @@ namespace hermit::runtime_internal
                 const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
                 const public_api::HttpStreamHandler writer{ [](std::string_view event)
                 {
-                    boost::nowide::cout << event << '\n' << std::flush;
-                    return static_cast<bool>(boost::nowide::cout);
+                    WriteStreamOutput(boost::nowide::cout, event, true);
+                    return true;
                 } };
                 llm::StreamVllmOmniVideo(cfg, websocket_executor, reader, writer);
             }
@@ -89,16 +90,12 @@ namespace hermit::runtime_internal
                 const filesystem::FileWriter file_writer{ [](const std::filesystem::path& path, const char* data,
                     std::size_t size, std::ios_base::openmode mode)
                 {
-                    filesystem::CreateParentDirectories(path);
-                    boost::nowide::ofstream file{ path, mode };
-                    if (!file) throw std::runtime_error{ "could not open the video output file" };
-                    file.write(data, static_cast<std::streamsize>(size));
-                    if (!file) throw std::runtime_error{ "could not write the video output file" };
+                    filesystem::WriteFileContents(path, data, size, mode);
                 } };
                 const public_api::HttpStreamHandler event_writer{ [](std::string_view event)
                 {
-                    boost::nowide::cout << event << '\n' << std::flush;
-                    return static_cast<bool>(boost::nowide::cout);
+                    WriteStreamOutput(boost::nowide::cout, event, true);
+                    return true;
                 } };
                 llm::StreamVllmOmniVideoOutput(cfg, websocket_executor, reader, file_writer, event_writer);
             }

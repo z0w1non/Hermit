@@ -9,6 +9,7 @@
 #include <boost/nowide/iostream.hpp>
 #include <boost/program_options.hpp>
 
+#include "chat_media_contract_internal.hpp"
 #include "command_line_generation_internal.hpp"
 #include "config.hpp"
 #include "string_utils.hpp"
@@ -324,13 +325,13 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
             boost::nowide::cerr << "generate の --input-image、--input-audio、--input-video には --generation-mode chat-completions が必要です。\n";
             return ParseResult::kProgramOptionsError;
         }
-        if (!cfg.llm.audio_file.empty()
-            && backend != "koboldcpp" && backend != "llama-cpp" && backend != "ollama" && backend != "vllm")
+        const auto media_contract{ llm::internal::GetChatMediaContract(backend) };
+        if (!cfg.llm.audio_file.empty() && !media_contract.audio)
         {
             boost::nowide::cerr << "generate の --input-audio は koboldcpp、llama-cpp、ollama、または vllm backend でのみ使えます。\n";
             return ParseResult::kProgramOptionsError;
         }
-        if (!cfg.llm.video_file.empty() && backend != "llama-cpp" && backend != "vllm")
+        if (!cfg.llm.video_file.empty() && !media_contract.video)
         {
             boost::nowide::cerr << "generate の --input-video は llama-cpp または vllm backend でのみ使えます。\n";
             return ParseResult::kProgramOptionsError;

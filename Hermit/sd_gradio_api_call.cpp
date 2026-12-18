@@ -4,19 +4,24 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include <boost/url/url.hpp>
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
 #include "filesystem.hpp"
+#include "json_object_keys_internal.hpp"
+#include "path_segment_internal.hpp"
 #include "public_http_api.hpp"
 #include "sd_gradio_api_internal.hpp"
 #include "string_utils.hpp"
+#include "stream_buffer_internal.hpp"
 
 namespace hermit::sd::internal
 {
@@ -28,18 +33,22 @@ namespace hermit::sd::internal
         if (!http_stream_executor || cfg.stable_diffusion.api_gradio_api_name.empty()
             || cfg.stable_diffusion.api_gradio_api_name.starts_with('/'))
             throw std::invalid_argument{ "stable-diffusion-api gradio-call requires an unprefixed API name and HTTP stream executor" };
+        const std::string encoded_api_name{ EncodeGradioFilePath(cfg.stable_diffusion.api_gradio_api_name) };
+        if (!cfg.stable_diffusion.api_gradio_output_dir.empty() && !binary_storage)
+            throw std::invalid_argument{ "stable-diffusion-api gradio output directory requires binary storage" };
         if (!cfg.stable_diffusion.api_gradio_files.empty())
         {
-            const nlohmann::json files = nlohmann::json::parse(cfg.stable_diffusion.api_gradio_files);
+            const nlohmann::json files = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_gradio_files);
             if (!files.is_object())
                 throw std::invalid_argument{ "stable-diffusion-api gradio-call files must be a JSON object" };
+            std::set<std::size_t> seen_indexes;
             for (const auto& [input_index_text, file_values] : files.items())
             {
                 std::size_t input_index{};
                 const auto index_result{ std::from_chars(input_index_text.data(), input_index_text.data() + input_index_text.size(), input_index) };
                 if (input_index_text.empty() || index_result.ec != std::errc{}
                     || index_result.ptr != input_index_text.data() + input_index_text.size()
-                    || input_index >= inputs.size())
+                    || input_index >= inputs.size() || !seen_indexes.insert(input_index).second)
                     throw std::invalid_argument{ "stable-diffusion-api gradio-call file input index is invalid or out of range" };
                 if (file_values.is_string())
                 {
@@ -80,6 +89,8 @@ namespace hermit::sd::internal
                     const std::string& path_text{ path_iterator->get_ref<const std::string&>() };
                     if (path_text.find("://") == std::string::npos)
                     {
+                        if (path_text.empty() || path_text.find('\0') != std::string::npos)
+                            throw std::invalid_argument{ "Gradio local file path must be non-empty and contain no NUL" };
                         local_file_paths.push_back(filesystem::StringToPathByConfig(path_text, cfg));
                         return;
                     }
@@ -105,6 +116,10 @@ namespace hermit::sd::internal
                 {
                     throw std::invalid_argument{ "Gradio upload filename is empty or contains control characters" };
                 }
+            }
+            for (const std::filesystem::path& path : local_file_paths)
+            {
+                const std::string original_name{ to_utf8(path.filename().u8string()) };
                 std::string escaped_filename{};
                 for (const char character : original_name)
                 {
@@ -121,10 +136,10 @@ namespace hermit::sd::internal
                 std::move(multipart_body), "multipart/form-data; boundary=" + boundary) };
             const public_api::HttpResponseData upload_response{ http_executor(upload_request) };
             public_api::EnsureSuccess(upload_response);
-            const nlohmann::json uploaded_paths = nlohmann::json::parse(upload_response.body);
+            const nlohmann::json uploaded_paths = hermit::internal::ParseJsonWithUniqueKeys(upload_response.body);
             if (!uploaded_paths.is_array() || uploaded_paths.size() != local_file_paths.size()
                 || std::any_of(uploaded_paths.begin(), uploaded_paths.end(), [](const nlohmann::json& value)
-                    { return !value.is_string() || value.get_ref<const std::string&>().empty(); }))
+                    { return !IsValidGradioUploadedPath(value); }))
             {
                 throw std::invalid_argument{ "Gradio upload response must contain one non-empty path per uploaded file" };
             }
@@ -157,28 +172,32 @@ namespace hermit::sd::internal
         nlohmann::json request_body{ { "data", inputs } };
         if (!cfg.stable_diffusion.api_gradio_session_hash.empty())
             request_body["session_hash"] = MakeGradioSessionHash(cfg.stable_diffusion.api_gradio_session_hash);
-        const std::string encoded_api_name{ EncodeGradioFilePath(cfg.stable_diffusion.api_gradio_api_name) };
         const std::string call_path{ path_prefix + "/call/" + encoded_api_name };
         const public_api::HttpResponseData submitted{ http_executor(BuildGradioApiRequest(cfg, "POST", call_path,
             request_body.dump(), "application/json")) };
         public_api::EnsureSuccess(submitted);
-        const nlohmann::json submission = nlohmann::json::parse(submitted.body);
+        const nlohmann::json submission = hermit::internal::ParseJsonWithUniqueKeys(submitted.body);
         if (!submission.is_object() || !submission.contains("event_id") || !submission.at("event_id").is_string()
             || submission.at("event_id").get_ref<const std::string&>().empty())
             throw std::invalid_argument{ "Gradio call response must contain a non-empty event_id" };
         const std::string event_id{ submission.at("event_id").get<std::string>() };
-        const std::string encoded_event_id{ EncodeGradioFilePath(event_id) };
+        if (!hermit::internal::IsSafeIdentifierSegment(event_id))
+            throw std::invalid_argument{ "Gradio call response contains an unsafe event_id" };
+        boost::urls::url event_segment;
+        event_segment.set_path("/");
+        event_segment.segments().push_back(event_id);
+        const std::string encoded_event_id{ event_segment.encoded_path().substr(1) };
         const public_api::HttpRequestData result_request{ BuildGradioApiRequest(cfg, "GET", call_path + "/" + encoded_event_id, {}, {}) };
         const auto save_modern_file_outputs{ [&](nlohmann::json& output_data)
         {
             if (cfg.stable_diffusion.api_gradio_output_dir.empty()) return;
             if (!binary_storage) throw std::invalid_argument{ "stable-diffusion-api gradio output directory requires binary storage" };
             std::size_t output_index{};
-            const auto save_files{ [&](auto&& self, nlohmann::json& value) -> void
+            const auto save_files{ [&](auto&& self, nlohmann::json& value, bool validate_only) -> void
             {
                 if (value.is_array())
                 {
-                    for (auto& item : value) self(self, item);
+                    for (auto& item : value) self(self, item, validate_only);
                     return;
                 }
                 if (!value.is_object()) return;
@@ -205,8 +224,9 @@ namespace hermit::sd::internal
                     if (server_path.empty() || !is_known_route || file_url_path.find_first_of("?#\\\\") != std::string_view::npos)
                         throw std::invalid_argument{ "Modern Gradio FileData output must use a recognized Gradio file URL" };
                     const std::string_view route_prefix{ file_url_path.substr(0, file_url_path.find("file=") + 5) };
-                    const public_api::HttpRequestData file_request{ BuildGradioApiRequest(cfg, "GET",
-                        std::string{ route_prefix } + EncodeGradioFilePath(server_path), {}, {}) };
+                    const std::string target{ std::string{ route_prefix } + EncodeGradioFilePath(server_path) };
+                    if (validate_only) return;
+                    const public_api::HttpRequestData file_request{ BuildGradioApiRequest(cfg, "GET", target, {}, {}) };
                     const public_api::HttpResponseData file_response{ http_executor(file_request) };
                     public_api::EnsureSuccess(file_response);
                     std::string extension{ "bin" };
@@ -229,11 +249,14 @@ namespace hermit::sd::internal
                     value = relative_path;
                     return;
                 }
-                for (auto iterator{ value.begin() }; iterator != value.end(); ++iterator) self(self, iterator.value());
+                for (auto iterator{ value.begin() }; iterator != value.end(); ++iterator) self(self, iterator.value(), validate_only);
             } };
-            save_files(save_files, output_data);
+            // Validate every reference before fetching or writing any output.
+            save_files(save_files, output_data, true);
+            save_files(save_files, output_data, false);
         } };
         std::string line_buffer;
+        std::size_t scanned{};
         std::string event_name;
         std::string event_data;
         std::optional<nlohmann::json> final_data;
@@ -249,11 +272,10 @@ namespace hermit::sd::internal
                 throw std::runtime_error{ event_data.empty() ? "Gradio call failed" : event_data };
             else if (event_name == "generating" || event_name == "complete")
             {
-                nlohmann::json data = nlohmann::json::parse(event_data);
+                nlohmann::json data = hermit::internal::ParseJsonWithUniqueKeys(event_data);
                 if (!data.is_array()) throw std::invalid_argument{ "Gradio SSE event data must be a JSON array" };
                 if (event_name == "complete")
                 {
-                    save_modern_file_outputs(data);
                     final_data = std::move(data);
                 }
             }
@@ -263,29 +285,29 @@ namespace hermit::sd::internal
         } };
         const public_api::HttpStreamHandler sse_handler{ [&](std::string_view chunk)
         {
-            line_buffer.append(chunk);
-            std::size_t newline{};
-            while ((newline = line_buffer.find('\n')) != std::string::npos)
+            return llm::internal::FeedStreamLines(line_buffer, chunk, [&]
             {
-                std::string line{ line_buffer.substr(0, newline) };
-                line_buffer.erase(0, newline + 1);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (line.empty()) dispatch_event();
-                else if (line.front() != ':')
-                {
-                    const std::size_t separator{ line.find(':') };
-                    const std::string_view field{ line.data(), separator == std::string::npos ? line.size() : separator };
-                    std::string_view value{ separator == std::string::npos ? std::string_view{} : std::string_view{ line }.substr(separator + 1) };
-                    if (!value.empty() && value.front() == ' ') value.remove_prefix(1);
-                    if (field == "event") event_name.assign(value);
-                    else if (field == "data")
+                return llm::internal::ConsumeStreamLines(line_buffer, scanned, [&](std::string_view line)
                     {
-                        if (!event_data.empty()) event_data.push_back('\n');
-                        event_data.append(value);
+                    line.remove_suffix(1);
+                    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+                    if (line.empty()) dispatch_event();
+                    else if (line.front() != ':')
+                    {
+                        const std::size_t separator{ line.find(':') };
+                        const std::string_view field{ line.data(), separator == std::string::npos ? line.size() : separator };
+                        std::string_view value{ separator == std::string::npos ? std::string_view{} : std::string_view{ line }.substr(separator + 1) };
+                        if (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+                        if (field == "event") event_name.assign(value);
+                        else if (field == "data")
+                        {
+                            if (!event_data.empty()) llm::internal::AppendStreamEvent(event_data, "\n");
+                            llm::internal::AppendStreamEvent(event_data, value);
+                        }
                     }
-                }
-            }
-            return true;
+                    return true;
+                });
+            });
         } };
         const public_api::HttpStreamResponseData streamed{ http_stream_executor(result_request, sse_handler) };
         if (streamed.status_code < 200 || streamed.status_code >= 300)
@@ -306,6 +328,8 @@ namespace hermit::sd::internal
         }
         dispatch_event();
         if (!final_data) throw std::runtime_error{ "Gradio SSE stream ended without a complete event" };
+        // A complete event can still be followed by an invalid event or transport failure.
+        save_modern_file_outputs(*final_data);
         if (!handler({ final_data->dump(), false })) return;
         return;
     }

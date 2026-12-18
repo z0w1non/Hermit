@@ -157,6 +157,7 @@ namespace hermit
                 }
 
                 boost::program_options::notify(vm);
+                if (!detail::ValidateDedicatedJsonOptions(cfg)) return ParseResult::kProgramOptionsError;
                 if (!detail::PrepareRequestJson(cfg, boost::nowide::cin)) return ParseResult::kProgramOptionsError;
                 if (!cfg.llm.api_json_inspect.empty())
                 {
@@ -179,7 +180,15 @@ namespace hermit
             }
             catch (const boost::program_options::unknown_option& error)
             {
-                boost::nowide::cerr << error.what() << '\n';
+                std::string name{ error.get_option_name() };
+                name = name.substr(0, name.find('='));
+                const bool safe{ name.size() <= 128 && name.starts_with("--")
+                    && std::all_of(name.begin() + 2, name.end(), [](unsigned char character)
+                    {
+                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                            || (character >= '0' && character <= '9') || character == '-' || character == '_';
+                    }) };
+                boost::nowide::cerr << "unrecognised option" << (safe ? " '" + name + "'" : "") << '\n';
                 return ParseResult::kProgramOptionsError;
             }
             catch (const boost::program_options::error&)
@@ -543,7 +552,7 @@ namespace hermit
                 const auto* backend{ FindTextBackend(cfg.llm.backend_name) };
                 if (!backend)
                 {
-                    boost::nowide::cerr << "embeddings create はこの backend に対応していません: " << cfg.llm.backend_name << '\n';
+                    boost::nowide::cerr << "embeddings create は指定 backend に対応していません。\n";
                     return ParseResult::kProgramOptionsError;
                 }
                 if (vm.at("backend-port").defaulted()) cfg.backend_connection.port = backend->default_port;
@@ -608,7 +617,7 @@ namespace hermit
             }
             else
             {
-                boost::nowide::cerr << "未対応のコマンドです: " << command << '\n';
+                boost::nowide::cerr << "未対応のコマンドです。\n";
                 return ParseResult::kProgramOptionsError;
             }
 

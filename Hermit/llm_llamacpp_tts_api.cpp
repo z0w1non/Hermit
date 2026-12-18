@@ -12,6 +12,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
@@ -46,7 +47,7 @@ namespace hermit::llm
         }
         else
         {
-            nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json options = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             const bool has_input{ options.is_object() && options.contains("input") && options.at("input").is_string()
                 && !options.at("input").get_ref<const std::string&>().empty() };
             const bool has_prompt{ options.is_object() && options.contains("prompt") && options.at("prompt").is_string()
@@ -123,8 +124,9 @@ namespace hermit::llm
                 audio_data.append(chunk);
                 return true;
             } };
-            const public_api::HttpStreamResponseData stream_response{ stream_executor(request, audio_handler) };
-            response = { stream_response.status_code, std::move(audio_data), stream_response.content_type, true };
+            public_api::HttpStreamResponseData stream_response{ stream_executor(request, audio_handler) };
+            response = { stream_response.status_code, std::move(audio_data), std::move(stream_response.content_type), true,
+                std::move(stream_response.headers) };
         }
         else
         {

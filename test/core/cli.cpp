@@ -93,6 +93,37 @@ TEST(RequestJsonInput, rejects_duplicate_keys_conflicts_and_invalid_pointers)
     EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(pointer, input));
 }
 
+TEST(RequestJsonInput, applies_patch_before_ordered_pointer_edits)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"a/b":{"~key":[1,2]},"removed":true,"keep":9})";
+    cfg.llm.api_merge_patch = R"({"a/b":{"~key":[3,4]},"removed":null,"added":{"value":1}})";
+    cfg.llm.api_json_sets = { R"(/a~1b/~0key/0=5)", R"(/added/value=null)", R"(/a~1b/~0key/0=6)" };
+    std::istringstream input;
+    ASSERT_TRUE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    const auto result = nlohmann::json::parse(cfg.llm.api_options);
+    EXPECT_EQ(result.at("a/b").at("~key"), (nlohmann::json::array({ 6, 4 })));
+    EXPECT_FALSE(result.contains("removed"));
+    EXPECT_EQ(result.at("keep"), 9);
+    EXPECT_TRUE(result.at("added").at("value").is_null());
+}
+
+TEST(RequestJsonInput, rejects_invalid_edits_without_committing_partial_changes)
+{
+    const std::string source{ R"({"items":[1],"object":{}})" };
+    for (const std::string& invalid : { "items/0=2", "/items/-=2", "/items/01=2", "/items/1=2",
+        "/object/~2=2", "/missing/value=2", "/items/0=", "=2", R"(/object/x={"k":1,"k":2})" })
+    {
+        hermit::Config cfg;
+        cfg.llm.api_options = source;
+        cfg.llm.api_merge_patch = R"({"added":true})";
+        cfg.llm.api_json_sets = { "/object/ok=1", invalid };
+        std::istringstream input;
+        EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(cfg, input)) << invalid;
+        EXPECT_EQ(cfg.llm.api_options, source);
+    }
+}
+
 TEST(RequestJsonInput, configures_json_options_on_supported_operations)
 {
     hermit::Config cfg;
@@ -248,6 +279,20 @@ TEST(ExceptionSafeMain, returns_usage_status_for_invalid_command_line)
     EXPECT_EQ(stderr_capture.str().find(sentinel), std::string::npos);
 }
 
+TEST(ExceptionSafeMain, does_not_echo_unknown_commands_or_option_assignments)
+{
+    constexpr std::string_view sentinel{ "private-input-sentinel" };
+    for (const auto& arguments : std::vector<std::vector<std::string>>{
+        { "hermit", std::string{ sentinel }, "--config", "" },
+        { "hermit", "--unknown-option=" + std::string{ sentinel }, "--config", "" } })
+    {
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 2);
+        EXPECT_EQ(stderr_capture.str().find(sentinel), std::string::npos);
+    }
+}
+
 TEST(ExceptionSafeMain, does_not_echo_invalid_option_values)
 {
     constexpr std::string_view sentinel{ "invalid-option-secret-sentinel" };
@@ -298,7 +343,7 @@ TEST(ExceptionSafeMain, reports_runtime_error_to_stderr_without_console_logging)
     EXPECT_EQ(console.str().find(prompt_path.string()), std::string::npos);
 }
 
-TEST(ExceptionSafeMain, generalizes_unexpected_exception_text)
+TEST(ExceptionSafeMain, redacts_invalid_backend_response)
 {
     constexpr std::string_view sentinel{ "server-response-secret-sentinel" };
     LoopbackHttpServer server{ [sentinel](const LoopbackHttpServer::Request& request)
@@ -313,9 +358,9 @@ TEST(ExceptionSafeMain, generalizes_unexpected_exception_text)
         "--backend-port", server.port(), "--logging-file", "", "--config", "" };
     const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
 
-    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 70);
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
     server.Finish();
-    EXPECT_EQ(stderr_capture.str(), "Hermit: internal error: The command failed.\n");
+    EXPECT_EQ(stderr_capture.str(), "Hermit: runtime error: Response requires valid JSON with unique keys and at most 128 nesting levels\n");
     EXPECT_EQ(stderr_capture.str().find(sentinel), std::string::npos);
 }
 

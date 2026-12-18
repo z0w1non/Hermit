@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <regex>
 #include <string>
 #include <string_view>
 
@@ -24,10 +23,14 @@ namespace hermit
 
     std::string SanitizeAsFilename(std::string_view name)
     {
-        const std::regex illegal_chars{ R"([\\/:*?"<>|#{}])" };
         std::string sanitized{ name.begin(), name.end() };
-        std::replace(sanitized.begin(), sanitized.end(), ' ', '_');
-        sanitized = std::regex_replace(sanitized, illegal_chars, "");
+        std::size_t written{};
+        for (const char character : sanitized)
+        {
+            if (std::string_view{ R"(\/:*?"<>|#{})" }.find(character) != std::string_view::npos) continue;
+            sanitized[written++] = character == ' ' ? '_' : character;
+        }
+        sanitized.resize(written);
         boost::algorithm::trim(sanitized);
         if (sanitized == "." || sanitized == "..")
         {

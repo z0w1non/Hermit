@@ -609,6 +609,20 @@ TEST(ParseCommandLine, configures_vllm_token_generation)
     EXPECT_EQ(cfg.backend_connection.port, "8000");
 }
 
+TEST(ParseCommandLine, rejects_duplicate_generation_fields_with_typed_overrides)
+{
+    for (const auto& [command, backend, body] : std::vector<std::tuple<std::string, std::string, std::string>>{
+        { "chat-completions", "ollama", R"({"messages":[{"role":"user","content":"hi"}],"options":{"temperature":0,"temperature":1}})" },
+        { "responses", "llama-cpp", R"({"input":"hi","temperature":0,"temperat\u0075re":1})" },
+        { "messages", "lm-studio", R"({"model":"m","messages":[{"role":"user","content":"hi"}],"max_tokens":1,"max_tokens":2})" } })
+    {
+        CommandLineArgs args{ "hermit.exe", command, "create", "--backend", backend, "--request-json", body, "--model", "override" };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError)
+            << command << " " << backend;
+    }
+}
+
 TEST(ParseCommandLine, maps_shared_text_generation_options_across_backends)
 {
     const nlohmann::json messages = nlohmann::json::array({ { { "role", "user" }, { "content", "hello" } } });
@@ -734,6 +748,23 @@ TEST(ParseCommandLine, applies_shared_generation_options_to_openai_completion_re
     EXPECT_FALSE(unchanged_request.contains("max_tokens"));
     EXPECT_FALSE(unchanged_request.contains("top_p"));
     EXPECT_FALSE(unchanged_request.contains("presence_penalty"));
+
+    const std::string conflicting_limits{ R"({"model":"m","messages":[{"role":"user","content":"hi"}],"max_tokens":10,"max_completion_tokens":20})" };
+    CommandLineArgs conflicting{ "hermit.exe", "chat-completions", "create", "--backend", "vllm",
+        "--request-json", conflicting_limits };
+    hermit::Config conflicting_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(conflicting.argc(), conflicting.argv(), conflicting_cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+    CommandLineArgs resolved{ "hermit.exe", "chat-completions", "create", "--backend", "vllm",
+        "--request-json", conflicting_limits, "--max-tokens", "30" };
+    hermit::Config resolved_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(resolved.argc(), resolved.argv(), resolved_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    const Json resolved_body = Json::parse(resolved_cfg.llm.api_options);
+    ASSERT_TRUE(resolved_body.is_object());
+    EXPECT_FALSE(resolved_body.contains("max_tokens"));
+    ASSERT_TRUE(resolved_body.contains("max_completion_tokens"));
+    EXPECT_EQ(resolved_body.at("max_completion_tokens"), 30);
 
     for (const std::string value : { "-2.01", "2.01", "nan", "inf" })
     {
@@ -2475,6 +2506,9 @@ TEST(ParseCommandLine, preserves_ollama_server_defaults_for_unset_common_generat
             EXPECT_FALSE(request.contains("temperature"));
             EXPECT_FALSE(request.contains("top_p"));
             EXPECT_FALSE(request.contains("stop"));
+            EXPECT_FALSE(request.contains("seed"));
+            EXPECT_FALSE(request.contains("frequency_penalty"));
+            EXPECT_FALSE(request.contains("presence_penalty"));
         }
         else
         {
@@ -2482,6 +2516,9 @@ TEST(ParseCommandLine, preserves_ollama_server_defaults_for_unset_common_generat
             EXPECT_FALSE(request.at("options").contains("temperature"));
             EXPECT_FALSE(request.at("options").contains("top_p"));
             EXPECT_FALSE(request.at("options").contains("stop"));
+            EXPECT_FALSE(request.at("options").contains("seed"));
+            EXPECT_FALSE(request.at("options").contains("frequency_penalty"));
+            EXPECT_FALSE(request.at("options").contains("presence_penalty"));
         }
     }
 
@@ -2495,6 +2532,95 @@ TEST(ParseCommandLine, preserves_ollama_server_defaults_for_unset_common_generat
     EXPECT_EQ(request.at("options").at("temperature"), 1.0);
     EXPECT_EQ(request.at("options").at("top_p"), 1.0);
     EXPECT_EQ(request.at("options").at("stop"), nlohmann::json::array({ "END" }));
+}
+
+TEST(ParseCommandLine, maps_common_generation_settings_to_openai_and_ollama_wire)
+{
+    using Json = nlohmann::json;
+    const Json messages = Json::array({ { { "role", "user" }, { "content", "hello" } } });
+    for (const std::string mode : { "completions", "chat-completions" })
+    {
+        for (const std::string temperature : { "0", "0.75" })
+        {
+            Json openai_settings;
+            for (const std::string backend : { "vllm", "ollama" })
+            {
+                CommandLineArgs args{ "hermit.exe", "generate", "--backend", backend, "--prompt", "hello",
+                    "--generation-mode", mode, "--temperature", temperature, "--top-p", "0.5",
+                    "--max-tokens", "17", "--stop-sequence", "END", "--seed", "123",
+                    "--frequency-penalty", temperature, "--presence-penalty", "0" };
+                hermit::Config cfg;
+                ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+                    hermit::command_line::ParseResult::kSuccess) << backend << "/" << mode;
+                const Json request = mode == "completions"
+                    ? cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens())
+                    : cfg.llm.backend->GetRequestForChatCompletions(messages);
+                if (backend == "vllm")
+                {
+                    openai_settings = Json::object();
+                    for (const char* field : { "temperature", "top_p", "max_tokens", "stop", "seed",
+                             "frequency_penalty", "presence_penalty" })
+                    {
+                        const char* wire_field = field;
+                        if (mode == "chat-completions" && std::string_view(field) == "max_tokens"
+                            && request.contains("max_completion_tokens")) wire_field = "max_completion_tokens";
+                        ASSERT_TRUE(request.contains(wire_field)) << wire_field;
+                        openai_settings[field] = request.at(wire_field);
+                    }
+                }
+                else
+                {
+                    ASSERT_TRUE(request.contains("options"));
+                    const Json& options = request.at("options");
+                    for (const auto& [field, native] : std::vector<std::pair<std::string, std::string>>{
+                             { "temperature", "temperature" }, { "top_p", "top_p" },
+                             { "max_tokens", "num_predict" }, { "stop", "stop" }, { "seed", "seed" },
+                             { "frequency_penalty", "frequency_penalty" }, { "presence_penalty", "presence_penalty" } })
+                    {
+                        ASSERT_TRUE(options.contains(native)) << native;
+                        EXPECT_EQ(openai_settings.at(field), options.at(native)) << mode << "/" << field;
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(ParseCommandLine, preserves_generation_option_origins_and_precedence_on_wire)
+{
+    const std::filesystem::path config_path{ std::filesystem::current_path() / "generation_precedence_test.ini" };
+    {
+        std::ofstream config_file{ config_path };
+        ASSERT_TRUE(config_file.is_open());
+        config_file << "temperature=0.75\ntop-p=0.5\nfrequency-penalty=1\npresence-penalty=0.25\nseed=123\n";
+    }
+    for (const std::string backend : { "vllm", "ollama" })
+    {
+        CommandLineArgs args{ "hermit.exe", "generate", "--backend", backend, "--prompt", "hello",
+            "--config", config_path.string(), "--temperature", "0", "--frequency-penalty", "0" };
+        hermit::Config cfg;
+        const auto parsed = hermit::command_line::Parse(args.argc(), args.argv(), cfg);
+        EXPECT_EQ(parsed, hermit::command_line::ParseResult::kSuccess) << backend;
+        if (parsed != hermit::command_line::ParseResult::kSuccess) continue;
+        const auto has_origin = [&cfg](const std::string& name, const std::string& origin)
+        {
+            return std::find(cfg.explicit_option_origins.begin(), cfg.explicit_option_origins.end(),
+                std::pair<std::string, std::string>{ name, origin }) != cfg.explicit_option_origins.end();
+        };
+        EXPECT_TRUE(has_origin("temperature", "cli"));
+        EXPECT_TRUE(has_origin("frequency-penalty", "cli"));
+        EXPECT_TRUE(has_origin("top-p", "ini"));
+        EXPECT_TRUE(has_origin("presence-penalty", "ini"));
+        EXPECT_TRUE(has_origin("seed", "ini"));
+        const auto request = cfg.llm.backend->GetRequestForCompletions("hello", cfg.llm.backend->GetMaxTokens());
+        const auto& settings = backend == "ollama" ? request.at("options") : request;
+        EXPECT_EQ(settings.at("temperature"), 0);
+        EXPECT_EQ(settings.at("top_p"), 0.5);
+        EXPECT_EQ(settings.at("frequency_penalty"), 0);
+        EXPECT_EQ(settings.at("presence_penalty"), 0.25);
+        EXPECT_EQ(settings.at("seed"), 123);
+    }
+    std::filesystem::remove(config_path);
 }
 
 

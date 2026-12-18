@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
@@ -40,7 +41,7 @@ namespace hermit::llm
         nlohmann::json session = nlohmann::json::object();
         if (!resume_mode)
         {
-            session = nlohmann::json::parse(cfg.llm.api_options);
+            session = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (!session.is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -50,7 +51,7 @@ namespace hermit::llm
         }
         for (const std::string& message : cfg.llm.api_websocket_messages)
         {
-            const nlohmann::json event = nlohmann::json::parse(message);
+            const nlohmann::json event = llm::internal::ParseGenerationJson(message);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string()
                 || event.at("type").get_ref<const std::string&>().empty()
                 || event.at("type") == "session.created" || event.at("type") == "session.closed"
@@ -155,7 +156,7 @@ namespace hermit::llm
             if (next_event < cfg.llm.api_websocket_messages.size())
             {
                 const std::string& next_message{ cfg.llm.api_websocket_messages[next_event] };
-                const nlohmann::json event = nlohmann::json::parse(next_message);
+            const nlohmann::json event = llm::internal::ParseGenerationJson(next_message);
                 const std::string& type{ event.at("type").get_ref<const std::string&>() };
                 const auto require_capability = [&](std::string_view capability)
                 {
@@ -227,7 +228,7 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni duplex returned an unexpected binary frame" });
             }
-            const nlohmann::json event = nlohmann::json::parse(message.data);
+            const nlohmann::json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -359,7 +360,7 @@ namespace hermit::llm
         }
 
         using Json = nlohmann::json;
-        Json session_config = cfg.llm.api_options.empty() ? Json::object() : Json::parse(cfg.llm.api_options);
+        Json session_config = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!session_config.is_object() || session_config.contains("type") || session_config.contains("input")
             || session_config.contains("stream") || session_config.contains("stream_format"))
         {
@@ -454,7 +455,7 @@ namespace hermit::llm
                 current_segment.append(message.data);
                 return true;
             }
-            const Json event = Json::parse(message.data);
+            const Json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
                 throw std::runtime_error{ "vLLM-Omni speech WebSocket event requires a string type" };
             const std::string& type{ event.at("type").get_ref<const std::string&>() };

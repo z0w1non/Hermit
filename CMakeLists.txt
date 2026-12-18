@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(Hermit VERSION 0.1.0 LANGUAGES CXX)
 
 option(HERMIT_BUILD_TESTS "Build Hermit's Google Test suite" OFF)
+option(HERMIT_BUILD_SHARED "Build the loadable Hermit library" ON)
 
 if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "Hermit currently supports Windows, Linux, and macOS platform adapters.")
@@ -22,6 +23,9 @@ list(REMOVE_ITEM HERMIT_LIBRARY_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/posix/public_curl_adapter.cpp")
 
 add_library(hermit_core STATIC ${HERMIT_LIBRARY_SOURCES})
+if(NOT WIN32)
+    set_target_properties(hermit_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
 if(WIN32)
     target_sources(hermit_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_winhttp_adapter.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/platform/windows/public_websocket_adapter.cpp")
@@ -41,9 +45,71 @@ endif()
 add_executable(hermit Hermit/main.cpp)
 target_link_libraries(hermit PRIVATE hermit_core)
 
+if(HERMIT_BUILD_SHARED)
+    add_library(hermit_shared SHARED library/hermit_library.cpp library/operation_dispatch.cpp)
+    add_library(hermit::library ALIAS hermit_shared)
+    set_target_properties(hermit_shared PROPERTIES OUTPUT_NAME hermit_library PREFIX "")
+    target_link_libraries(hermit_shared PRIVATE hermit_core)
+    target_include_directories(hermit_shared PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/library/include")
+    target_compile_features(hermit_shared PRIVATE cxx_std_20)
+    include(GNUInstallDirs)
+    if(WIN32)
+        set(HERMIT_LIBRARY_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}")
+    else()
+        set(HERMIT_LIBRARY_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}")
+    endif()
+    add_library(hermit_cpp INTERFACE)
+    add_library(hermit::cpp ALIAS hermit_cpp)
+    set_target_properties(hermit_cpp PROPERTIES EXPORT_NAME cpp)
+    set_target_properties(hermit_shared PROPERTIES EXPORT_NAME library)
+    target_compile_features(hermit_cpp INTERFACE cxx_std_20)
+    target_include_directories(hermit_cpp INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/library/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(hermit_cpp INTERFACE Boost::filesystem)
+    include(CMakePackageConfigHelpers)
+    configure_package_config_file(library/HermitConfig.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/HermitConfig.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Hermit")
+    write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/HermitConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+    install(TARGETS hermit_shared hermit_cpp EXPORT HermitTargets
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(DIRECTORY library/include/hermit DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(EXPORT HermitTargets NAMESPACE hermit:: DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Hermit")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/HermitConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/HermitConfigVersion.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Hermit")
+endif()
+
+add_executable(hermit_backend_replay EXCLUDE_FROM_ALL tools/backend_replay.cpp)
+target_link_libraries(hermit_backend_replay PRIVATE hermit_core)
+
 if(HERMIT_BUILD_TESTS)
     enable_testing()
     find_package(GTest REQUIRED)
+
+    if(HERMIT_BUILD_SHARED)
+        add_executable(hermit_test_library EXCLUDE_FROM_ALL test/test_library.cpp)
+        target_include_directories(hermit_test_library PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/library/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/test" "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+        target_compile_features(hermit_test_library PRIVATE cxx_std_20)
+        target_link_libraries(hermit_test_library PRIVATE hermit_cpp GTest::gtest GTest::gmock)
+        if(WIN32)
+            target_link_libraries(hermit_test_library PRIVATE ws2_32 mswsock)
+        endif()
+        add_dependencies(hermit_test_library hermit_shared)
+        add_test(NAME hermit_test_library COMMAND hermit_test_library
+            "$<TARGET_FILE:hermit_shared>")
+        set_tests_properties(hermit_test_library PROPERTIES TIMEOUT 60)
+        list(APPEND HERMIT_TEST_TARGETS hermit_test_library)
+        configure_file(library/test_package.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/test_library_package.cmake" @ONLY)
+        add_test(NAME hermit_library_package
+            COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_BINARY_DIR}/test_library_package.cmake")
+        set_tests_properties(hermit_library_package PROPERTIES TIMEOUT 180)
+    endif()
 
     add_library(hermit_test_main OBJECT EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/test/test_main.cpp")
     target_include_directories(hermit_test_main PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Hermit" "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
@@ -51,7 +117,8 @@ if(HERMIT_BUILD_TESTS)
     target_link_libraries(hermit_test_main PRIVATE GTest::gtest)
 
     file(GLOB HERMIT_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test/test_*.cpp")
-    list(REMOVE_ITEM HERMIT_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/test/test_main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/test/test_core.cpp")
+    list(REMOVE_ITEM HERMIT_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/test/test_main.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/test_core.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/test/test_library.cpp")
     list(APPEND HERMIT_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/test/test_core.cpp")
 
     file(GLOB HERMIT_CORE_CLI_TEST_SOURCES CONFIGURE_DEPENDS
@@ -65,7 +132,7 @@ if(HERMIT_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/test/core/runtime.cpp")
     list(REMOVE_ITEM HERMIT_CORE_RUNTIME_TEST_SOURCES ${HERMIT_CORE_CLI_TEST_SOURCES})
 
-    set(HERMIT_TEST_TARGETS)
+    # Preserve the shared-library test target registered above.
     foreach(test_source IN LISTS HERMIT_TEST_SOURCES)
         get_filename_component(test_name "${test_source}" NAME_WE)
         string(REGEX REPLACE "^test_" "" test_module "${test_name}")
@@ -90,10 +157,20 @@ if(HERMIT_BUILD_TESTS)
             endforeach()
         else()
             add_executable(${test_target} EXCLUDE_FROM_ALL "${test_source}" $<TARGET_OBJECTS:hermit_test_main>)
+            if(test_module STREQUAL "llm_backend")
+                file(GLOB HERMIT_LLM_BACKEND_TEST_SOURCES CONFIGURE_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/test/llm_backend/*.cpp")
+                target_sources(${test_target} PRIVATE ${HERMIT_LLM_BACKEND_TEST_SOURCES})
+            endif()
         endif()
         target_include_directories(${test_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Hermit" "${CMAKE_CURRENT_SOURCE_DIR}/test" "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
         target_compile_features(${test_target} PRIVATE cxx_std_20)
-        target_link_libraries(${test_target} PRIVATE hermit_core GTest::gtest GTest::gmock)
+        if(test_module STREQUAL "adapter_prototype")
+            # The prototype exercises shared header contracts without building the production core.
+            target_link_libraries(${test_target} PRIVATE GTest::gtest GTest::gmock)
+        else()
+            target_link_libraries(${test_target} PRIVATE hermit_core GTest::gtest GTest::gmock)
+        endif()
         add_test(NAME ${test_target} COMMAND ${test_target})
         set_tests_properties(${test_target} PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
         list(APPEND HERMIT_TEST_TARGETS ${test_target})

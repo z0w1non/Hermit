@@ -10,9 +10,11 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_audio_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit::llm
@@ -24,8 +26,7 @@ namespace hermit::llm
         const filesystem::FileReader& reader, std::string_view target)
     {
         if (!executor) throw std::invalid_argument{ "Ollama speech HTTP executor is required" };
-        const nlohmann::json options = nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!options.is_object() || options.contains("file") || options.contains("model"))
             throw std::invalid_argument{ "Ollama speech --request-json must be an object without file or model" };
         if (options.contains("timestamp_granularities"))
@@ -50,7 +51,9 @@ namespace hermit::llm
         return CreateOllamaSpeechRequest(cfg, executor, reader, "/v1/audio/transcriptions");
     }
 
-    static bool ValidateOllamaTranscriptionEvent(std::string_view event_block)
+    enum class OllamaTranscriptionEvent { kIgnored, kData, kDone, kTerminator };
+
+    static OllamaTranscriptionEvent ValidateOllamaTranscriptionEvent(std::string_view event_block)
     {
         std::string data;
         std::size_t line_start{};
@@ -69,8 +72,9 @@ namespace hermit::llm
             if (line_end == std::string_view::npos) break;
             line_start = line_end + 1;
         }
-        if (data.empty() || data == "[DONE]") return false;
-        const nlohmann::json event = nlohmann::json::parse(data);
+        if (data.empty()) return OllamaTranscriptionEvent::kIgnored;
+        if (data == "[DONE]") return OllamaTranscriptionEvent::kTerminator;
+        const nlohmann::json event = internal::ParseStreamJson(data);
         if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "Ollama transcription stream event requires a string type" });
@@ -88,9 +92,9 @@ namespace hermit::llm
                 || (event.contains("usage") && !event.at("usage").is_object()))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama transcript done event requires string text and object optional usage" });
-            return true;
+            return OllamaTranscriptionEvent::kDone;
         }
-        return false;
+        return OllamaTranscriptionEvent::kData;
     }
 
     static bool StreamOllamaAudioRequest(const Config& cfg, const public_api::HttpExecutor& executor,
@@ -99,8 +103,7 @@ namespace hermit::llm
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "Ollama audio HTTP executors and stream handler are required" };
-        const nlohmann::json options = nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!options.is_object())
             throw std::invalid_argument{ "Ollama audio --request-json must be a JSON object" };
         if (options.contains("stream") && !options.at("stream").is_boolean())
@@ -114,33 +117,42 @@ namespace hermit::llm
 
         const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, target) };
         std::string event_buffer;
+        std::size_t scanned{};
         bool saw_done_event{};
-        const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, &saw_done_event](std::string_view chunk)
+        bool saw_terminator{};
+        const auto consume_event{ [&saw_done_event, &saw_terminator](std::string_view frame)
         {
-            event_buffer.append(chunk);
-            std::size_t line_ending{};
-            while ((line_ending = event_buffer.find("\r\n")) != std::string::npos)
-                event_buffer.replace(line_ending, 2, "\n");
-            std::size_t event_end{};
-            while ((event_end = event_buffer.find("\n\n")) != std::string::npos)
+            const auto event{ ValidateOllamaTranscriptionEvent(frame) };
+            if (event == OllamaTranscriptionEvent::kIgnored) return;
+            if (saw_terminator || (saw_done_event && event != OllamaTranscriptionEvent::kTerminator)
+                || (!saw_done_event && event == OllamaTranscriptionEvent::kTerminator))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama transcription stream has an invalid terminal event sequence" });
+            if (event == OllamaTranscriptionEvent::kDone) saw_done_event = true;
+            if (event == OllamaTranscriptionEvent::kTerminator) saw_terminator = true;
+        } };
+        const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, &scanned, &consume_event](std::string_view chunk)
+        {
+            internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t previous_size)
             {
-                saw_done_event = ValidateOllamaTranscriptionEvent(
-                    std::string_view{ event_buffer }.substr(0, event_end)) || saw_done_event;
-                event_buffer.erase(0, event_end + 2);
-            }
+                internal::NormalizeAppendedStreamLineEndings(event_buffer, previous_size, &scanned);
+                internal::ConsumeStreamFrames(event_buffer, scanned, [&](std::string_view frame)
+                {
+                    consume_event(frame);
+                });
+                return true;
+            });
             return handler(chunk);
         } };
         const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
-        public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
-        std::string normalized_content_type{ response.content_type };
-        std::transform(normalized_content_type.begin(), normalized_content_type.end(), normalized_content_type.begin(),
-            [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-        if (normalized_content_type.find("text/event-stream") == std::string::npos)
+        public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+        if (response.stopped_by_handler) return true;
+        if (!internal::IsEventStreamContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "Ollama audio streaming response must use text/event-stream" });
         if (!event_buffer.empty())
         {
-            saw_done_event = ValidateOllamaTranscriptionEvent(event_buffer) || saw_done_event;
+            consume_event(event_buffer);
         }
         if (!saw_done_event)
             hermit::ThrowException(CommandLineException{} << error_info::Description{

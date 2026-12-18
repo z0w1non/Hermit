@@ -1,4 +1,5 @@
 #include "public_http_adapter.hpp"
+#include "http_headers_internal.hpp"
 #include "platform/platform_http_adapter.hpp"
 
 #include <algorithm>
@@ -48,6 +49,7 @@ namespace hermit::public_api
             const HttpStreamHandler* stream_handler{};
             std::vector<std::pair<std::string, std::string>> response_headers;
             std::uint64_t received_size{};
+            std::size_t delivered_bytes{};
             long response_status{};
             bool stopped_by_handler{};
             std::exception_ptr callback_exception;
@@ -157,10 +159,15 @@ namespace hermit::public_api
                 }
                 const std::string_view chunk{ data, size };
                 if (state.response_body) state.response_body->append(chunk);
-                if (state.stream_handler && *state.stream_handler && !(*state.stream_handler)(chunk))
+                if (state.response_status >= 200 && state.response_status < 300
+                    && state.stream_handler && *state.stream_handler)
                 {
-                    state.stopped_by_handler = true;
-                    return 0;
+                    state.delivered_bytes += size;
+                    if (!(*state.stream_handler)(chunk))
+                    {
+                        state.stopped_by_handler = true;
+                        return 0;
+                    }
                 }
                 return size;
             }
@@ -192,7 +199,7 @@ namespace hermit::public_api
                         const std::size_t status_start{ line.find_first_not_of(' ', separator) };
                         if (status_start != std::string_view::npos)
                         {
-                            const std::size_t status_end{ line.find(' ', status_start) };
+                            const std::size_t status_end{ line.find_first_of(" \r\n", status_start) };
                             const std::string_view status_text{ line.substr(status_start,
                                 status_end == std::string_view::npos ? line.size() - status_start : status_end - status_start) };
                             const auto [end, error]{ std::from_chars(status_text.data(), status_text.data() + status_text.size(),
@@ -230,6 +237,7 @@ namespace hermit::public_api
         void ConfigureRequest(CURL* handle, const HttpRequestData& data, CurlTransferState& state,
             CurlHeaderList& request_headers, char* error_buffer)
         {
+            internal::ValidateHttpHeaders(data);
             const std::string url{ BuildUrl(data) };
             SetCurlOption(handle, CURLOPT_ERRORBUFFER, error_buffer);
             SetCurlOption(handle, CURLOPT_URL, url.c_str());
@@ -336,7 +344,10 @@ namespace hermit::public_api
             else
             {
                 HttpResponseData response{ GetResponse(handle.get(), state) };
-                return { response.status_code, std::move(response.content_type), state.stopped_by_handler };
+                HttpStreamResponseData streamed{ response.status_code, std::move(response.content_type), state.stopped_by_handler };
+                streamed.delivered_bytes = state.delivered_bytes;
+                streamed.headers = std::move(response.headers);
+                return streamed;
             }
         }
     }
@@ -353,6 +364,7 @@ namespace hermit::public_api
     {
         return [](const HttpRequestData& data, const HttpStreamHandler& handler)
         {
+            if (!handler) throw std::invalid_argument{ "HTTP stream handler is required" };
             return RunRequest<HttpStreamResponseData>(data, &handler);
         };
     }

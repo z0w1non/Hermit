@@ -1,5 +1,52 @@
 # Selective test execution
 
+The `hermit_test_library` module loads the actual shared library with Boost.DLL and exercises it against a local loopback server. The full CTest suite also runs `hermit_library_package`, which installs the package and builds an independent consumer. Both require the project toolchain and workspace write access.
+
+Run `.\build.ps1 test-integration-gates` to verify the CLI inventory and HTTP dispatch
+gates against isolated copies. The test removes an inventory entry and adds an unmatched
+dispatch mode, then checks that each gate rejects its mutation. It also checks residual
+backend reference detection against matching and unrelated names. The temporary copy is
+removed after the test. MSYS2 and project-local write access are required.
+
+Run `pwsh -NoProfile -File scripts/measure-adapter-prototype.ps1` to measure a fresh
+standalone prototype build and test without compiler caching. It verifies that no
+production core objects were built and removes its temporary build tree. The elapsed
+time includes configuration and launcher overhead.
+
+For offline backend replay, run `.\build.ps1 build-replay` with project-local MSYS2 permissions.
+The excluded-from-all `hermit_backend_replay` target emits fixed synthetic request and response
+records without connecting to a server. Run `scripts/test-backend-replay.ps1` with
+`-PreviousExecutable` and `-CurrentExecutable` pointing to captures built against the two
+revisions. Both executables must use the same `tools/backend_replay.cpp` scenarios and compatible
+internal APIs. The script compares records through `compare-backend-replay.ps1` and removes
+its temporary files. Differences require review. An empty result means the captured fields agree
+for these scenarios only. No credentials or live backend are used. Each changed path
+is labelled as request, outcome, output, call-count or manual-review. These labels
+identify what to inspect and do not establish backward compatibility.
+Outcome transitions also receive a breaking-candidate or conditional-review label
+when a known result changes in a relevant direction. Other changes require manual
+review. The labels do not change the behavior of `-FailOnDifference`.
+Pass `-FailOnDifference` to the comparison scripts to make a difference fail the invocation.
+Run `scripts/compare-backend-replay.ps1 -SelfTest` to verify the JSON comparator.
+It compares object keys ordinally, preserves array order and compares numbers by exact
+decimal value. Duplicate keys, invalid Unicode surrogates, nesting beyond 128 levels
+and exponents longer than nine digits are rejected. `-IgnorePath` accepts JSON Pointer
+paths and excludes their subtrees from comparison while still validating the input.
+Use `-VerifyScenarios` with `test-backend-replay.ps1` to check the current scenario outcomes
+and single-call behavior. Omit it when an older revision is expected to differ.
+
+To build and compare revisions automatically, run
+`scripts/compare-backend-revisions.ps1 -Base HEAD` with MSYS2, project-local write and runtime
+permissions. It archives the selected revision under `build-network`, overlays the capture
+scenarios and builds both versions. Revisions must provide the public adapter entry points used
+by the scenarios. Review the reported paths for intentional changes. Temporary builds are
+removed after comparison. The script does not modify the Git worktree.
+
+Windows CLI の設定と出力切断を確認する場合は、`.\build.ps1 build` の後に
+`scripts/test-cli-isolation.ps1` を実行します。project-local runtime と loopback の権限を初回から含めます。
+一時ディレクトリの INI と CLI の優先順位、設定無効化、閉じた stdout の終了状態、
+loopback stream の停止を子プロセスで確認します。環境変数の変更は子プロセスに限定します。
+
 ## Current validation scope
 
 現在の開発・検証対象は Windows x64/MSYS2/GCC です。Linux/macOS bootstrap command と CI workflow は source として保持しますが、非 Windows 環境の用意と実測はユーザー指示により無期限保留です。再開指示があるまで POSIX package manager を実行せず、POSIX build/runtime を検証済みと記載しません。保留状態は [`ISS-040`](ISSUES.md#未解決課題) を参照してください。
@@ -11,6 +58,8 @@ Project-level permanent command approvals are listed in [`APPROVED_COMMANDS.md`]
 Before a test or standalone CLI smoke, select its exact targets and operation, identify whether it uses loopback or project-local runtime files, and prepare the invocation with all required permissions. For a Windows launcher, start the invocation with `require_escalated` and include MSYS2 startup plus generated-directory writes under the project workdir. If the selected test or smoke uses loopback, include `127.0.0.1` bind/connect access in the invocation and its justification. For a standalone Windows CLI smoke, include required project-local runtime/file access as well. Do not run a permission-limited probe first or start unless the invocation can carry every required permission.
 
 When launching a Windows executable from the build directory, include the project-local `.tools/msys64/ucrt64/bin` and `.tools/msys64/usr/bin` directories in that process's `PATH` so the GCC runtime DLLs resolve. `build.ps1` configures this path for build/test child processes; a separate CLI process does not inherit it. Runtime DLLs are not copied into the application output. This local smoke setup is not a packaging recipe; distribution requires the license review in [`DEPENDENCIES.md`](DEPENDENCIES.md).
+
+After `.\build.ps1 build`, run `scripts/test-windows-distribution.ps1` with project-local runtime and file permissions. It inspects PE imports, stages the executable and toolchain DLLs under the build directory, and checks help, offline wire inspection and invalid-input exit behavior without the development PATH. It removes the temporary staging directory afterward. This checks local startup and static imports; dynamic loads and redistribution licensing require separate verification. Windows runtime notice guidance is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 If a permission request is rejected or the operation reports a permission failure, follow the platform decision and report the confirmed blocker and its impact. Keep listeners and clients on `127.0.0.1`. If automatic approval review rejects the request, stop without changing execution paths. The project command list does not bypass platform controls; automatic review is not human authorization. Record task-relevant impact and confirmed evidence in `ISSUES.md` or the specialist document.
 
@@ -29,6 +78,8 @@ bash ./bootstrap-posix-toolchain.sh toolchain-info
 ```
 
 Hermit keeps test files in separate Google Test executables so a local change can rerun only relevant modules. The build target and CTest name are `hermit_test_<module>`, derived from `test_<module>.cpp`. In the current Windows scope, use `.\build.ps1 test` to build and run every module or `test-affected` to select modules. POSIX launcher commands remain reference material only while ISS-040 is on hold.
+
+When a requested test target is absent from an existing build tree, `test-affected` first reconfigures CMake to discover newly added test files. An unknown target still fails the build.
 
 Loopback runtime tests connect only to `127.0.0.1`; do not redirect them to an external service or network host.
 
@@ -56,7 +107,11 @@ CLI configuration stream and scoped CLI/INI schema tests live in `test/core/conf
 
 ## Production area to test module
 
-For changed repository-relative paths, `scripts/suggest-affected-tests.ps1 -Paths <path>,<path>` prints suggested Windows launcher commands. It does not execute them. Unknown paths recommend the full test suite. Review the suggestions against the behavior changed, especially for shared code and loopback tests. Run the printed launcher commands with the permissions described above.
+For changed repository-relative paths, `scripts/suggest-affected-tests.ps1 -Paths <path>,<path>` prints suggested Windows launcher commands. It does not execute them. Unknown paths, absolute paths, and parent-directory traversal recommend the full test suite. Header changes require a full run unless a build directory with complete, current GCC dependency records is supplied. Review the suggestions against the behavior changed, especially for shared code and loopback tests. Run the printed launcher commands with the permissions described above.
+
+For header and C++ source changes, add `-BuildDirectory build-network` to include translation units found in existing GCC dependency files. A dependency of the shared production library, a header with no recorded dependents, missing dependency files, or other recorded project dependencies that are missing or newer than their dependency file recommends full validation. The requested source may be newer than its dependency file. Build the relevant targets first. Timestamp checks cannot detect all changes to include resolution, so the static mapping and behavior review still apply.
+
+Production C++ source changes always recommend full validation. Compiler dependency files describe includes, while runtime consumers of the shared library may span other test modules.
 
 | Changed area | Suggested targets | Notes |
 | --- | --- | --- |
@@ -66,6 +121,7 @@ For changed repository-relative paths, `scripts/suggest-affected-tests.ps1 -Path
 | `Hermit/builtin*` | `hermit_test_builtin`; `hermit_test_core_runtime` for orchestration | Runtime target covers built-in use in generation/runtime flows. |
 | `Hermit/filesystem*` | `hermit_test_filesystem`; `hermit_test_core` or `hermit_test_core_runtime` when used by a workflow | File helpers and end-to-end consumers are separate layers. |
 | `Hermit/llm*` | `hermit_test_llm`, `hermit_test_llm_backend`; `hermit_test_core_cli` and `hermit_test_core_runtime` for CLI/dispatch mapping | Include API serialization and backend contract coverage when shared request handling changes. |
+| `test/llm_backend/*.cpp` | `hermit_test_llm_backend` | Backend-specific translation units share the existing GTest suite and target. |
 | ComfyUI files (`Hermit/cu*`) | `hermit_test_cu`; `hermit_test_core_runtime` for orchestration | Includes HTTP, upload, workflow and WebSocket contract cases. |
 | Style-Bert-VITS2 files (`Hermit/sb*`) | `hermit_test_sb`; `hermit_test_llm_backend` for shared request handling | Shared request handling is covered separately from backend-specific behavior. |
 | Stable Diffusion WebUI files (`Hermit/stable_diffusion*`) | `hermit_test_stable_diffusion_webui`; `hermit_test_core_cli` and `hermit_test_core_runtime` for command/dispatch mapping | — |

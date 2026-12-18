@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <stdexcept>
@@ -8,9 +9,12 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
+#include "json_object_keys_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -19,6 +23,29 @@ namespace hermit
     {
         namespace
         {
+            public_api::HttpRequestData BuildLmstudioChatRequest(const Config& cfg, const nlohmann::json& body)
+            {
+                if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
+                    || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
+                    || (!body.at("input").is_string() && !body.at("input").is_array()))
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "LM Studio native chat requires a non-empty model and string or array input" });
+                }
+                if (body.contains("stream") && !body.at("stream").is_boolean())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "LM Studio native chat stream must be a boolean" });
+                public_api::HttpTransportOptions options;
+                options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+                options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+                if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+                auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                    "/api/v1/chat", body.dump(), std::move(options)) };
+                request.content_type = "application/json";
+                internal::AddApiHeaders(cfg, request);
+                return request;
+            }
+
             void ValidateLmstudioProviderInfo(const nlohmann::json& provider_info)
             {
                 if (!provider_info.is_object() || !provider_info.contains("type") || !provider_info.at("type").is_string()
@@ -121,7 +148,7 @@ namespace hermit
                 }
             }
 
-            void ValidateLmstudioChatStreamEvent(const std::string& event_block, bool& saw_start,
+            void ValidateLmstudioChatStreamEvent(std::string_view event_block, bool& saw_start,
                 bool& saw_end, bool& saw_error)
             {
                 std::string event_name;
@@ -134,8 +161,9 @@ namespace hermit
                         (line_end == std::string::npos ? event_block.size() : line_end) - line_start };
                     if (line.starts_with("event:"))
                     {
-                        event_name = line.substr(6);
-                        while (!event_name.empty() && event_name.front() == ' ') event_name.erase(0, 1);
+                        std::string_view name{ line.substr(6) };
+                        name.remove_prefix(std::min(name.find_first_not_of(' '), name.size()));
+                        event_name.assign(name);
                     }
                     else if (line.starts_with("data:"))
                     {
@@ -148,7 +176,13 @@ namespace hermit
                     line_start = line_end + 1;
                 }
                 if (event_name.empty() && data.empty()) return;
-                const nlohmann::json payload = nlohmann::json::parse(data);
+                nlohmann::json payload;
+                try { payload = hermit::internal::ParseJsonWithUniqueKeys(data); }
+                catch (const std::invalid_argument&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "LM Studio native chat stream requires unique JSON keys and at most 128 nesting levels" });
+                }
                 if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                     || payload.at("type").get<std::string>() != event_name)
                 {
@@ -281,56 +315,35 @@ namespace hermit
             }
 
             void ConsumeLmstudioChatStreamChunk(std::string_view chunk, std::string& pending,
-                bool& saw_start, bool& saw_end, bool& saw_error)
+                std::size_t& scanned, std::size_t& next_normalize, bool& saw_start, bool& saw_end, bool& saw_error)
             {
-                pending.append(chunk);
-                std::size_t carriage_return{};
-                while ((carriage_return = pending.find("\r\n", carriage_return)) != std::string::npos)
+                internal::FeedStreamChunks(pending, chunk, [&](std::size_t previous_size)
                 {
-                    pending.replace(carriage_return, 2, "\n");
-                    ++carriage_return;
-                }
-                std::size_t event_end{};
-                while ((event_end = pending.find("\n\n")) != std::string::npos)
-                {
-                    ValidateLmstudioChatStreamEvent(pending.substr(0, event_end), saw_start, saw_end, saw_error);
-                    pending.erase(0, event_end + 2);
-                }
+                    internal::NormalizeAppendedStreamLineEndingsOnce(pending, previous_size, next_normalize, scanned);
+                    const std::size_t normalized_size{ pending.size() };
+                    internal::ConsumeStreamFrames(pending, scanned, [&](std::string_view frame)
+                    {
+                        ValidateLmstudioChatStreamEvent(frame, saw_start, saw_end, saw_error);
+                    });
+                    internal::AdjustStreamSearchAfterConsumption(next_normalize, normalized_size, pending.size());
+                    return true;
+                });
             }
 
 
         }
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
-            if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("input")
-                || (!body.at("input").is_string() && !body.at("input").is_array()))
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio native chat requires a non-empty model and string or array input" });
-            }
-            if (body.contains("stream") && !body.at("stream").is_boolean())
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio native chat stream must be a boolean" });
-            }
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
+            const auto request{ BuildLmstudioChatRequest(cfg, body) };
             if (body.value("stream", false))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "LM Studio native chat streaming requires the streaming executor" });
             }
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/api/v1/chat", body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             ValidateLmstudioChatResult(response_json);
             return response.body;
         }
@@ -338,37 +351,27 @@ namespace hermit
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (body.is_object() && body.contains("stream") && body.at("stream").is_boolean() && body.at("stream").get<bool>())
             {
-                if (!body.contains("model") || !body.at("model").is_string() || body.at("model").get<std::string>().empty()
-                    || !body.contains("input") || (!body.at("input").is_string() && !body.at("input").is_array()))
-                {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat streaming requires model and string or array input" });
-                }
+                const auto request{ BuildLmstudioChatRequest(cfg, body) };
                 if (!stream_executor || !handler) throw std::invalid_argument{ "LM Studio native chat stream executor and handler are required" };
-                public_api::HttpTransportOptions options;
-                options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-                options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-                if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-                public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                    cfg.backend_connection.host, cfg.backend_connection.port, "/api/v1/chat", body.dump(), std::move(options)) };
-                request.content_type = "application/json";
-                internal::AddApiHeaders(cfg, request);
                 std::string event_buffer;
+                std::size_t scanned{};
+                std::size_t next_normalize{};
                 bool saw_start{};
                 bool saw_end{};
                 bool saw_error{};
-                const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer,
+                const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, &scanned, &next_normalize,
                     &saw_start, &saw_end, &saw_error](std::string_view chunk)
                 {
-                    ConsumeLmstudioChatStreamChunk(chunk, event_buffer, saw_start, saw_end, saw_error);
+                    ConsumeLmstudioChatStreamChunk(chunk, event_buffer, scanned, next_normalize, saw_start, saw_end, saw_error);
                     return handler(chunk);
                 } };
                 const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
-                public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
-                if (response.content_type.find("text/event-stream") == std::string::npos)
+                public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+                if (response.stopped_by_handler) return {};
+                if (!internal::IsEventStreamContentType(response.content_type))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio native chat streaming API did not return text/event-stream" });

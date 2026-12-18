@@ -13,10 +13,13 @@
 
 #include "config.hpp"
 #include "cu_websocket_api.hpp"
+#include "cu_manage_validation_internal.hpp"
 #include "filesystem.hpp"
 #include "http.hpp"
+#include "json_object_keys_internal.hpp"
 #include "public_http_api.hpp"
 #include "public_websocket_adapter.hpp"
+#include "runtime_output_internal.hpp"
 #include "string_utils.hpp"
 
 namespace hermit
@@ -28,7 +31,7 @@ namespace hermit
             void ValidateComfyWebsocketHeaders(const Config& cfg)
             {
                 if (cfg.http_headers.empty()) return;
-                const nlohmann::json headers = nlohmann::json::parse(cfg.http_headers);
+                const nlohmann::json headers = hermit::internal::ParseJsonWithUniqueKeys(cfg.http_headers);
                 if (!headers.is_object()) throw std::invalid_argument{ "comfyui websocket headers must be a JSON object" };
                 constexpr std::string_view kReservedHeaders[]{ "upgrade", "sec-websocket-key", "sec-websocket-version",
                     "sec-websocket-accept", "sec-websocket-protocol", "sec-websocket-extensions" };
@@ -131,7 +134,7 @@ namespace hermit
         {
             const WebsocketEventWriter writer{ [](std::string_view message)
             {
-                boost::nowide::cout << message << '\n' << std::flush;
+                runtime_internal::WriteStreamOutput(boost::nowide::cout, message, true);
             } };
             ReceiveEvents(cfg, public_api::MakeWebsocketSessionExecutor(), writer);
         }
@@ -141,29 +144,13 @@ namespace hermit
         {
             if (!executor || !reader || !handler)
                 throw std::invalid_argument{ "ComfyUI WebSocket executor, file reader, and handler are required" };
-            if (cfg.cu.api_path.empty() || cfg.cu.api_path.front() != '/' || cfg.cu.api_path.starts_with("//")
-                || cfg.cu.api_path.find('#') != std::string::npos || cfg.cu.api_path.find('\\') != std::string::npos
-                || std::any_of(cfg.cu.api_path.begin(), cfg.cu.api_path.end(), [](unsigned char character)
-                    { return character <= 0x20 || character == 0x7f; }))
+            if (!detail::IsSafeApiPath(cfg.cu.api_path))
                 throw std::invalid_argument{ "comfyui websocket requires a safe absolute --comfyui-api-path" };
-            const std::string_view path{ cfg.cu.api_path.substr(0, cfg.cu.api_path.find('?')) };
-            const std::string decoded_path{ boost::urls::pct_string_view{ path }.decode() };
-            std::size_t segment_start{};
-            while (segment_start <= decoded_path.size())
-            {
-                const std::size_t segment_end{ decoded_path.find('/', segment_start) };
-                const std::string_view segment{ decoded_path.data() + segment_start,
-                    (segment_end == std::string::npos ? decoded_path.size() : segment_end) - segment_start };
-                if (segment == "." || segment == "..")
-                    throw std::invalid_argument{ "comfyui websocket path must not contain traversal segments" };
-                if (segment_end == std::string::npos) break;
-                segment_start = segment_end + 1;
-            }
             if (cfg.cu.api_websocket_receive_count <= 0)
                 throw std::invalid_argument{ "comfyui websocket requires a positive --comfyui-api-websocket-receive-count" };
             for (const std::string& message : cfg.cu.api_websocket_messages)
             {
-                const nlohmann::json event = nlohmann::json::parse(message);
+                const nlohmann::json event = hermit::internal::ParseJsonWithUniqueKeys(message);
                 if (!event.is_object()) throw std::invalid_argument{ "ComfyUI WebSocket text frames must be JSON objects" };
             }
 

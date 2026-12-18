@@ -10,6 +10,7 @@
 #include "filesystem.hpp"
 #include "llm_api.hpp"
 #include "runtime_llm_image_dispatch.hpp"
+#include "runtime_output_internal.hpp"
 
 namespace hermit::runtime_internal
 {
@@ -78,8 +79,7 @@ namespace hermit::runtime_internal
         {
             const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
             {
-                boost::nowide::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                boost::nowide::cout.flush();
+                WriteStreamOutput(boost::nowide::cout, chunk);
                 return true;
             } };
             const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)

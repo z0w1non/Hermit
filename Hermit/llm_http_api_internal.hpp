@@ -22,6 +22,7 @@ namespace hermit::llm::internal
     bool IsTgAudioTranscriptionTarget(const Config& cfg);
     bool IsVllmAudioTarget(const Config& cfg);
     bool IsJsonResponseContentType(std::string_view content_type);
+    bool IsEventStreamContentType(std::string_view content_type);
     void ValidateAudioJsonResponse(std::string_view body);
     void AddApiHeaders(const Config& cfg, public_api::HttpRequestData& request);
     VllmTranscriptionEventResult ValidateVllmTranscriptionEvent(std::string_view event_block, bool strict = false);
@@ -35,6 +36,11 @@ namespace hermit::llm::internal
         std::string_view method_override = {}, std::string_view path_override = {},
         std::string_view content_type_override = {}, bool validate_backend_body = true);
     public_api::HttpRequestData BuildEmbeddingRequest(const Config& cfg);
+    public_api::HttpRequestData BuildTokenizeRequest(const Config& cfg);
+    public_api::HttpRequestData BuildDetokenizeRequest(const Config& cfg);
+    public_api::HttpRequestData BuildOllamaModelActionRequest(const Config& cfg);
+    public_api::HttpRequestData BuildLmStudioModelActionRequest(const Config& cfg);
+    public_api::HttpRequestData BuildLlamaCppModelActionRequest(const Config& cfg);
 }
 
 #endif

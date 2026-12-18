@@ -1,0 +1,24 @@
+set(build_dir [==[@CMAKE_CURRENT_BINARY_DIR@]==])
+set(prefix "${build_dir}/library-package-test/install")
+set(consumer "${build_dir}/library-package-test/consumer")
+set(cmake [==[@CMAKE_COMMAND@]==])
+
+function(run_checked)
+    execute_process(COMMAND ${ARGV} RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Package test command failed with status ${result}")
+    endif()
+endfunction()
+
+run_checked("${cmake}" --install "${build_dir}" --prefix "${prefix}" --config Release)
+set(prefix_path [==[@CMAKE_PREFIX_PATH@]==])
+list(PREPEND prefix_path "${prefix}")
+run_checked("${cmake}" -S [==[@CMAKE_CURRENT_SOURCE_DIR@/library/examples]==] -B "${consumer}"
+    -G [==[@CMAKE_GENERATOR@]==]
+    "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@"
+    "-DCMAKE_PREFIX_PATH=${prefix_path}"
+    "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@"
+    "-DBoost_ROOT=@Boost_ROOT@")
+run_checked("${cmake}" --build "${consumer}" --config Release)
+run_checked("${consumer}/hermit_consumer@CMAKE_EXECUTABLE_SUFFIX@"
+    "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@" --check)

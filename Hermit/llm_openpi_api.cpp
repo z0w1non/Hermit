@@ -11,6 +11,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
@@ -345,7 +346,7 @@ namespace hermit::llm
         nlohmann::json request_document;
         try
         {
-            request_document = nlohmann::json::parse(cfg.llm.api_options);
+            request_document = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         }
         catch (const nlohmann::json::parse_error&)
         {

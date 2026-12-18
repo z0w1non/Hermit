@@ -54,6 +54,15 @@
 
 #include "core/loopback_http_server.hpp"
 
+TEST(ParseCommandLine, rejects_duplicate_dedicated_json_options_as_usage_errors)
+{
+    CommandLineArgs args{ "hermit.exe", "models", "show", "--backend", "ollama", "--model", "fixture",
+        "--ollama-model-info-json", R"({"verbose":false,"verbose":true})" };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+        hermit::command_line::ParseResult::kProgramOptionsError);
+}
+
 TEST(ParseCommandLine, configures_ollama_model_details_and_running_models)
 {
     CommandLineArgs show_args{ "Hermit.exe", "models", "show", "--backend", "ollama", "--model", "gemma4",

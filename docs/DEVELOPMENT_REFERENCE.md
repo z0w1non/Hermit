@@ -4,6 +4,8 @@
 
 ## ビルド構成
 
+`hermit_shared` は `hermit_core` を利用する共有ライブラリです。`library/hermit_library.cpp` が C ABI と既存 backend handler の境界を担い、`library/include/hermit` が C ABI と Boost.DLL を使う C++ wrapper を公開します。CMake の install/export は `hermit::cpp` と `hermit::library` を提供します。公開契約は [CPP_LIBRARY.md](CPP_LIBRARY.md) を参照してください。
+
 `CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。Windows の package は MSYS2、POSIX の package は各 OS package manager で導入し、CMake が toolchain の package search path から検出します。
 
 `Makefile` は app と test を同じ CMake build tree に構成し、test executable を通常の app build から除外して `hermit_core` を共有します。Windows toolchain は `bootstrap-toolchain.ps1` が管理します。Debian/Ubuntu と macOS 用 `bootstrap-posix-toolchain.sh` および OS ごとの adapter は source に保持しますが、実行環境の用意と検証は無期限保留です。Windows adapter は `Hermit/platform/windows/`、将来の POSIX adapter は `Hermit/platform/posix/` にあります。POSIX WebSocket/WSS は libcurl を使う設計です。macOS build workflow は Homebrew curl の link 確認を定義していますが、POSIX 実行は現在の検証対象外です。
@@ -27,6 +29,8 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/command_line.hpp` | CLI 解析 API と `ParseResult` の軽量宣言。Boost.Program_options/Describe は実装境界へ限定。 |
 | `Hermit/cli/command_line_api_options_internal.hpp` | model option の適用と画像 command の設定を担う CLI 内部 helper 宣言。 |
 | `Hermit/cli/request_json_input_internal.hpp` / `request_json_input.cpp` | JSON 入力の読み込み、重複キー・数値の検証、Merge Patch と JSON Pointer の適用、オフライン概要・schema・template の生成。操作固有の検証と wire 変換は adapter が担当する。 |
+| `Hermit/json_object_keys_internal.hpp` / `json_object_keys_internal.cpp` | JSON の object 内重複キーと入れ子深さを検査する。 |
+| `Hermit/model_action_json_internal.hpp` / `model_action_json_internal.cpp` | model 操作 JSON の重複検査と option 診断を担当する。 |
 | `Hermit/cli/command_line_backend_api_internal.hpp` | 汎用 backend API command の設定 helper 宣言。 |
 | `Hermit/cli/command_line_backend_management_internal.hpp` | backend 管理 command の設定 helper 宣言。 |
 | `Hermit/cli/command_line_comfyui_internal.hpp` | ComfyUI command 設定 helper 宣言。 |
@@ -41,10 +45,17 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/cli/command_line_text_generation_internal.hpp` | text generation option 検証・設定 helper の private 宣言。 |
 | `Hermit/app_types.hpp` | 実行モード `CommandMode` を定義する。command/action と公開 option の対応は本書の CLI 仕様を参照する。 |
 | `Hermit/text_backend_catalog.hpp` | テキスト backend の名前、生成モード、既定 port、embedding と tokenize の既定 route を共有する。空の tokenize route は未対応を示す。重複した名前とモードはコンパイル時に拒否し、固有の wire 契約は各 handler が検証する。 |
-| `Hermit/backend_operation_contract.hpp` | embedding route の入力 field、model 必須条件、batch 対応と条件を共有し、重複宣言をコンパイル時に検出する。 |
+| `Hermit/backend_operation_contract.hpp` | embedding の入力条件、tokenize/detokenize の route と field、model action の route と副作用を共有し、重複宣言をコンパイル時に検出する。 |
+| `Hermit/chat_media_contract_internal.hpp` | chat 入力の音声・動画について backend 別の CLI 適用範囲を定義する。model の実行時能力は server 側に依存する。 |
 | `Hermit/backend_failure_internal.hpp` | HTTP 失敗分類と再試行可否の内部情報を定義する。送信済み request の自動再送は行わない。 |
-| `Hermit/token_usage_internal.hpp` / `token_usage.cpp` | backend ごとの token 使用量を欠測とゼロを区別して解析する。 |
-| `Hermit/stream_buffer_internal.hpp` | SSE/NDJSON の未処理 event buffer に16 MiBの上限を適用する。 |
+| `Hermit/http_target_internal.hpp` | ComfyUI と backend-api の local HTTP/WebSocket target の共通検証を宣言する。 |
+| `Hermit/token_usage_internal.hpp` / `token_usage.cpp` | backend ごとの token 使用量を欠測とゼロを区別して解析する。Ollama の整数計数と duration の signed 64 bit 境界を検査する。 |
+| `Hermit/stream_buffer_internal.hpp` | SSE/NDJSON の未処理 event buffer に16 MiBの上限を適用し、受信 chunk を分割して行・event の順序を保ちながら消費と改行正規化を行う。 |
+| `Hermit/thinking_descriptor_internal.hpp` | Ollama thinking descriptor の値の型・重複・既定値の所属を検証する。 |
+| `Hermit/path_segment_internal.hpp` | 動的 URL 識別子の空値・ドット成分・backslash・制御文字を検証する。URL encoding は各 request の segment builder が担当する。 |
+| `Hermit/image_archive_internal.hpp` | vLLM-Omni 画像 ZIP の中央ディレクトリとローカルヘッダーを照合し、指定形式の画像数を検査する。展開と画像内容の検証は行わない。 |
+| `Hermit/result_index_internal.hpp` | rerank と batch chat の応答 index の重複と入力範囲外を検出する。結果の順序は変更しない。 |
+| `Hermit/uuid_internal.hpp` | Boost.UUID でハイフン付き UUID を検証し、必要な呼び出し元では小文字表記に限定する。 |
 | `Hermit/string_utils.hpp` | `Base64Encode` / `UnescapeString` など文字列、Base64、エスケープ、トークン処理 API。prompt truncation は token-count callback を受け取れる。 |
 | `Hermit/filesystem.hpp` | `ReadFileToString` / `WriteFile` などのファイル入出力、パス解決、画像 MIME 変換 API。`FileReader` / `FileWriter` callback で読み書きの最終パスと mode を受け取る。 |
 | `Hermit/tcp.hpp` | `Tcp` transport 型と HTTP request/response/callback alias、TCP 接続、HTTP リクエスト、タイムアウト API。注入 transport を含む HTTP response status の検証境界。応答 body は最大128 MiBに制限する。 |
@@ -105,7 +116,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/llm_audio_internal.hpp` | Speech synthesis/recognition TU 間で共有する audio MIME/filename/multipart helper と audio request builder の内部宣言。 |
 | `Hermit/public_types.hpp` | Beast 型を公開しない LLM／HTTP 型消去境界。`HttpMethod`、`HttpRequestData`、`HttpResponseData`、`HttpExecutor`、`HttpStreamExecutor`、WebSocket handshake/message/session executor、binary frame message source/handler、`LlmBackend` などの公開型と GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS の HTTP method、Content-Type、binary response metadata、response header pairs、timeout、authorization、追加 request headers、secure transport、stream callback、wait/storage callback を定義する。 |
 | `Hermit/public_http_api.hpp` | HTTP request data を使う型消去 adapter 宣言。`public_types.hpp` だけに依存し、TCP/Beast を引き込まない。 |
-| `Hermit/public_http_adapter.hpp` / `.cpp` | 既存 Tcp executor と型消去 HTTP 境界の互換 adapter。`public_http_api.hpp` を含み、TCP overloads はこの入口に残す。EnsureSuccess / MakeHttpRequestData / AddHttpHeaders / MakeHttpRequest / MakeHttpExecutor / MakeHttpStreamExecutor / MakeTcpExecutor が応答と request を変換し、HTTP 追加 header を共通検証して型消去 request または Beast request へ適用し、2xx HTTP status を検証し、逐次 response chunks を伝達する。vLLM の構造化 501 response が未対応の Rust frontend を明示する場合、Python frontend への切替案内を付ける。`http://` / `https://` scheme を接続先から解釈し、HTTPS は secure executor へ振り分ける。 |
+| `Hermit/public_http_adapter.hpp` / `.cpp` | 既存 Tcp executor と型消去 HTTP 境界の互換 adapter。`public_http_api.hpp` を含み、TCP overloads はこの入口に残す。EnsureSuccess / MakeHttpRequestData / AddHttpHeaders / MakeHttpRequest / MakeHttpExecutor / MakeTimedHttpExecutor / MakeHttpStreamExecutor / MakeTimedHttpStreamExecutor / MakeTcpExecutor が応答と request を変換し、HTTP 追加 header を共通検証して型消去 request または Beast request へ適用し、2xx HTTP status を検証し、逐次 response chunks を伝達する。vLLM の構造化 501 response が未対応の Rust frontend を明示する場合、Python frontend への切替案内を付ける。`http://` / `https://` scheme を接続先から解釈し、HTTPS は secure executor へ振り分ける。 |
 | `Hermit/platform/platform_http_adapter.hpp` | 汎用 HTTP 層と OS ごとの HTTPS executor を結ぶ内部 interface。 |
 | `Hermit/platform/windows/public_winhttp_adapter.cpp` | WinHTTP による Windows HTTPS request / streaming transport。OS の既定証明書検証を使い、redirect を自動追跡しない。 |
 | `Hermit/platform/windows/public_websocket_adapter.cpp` | WinHTTP による Windows `ws://` / `wss://` upgrade、text/binary frame、duplex session transport。secure request は Windows の既定証明書検証を使い、redirect を自動追跡しない。 |
@@ -121,13 +132,13 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/builtin_input.cpp` | 日時マクロ、対話入力判定、標準入力読み取り。 |
 | `Hermit/builtin_llm.cpp` | `generate`／`summarize` の LLM 呼び出し macro。 |
 | `Hermit/tcp.cpp` | HTTP 用 TCP 接続と request/response transport。 |
-| `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。 |
+| `Hermit/filesystem.cpp` | ファイル読み書き、パス解決、プロンプトファイル処理。WriteFileContents は close 時の失敗も検出し、動画 stream の保存にも使用する。 |
 | `Hermit/llm.cpp` | Completions request、token count、通常 completion output。 |
 | `Hermit/llm_chat_output.cpp` | Chat Completions の multimodal message 構築、会話履歴 file read/write、chat output と UUID/file-name generation。 |
 | `Hermit/llm_text_processing.cpp` | response の区間 marker 除去。 |
-| `Hermit/llm_model_api.cpp` | backend model list/detail、served-model list・dynamic LoRA list/load/unload、KoboldCpp properties、Ollama model detail、LM Studio model lifecycle API. |
-| `Hermit/llm_llamacpp_model_api.cpp` | llama.cpp router の model load/unload/download/delete operation と action ごとの成功応答検証。 |
-| `Hermit/llm_ollama_model_api.cpp` | Ollama の version/cloud status、blob の存在確認・作成、experimental model recommendation、model lifecycle 操作。 |
+| `Hermit/llm_model_api.cpp` | backend model list/detail、served-model list・dynamic LoRA list/load/unload、KoboldCpp properties、Ollama model detail、LM Studio model lifecycle API。LM Studio の要求構築は通信と分離する。 |
+| `Hermit/llm_llamacpp_model_api.cpp` | llama.cpp router の model load/unload/download/delete の要求構築と action ごとの成功応答検証。要求構築は通信と分離する。 |
+| `Hermit/llm_ollama_model_api.cpp` | Ollama の version/cloud status、blob の存在確認・作成、experimental model recommendation、model lifecycle 操作。model action の要求構築は通信と分離する。 |
 | `Hermit/llm_kc_admin_api.cpp` | KoboldCpp model info/properties、config reload、Admin option 一覧、state の保存・読込・確認・消去。 |
 | `Hermit/llm_llamacpp_runtime_api.cpp` | llama.cpp slots 一覧と cache 保存・復元・消去、Prometheus metrics/properties、apply-template endpoint 契約。 |
 | `Hermit/llm_lora_api.cpp` | vLLM LoRA list/load/unload と SageMaker adapter 管理、llama.cpp LoRA 一覧・scale 設定の契約。 |
@@ -139,7 +150,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/llm_server_internal.hpp` | Config と HTTP request 型を前方宣言する server health/action request header 検証の宣言。 |
 | `Hermit/llm_server_internal.cpp` | server request header の共通検証と、不正な header 宣言を command-line error に変換する処理。 |
 | `Hermit/llm_ollama_cloud_api.cpp` | Ollama local account profile の取得/signout/encoded key による disconnect、cloud usage/balance、hosted direct または local server proxy 経由の web search/fetch に関する request、authentication、query、response の契約検証。 |
-| `Hermit/llm_native_conversation_api.cpp` | LM Studio native/OpenAI-compatible/REST v0 chat と streaming の request 検証・response 契約。 |
+| `Hermit/llm_native_conversation_api.cpp` | LM Studio native chat の通常・streaming 要求構築と入力検証を共有し、応答契約を検証する。 |
 | `Hermit/llm_ollama_native_conversation_api.cpp` | Ollama native chat/generate request の構築、NDJSON streaming、request/response 契約の検証。 |
 | `Hermit/llm_decisions_api.cpp` | LM Studio と vLLM Decisions の request/response 契約検証。 |
 | `Hermit/llm_openai_responses_api.cpp` | OpenAI Responses の create/stream/compact、SSE event/lifecycle 検証、llama.cpp Responses/Chat Completions の input token 数計測、Ollama Responses compatibility。 |
@@ -167,7 +178,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/llm_openpi_api.cpp` | vLLM-Omni OpenPI policy session、NumPy ndarray/scalar marker 変換、深さ制限付き JSON response 正規化、handshake/infer/reset 順序、action capability/output shape 検証。 |
 | `Hermit/llm_openpi_messagepack_internal.cpp` | OpenPI MessagePack serialization と、string のみの map key 正規化・64 MiB frame 上限を持つ深さ制限付き parse。 |
 | `Hermit/llm_openpi_messagepack_internal.hpp` | OpenPI MessagePack encode/decode operation の内部宣言。 |
-| `Hermit/llm_token_api.cpp` | llama.cpp/KoboldCpp/vLLM tokenization・detokenization の request/response 検証。 |
+| `Hermit/llm_token_api.cpp` | Text Generation Web UI/llama.cpp/KoboldCpp/vLLM の tokenize/detokenize 要求構築と応答検証。内部の構築関数は通信せず request を返し、実行時は同じ関数を使用する。 |
 | `Hermit/llm_tg_api.cpp` | Text Generation Web UI の billing usage/moderation/health/model admin/chat prompt/LoRA/token encode/decode API。 |
 | `Hermit/llm_http_api.cpp` | 汎用 HTTP request/response execution と TG audio/billing response validation。Style-Bert-VITS2 Editor の検証は `sb_editor_api.cpp` へ委譲する。 |
 | `Hermit/sb_editor_api.cpp` | Style-Bert-VITS2 Editor の JSON request schemas、version/G2P/normalize/model-list/user-dictionary response schemas、synthesis WAV、user dictionary mutation response validation。 |
@@ -178,6 +189,9 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/llm_http_stream_api.cpp` | 汎用 HTTP stream forwarding と TG/vLLM/Ollama OpenAI-compatible completion、llama.cpp versioned/unversioned OpenAI-compatible completion aliases、multipart typed requests 用 OpenAI Chat Completions SSE validation executor、llama.cpp router model SSE、vLLM diarized transcription SSE の契約検証。completion stream の `continuous_usage_stats` は vLLM で検証し、公式 schema が `include_usage` のみを定義する Text Generation Web UI/LM Studio/Ollama では request transport 前に拒否、KoboldCpp/llama.cpp では caller extension として転送する（per-frame usage は保証しない）。`stream_options` の usage boolean は `null` を `false` として扱う。 |
 | `Hermit/public_http_adapter.hpp` | TCP executor と型消去 HTTP/stream executor を相互変換する internal adapter の宣言。実装は `public_http_adapter.cpp`。 |
 | `Hermit/public_http_adapter.cpp` | TCP executor と型消去 HTTP API の互換変換、header/request 検証、status 処理と stream forwarding の実装。 |
+| `Hermit/http_headers_internal.hpp` | HTTP と WebSocket の送信前に field 名、制御文字、認証 field の重複を検証する共通処理。 |
+| `Hermit/transport_timeout_internal.hpp` | WinHTTP の timeout、buffer 長、Windows 文字列変換長の範囲処理。 |
+| `Hermit/websocket_message_limit_internal.hpp` | WebSocket の受信蓄積前に上限と加算の安全性を検証する。 |
 | `Hermit/public_websocket_message.cpp` | WebSocket message を stdout 用テキストまたは binary JSON 表現へ整形する。 |
 | `Hermit/llm_speech_api.cpp` | llama.cpp/Ollama/KoboldCpp speech synthesis と KoboldCpp TTS create。llama.cpp native TTS は `llm_llamacpp_tts_api.cpp`、KoboldCpp/vLLM-Omni voice API は `llm_speech_voice_api.cpp`、vLLM-Omni synthesis/generation/batch は `llm_vllm_omni_speech_api.cpp` に委譲する。 |
 | `Hermit/llm_speech_voice_api.cpp` | KoboldCpp speaker list と vLLM-Omni built-in/uploaded voice list、upload/delete contracts。 |
@@ -249,6 +263,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
 | `Hermit/log.cpp` | ログ出力とログレベル制御。console sink は error 未満を stderr に出し、error severity は file sink のみに送る。file sink 初期化失敗時は command-line 層が stderr sink へ切り替える。 |
 | `Hermit/runtime_support.cpp` | 標準入力・日時 context の設定、filename sanitization、language identifier の拡張子変換。 |
+| `Hermit/runtime_output_internal.hpp` | stream 出力の書込み・flush を検査し、失敗を IoException に分類する。stdout の最終 flush は CLI の例外境界で確認する。 |
 | `Hermit/iteration.cpp` | seed 設定、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
 | `Hermit/runtime_main.cpp` | CLI parse、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。parse 中の変換失敗を usage status 2、parse 内部 logic error と予期しない例外を70、runtime error を1に分類する。例外は安全な固定説明で stderr へ一度表示し、任意の `what()` や server/user-provided body は表示・記録しない。CLI parser は識別用の unknown-option 名だけを例外表示の限定例外として出力する。image/video handler 本体は delegated TU に委譲する。 |
 | `Hermit/runtime_kc_image_dispatch.cpp` | KoboldCpp image upscale/batch、interrogation、progress/result/options、sampler/upscaler/model/scheduler 一覧の dispatch。image output filename も処理する。 |
@@ -256,6 +271,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/runtime_vllm_omni_video_dispatch.cpp` | vLLM-Omni video command dispatch、streaming output、depth/body result と video file の保存。video result 型と Nowide file stream 実装を runtime coordinator から分離する。 |
 | `Hermit/main.cpp` | Windows エントリーポイント。 |
 | `test/test_main.cpp` | Google Test runner の entry point。 |
+| `test/test_adapter_prototype.cpp` | 公開登録前の仮想 embedding adapter を共有契約と注入 HTTP で検証する。production core は link しない。 |
 | `test/test_core.cpp` | `hermit_test_core` executable に対する CMake module anchor。 |
 | `test/core/foundation_cache.cpp` | `hermit_test_core` 内のプロセス内 LRU cache 契約。 |
 | `test/core/foundation_cli.cpp` | `hermit_test_core` 内の CLI parser 契約。 |
@@ -298,7 +314,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `test/test_stable_diffusion_webui.cpp` | Stable Diffusion WebUI の要求生成・PNG パラメーター・HTTP method/path/header/raw body・binary response・generic response streaming/WebSocket message・Gradio `/info` schema、`/reset` response、built-in route family forwarding、caller-serialized custom component values、file upload/HTTP/queue 契約テスト。 |
 | `test/test_tcp.cpp` | TCP transport 注入・Content-Type からの text/binary response 判定テスト。 |
 | `test/test_public_api.cpp` | 型消去 HTTP/stream/WebSocket transport adapter と公開 API executor の契約テスト。 |
-| `test/test_llm_backend.cpp` | TG／Kobold backend と OpenAI-compatible API の要求・応答、KoboldCpp native/XTTS/OpenAI-compatible TTS の request schema と WAV/MP3 binary response、vLLM-Omni OpenPI MessagePack policy session と advertised action capability/shape、Style-Bert-VITS2 Editor route forwarding/response schemas、Chat/tool-call delta 形式、音声 multipart / SSE、共通モック契約のテスト。 |
+| `test/test_llm_backend.cpp`、`test/llm_backend/*.cpp` | `hermit_test_llm_backend` の anchor と backend 別の要求・応答、streaming、音声・画像、管理操作および共通モック契約のテスト。GTest の suite・case 名は分割後も維持する。 |
 | `CMakeLists.txt` | C++20 library/application target と個別 test module target を定義するビルド構成。 |
 | `scripts/check_cli_option_inventory.cmake` | source option 名と `CLI_OPTION_INVENTORY.md`、source 宣言と inventory の重複名、直接 Config binding、認識済み test reference を検査し、backend API 台帳と DEVELOPMENT_PLAN の件数 gate を読み込む launcher 用 CMake script。 |
 | `scripts/check_backend_api_inventory.cmake` | backend API operation ID の重複を拒否し、退役重複行を除いた現行 operation 数・保留数と、API/CLI別・合計の作業 unit 数が DEVELOPMENT_PLAN と一致するか検査する。 |
@@ -457,10 +473,10 @@ cu.cpp: <algorithm> <chrono> <cctype> <cstdint> <filesystem> <iomanip> <ios> <ra
 filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp <iterator>
 iteration.cpp: <chrono> <iostream> <random> <filesystem> <stdexcept> <string> <string_view> <vector> boost/nowide/args.hpp builtin.hpp config.hpp filesystem.hpp cu_generation_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_tcp_api.hpp llm_tcp_api.hpp log.hpp lru.hpp public_http_adapter.hpp runtime.hpp text_backend_catalog.hpp
 llm_anthropic_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
-llm_audio_transcription_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_audio_internal.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
+llm_audio_transcription_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_audio_internal.hpp llm_api.hpp llm_http_api_internal.hpp stream_buffer_internal.hpp token_usage_internal.hpp public_http_api.hpp string_utils.hpp
 llm_chat_output.cpp: <algorithm> <cctype> <cstdint> <filesystem> <iomanip> <ios> <locale> <map> <ostream> <sstream> <string> <string_view> <utility> boost/date_time/posix_time/posix_time.hpp boost/nowide/iostream.hpp nlohmann/json.hpp builtin.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_json_api.hpp llm_tcp_api.hpp log.hpp string_utils.hpp templates.hpp
 llm_decisions_api.cpp: <algorithm> <chrono> <string> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
-llm_embedding_api.cpp: <algorithm> <chrono> <cstddef> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
+llm_embedding_api.cpp: <algorithm> <chrono> <cstddef> <cstdint> <string> <string_view> <utility> <vector> nlohmann/json.hpp json_object_keys_internal.hpp config.hpp backend_operation_contract.hpp result_index_internal.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp token_usage_internal.hpp public_http_api.hpp
 llm_generation_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_health_api.cpp: <chrono> <cmath> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp http.hpp llm_api.hpp llm_server_internal.hpp public_http_api.hpp
 llm_http_api.cpp: <filesystem> <ios> <stdexcept> <string> <string_view> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
@@ -472,7 +488,7 @@ llm_image_multipart_internal.cpp: <algorithm> <cctype> <filesystem> <string> <st
 llm_kc_admin_api.cpp: <algorithm> <chrono> <cstdint> <limits> <map> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_kc_mcp_api.cpp: <chrono> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_koboldcpp_image_api.cpp: <algorithm> <chrono> <cctype> <cmath> <filesystem> <stdexcept> <string> <string_view> <utility> <vector> boost/url/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_image_multipart_internal.hpp public_http_api.hpp string_utils.hpp
-llm_llamacpp_model_api.cpp: <algorithm> <chrono> <string> <string_view> <utility> <vector> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
+llm_llamacpp_model_api.cpp: <algorithm> <array> <chrono> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp backend_operation_contract.hpp model_action_json_internal.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_llamacpp_runtime_api.cpp: <algorithm> <chrono> <cstdint> <stdexcept> <string> <string_view> <utility> <vector> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_llamacpp_tts_api.cpp: <algorithm> <cctype> <chrono> <cstdint> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_lora_api.cpp: <algorithm> <chrono> <cstdint> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
@@ -497,7 +513,7 @@ llm_system_one_api.cpp: <algorithm> <chrono> <cstdint> <string> <utility> nlohma
 llm_task_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_text_processing.cpp: <string> <string_view> llm_api.hpp log.hpp
 llm_tg_api.cpp: <algorithm> <chrono> <cmath> <cstddef> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
-llm_token_api.cpp: <algorithm> <chrono> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
+llm_token_api.cpp: <algorithm> <chrono> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp json_object_keys_internal.hpp backend_operation_contract.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_video_api.cpp: <algorithm> <cctype> <chrono> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> <vector> boost/url/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_contract_internal.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_video_bodies_api.cpp: <algorithm> <cctype> <chrono> <cmath> <cstdint> <filesystem> <ios> <limits> <map> <set> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_video_contract_internal.cpp: <algorithm> <cmath> <cstdint> <limits> <set> <string> <string_view> <vector> nlohmann/json.hpp config.hpp errors.hpp llm_video_contract_internal.hpp string_utils.hpp

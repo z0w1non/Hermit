@@ -1125,6 +1125,18 @@ TEST(ParseCommandLine, configures_multimodal_chat_media_files)
     EXPECT_EQ(cfg.llm.mode, hermit::LlmMode::kChatCompletions);
 }
 
+TEST(ParseCommandLine, rejects_unsupported_media_even_with_supported_inputs)
+{
+    for (const std::string backend : { "koboldcpp", "ollama", "text-generation-webui", "lm-studio" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "generate", "--backend", backend, "--generation-mode", "chat-completions",
+            "--input-image", "image.png", "--input-audio", "audio.wav", "--input-video", "video.mp4" };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << backend;
+    }
+}
+
 TEST(ParseCommandLine, rejects_multimodal_media_without_chat_completions_mode)
 {
     for (const std::string option : { "--input-image", "--input-audio", "--input-video" })

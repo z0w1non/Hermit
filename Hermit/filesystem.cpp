@@ -163,18 +163,22 @@ namespace hermit
             hermit::ThrowException(LogicError{});
         }
 
+        void WriteFileContents(const std::filesystem::path& path, const char* data, std::size_t size, std::ios_base::openmode mode)
+        {
+            CreateParentDirectories(path);
+            boost::nowide::ofstream file{ path, mode };
+            if (!file.is_open()) hermit::ThrowException(FileOpenException{} << error_info::Path{ path });
+            if (size) file.write(data, static_cast<std::streamsize>(size));
+            file.close();
+            if (!file) hermit::ThrowException(IoException{} << error_info::Description{ "Unable to write the output file." });
+        }
+
         void WriteFile(const Config& cfg, const char* data, std::size_t size, std::string_view filepath, std::ios_base::openmode mode)
         {
             WriteFile(cfg, data, size, filepath, mode,
                 [](const std::filesystem::path& file_path, const char* contents, std::size_t content_size, std::ios_base::openmode openmode)
                 {
-                    filesystem::CreateParentDirectories(file_path);
-                    boost::nowide::ofstream ofs{ file_path, openmode };
-                    if (!ofs.is_open())
-                    {
-                        hermit::ThrowException(FileOpenException{} << error_info::Path{ file_path });
-                    }
-                    ofs.write(contents, content_size);
+                    WriteFileContents(file_path, contents, content_size, openmode);
                 });
         }
 
@@ -182,9 +186,8 @@ namespace hermit
             std::ios_base::openmode mode, const FileWriter& writer)
         {
             const bool is_binary{ (mode & std::ios::binary) != 0 };
-            const std::string expanded{ ExpandMacro(filepath, cfg, cfg.ctx) };
-            const std::string complemented{ filesystem::ComplementExtension(expanded, ".txt") };
-            const std::filesystem::path file_path{ filesystem::StringToPathByConfig(is_binary ? filepath : complemented, cfg) };
+            std::filesystem::path file_path{ filesystem::StringToPathByConfig(filepath, cfg) };
+            if (!is_binary && !file_path.has_extension()) file_path.replace_extension(".txt");
             writer(file_path, data, size, mode);
             const std::string_view file_type{ is_binary ? "binary" : "text" };
             HERMIT_LOG(info) << "Writing " << file_type;

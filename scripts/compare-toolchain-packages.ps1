@@ -44,14 +44,22 @@ function Get-DependencyPattern {
 }
 
 function Get-DependencyImpact {
-    param([string]$Package, [string]$Directory)
-    $root = Join-Path $Directory 'CMakeFiles'
-    $files = @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*.obj.d' -File)
-    if (!$files.Count) { throw 'No GCC dependency files found.' }
+    param([string]$Package, $DependencyState)
+    if ($null -eq $DependencyState.Files) {
+        $root = Join-Path $DependencyState.Directory 'CMakeFiles'
+        $DependencyState.Files = @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*.obj.d' -File)
+        if (!$DependencyState.Files.Count) { throw 'No GCC dependency files found.' }
+    }
     $pattern = Get-DependencyPattern $Package
     if (!$pattern) { return [pscustomobject]@{ Scope = 'Build tool or unknown: review manually'; TranslationUnits = $null } }
-    $affected = @($files | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match $pattern })
-    [pscustomobject]@{ Scope = 'Current dependency files; direct and transitive includes'; TranslationUnits = $affected.Count }
+    if (!$DependencyState.Counts.ContainsKey($pattern)) {
+        $count = 0
+        foreach ($file in $DependencyState.Files) {
+            if ((Get-Content -LiteralPath $file.FullName -Raw) -match $pattern) { ++$count }
+        }
+        $DependencyState.Counts.Add($pattern, $count)
+    }
+    [pscustomobject]@{ Scope = 'Current dependency files; direct and transitive includes'; TranslationUnits = $DependencyState.Counts[$pattern] }
 }
 
 if ($SelfTest) {
@@ -66,13 +74,20 @@ if ($SelfTest) {
     if ('/usr/include/boost/asio.hpp' -notmatch (Get-DependencyPattern 'boost') -or
         '/usr/include/gtest/gtest.h' -notmatch (Get-DependencyPattern 'gtest') -or
         (Get-DependencyPattern 'cmake')) { throw 'Dependency scope detection failed.' }
+    $state = @{ Directory = ''; Files = @(Get-Item -LiteralPath $PSCommandPath); Counts = [System.Collections.Generic.Dictionary[string,int]]::new() }
+    $firstImpact = Get-DependencyImpact 'boost' $state
+    $secondImpact = Get-DependencyImpact 'boost-libs' $state
+    if ($firstImpact.TranslationUnits -ne $secondImpact.TranslationUnits -or $state.Counts.Count -ne 1) {
+        throw 'Dependency impact cache failed.'
+    }
     'Package comparison self-test passed.'
 } else {
     $before = Read-PackageVersions (Get-Content -LiteralPath $Previous -Encoding UTF8)
     $after = Read-PackageVersions (Get-Content -LiteralPath $Current -Encoding UTF8)
+    $dependencyState = @{ Directory = $BuildDirectory; Files = $null; Counts = [System.Collections.Generic.Dictionary[string,int]]::new() }
     foreach ($change in Compare-PackageVersions $before $after) {
         if ($BuildDirectory) {
-            $change | Add-Member -NotePropertyName Impact -NotePropertyValue (Get-DependencyImpact $change.Package $BuildDirectory)
+            $change | Add-Member -NotePropertyName Impact -NotePropertyValue (Get-DependencyImpact $change.Package $dependencyState)
         }
         $change
     }

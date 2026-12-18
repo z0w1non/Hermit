@@ -10,6 +10,7 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "http.hpp"
 #include "llm_api.hpp"
 #include "llm_server_internal.hpp"
@@ -54,28 +55,10 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             if (cfg.llm.model_action == "ready" && response.status_code == 503)
             {
-                std::string description{ "vLLM generation readiness probe returned HTTP 503" };
-                try
-                {
-                    const nlohmann::json body = nlohmann::json::parse(response.body);
-                    if (body.is_object())
-                    {
-                        if (body.contains("reason") && body.at("reason").is_string())
-                            description += " (" + body.at("reason").get<std::string>() + ")";
-                        if (body.contains("message") && body.at("message").is_string())
-                            description += ": " + body.at("message").get<std::string>();
-                        else if (body.contains("error") && body.at("error").is_string())
-                            description += ": " + body.at("error").get<std::string>();
-                    }
-                }
-                catch (const nlohmann::json::exception&)
-                {
-                    // Keep the HTTP failure even when a frontend returns a non-JSON body.
-                }
                 hermit::ThrowException(HttpStatusException{}
                     << error_info::http::response::Status{ response.status_code }
                     << error_info::http::response::Reason{ std::to_string(response.status_code) }
-                    << error_info::Description{ std::move(description) });
+                    << error_info::Description{ "vLLM generation readiness probe returned HTTP 503" });
             }
             public_api::EnsureSuccess(response);
             return response.body;
@@ -93,7 +76,7 @@ namespace hermit
             internal::ApplyServerApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("status") || response_json.at("status") != "ok")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

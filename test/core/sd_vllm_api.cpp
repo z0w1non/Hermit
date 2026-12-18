@@ -899,7 +899,7 @@ TEST(ExceptionSafeMain, maps_vllm_multimodal_embedding_input_override_to_cli_req
         response.body() = response_body;
         return response;
     } };
-    const std::string options{ nlohmann::json{ { "input", messages }, { "dimensions", 128 } }.dump() };
+    const std::string options{ nlohmann::json{ { "input", messages }, { "dimensions", 2 } }.dump() };
     CommandLineArgs args{ "Hermit.exe", "embeddings", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--model", "embed-model", "--embedding-options", options, "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
@@ -1192,7 +1192,7 @@ TEST(ExceptionSafeMain, maps_llama_cpp_multimodal_embedding_options_to_cli_reque
         {"type":"text","text":"describe this image"},{"type":"input_audio","input_audio":{"data":"AQID"}},
         {"type":"input_video","input_video":{"url":"data:video/mp4;base64,BAUG"}}]}])");
     const std::string embedding_options{ nlohmann::json{ { "input", input } }.dump() };
-    const std::string response_body{ R"({"data":[{"embedding":[0.1,0.2]}]})" };
+    const std::string response_body{ R"({"object":"list","model":"vision-embed-model","usage":{"prompt_tokens":1,"total_tokens":1},"data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}]})" };
     LoopbackHttpServer server{ [&input, &response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);

@@ -10,7 +10,9 @@
 
 #include "nlohmann/json.hpp"
 
+#include "model_action_json_internal.hpp"
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -64,7 +66,7 @@ namespace hermit::llm
             const std::string response_body{ GetKcInfoForAction(cfg, "max-context-length", executor) };
             try
             {
-                const nlohmann::json response = nlohmann::json::parse(response_body);
+                const nlohmann::json response = llm::internal::ParseResponseJson(response_body);
                 if (!response.is_object() || !response.contains("value") || !response.at("value").is_number_integer())
                 {
                     throw std::invalid_argument{ "response must contain an integer value" };
@@ -99,7 +101,7 @@ namespace hermit::llm
             const std::string response_body{ GetKcInfoForAction(cfg, "max-length", executor) };
             try
             {
-                const nlohmann::json response = nlohmann::json::parse(response_body);
+                const nlohmann::json response = llm::internal::ParseResponseJson(response_body);
                 if (!response.is_object() || !response.contains("value") || !response.at("value").is_number_integer())
                 {
                     throw std::invalid_argument{ "response must contain an integer value" };
@@ -149,7 +151,7 @@ namespace hermit::llm
             public_api::EnsureSuccess(response);
             try
             {
-                const nlohmann::json properties = nlohmann::json::parse(response.body);
+                const nlohmann::json properties = llm::internal::ParseResponseJson(response.body);
                 if (!properties.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -174,7 +176,7 @@ namespace hermit::llm
             nlohmann::json body{ { "filename", cfg.kc.config_filename } };
             if (!cfg.llm.model_action_options.empty())
             {
-                const nlohmann::json model_options = nlohmann::json::parse(cfg.llm.model_action_options);
+                const nlohmann::json model_options = internal::ParseModelActionJson(cfg.llm.model_action_options);
                 if (!model_options.is_object() || model_options.size() != 1 || !model_options.contains("baseconfig")
                     || !model_options.at("baseconfig").is_string() || model_options.at("baseconfig").get<std::string>().empty())
                 {
@@ -194,7 +196,7 @@ namespace hermit::llm
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
@@ -221,7 +223,7 @@ namespace hermit::llm
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_array() || !std::all_of(response_json.begin(), response_json.end(), [](const nlohmann::json& option)
                 { return option.is_string() && !option.get_ref<const std::string&>().empty(); }))
             {
@@ -247,7 +249,7 @@ namespace hermit::llm
             else if (cfg.llm.model_action == "save" || cfg.llm.model_action == "load")
             {
                 target = cfg.llm.model_action == "save" ? "/api/admin/save_state" : "/api/admin/load_state";
-                const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+                const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
                 if (!body.is_object() || body.size() != 1 || !body.contains("slot") || !body.at("slot").is_number_integer()
                     || (body.at("slot").is_number_integer() && !body.at("slot").is_number_unsigned()
                         && body.at("slot").get<std::int64_t>() < 0))
@@ -282,7 +284,7 @@ namespace hermit::llm
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {

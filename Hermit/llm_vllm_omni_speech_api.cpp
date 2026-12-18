@@ -15,9 +15,11 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 #include "string_utils.hpp"
 
@@ -29,24 +31,12 @@ namespace hermit::llm
     {
         bool IsVllmOmniAudioBase64(const std::string_view input)
         {
-            if (input.empty() || input.size() % 4U != 0U) return false;
-            std::size_t padding{};
-            while (padding < input.size() && input[input.size() - padding - 1U] == '=') ++padding;
-            if (padding > 2U) return false;
-            for (std::size_t index{}; index < input.size() - padding; ++index)
-            {
-                const unsigned char character{ static_cast<unsigned char>(input[index]) };
-                if (!std::isalnum(character) && character != '+' && character != '/') return false;
-            }
-            for (std::size_t index{ input.size() - padding }; index < input.size(); ++index)
-            {
-                if (input[index] != '=') return false;
-            }
-            return true;
+            return !input.empty() && string_utils::IsBase64(input, 0);
         }
 
         struct VllmOmniSpeechSseState
         {
+            std::size_t scanned{};
             bool saw_done{};
         };
 
@@ -83,7 +73,7 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni speech SSE events require event and data fields" });
 
-            const nlohmann::json payload = nlohmann::json::parse(data);
+            const nlohmann::json payload = internal::ParseStreamJson(data);
             if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                 || payload.at("type") != event_name)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -158,22 +148,15 @@ namespace hermit::llm
         void ConsumeVllmOmniSpeechSseEvents(std::string& event_buffer, VllmOmniSpeechSseState& state,
             std::string& audio, const std::string_view response_format, const bool flush)
         {
-            for (;;)
+            internal::ConsumeStreamFrames(event_buffer, state.scanned, [&](std::string_view frame)
             {
-                const std::size_t lf_end{ event_buffer.find("\n\n") };
-                const std::size_t crlf_end{ event_buffer.find("\r\n\r\n") };
-                if (lf_end == std::string::npos && crlf_end == std::string::npos) break;
-                const bool crlf{ crlf_end != std::string::npos && (lf_end == std::string::npos || crlf_end <= lf_end) };
-                const std::size_t event_end{ crlf ? crlf_end : lf_end };
-                const std::size_t delimiter_size{ crlf ? 4U : 2U };
-                audio += ValidateVllmOmniSpeechSseEvent(std::string_view{ event_buffer }.substr(0, event_end), state,
-                    response_format);
-                event_buffer.erase(0, event_end + delimiter_size);
-            }
+                audio += ValidateVllmOmniSpeechSseEvent(frame, state, response_format);
+            }, true);
             if (flush && !event_buffer.empty())
             {
                 audio += ValidateVllmOmniSpeechSseEvent(event_buffer, state, response_format);
                 event_buffer.clear();
+                state.scanned = 0;
             }
         }
     }
@@ -181,7 +164,7 @@ namespace hermit::llm
     public_api::HttpResponseData CreateVllmOmniSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
         const public_api::HttpStreamExecutor& stream_executor)
     {
-        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         if (!body.is_object() || !body.contains("input") || !body.at("input").is_string()
             || body.at("input").get_ref<const std::string&>().empty()
             || (body.contains("model") && (!body.at("model").is_string()
@@ -254,8 +237,11 @@ namespace hermit::llm
             {
                 if (sse_stream)
                 {
-                    event_buffer.append(chunk);
-                    ConsumeVllmOmniSpeechSseEvents(event_buffer, sse_state, audio, response_format, false);
+                    internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t)
+                    {
+                        ConsumeVllmOmniSpeechSseEvents(event_buffer, sse_state, audio, response_format, false);
+                        return true;
+                    });
                 }
                 else audio.append(chunk);
                 return true;
@@ -308,7 +294,7 @@ namespace hermit::llm
     public_api::HttpResponseData GenerateVllmOmniAudio(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "vLLM-Omni audio generation HTTP executor is required" };
-        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         if (!body.is_object() || !body.contains("input") || !body.at("input").is_string()
             || body.at("input").get_ref<const std::string&>().empty()
             || (body.contains("model") && (!body.at("model").is_string()
@@ -382,7 +368,7 @@ namespace hermit::llm
     std::string CreateVllmOmniSpeechBatch(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "vLLM-Omni batch speech HTTP executor is required" };
-        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         if (!body.is_object() || !body.contains("items") || !body.at("items").is_array()
             || body.at("items").empty() || body.at("items").size() > 32U)
         {
@@ -442,14 +428,14 @@ namespace hermit::llm
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
         internal::AddApiHeaders(cfg, request);
-        const public_api::HttpResponseData response{ executor(request) };
+        public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni speech batch response must use a JSON content type" });
         }
-        nlohmann::json response_json = nlohmann::json::parse(response.body);
+        nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         const std::size_t expected_count{ body.at("items").size() };
         if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
             || response_json.at("id").get_ref<const std::string&>().empty()
@@ -492,33 +478,33 @@ namespace hermit::llm
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni speech batch returned an unsupported media_type" });
                 }
-                std::string audio;
-                try
-                {
-                    audio = string_utils::Base64Decode(result.at("audio_data").get<std::string>());
-                }
-                catch (const std::exception&)
+                const std::string& audio_data{ result.at("audio_data").get_ref<const std::string&>() };
+                if (!string_utils::IsBase64(audio_data, 4U))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "successful vLLM-Omni speech batch results must contain valid base64 audio" });
-                }
-                if (audio.empty())
-                {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "successful vLLM-Omni speech batch results must contain non-empty audio" });
+                        "successful vLLM-Omni speech batch results must contain valid non-empty base64 audio" });
                 }
                 const nlohmann::json& usage{ result.at("usage") };
-                const nlohmann::json& details{ usage.contains("input_token_details") ? usage.at("input_token_details")
-                    : nlohmann::json{} };
+                if (!usage.contains("input_token_details") || !usage.at("input_token_details").is_object())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech batch usage token details are invalid" });
+                const nlohmann::json& details{ usage.at("input_token_details") };
                 if (!usage.contains("input_tokens") || !usage.at("input_tokens").is_number_unsigned()
                     || !usage.contains("output_tokens") || !usage.at("output_tokens").is_number_unsigned()
                     || !usage.contains("total_tokens") || !usage.at("total_tokens").is_number_unsigned()
                     || !details.is_object() || !details.contains("text_tokens") || !details.at("text_tokens").is_number_unsigned()
-                    || !details.contains("audio_tokens") || !details.at("audio_tokens").is_number_unsigned()
-                    || usage.at("input_tokens").get<std::size_t>() != details.at("text_tokens").get<std::size_t>()
-                        + details.at("audio_tokens").get<std::size_t>()
-                    || usage.at("total_tokens").get<std::size_t>() != usage.at("input_tokens").get<std::size_t>()
-                        + usage.at("output_tokens").get<std::size_t>())
+                    || !details.contains("audio_tokens") || !details.at("audio_tokens").is_number_unsigned())
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "vLLM-Omni speech batch usage token counts are invalid" });
+                }
+                const std::uint64_t input{ usage.at("input_tokens").get<std::uint64_t>() };
+                const std::uint64_t output{ usage.at("output_tokens").get<std::uint64_t>() };
+                const std::uint64_t text{ details.at("text_tokens").get<std::uint64_t>() };
+                const std::uint64_t audio_count{ details.at("audio_tokens").get<std::uint64_t>() };
+                if (text > std::numeric_limits<std::uint64_t>::max() - audio_count || input != text + audio_count
+                    || input > std::numeric_limits<std::uint64_t>::max() - output
+                    || usage.at("total_tokens").get<std::uint64_t>() != input + output)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni speech batch usage token counts are invalid" });

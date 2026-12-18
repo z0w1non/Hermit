@@ -9,10 +9,16 @@
 #include <boost/url.hpp>
 #include "nlohmann/json.hpp"
 
+#include "backend_operation_contract.hpp"
+#include "model_action_json_internal.hpp"
+#include "json_object_keys_internal.hpp"
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "path_segment_internal.hpp"
+#include "thinking_descriptor_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -27,7 +33,7 @@ namespace hermit
                 return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
             }
 
-            bool IsOllamaThinkingDescriptor(const nlohmann::json& thinking);
+            using internal::IsOllamaThinkingDescriptor;
 
             bool IsOllamaModelList(const nlohmann::json& response_json, bool running_models)
             {
@@ -322,24 +328,6 @@ namespace hermit
                 return manifests.is_array() && std::all_of(manifests.begin(), manifests.end(), IsOllamaShowMetadata);
             }
 
-            bool IsOllamaThinkingDescriptor(const nlohmann::json& thinking)
-            {
-                if (!thinking.is_object() || !thinking.contains("values") || !thinking.at("values").is_array()
-                    || thinking.at("values").empty() || !thinking.contains("default"))
-                {
-                    return false;
-                }
-                const nlohmann::json& values{ thinking.at("values") };
-                for (std::size_t index{}; index < values.size(); ++index)
-                {
-                    const nlohmann::json& value{ values.at(index) };
-                    if (!value.is_boolean() && (!value.is_string() || value.get_ref<const std::string&>().empty())) return false;
-                    if (std::find(values.begin(), values.begin() + index, value) != values.begin() + index) return false;
-                }
-                const nlohmann::json& default_value{ thinking.at("default") };
-                return (default_value.is_boolean() || default_value.is_string())
-                    && std::find(values.begin(), values.end(), default_value) != values.end();
-            }
 
 
 
@@ -366,7 +354,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             if (cfg.llm.backend_name == "text-generation-webui")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("model_names") || !response_json.at("model_names").is_array()
                     || !std::all_of(response_json.at("model_names").begin(), response_json.at("model_names").end(), [](const nlohmann::json& name)
                     {
@@ -379,7 +367,7 @@ namespace hermit
             }
             else if (cfg.llm.backend_name == "ollama" && cfg.llm.models_target == "/api/tags")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaModelList(response_json, false))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -388,7 +376,7 @@ namespace hermit
             }
             else if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.models_target == "/api/tags")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("models") || !response_json.at("models").is_array()
                     || !std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [](const nlohmann::json& model)
                         { return model.is_object(); }))
@@ -399,7 +387,7 @@ namespace hermit
             }
             else if (cfg.llm.backend_name == "lm-studio" && cfg.llm.models_target == "/api/v1/models")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsLmStudioNativeModelList(response_json))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -408,7 +396,7 @@ namespace hermit
             }
             else if (cfg.llm.backend_name == "lm-studio" && cfg.llm.models_target == "/api/v0/models")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("object")
                     || response_json.at("object") != "list" || !response_json.contains("data")
                     || !response_json.at("data").is_array()
@@ -432,7 +420,7 @@ namespace hermit
                 && cfg.llm.models_target.starts_with("/models")
                 && (cfg.llm.models_target.size() == 7 || cfg.llm.models_target[7] == '?'))
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
                     || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
                     {
@@ -447,7 +435,7 @@ namespace hermit
                 && cfg.llm.models_target.starts_with("/v1/models")
                 && (cfg.llm.models_target.size() == 10 || cfg.llm.models_target[10] == '?'))
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                     || !response_json.contains("data") || !response_json.at("data").is_array()
                     || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
@@ -463,7 +451,7 @@ namespace hermit
                 && cfg.llm.models_target.starts_with("/v1/models")
                 && (cfg.llm.models_target.size() == 10 || cfg.llm.models_target[10] == '?'))
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                     || !response_json.contains("data") || !response_json.at("data").is_array()
                     || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
@@ -494,7 +482,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             if (cfg.llm.backend_name == "koboldcpp" && cfg.ollama.running_models_target == "/api/ps")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("models") || !response_json.at("models").is_array()
                     || !std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [](const nlohmann::json& model)
                         { return model.is_object(); }))
@@ -505,7 +493,7 @@ namespace hermit
             }
             if (cfg.llm.backend_name == "ollama")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaModelList(response_json, true))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -528,10 +516,10 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio models show does not accept --ollama-model-info-json" });
                 }
-                if (cfg.llm.model == "." || cfg.llm.model == "..")
+                if (!hermit::internal::IsSafeIdentifierSegment(cfg.llm.model))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio model ID must not be a dot path segment" });
+                        "LM Studio model ID must not contain dot path components, backslashes, or control characters" });
                 }
                 boost::urls::url url{};
                 url.set_path("/");
@@ -549,7 +537,7 @@ namespace hermit
                 internal::AddApiHeaders(cfg, request);
                 const public_api::HttpResponseData response{ executor(request) };
                 public_api::EnsureSuccess(response);
-                const nlohmann::json model = nlohmann::json::parse(response.body);
+                const nlohmann::json model = llm::internal::ParseResponseJson(response.body);
                 if (!model.is_object() || !model.contains("id") || !model.at("id").is_string()
                     || !model.contains("type") || !model.at("type").is_string()
                     || !model.contains("publisher") || !model.at("publisher").is_string()
@@ -567,7 +555,13 @@ namespace hermit
             nlohmann::json body{ { "model", cfg.llm.model } };
             if (!cfg.ollama.model_info_options.empty())
             {
-                const nlohmann::json extra_options = nlohmann::json::parse(cfg.ollama.model_info_options);
+                nlohmann::json extra_options;
+                try { extra_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.ollama.model_info_options); }
+                catch (const std::invalid_argument&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "--ollama-model-info-json requires unique JSON keys and at most 128 nesting levels" });
+                }
                 if (!extra_options.is_object() || extra_options.contains("model"))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -588,7 +582,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             if (cfg.llm.backend_name == "koboldcpp" && cfg.ollama.model_info_target == "/api/show")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -597,7 +591,7 @@ namespace hermit
             }
             else if (cfg.llm.backend_name == "ollama")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaShowResponse(response_json))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -607,9 +601,12 @@ namespace hermit
             return response.body;
         }
 
-        std::string ManageLmstudioModel(const Config& cfg, const public_api::HttpExecutor& executor)
+        public_api::HttpRequestData internal::BuildLmStudioModelActionRequest(const Config& cfg)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
+            const auto* contract{ internal::FindModelActionContract("lm-studio", cfg.llm.model_action) };
+            if (!contract)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "unsupported LM Studio model action" });
+            nlohmann::json body = internal::ParseModelActionJson(cfg.llm.model_action_options);
             if (!body.is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -625,7 +622,7 @@ namespace hermit
                         "LM Studio model load/download options require a non-empty model field" });
                 }
                 request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
-                    cfg.llm.model_action == "load" ? "/api/v1/models/load" : "/api/v1/models/download", body.dump());
+                    std::string{ contract->target }, body.dump());
             }
             else if (cfg.llm.model_action == "unload")
             {
@@ -636,7 +633,7 @@ namespace hermit
                         "LM Studio model unload options require a non-empty instance_id field" });
                 }
                 request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
-                    "/api/v1/models/unload", body.dump());
+                    std::string{ contract->target }, body.dump());
             }
             else if (cfg.llm.model_action == "download-status")
             {
@@ -647,17 +644,12 @@ namespace hermit
                         "LM Studio download-status options require only a non-empty job_id field" });
                 }
                 const std::string job_id{ body.at("job_id").get<std::string>() };
-                if (job_id == "." || job_id == "..")
+                if (!hermit::internal::IsSafeIdentifierSegment(job_id))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio download-status job_id must not be a dot path segment" });
+                        "LM Studio download-status job_id must not contain dot path components, backslashes, or control characters" });
                 }
-                boost::urls::url url{};
-                url.set_path("/");
-                url.segments().push_back("api");
-                url.segments().push_back("v1");
-                url.segments().push_back("models");
-                url.segments().push_back("download");
+                boost::urls::url url{ contract->target };
                 url.segments().push_back("status");
                 url.segments().push_back(job_id);
                 request = public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port, url.encoded_path(), {});
@@ -675,9 +667,16 @@ namespace hermit
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             request.options = std::move(options);
             internal::AddApiHeaders(cfg, request);
+            return request;
+        }
+
+        std::string ManageLmstudioModel(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const auto request{ internal::BuildLmStudioModelActionRequest(cfg) };
+            const nlohmann::json body = internal::ParseModelActionJson(cfg.llm.model_action_options);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const std::string expected_instance_id{ cfg.llm.model_action == "unload"
                 ? body.at("instance_id").get<std::string>() : std::string{} };
             const std::string expected_job_id{ cfg.llm.model_action == "download-status"

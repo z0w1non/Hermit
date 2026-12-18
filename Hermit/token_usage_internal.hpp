@@ -8,6 +8,8 @@
 
 namespace hermit::llm::internal
 {
+    bool IsNonnegativeInt64(const nlohmann::json& value);
+
     struct TokenUsage
     {
         std::optional<std::uint64_t> input, output, total, cached_input, reasoning;

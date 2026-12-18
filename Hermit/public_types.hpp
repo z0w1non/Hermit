@@ -84,6 +84,7 @@ namespace hermit::public_api
         std::string content_type;
         bool stopped_by_handler{};
         std::size_t delivered_bytes{};
+        std::vector<std::pair<std::string, std::string>> headers;
     };
     using HttpStreamExecutor = std::function<HttpStreamResponseData(const HttpRequestData&, const HttpStreamHandler&)>;
 

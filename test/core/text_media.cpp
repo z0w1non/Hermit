@@ -42,6 +42,7 @@
 #include "media_config.hpp"
 #include "parser.hpp"
 #include "runtime.hpp"
+#include "sd_gradio_api_internal.hpp"
 #include "stable_diffusion_config.hpp"
 #include "string_utils.hpp"
 #include "tcp.hpp"
@@ -800,6 +801,74 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_video_to_chat_requests_for_suppor
     }
 }
 
+TEST(ExceptionSafeMain, combines_supported_chat_media_in_backend_wire_formats)
+{
+    for (const std::string backend : { "llama-cpp", "vllm", "koboldcpp", "ollama" })
+    {
+        const auto root = std::filesystem::current_path() / ("runtime-combined-media-" + backend + "-test");
+        std::filesystem::remove_all(root);
+        std::filesystem::create_directories(root);
+        struct Cleanup
+        {
+            std::filesystem::path path;
+            ~Cleanup() { std::filesystem::remove_all(path); }
+        } cleanup{ root };
+        const std::string audio_name{ backend == "vllm" ? "audio.WAV" : "audio.wav" };
+        const std::string video_name{ backend == "vllm" ? "video.WEBM" : "video.mp4" };
+        for (const auto& name : { std::string{ "image.png" }, audio_name, video_name })
+        {
+            std::ofstream file{ root / name, std::ios::binary };
+            ASSERT_TRUE(file.is_open());
+            file << "sample";
+        }
+        const bool video{ backend == "llama-cpp" || backend == "vllm" };
+        LoopbackHttpServer server{ [&backend, video](const LoopbackHttpServer::Request& request)
+        {
+            const auto body = nlohmann::json::parse(request.body());
+            const auto& content = body.at("messages").at(0).at("content");
+            EXPECT_EQ(content.size(), video ? 4U : 3U) << backend;
+            if (content.size() != (video ? 4U : 3U))
+            {
+                LoopbackHttpServer::Response response{ boost::beast::http::status::bad_request, 11 };
+                return response;
+            }
+            EXPECT_EQ(content.at(0).at("text"), "describe");
+            EXPECT_EQ(content.at(1).at("type"), "image_url") << backend;
+            EXPECT_EQ(content.at(1).at("image_url").at("url"), "data:image/png;base64,c2FtcGxl") << backend;
+            EXPECT_EQ(content.at(2).at("type"), "input_audio") << backend;
+            const auto& audio = content.at(2).at("input_audio");
+            EXPECT_EQ(audio.at("data"), "c2FtcGxl") << backend;
+            if (backend == "vllm") EXPECT_EQ(audio.at("format"), "wav");
+            else EXPECT_FALSE(audio.contains("format")) << backend;
+            if (video && backend == "vllm")
+            {
+                EXPECT_EQ(content.at(3).at("type"), "video_url");
+                EXPECT_EQ(content.at(3).at("video_url").at("url"), "data:video/webm;base64,c2FtcGxl");
+            }
+            else if (video)
+            {
+                EXPECT_EQ(content.at(3).at("type"), "input_video");
+                EXPECT_EQ(content.at(3).at("input_video").at("data"), "c2FtcGxl");
+            }
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = R"({"choices":[{"message":{"content":"combined"}}]})";
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "generate", "--backend", backend, "--backend-host", "127.0.0.1",
+            "--backend-port", server.port(), "--generation-mode", "chat-completions", "--prompt", "describe",
+            "--input-image", "image.png", "--input-audio", audio_name,
+            "--chat-file", "chat.json", "--output-file", "answer.txt", "--path-base", root.string(), "--logging-file", "" };
+        if (video) arguments.insert(arguments.end(), { "--input-video", video_name });
+        if (backend == "koboldcpp") arguments.insert(arguments.end(), {
+            "--koboldcpp-max-context-length", "8192", "--max-tokens", "16" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << backend;
+        server.Finish();
+    }
+}
+
 TEST(ExceptionSafeMain, maps_koboldcpp_model_info_to_cli_request)
 {
     const std::string response_body{ R"({"result":"koboldcpp/loaded-model.gguf"})" };
@@ -1495,7 +1564,7 @@ TEST(ExceptionSafeMain, maps_supported_backend_tokenization_options_to_cli_reque
         { "koboldcpp", "decode", "/api/extra/custom-detokenize", R"({"ids":[1,2]})",
             R"({"result":"hello","success":true})", true, false },
         { "llama-cpp", "encode", "/custom-tokenize", R"({"content":"hello","add_special":true,"parse_special":true,"with_pieces":true})",
-            R"({"tokens":[1,2]})", true, false },
+              R"({"tokens":[{"id":1,"piece":"hello"},{"id":2,"piece":[195,161]}]})", true, false },
         { "llama-cpp", "decode", "/custom-detokenize", R"({"tokens":[1,2]})", R"({"content":"hello"})", true, false },
         { "vllm", "encode", "/custom-tokenize", R"({"prompt":"hello","model":"served-model","return_token_strs":true})",
             R"({"count":2,"max_model_len":4096,"tokens":[1,2],"token_strs":["hello"," world"]})", false, true },
@@ -1845,6 +1914,162 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_call_to_cli_sse)
     server.Finish();
     EXPECT_EQ(request_count, 2U);
     EXPECT_EQ(nlohmann::json::parse(cout.str()), nlohmann::json::array({ "done", 42 }));
+}
+
+TEST(gradio_contract, does_not_save_or_delete_files_after_failed_modern_call)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_output_dir = "renders";
+    const auto inputs = nlohmann::json::array({ nlohmann::json{ { "path", "input.png" } } });
+    for (const std::string failure : { "upload", "submission", "status", "late-event", "transport" })
+    {
+        std::vector<std::string> requests;
+        std::size_t saves{}, deliveries{};
+        const hermit::filesystem::FileReader reader{ [](const auto&, std::ios_base::openmode)
+        {
+            return std::string{ "input" };
+        } };
+        const hermit::public_api::HttpExecutor http{ [&](const hermit::public_api::HttpRequestData& request)
+        {
+            requests.push_back(request.target);
+            if (request.target == "/gradio_api/upload")
+                return hermit::public_api::HttpResponseData{ 200,
+                    failure == "upload" ? R"(["/tmp/uploaded.png","/tmp/extra.png"])" : R"(["/tmp/uploaded.png"])", "application/json" };
+            if (request.target == "/call/predict")
+            {
+                EXPECT_EQ(nlohmann::json::parse(request.body).at("data").at(0).at("path"), "/tmp/uploaded.png");
+                return hermit::public_api::HttpResponseData{ failure == "submission" ? 503 : 200,
+                    R"({"event_id":"event-1"})", "application/json" };
+            }
+            ADD_FAILURE() << "Unexpected file request or cleanup";
+            return hermit::public_api::HttpResponseData{ 500 };
+        } };
+        const hermit::public_api::HttpStreamExecutor stream{ [&](const hermit::public_api::HttpRequestData& request,
+            const hermit::public_api::HttpStreamHandler& handler)
+        {
+            requests.push_back(request.target);
+            EXPECT_TRUE(handler("event: complete\ndata: [{\"path\":\"/tmp/result.png\",\"url\":\"/gradio_api/file=/tmp/result.png\","
+                "\"meta\":{\"_type\":\"gradio.FileData\"}}]\n\n"));
+            if (failure == "late-event") handler("event: error\ndata: failure\n\n");
+            if (failure == "transport") throw std::runtime_error{ "injected disconnect" };
+            return hermit::public_api::HttpStreamResponseData{ failure == "status" ? 503 : 200, "text/event-stream" };
+        } };
+        const hermit::public_api::WebsocketMessageHandler handler{ [&](const auto&) { ++deliveries; return true; } };
+        const hermit::public_api::BinaryStorage storage{ [&](std::string_view, std::string_view) { ++saves; } };
+        EXPECT_THROW(hermit::sd::internal::CallModernGradioApi(cfg, http, stream, handler, reader, storage, inputs, ""),
+            std::exception);
+        EXPECT_EQ(requests.size(), failure == "upload" ? 1U : failure == "submission" ? 2U : 3U) << failure;
+        EXPECT_EQ(saves, 0U);
+        EXPECT_EQ(deliveries, 0U);
+    }
+}
+
+TEST(gradio_contract, validates_all_file_references_before_fetching_or_saving)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_output_dir = "renders";
+    for (const auto& invalid : {
+        nlohmann::json{ { "path", "/tmp/../secret" }, { "url", "/gradio_api/file=/tmp/../secret" } },
+        nlohmann::json{ { "path", "/tmp/second.png" }, { "url", "/unknown/file=/tmp/second.png" } },
+        nlohmann::json{ { "path", "/tmp/second.png" } } })
+    {
+        std::size_t fetches{}, saves{}, deliveries{};
+        const hermit::public_api::HttpExecutor http{ [&](const hermit::public_api::HttpRequestData& request)
+        {
+            if (request.target == "/call/predict")
+                return hermit::public_api::HttpResponseData{ 200, R"({"event_id":"event-1"})", "application/json" };
+            ++fetches;
+            return hermit::public_api::HttpResponseData{ 200, "bytes", "image/png" };
+        } };
+        auto second = invalid;
+        second["meta"] = { { "_type", "gradio.FileData" } };
+        const nlohmann::json first{ { "path", "/tmp/first.png" }, { "url", "/gradio_api/file=/tmp/first.png" },
+            { "meta", { { "_type", "gradio.FileData" } } } };
+        const std::string event{ "event: complete\ndata: " + nlohmann::json::array({ first, second }).dump() + "\n\n" };
+        const hermit::public_api::HttpStreamExecutor stream{ [&](const auto&, const auto& handler)
+        {
+            handler(event);
+            return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+        } };
+        const hermit::public_api::WebsocketMessageHandler handler{ [&](const auto&) { ++deliveries; return true; } };
+        const hermit::public_api::BinaryStorage storage{ [&](std::string_view, std::string_view) { ++saves; } };
+        EXPECT_THROW(hermit::sd::internal::CallModernGradioApi(cfg, http, stream, handler, {}, storage,
+            nlohmann::json::array(), ""), std::invalid_argument);
+        EXPECT_EQ(fetches, 0U);
+        EXPECT_EQ(saves, 0U);
+        EXPECT_EQ(deliveries, 0U);
+    }
+}
+
+TEST(gradio_contract, stops_fetching_after_storage_failure)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_output_dir = "renders";
+    std::vector<std::string> requests, writes;
+    std::size_t deliveries{};
+    const hermit::public_api::HttpExecutor http{ [&](const hermit::public_api::HttpRequestData& request)
+    {
+        requests.push_back(request.target);
+        if (request.target == "/call/predict")
+            return hermit::public_api::HttpResponseData{ 200, R"({"event_id":"event-1"})", "application/json" };
+        return hermit::public_api::HttpResponseData{ 200, "bytes", "image/png" };
+    } };
+    const hermit::public_api::HttpStreamExecutor stream{ [](const auto&, const auto& handler)
+    {
+        handler(R"(event: complete
+data: [{"path":"/tmp/one.png","url":"/file=/tmp/one.png","meta":{"_type":"gradio.FileData"}},{"path":"/tmp/two.png","url":"/file=/tmp/two.png","meta":{"_type":"gradio.FileData"}},{"path":"/tmp/three.png","url":"/file=/tmp/three.png","meta":{"_type":"gradio.FileData"}}]
+
+)");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [&](const auto&) { ++deliveries; return true; } };
+    const hermit::public_api::BinaryStorage storage{ [&](std::string_view path, std::string_view bytes)
+    {
+        EXPECT_EQ(bytes, "bytes");
+        writes.emplace_back(path);
+        if (writes.size() == 2U) throw std::runtime_error{ "injected write failure" };
+    } };
+    EXPECT_THROW(hermit::sd::internal::CallModernGradioApi(cfg, http, stream, handler, {}, storage,
+        nlohmann::json::array(), ""), std::runtime_error);
+    EXPECT_EQ(requests, (std::vector<std::string>{ "/call/predict", "/file=/tmp/one.png", "/file=/tmp/two.png" }));
+        EXPECT_EQ(writes, (std::vector<std::string>{ "renders/gradio-output-0.bin", "renders/gradio-output-1.bin" }));
+    EXPECT_EQ(deliveries, 0U);
+}
+
+TEST(gradio_contract, rejects_invalid_local_paths_before_reading_or_uploading)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    for (const std::string invalid : { std::string{}, std::string{ "bad\0path", 8 }, std::string{ "bad\nname.png" } })
+    {
+        std::size_t reads{}, requests{}, streams{};
+        const hermit::filesystem::FileReader reader{ [&](const auto&, std::ios_base::openmode)
+        {
+            ++reads;
+            return std::string{ "input" };
+        } };
+        const hermit::public_api::HttpExecutor http{ [&](const auto&)
+        {
+            ++requests;
+            return hermit::public_api::HttpResponseData{ 500 };
+        } };
+        const hermit::public_api::HttpStreamExecutor stream{ [&](const auto&, const auto&)
+        {
+            ++streams;
+            return hermit::public_api::HttpStreamResponseData{ 500 };
+        } };
+        const hermit::public_api::WebsocketMessageHandler handler{ [](const auto&) { return true; } };
+        const auto inputs = nlohmann::json::array({ nlohmann::json{ { "path", "valid.png" } },
+            nlohmann::json{ { "path", invalid } } });
+        EXPECT_THROW(hermit::sd::internal::CallModernGradioApi(cfg, http, stream, handler, reader, {}, inputs, ""),
+            std::invalid_argument);
+        EXPECT_EQ(reads, 0U);
+        EXPECT_EQ(requests, 0U);
+        EXPECT_EQ(streams, 0U);
+    }
 }
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_files_to_cli_upload_and_output)

@@ -36,7 +36,7 @@ namespace hermit::command_line::internal
             && action != "unload-checkpoint" && action != "reload-checkpoint"
             && action != "server-kill" && action != "server-restart" && action != "server-stop")
         {
-            boost::nowide::cerr << "未対応の Stable Diffusion API 操作です: " << action << '\n';
+            boost::nowide::cerr << "未対応の Stable Diffusion API 操作です。\n";
             return ParseResult::kProgramOptionsError;
         }
         if (action != "gradio" && action != "gradio-call" && action != "gradio-info" && action != "gradio-queue-status" && action != "gradio-startup-events" && action != "gradio-reset" && (cfg.stable_diffusion.api_gradio_fn_index != -1 || !cfg.stable_diffusion.api_gradio_api_name.empty() || !cfg.stable_diffusion.api_gradio_files.empty()

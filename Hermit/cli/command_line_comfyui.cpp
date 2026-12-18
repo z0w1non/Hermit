@@ -38,7 +38,7 @@ namespace hermit::command_line::internal
             && action != "jobs" && action != "job" && action != "job-cancel" && action != "jobs-cancel"
             && action != "websocket")
         {
-            boost::nowide::cerr << "未対応の ComfyUI API 操作です: " << action << '\n';
+            boost::nowide::cerr << "未対応の ComfyUI API 操作です。\n";
             return ParseResult::kProgramOptionsError;
         }
         if (action == "request" || action == "websocket")

@@ -86,13 +86,15 @@ namespace hermit
             const std::string_view str{ GetOrThrow<std::string>(args.arguments[0]) };
             const int head_max_tokens{ GetOrThrow<int>(args.arguments[1]) };
             const int tail_max_tokens{ GetOrThrow<int>(args.arguments[2]) };
+            if (head_max_tokens < 0 || tail_max_tokens < 0)
+                hermit::ThrowException(MacroException{} << error_info::Description{ "Token budgets must be nonnegative" });
 
             const std::string_view ellipsis{ "..." };
             const int ellipsis_tokens{ args.cfg.lru_cache.GetTokens(ellipsis) };
 
             const int total_tokens{ args.cfg.lru_cache.GetTokens(str) };
 
-            if (head_max_tokens + ellipsis_tokens + tail_max_tokens >= total_tokens)
+            if (static_cast<std::int64_t>(head_max_tokens) + ellipsis_tokens + tail_max_tokens >= total_tokens)
             {
                 return std::string{ str };
             }
@@ -194,6 +196,8 @@ namespace hermit
                 }
                 const std::string_view str{ GetOrThrow<std::string>(args.arguments[0]) };
                 const int max_tokens{ GetOrThrow<int>(args.arguments[1]) };
+                if (max_tokens < 0)
+                    hermit::ThrowException(MacroException{} << error_info::Description{ "Token budgets must be nonnegative" });
 
                 const TokenCountString truncated{ string_utils::TruncateByTokens(str, max_tokens, args.cfg, reverse) };
                 return truncated.str;

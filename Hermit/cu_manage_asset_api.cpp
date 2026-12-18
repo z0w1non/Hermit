@@ -5,9 +5,14 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include <boost/algorithm/string/trim.hpp>
+#include <boost/algorithm/string/find_iterator.hpp>
+#include <boost/algorithm/string/finder.hpp>
+#include <boost/algorithm/string/classification.hpp>
 #include <boost/url.hpp>
 
 #include "config.hpp"
@@ -56,18 +61,16 @@ namespace hermit
                             if (!value.is_array() || std::any_of(value.begin(), value.end(), [](const auto& tag)
                                 { return !tag.is_string() || tag.template get_ref<const std::string&>().empty(); }))
                                 throw std::invalid_argument{ "ComfyUI create-from-hash tags must be an array of non-empty strings" };
-                            std::vector<std::string> tags;
+                            std::unordered_set<std::string> tags;
                             nlohmann::json normalized_tags = nlohmann::json::array();
                             for (const auto& tag : value)
                             {
                                 std::string normalized_tag{ tag.get<std::string>() };
                                 const auto is_space = [](unsigned char character) { return std::isspace(character) != 0; };
-                                normalized_tag.erase(normalized_tag.begin(), std::find_if_not(normalized_tag.begin(), normalized_tag.end(), is_space));
-                                normalized_tag.erase(std::find_if_not(normalized_tag.rbegin(), normalized_tag.rend(), is_space).base(), normalized_tag.end());
-                                if (!normalized_tag.empty() && std::find(tags.begin(), tags.end(), normalized_tag) == tags.end())
+                                boost::algorithm::trim_if(normalized_tag, is_space);
+                                if (!normalized_tag.empty() && tags.insert(normalized_tag).second)
                                 {
-                                    tags.push_back(std::move(normalized_tag));
-                                    normalized_tags.push_back(tags.back());
+                                    normalized_tags.push_back(std::move(normalized_tag));
                                 }
                             }
                             body[key] = std::move(normalized_tags);
@@ -203,8 +206,7 @@ namespace hermit
                     || cfg.cu.api_action == "asset-tags-add" || cfg.cu.api_action == "asset-tags-remove")
                 {
                     const std::string& id{ cfg.cu.api_asset_id };
-                    if (id.size() != 36 || std::any_of(id.begin(), id.end(), [position = std::size_t{}](char value) mutable
-                        { const bool separator{ position == 8 || position == 13 || position == 18 || position == 23 }; const bool valid{ separator ? value == '-' : (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f') || (value >= 'A' && value <= 'F') }; ++position; return !valid; }))
+                    if (!detail::IsCanonicalComfyUuid(id))
                         throw std::invalid_argument{ "ComfyUI asset ID must be a canonical UUID" };
                     boost::urls::url url{};
                     url.set_path("/");
@@ -231,8 +233,7 @@ namespace hermit
                             std::transform(disposition.begin(), disposition.end(), disposition.begin(), [](unsigned char value)
                                 { return static_cast<char>(std::tolower(value)); });
                             const auto is_space = [](unsigned char value) { return std::isspace(value) != 0; };
-                            disposition.erase(disposition.begin(), std::find_if_not(disposition.begin(), disposition.end(), is_space));
-                            disposition.erase(std::find_if_not(disposition.rbegin(), disposition.rend(), is_space).base(), disposition.end());
+                            boost::algorithm::trim_if(disposition, is_space);
                             if (disposition != "inline" && disposition != "attachment") disposition = "attachment";
                             url.params().append({ { "disposition", disposition } });
                         }
@@ -346,8 +347,7 @@ namespace hermit
                             if (!value.is_string()) throw std::invalid_argument{ "ComfyUI asset tags prefix must be a string" };
                             std::string prefix{ value.get<std::string>() };
                             const auto is_space = [](unsigned char character) { return std::isspace(character) != 0; };
-                            prefix.erase(prefix.begin(), std::find_if_not(prefix.begin(), prefix.end(), is_space));
-                            prefix.erase(std::find_if_not(prefix.rbegin(), prefix.rend(), is_space).base(), prefix.end());
+                            boost::algorithm::trim_if(prefix, is_space);
                             if (!prefix.empty()) url.params().append({ { key, prefix } });
                         }
                         else if (key == "limit" || key == "offset")
@@ -383,17 +383,14 @@ namespace hermit
                     {
                         const auto append_csv = [&url, &key](std::string_view csv)
                         {
-                            std::size_t start{};
-                            while (start <= csv.size())
+                            using SplitIterator = boost::algorithm::split_iterator<std::string_view::const_iterator>;
+                            const auto separator{ boost::algorithm::token_finder(boost::algorithm::is_any_of(",")) };
+                            for (SplitIterator part{ csv.begin(), csv.end(), separator }; part != SplitIterator{}; ++part)
                             {
-                                const std::size_t comma{ csv.find(',', start) };
-                                std::string tag{ csv.substr(start, comma == std::string_view::npos ? csv.size() - start : comma - start) };
+                                std::string tag{ part->begin(), part->end() };
                                 const auto is_space = [](unsigned char character) { return std::isspace(character) != 0; };
-                                tag.erase(tag.begin(), std::find_if_not(tag.begin(), tag.end(), is_space));
-                                tag.erase(std::find_if_not(tag.rbegin(), tag.rend(), is_space).base(), tag.end());
+                                boost::algorithm::trim_if(tag, is_space);
                                 if (!tag.empty()) url.params().append({ { key, tag } });
-                                if (comma == std::string_view::npos) break;
-                                start = comma + 1;
                             }
                         };
                         if (value.is_string()) append_csv(value.get_ref<const std::string&>());

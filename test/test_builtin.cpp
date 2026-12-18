@@ -577,6 +577,25 @@ TEST(builtin, truncates_head_and_tail_macros_using_cached_token_counts)
     EXPECT_EQ(hermit::ExpandMacro("{{head_and_tail(\"aa\\nbbb\\ncccc\", 2, 4)}}", cfg, ctx), "aa...cccc");
 }
 
+TEST(builtin, truncation_budgets_reject_negative_and_do_not_overflow)
+{
+    hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
+    cfg.lru_cache = hermit::Config::Cache{ [](std::string_view value) { return static_cast<int>(value.size()); } };
+    hermit::Context ctx;
+    const std::vector<hermit::Value> negative{ std::string{ "sample" }, -1 };
+    const hermit::builtin::MacroArgument negative_args{ negative, cfg, ctx };
+    EXPECT_THROW(hermit::builtin::Head(negative_args), hermit::MacroException);
+    EXPECT_THROW(hermit::builtin::Tail(negative_args), hermit::MacroException);
+    const std::vector<hermit::Value> negative_pair{ std::string{ "sample" }, 0, -1 };
+    const hermit::builtin::MacroArgument negative_pair_args{ negative_pair, cfg, ctx };
+    EXPECT_THROW(hermit::builtin::HeadTail(negative_pair_args), hermit::MacroException);
+    const std::vector<hermit::Value> large{ std::string{ "sample" }, std::numeric_limits<int>::max(),
+        std::numeric_limits<int>::max() };
+    const hermit::builtin::MacroArgument large_args{ large, cfg, ctx };
+    EXPECT_EQ(hermit::ValueToString(hermit::builtin::HeadTail(large_args)), "sample");
+}
+
 TEST(builtin, preserves_empty_input_in_truncation_macros)
 {
     hermit::Config cfg;

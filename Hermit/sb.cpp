@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include <boost/algorithm/string/trim.hpp>
 #include "nlohmann/json.hpp"
 
 #include "filesystem.hpp"
@@ -179,10 +180,7 @@ namespace hermit
             {
                 const std::size_t media_type_end{ content_type.find(';') };
                 std::string media_type{ content_type.substr(0, media_type_end) };
-                while (!media_type.empty() && std::isspace(static_cast<unsigned char>(media_type.front())) != 0)
-                    media_type.erase(media_type.begin());
-                while (!media_type.empty() && std::isspace(static_cast<unsigned char>(media_type.back())) != 0)
-                    media_type.pop_back();
+                boost::algorithm::trim_if(media_type, [](unsigned char character) { return std::isspace(character) != 0; });
                 std::transform(media_type.begin(), media_type.end(), media_type.begin(), [](unsigned char character)
                 {
                     return static_cast<char>(std::tolower(character));

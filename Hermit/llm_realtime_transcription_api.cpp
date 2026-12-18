@@ -12,6 +12,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
@@ -82,7 +83,7 @@ namespace hermit::llm
         {
             if (message.binary)
                 throw std::runtime_error{ "llama.cpp realtime transcription returned a binary event" };
-            const nlohmann::json event = nlohmann::json::parse(message.data);
+            const nlohmann::json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
                 throw std::runtime_error{ "llama.cpp realtime event must be an object with a string type" };
             const std::string& type{ event.at("type").get_ref<const std::string&>() };
@@ -200,7 +201,7 @@ namespace hermit::llm
         {
             if (message.binary)
                 throw std::runtime_error{ "vLLM Realtime transcription returned a binary event" };
-            const nlohmann::json event = nlohmann::json::parse(message.data);
+            const nlohmann::json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
                 throw std::runtime_error{ "vLLM Realtime event must be an object with a string type" };
             const std::string& type{ event.at("type").get_ref<const std::string&>() };

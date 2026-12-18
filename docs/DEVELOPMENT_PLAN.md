@@ -33,6 +33,50 @@
 
 計画の記録は目的・成果・範囲・完了条件を冒頭に置き、段階表には少なくとも「段階」「成果物」「依存・開始条件」「検証ゲート」「状態」を含めます。現行段階と次の作業を明示し、計画を課題一覧や作業履歴へ複製しません。
 
+## 次期計画: llama.cpp backend 対応の拡充
+
+**目的:** llama.cpp server の公開 API と Hermit の対応を照合し、利用価値のある不足を CLI と C++ ライブラリへ反映する。既存の llama-cpp 対応を土台に、上流契約と router/single-model の差を明確にする。
+
+**範囲:** [公式 server guide](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) と handler を基準に、[API 台帳](BACKEND_WEB_API_COVERAGE.md) の LCP 項目を照合する。既存の汎用 request/stream で十分な操作は専用化の利益を評価する。Windows x64/MSYS2/GCC と固定 fixture・注入 executor・loopback を基本とし、実 server は必須にしない。非 Windows 実測は保留を維持する。
+
+**完了条件:** 各操作の対応・条件付き対応・汎用経路・見送りを根拠付きで分類し、採用した操作の wire 契約、入力制約、応答・取消を回帰検証する。CLI と DLL の対応差を明示し、資料と Windows 全回帰・inventory/dispatch gate を確認する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 契約監査 | 上流版・起動条件を固定し、生成、token、model、音声、管理、tools の route と CLI/DLL 対応を棚卸し | 既存 LCP 台帳と公開 API | route・alias・制約を公式 handler と照合し、未対応と対象外を分類 | 未着手 |
+| 2. model/router | model 一覧・load/unload/download/delete、sidecar、SSE の差分を評価し、必要な操作と進捗取消を実装 | 段階1 | query encoding、single/router、非同期イベント、破壊的操作の入力拒否を fixture で確認 | 未着手 |
+| 3. 推論と音声 | completion/chat/responses、embedding、rerank、token、realtime の option と省略時動作を照合し不足を補う | 段階1 | JSON/SSE/WS、モデル選択、入力競合、部分応答・取消を loopback で確認 | 未着手 |
+| 4. 管理と tools | slots、props、LoRA、stream 制御、tools/task API の専用化要否を判断。実験的機能と proxy は権限・副作用を評価 | 段階1、2 | 空操作の専用化を避け、管理操作の送信前検証と認証・失敗応答を確認 | 未着手 |
+| 5. 公開と回帰 | 採用操作を CLI/DLL・仕様・台帳へ同期し、独立 consumer で代表操作を確認 | 段階2〜4 | Windows 全 CTest と両 gate、資料整合を確認。実 server 未検証を記録 | 未着手 |
+
+各段階の見積もりは監査後に操作数・固有 option 数・検証経路数から更新する。上流の権限依存機能や安全に公開できない操作は条件と見送り理由を台帳へ残す。
+
+## C++ ライブラリ公開範囲の拡張
+
+既存 CLI の実用操作を C++ consumer から利用可能にします。汎用 HTTP と専用 handler の対応を操作単位で整理し、既存の検証・応答処理を再利用します。CLI 固有のファイル保存や対話 UI はメモリ入出力と callback に置き換えます。Windows x64/MSYS2/GCC を検証対象とし、実 backend と非 Windows の検証は保留します。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 監査 | CLI と DLL の操作対応表、制約と優先順 | 既存 handler と公開 ABI | 対応漏れと汎用 route の範囲を確認 | 完了 |
+| 2. HTTP | 生成、管理、評価などの専用操作 | 段階1 | 代表操作の loopback と入力拒否試験 | 完了 |
+| 3. メディア | 画像、音声、動画、ComfyUI、SD のメモリ入出力 | 段階2 | バイナリと失敗時の回帰 | 完了 |
+| 4. streaming | HTTP stream と WebSocket セッションの公開 | 段階2 | 取消、例外、切断の loopback | 完了 |
+| 5. 配布検証 | API 資料、独立 consumer、全回帰 | 段階3・4 | Windows 全 CTest、資料照合 | 完了 |
+
+2026-12-19 に Windows の全 CTest 16/16 が成功しました。操作対応は [CPP_LIBRARY.md](CPP_LIBRARY.md) に記載します。実 backend と非 Windows の実行検証は未実施です。CLI の対話 UI、ローカルファイル管理、macro 展開は consumer 側で扱います。
+
+## C++ 共有ライブラリ提供
+
+CLI と backend 実装を共有し、C++20 の利用者が Boost.DLL から呼び出せるようにします。版付き C ABI、C++ wrapper、CMake package と利用例を提供します。検証対象は Windows x64/MSYS2/GCC です。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 境界設計 | C ABI、所有権、例外と callback の契約 | なし | 公開 header と backend 境界のレビュー | 完了 |
+| 2. 実装 | 共有 DLL、Boost.DLL wrapper、既存 backend 接続、install/export | 段階1 | DLL build と外部ロード | 完了 |
+| 3. 検証 | loopback 回帰、独立 package consumer、利用資料 | 段階2 | Windows 全 CTest 16/16 成功、資料同期 | 完了 |
+
+2026-12-19 に Windows の全 CTest が成功しました。実 backend と非 Windows の実行検証は未実施です。公開契約は [CPP_LIBRARY.md](CPP_LIBRARY.md) を参照します。
+
 ## 現在の platform 対象
 
 現在の開発・検証対象は Windows x64/MSYS2/GCC です。Linux/macOS の adapter、bootstrap、CI 定義は repository に保持しますが、非 Windows 環境を用意する見込みがないというユーザー指示により、実機 build/runtime 検証を無期限保留とします。非 Windows toolchain の導入や検証再開は明示的な再開指示を待ち、未実施の platform を対応済みと扱いません。詳細な状態は [`ISS-040`](ISSUES.md#未解決課題) に記録します。
@@ -120,7 +164,7 @@ REQ-006 の意味監査は consumer、command/backend scope、CLI/INI の受理�
 
 Windows x64/MSYS2/GCC の `hermit_test_core_cli`、`hermit_test_core_runtime`、`hermit_test_core`、`hermit_test_public_api` は 27.12 s で成功した。CLI inventory と dispatch の双方向 gate、schema 比較、入力縮小、テスト選択の自己テストも成功した。dispatch gate は構文上の参照を検査し、実際の到達性は runtime test で確認する。
 
-`scripts/measure-backend-change.ps1 -Base HEAD` は作業ツリー全体の変更ファイル数を分類する。2026-12-16 の測定は production 11、test 6、script 5、資料 3 件だった。既存未コミット変更を含むため、本計画単独の削減量は確定できない。段階1・7の同条件の仮想追加比較と再コンパイル時間の測定は未完了。共有 header は標準ライブラリと `app_types.hpp` のみに依存し、POSIX adapter、CMake の platform 分岐、bootstrap は変更していない。非 Windows 実測と実 server 互換性は未確認。
+`scripts/measure-backend-change.ps1 -Base HEAD` は作業ツリー全体の変更ファイル数を分類する。2026-12-16 の測定は production 11、test 6、script 5、資料 3 件だった。既存未コミット変更を含むため、本計画単独の削減量は確定できない。仮想追加比較と再コンパイルの実測は下記に記録する。共有 header は標準ライブラリと `app_types.hpp` のみに依存し、POSIX adapter、CMake の platform 分岐、bootstrap は変更していない。非 Windows 実測と実 server 互換性は未確認。
 
 同 script が比較する9 source の backend 名文字列参照は HEAD の207件から現行142件へ減少した。新 catalog の参照と固有分岐の意味はこの数に含まれないため、工数削減率としては扱わない。関連4 module の差分 build/test は45.75 s（test 27.30 s）で、catalog header の変更による9 TU の再compileを含む。
 
@@ -232,7 +276,390 @@ Windows x64/MSYS2/GCC の対象5 module はすべて成功し、最終実行は2
 | 3. 開発・管理資料 | plan、issues/history、decisions、development reference と専門資料の責務・状態整合 | 段階1の正本一覧 | 採択済み判断を維持し、現行状態・履歴・次作業の二重管理や矛盾を除く | 完了 |
 | 4. API/option 台帳と全体再監査 | coverage/option inventory、残る専門資料、全 Markdown の構造・参照 | 段階2・3の責務確定 | 各台帳を source/test に照合し、ローカルリンク、表列数、コード fence、正本間参照を再検査 | 完了 |
 
-資料品質改善計画の全段階が完了しました。repository 管理下 Markdown 32件について、local link、見出し anchor、Markdown table の列数、code fence の対を確認し、欠落リンク・表構造・fence の不整合はありませんでした。日本語版・英語版 README は導入、代表例、利用者向け参照に範囲を揃え、TUTORIAL の Ollama 接続・設定・出力説明を source/test と照合しました。SPECIFICATION の長大な説明を話題単位に分け、option/API の適用範囲と wire mapping を利用者向けに記述し、内部実装・inventory への参照を除去して `chat-Completions` の誤記を修正しました。開発・管理資料では正本と履歴の役割を確認し、ISS-042 の更新日を状態メモの直近調査日に合わせました。API 台帳は545 ID 行のうち退役重複3件を分離し、542 operation（対応証拠539、保留3）を確認しました。option 台帳の現行数は340件です。変更資料全体と静的構造を再確認しました。
+資料品質改善計画の全段階が完了しました。repository 管理下 Markdown 32件について、local link、見出し anchor、Markdown table の列数、code fence の対を確認し、欠落リンク・表構造・fence の不整合はありませんでした。日本語版・英語版 README は導入、代表例、利用者向け参照に範囲を揃え、TUTORIAL の Ollama 接続・設定・出力説明を source/test と照合しました。SPECIFICATION の長大な説明を話題単位に分け、option/API の適用範囲と wire mapping を利用者向けに記述し、内部実装・inventory への参照を除去して `chat-Completions` の誤記を修正しました。開発・管理資料では正本と履歴の役割を確認し、ISS-042 の更新日を状態メモの直近調査日に合わせました。API 台帳は545 ID 行のうち退役重複3件を分離し、542 operation（対応証拠539、保留3）を確認しました。変更資料全体と静的構造を再確認しました。
+
+## 現行計画: backend 統合の拡張と互換性検証
+
+**目的:** backend の追加・更新・切替時に、設定と応答の意味を保ち、開発者が上流固有の契約に集中できるようにする。共通化の利益を実測し、失われる情報と副作用を送信前に検出する。
+
+**範囲:** Windows x64/MSYS2/GCC、固定 fixture、注入 executor、loopback を基本とする。実 backend・model・credential は必須にしない。POSIX の source と分岐は維持し、実測は ISS-040 の保留に従う。信頼済み WSS と vLLM Responses の保留判断は維持する。新しい公開 CLI や要求変更は自動的に追加せず、既存内部境界で効果を確認してから必要性を判断する。
+
+**完了条件:** 代表的な生成・埋め込み・管理・画像・音声操作で、設定の意味、入力制約、応答の情報保持、副作用と寿命を検証できる。変更影響と検証対象を既存台帳から追跡でき、未知の条件は手動確認へ送る。代表操作の変更箇所、再コンパイル TU、build/test 時間を同条件で比較し、利益のない抽象化は採用しない。Windows 回帰と inventory/dispatch gate を通し、未確認範囲を明示する。
+
+### 段階と検証
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 基準と責務 | 既存 catalog、CLI/API 台帳、wire inspection、注入 executor、比較 script を棚卸しし、共通処理と固有処理の境界、重複登録、依存 TU を代表操作で測る | 完了済み backend 統合計画、採択済み判断 | 共通化候補ごとに意味・適用範囲・既定値・変更箇所を照合。仮想追加・削除の基準を記録 | 完了 |
+| 2. 操作契約と設定 | 生成・tokenize・model 管理へ型付き契約を段階適用。CLI/INI/JSON の優先、単位、未知 field、組合せ、設定の有効性を整理 | 1 で重複と固有制約を確認 | 省略・明示・境界・競合・適用外・未使用 option の反例。既定値と単位を wire で確認 | 完了（代表契約と固有制約の回帰） |
+| 3. 切替と入力 | 設定変換を復元可能・近似・変換不能に分類。複合 text/画像/音声/動画と backend/model 条件を送信前に検証。設定プロファイルと不変性を検査 | 2 の意味と scope | 等価入力の wire 比較、変換不能の明示、round-trip が成立する範囲と反例を検証。backend 切替で未使用設定を黙って捨てない | 完了（共通設定の対応範囲と代表複合入力。固有設定の完全変換は対象外） |
+| 4. 応答と実行 | reasoning/tool call/usage/添付の保持、stdout/stderr/binary の分離を検証。送受信・取消・保存の責務と副作用を分類し、共通化可能な lifecycle だけ抽出 | 2、3 の契約。既存 transport を再利用 | JSON/SSE/NDJSON/WS の分割、破損、重複終端、切断、遅延、取消競合を注入。binary のコピー数・メモリを測り、書込み・再試行・終了の副作用を確認 | 完了（Windows 合成・loopback、代表 buffer 所有権と working set。通信全体の allocation 数は未測定） |
+| 5. 診断と互換性 | 対応条件と版の根拠を記録。接続・認証・API・model 制約の診断を分類。利用可能な場合の機能検出を設計し、旧新 route の互換性と deprecated 項目を比較 | 2〜4 の契約と既存上流根拠 | 版不明・拡張・権限不足を区別。合成応答で互換・条件付き・破壊的変更を判定。検出不能時は不明を維持 | 完了（保存 schema と合成応答による候補分類。live 検出は見送り） |
+| 6. 開発・回帰支援 | 旧新実装の差分再生、代表 wire inspection、共通 schema 参照追跡、変更影響の逆引き、fixture 共有と組合せテストを整備 | 2〜5 の契約が安定 | 意図的な field 削除・条件反転で検出。既存台帳を再利用し未知の参照は手動確認へ。秘密値を出力しない | 完了（代表 mutation と影響選択の自己テスト） |
+| 7. 追加・廃止の検証 | 公開登録前の adapter 試作と単独テスト、登録・CLI・仕様・test の完成度確認、廃止時の残存参照検出。依存更新の検証選択を拡張 | 6 の影響追跡と既存 launcher | 仮想追加・削除の模擬差分で登録漏れと残存参照を検出。未知の変更は全回帰へ案内。公開 CLI に試作機能を混ぜない | 完了（隔離 gate と単独 prototype を検証） |
+| 8. 効果と整理 | operation/option 単位で追加作業、再生成 TU、時間、失敗検出を比較。互換性表示と変更理由を既存資料から生成できる範囲を評価 | 1 と 2〜7 の測定 | 同条件の HEAD 比較、Windows 全回帰、両 gate、資料同期。採用・見送りと未検証を記録 | 完了（代表測定。実開発工数と全体高速化は立証せず） |
+
+### 提案の具体化と採否
+
+- **契約と登録** は `text_backend_catalog.hpp`、`backend_operation_contract.hpp`、CLI/API 台帳を起点にする。生成・tokenize・model 管理は route と option の意味が一致する操作から着手する。単位は境界で変換し、秒/ミリ秒、byte/MiB、確率/百分率を境界値で検査する。登録・validation・wire の重複削減を測り、固有制約は adapter に残す。
+- **設定と意味** は共通タスクに対する等価性、可逆性、未知 field の保持、option の組合せを検証する。比較は同じ意味を持つ入力に限定し、失われる設定と近似の理由を値を含めず示す。profile は既存 CLI/INI 優先規則を維持し、追加の永続形式は必要性が確認できる場合に評価する。代表の反例を手書きし、組合せ生成は実際の制約から絞る。
+- **応答と通信** は reasoning、tool call、usage、添付の保持と、生成・保存・取消の所有者を追跡する。読み取り、生成、状態変更、削除を分類し、送信済み操作の自動再送を導入しない。同期 consumer と大容量応答のメモリを測り、時刻・乱数・順序を固定して障害を再現する。
+- **診断と版** は既存の失敗分類と schema 比較を拡張する。版、起動 flag、model、拡張に依存する能力は確認根拠と結び付ける。機能検出は明示的な接続が可能な場合の候補として評価し、接続不能を非対応と断定しない。deprecated route/option と新旧 API の差は移行候補として表示する。
+- **開発支援** は wire inspection、固定 fixture、変更パス選択、依存比較を再利用する。共通 schema の参照元、共通関数から利用操作への逆引き、台帳の option/test 候補を検証する。旧新の合成 request/response を差分再生し、互換性分類に人の確認が必要な条件を残す。
+- **追加と廃止** は公開登録前の試作を注入 executor で検証する。実装・CLI・資料・回帰の欠落と削除時の残存参照を模擬操作で検出する。共通 fixture と固有応答を分離し、adapter 単独の検証が全体 build より有益な場合だけ target を追加する。
+- **効果と履歴** は既存台帳の operation/option を重複なく数え、変更箇所・再compile・検証時間を測る。上流根拠の更新日と commit、変更理由を所管資料へ記録する。互換性表示は台帳から生成できる場合に限り導入し、別の対応表を手動管理しない。
+
+### 追加の統合改善
+
+既存の段階2〜8を補う。外部 backend を用意せず、合成 fixture と注入 executor で検証できる範囲から進める。公開 CLI と要求本文の変更は前提にしない。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 9. 契約の変異テスト | 固定 request/response の field 削除、型変更、終端重複、適用条件反転を少数の代表例で生成し、既存検証の検出力を確認する。段階6の fixture を再利用する | 各変異を検出したテストと未検出理由を記録。正常例は成功し、秘密値を出力しない |
+| 10. 失敗注入と資源解放 | 注入 executor で送信前後の切断、取消と完了の競合、保存失敗を再現し、呼出回数・書込み・後始末を検証する。段階4の寿命検証を拡張する | 送信済み処理を再送せず、取消後の追加出力と失敗後の不正な保存がない。再現できない競合は明示する |
+| 11. 上流根拠の更新差分 | API 台帳の版・確認日・参照元と保存 schema の差分を対応付け、deprecated、route 変更、未確認の拡張をレビュー候補として出す | 固定 schema の追加・削除・非推奨化を識別し、根拠が不足する場合は要確認と表示する。互換性を自動断定しない |
+| 12. 認証とヘッダー境界 | HTTP・WS の認証方式、予約ヘッダー、転送先変更時の credential 扱いを代表経路で比較し、合成 credential による回帰を追加する | 予約 field の競合と不正文字を拒否し、診断・wire inspection に値が出ない。異なる接続先への credential 転送を検査する |
+| 13. 変更影響の精度 | 段階6のテスト選択を header 依存・共通変換・台帳参照に照合し、誤って省かれた target を検出する。未知の依存は全回帰候補にする | 既知変更の選択結果と実行結果を比較し、選択漏れの反例を自己テストで検出する |
+| 14. 操作単位の効果確認 | 生成・埋め込み・管理の代表操作で、追加時の変更箇所、依存 TU、テスト時間を段階8の基準と比較する | 同条件の結果と測定限界を記録し、利益のない共通化は見送る。保留中の実 server 検証は既存計画で管理する |
+
+段階9〜14は一部実施済み。embedding 応答の index 重複・範囲外を合成反例で検証し、HTTP header の重複・認証競合を拒否する。既存の失敗分類と注入 executor で再送しない経路を確認した。変更影響選択には GCC 依存記録を利用できる。全操作の mutation 検出力、schema 差分の網羅、接続先変更時の認証、操作単位の効果測定は残る。
+
+### 追加の運用契約と改善案
+
+一覧取得、非同期処理、通信量の多い操作を代表に選ぶ。各 backend の公開契約に存在する機能だけを対象とし、暗黙の追加リクエストや自動再試行は導入しない。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 15. ページ取得の契約 | cursor、offset、limit、終端の意味を一覧 API ごとに整理する。自動巡回の必要性を評価し、必要な経路だけ注入 executor で検証する | 空ページ、重複 cursor、順序変化、上限到達、途中失敗を検出する。既存の単一ページ取得と整合し、無限巡回を防ぐ |
+| 16. 非同期 job の寿命 | download、生成、取消の job ID と状態遷移を既存操作から抽出し、polling・取消・完了の責任範囲を整理する | 合成状態列で完了・失敗・不明状態・取消競合を検証。状態照会と開始操作を区別し、重複開始や無期限 polling を防ぐ |
+| 17. 時間と負荷の予算 | connect/request timeout と streaming の待機、429・Retry-After・同時実行制約を transport と操作ごとに整理する。必要な範囲で時計を注入する | 仮想時計で期限境界と待機上限を検証。送信済み操作の自動再送を行わず、制限情報がない場合も安全に終了する |
+| 18. 大容量転送 | multipart、base64、binary 保存のコピー・所有権・サイズ上限を代表画像・音声・動画で測る。逐次処理は効果が確認できた箇所で評価する | サイズ境界、途中切断、保存失敗でメモリと一時ファイルの後始末を確認。既存の binary 内容と出力形式を維持する |
+| 19. 実行の再現性 | seed、model 識別子、backend 版、明示設定の有無が再現性へ与える影響を整理し、合成実行記録の比較を拡張する | 同一 seed でも版・model・実行条件が異なる場合は再現保証を示さない。prompt、credential、利用者 path を記録せず差の根拠を提示する |
+| 20. batch と部分失敗 | embedding、複数入力、画像生成の入力順・出力対応・部分失敗を整理し、共通化可能な検査を選ぶ | 空・単一・複数・件数不一致・順序変更の fixture を検証。上流が順序を保証しない場合は ID 等の根拠を使い、対応不明を明示する |
+
+段階15〜20は一部実施済み。ComfyUI asset list は cursor を指定しても1ページのみ取得し、非対応の sort と cursor の組合せを送信前に拒否することを検証した。OpenAI 互換 embedding は入力数と index の一意性・範囲を検証し、応答順序は保持する。画像を含む他の batch 操作と、job・時間・転送・再現性の検証は残る。追加の公開機能が必要な場合は別途判断する。
+
+### 追加の生成品質・相互運用性改善
+
+生成結果を後続処理へ渡す境界と model の選択を対象にする。既存の応答保持・設定比較を土台とし、上流が保証する意味を確認できる場合に共通化する。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 21. 構造化出力 | JSON mode、JSON Schema、tool 選択の対応範囲と制約を backend 別に整理し、代表 request/response の合成例を追加する | schema 非対応、拒否、切断、不正 JSON、余分な field を区別する。上流が保証しない厳密性を Hermit が保証した扱いにしない |
+| 22. tool call の対応付け | tool call ID、引数の分割、結果メッセージの対応と並列呼出しを整理し、会話履歴の往復検証を追加する | 複数 call、分割 JSON、欠落 ID、重複 ID、未知 tool を代表例で検査。tool の実行は自動化せず、保持できない情報を明示する |
+| 23. model 識別と選択 | model 名、alias、loaded instance、量子化・能力情報の違いを管理 API と生成 API の間で整理する。固定一覧応答で選択条件を検証する | 同名別 instance、alias 変更、未ロード、能力不明を区別する。推測で別 model に切り替えず、識別子を無断で正規化しない |
+| 24. 文字と境界 | UTF-8、結合文字、絵文字、改行、JSON escape の扱いを prompt・tokenize・stream にまたがって確認し、合成 fixture を共有する | 多 byte 文字の途中分割と不正 UTF-8 を検証。文字数・byte 数・token 数を区別し、利用者入力を暗黙に正規化しない |
+| 25. 会話履歴の移植 | role、system 指示、tool 結果、添付を含む履歴の backend 間移行を調査し、保持・近似・変換不能を分類する | 代表履歴の round-trip と損失例を検証。role や添付を表現できない場合は黙って削除せず、移行可否を示す |
+
+段階21〜25は一部実施済み。Responses SSE で日本語・結合文字・絵文字・改行を含む JSON の全 byte 分割と不正 UTF-8 の拒否を検証した。構造化応答の拒否・未完了状態の保持と、並行 tool 引数の byte 分割・転送順を検証した。vLLM tokenize の Unicode 保持と送信前の不正 UTF-8 拒否を追加し、OpenAI/Ollama 履歴の role・tool ID・引数・添付の移行検査を追加した。LM Studio の複数 instance、明示的な生成 model ID、状態変更後の再取得と照会失敗を注入 executor で検証した。履歴の共通 text subset の JSON 往復と非対応形式の検出を自己テストした。backend 応答を含む往復、全 backend の prompt と model 選択は残る。既存の公開動作を変える必要がある場合は採択済み判断との整合を確認する。
+
+### 追加のデータ整合性改善
+
+backend を切り替えて既存データを再利用する場面を重点にする。上流の根拠がない同等性は unknown として扱い、既存データの自動変換や再生成は行わない。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 26. context 予算 | model の context 上限、入力 token、生成予約、chat template の付加分を区別し、既存の token 計算・切り詰め処理を代表 backend で照合する | 上限直前・超過・上限不明・計数不能を検証。backend が数えた値と推定値を区別し、利用者の指定なしに履歴を削除しない |
+| 27. embedding 空間の互換性 | model・revision・次元・正規化・入力用途の違いを整理し、保存済みベクトルを比較可能か判定する開発用検査を評価する | 次元一致だけで互換と判定しない。既知の不一致と情報不足を固定例で区別し、再 embedding が必要な条件を示す |
+| 28. 添付参照の寿命 | server-side file ID、URL、local file の有効範囲と所有者を整理し、upload・利用・削除の対応を代表 API で検証する。Gradio の upload 成功後の生成失敗と、応答 path・event ID の検証を代表例に加える | 別 backend・別接続先の ID、期限切れ、削除済み参照を区別。失敗時に利用者所有の file を削除せず、作成した資源の扱いを明示する |
+| 29. 時刻と単位の整合 | usage、生成速度、duration、timestamp の単位・起点・欠測を整理し、既存の metric 比較で誤比較を検出する | 秒・ミリ秒、経過時間・絶対時刻、ゼロ・欠測を合成例で検証。根拠のない換算や推定値の実測扱いを防ぐ |
+| 30. URL と経路の解釈 | backend base path、query、path segment の encoding を HTTP・WS・動的 ID 経路で照合し、境界値 fixture を共有する | 空 segment、予約文字、二重 encoding、dot segment、query 混入を検証。上流が許す ID を保持し、意図しない route 変更を拒否する |
+
+段階26〜30は一部実施済み。HTTP backend-api と ComfyUI WebSocket の経路で不正な percent encoding と decode 後の制御文字を拒否する反例を追加した。token budget の境界値・加算 overflow・負の計数を検証し、token count 応答の整数範囲と macro の負予算を検査する。embedding の申告メタデータ比較を追加し、次元一致と revision 不一致、欠測を区別した。duration は入力元ごとの単位を明示して換算し、欠測を保持する比較を検証した。動的 ID を含む経路比較、資源所有、context 全体の上限は残る。
+
+### 追加の運用・保守改善
+
+複数 backend を継続運用する際の設定変更と運用判断を対象にする。既存の互換性検証を再利用し、実 server が必要な確認は環境が得られるまで保留する。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 31. 設定の版移行 | CLI・INI・JSON の変更履歴から旧設定の影響を調べ、移行可能・手動修正・廃止を示す開発用検査を評価する | 旧名、既定値変更、適用範囲変更を固定例で検出する。自動書換えや旧名の互換復活は行わず、秘密値を表示しない |
+| 32. model 状態の鮮度 | model load・unload・download 後の一覧と能力情報の有効性を整理し、状態変更と再取得の関係を注入 executor で検証する | 外部変更、古い一覧、照会失敗を区別する。状態不明時に成功や利用可能を断定せず、暗黙の状態変更を行わない |
+| 33. 利用量と費用の見積もり | token・画像・音声などの報告単位と料金表の対応を調べ、必要ならローカルの明示的な料金入力による参考見積もりを評価する | 実測 usage、未報告、推定、料金の適用期間を区別する。根拠不足時は金額を算出せず、実請求額と同一視しない |
+| 34. 拡張 field の隔離 | 上流固有の JSON 拡張を共通設定へ混ぜた際の衝突を整理し、明示設定と拡張 field の優先・拒否規則を代表 adapter で検証する | 同名 field、予約 field、未知 field を合成例で確認する。既存の透過転送を維持し、黙った上書きや意図しない送信を検出する |
+| 35. 配置構成の検証 | 同一 backend の複数接続先、reverse proxy、TLS 終端などの構成を整理し、loopback で経路と接続設定の分離を確認する | 接続先ごとの port・path・認証・timeout が混線しない。TLS の実証は既存の trusted WSS 保留条件に従い、外部 trust store を変更しない |
+
+段階31〜35は一部実施済み。二つの loopback 接続先への embedding 要求で port・認証の分離を確認し、注入 executor で timeout と path の分離を検証した。Ollama model copy は一覧を暗黙に再取得せず、失敗時にも再送しないことを検証した。LM Studio の load・unload・download 後も一覧の再取得は明示操作とし、古い結果と照会失敗を区別する。option 契約 snapshot の比較で旧名・既定値・適用範囲の差を検出し、embedding 拡張の未知 field 保持と予約 field の拒否を検証した。実履歴からの移行判定、他の adapter の field 衝突、外部変更を含む他の状態検証は残る。33は利用量の根拠と料金入力の保守負担を評価し、利益が確認できた場合に限り実装する。
+
+段階33ではローカル料金表と実測 usage の参考額を比較する検査を追加した。単位の重複、期間外・重複料金、通貨混在、推定値では金額を出さない。backend 固有の請求単位と料金表の対応は実環境での確認が残る。
+
+### 追加の検証設計と分離
+
+検証手段の独立性と複数操作の干渉を重点にする。既存の fixture、注入 executor、Windows launcher を利用し、検証専用の仕組みは効果を確認して採用する。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 36. 独立した期待値 | 代表操作の期待 wire を公式例や固定 schema から独立に作成し、実装と同じ変換処理から期待値を生成していないか点検する | 根拠と版を追跡できる。実装と期待値が同じ誤りを共有する反例を独立 fixture で検出する |
+| 37. 性質に基づく検証 | JSON field 順序、等価な明示入力、stream 分割位置など、意味を保つ変形を既存テストに適用する | 成立条件を限定し、変形後の同等性と成立しない反例を検証する。失敗時は合成入力と再現 seed を示す |
+| 38. セッションの分離 | 複数の要求・会話を並行に扱う内部境界で、設定、認証、stream 状態、出力先の共有有無を調べる | 注入 executor で処理を交互に進め、取消・例外が別要求へ波及しないことを確認する。現行の単一実行範囲も明示する |
+| 39. 配布環境での起動 | Windows の配布物に必要な runtime DLL、設定探索、作業ディレクトリ依存を整理し、隔離した project-local 配置で smoke を行う | 開発用 PATH に依存しない起動と代表操作を検証。欠落依存は診断でき、外部環境や OS 設定を変更しない |
+
+段階36〜39は一部実施済み。SSE の分割位置を変える検証に加え、並行 embedding 要求で model と認証の分離を注入 executor で確認した。並行 Responses stream の取消と別要求の transport 例外を同期させ、互いの結果が独立することを確認した。Windows 配布 smoke は PE import を再帰確認し、4 binary の隔離配置で help と CLI エラーの終了状態・出力分離を確認した。動的 load と配布 license、独立期待値の網羅、他の stream・出力先は残る。既存テストで充足する項目は根拠を記録し、重複実装を避ける。
+
+### 追加の CLI 境界と検証環境
+
+backend の統合結果をパイプや自動化から利用する場合の契約を確認する。既存の終了状態と出力分離の方針を維持し、外部状態を変更しない合成試験から着手する。
+
+| 順序 | 改善案と成果物 | 完了条件 |
+| --- | --- | --- |
+| 40. 出力先の早期終了 | JSON、binary、stream の stdout を途中で閉じた場合の書込み失敗と backend 取消の境界を整理し、子プロセス試験で確認する | 出力先切断時に追加送信・再送・不正な保存を行わず、終了状態と stderr を確認する。Windows の実測結果と未検証 platform を区別する |
+| 41. 検証環境の分離 | CLI/INI の探索、環境変数、作業ディレクトリ、proxy 設定が loopback と合成試験に与える影響を調べ、子プロセス単位で条件を固定する | 利用者設定を変えずに代表試験を再現し、意図しない設定混入を検出する。認証値や個人 path を記録せず、実環境確認が必要な条件を明示する |
+| 42. JSON 入力の曖昧さ | request JSON と backend 固有の JSON option で重複キー、escape 表記、入れ子の処理差を調べ、既存の検証境界を整理する | 同一 object 内の重複と別 object の同名キーを区別する固定例を追加する。透過転送や既存契約への影響を確認し、拒否する範囲を決めてから実装する |
+| 43. HTTP 応答情報の保持 | HTTP・stream・TCP 変換を通じて status と response header が失われる箇所を確認し、binary body の不要な複製を削減する | 重複 header、Retry-After、binary 内容を注入回帰で確認し、Windows 全回帰と隔離 smoke を通す。実 allocation 数は別途測定する |
+| 44. ストリーム蓄積の上限 | LLM と Gradio の未完了行・event、および複数行 SSE の蓄積経路を点検する | 16 MiB を超える未完了データを拒否し、通常の分割入力と上限超過を回帰確認する。binary 出力全体には event 上限を適用しない |
+| 45. ストリーム取消の伝播 | 検証付き chat・音声・token 生成の取消後に終端検証が走る経路を整理する | transport の取消を確認した場合は未受信の終端を要求せず、通常完了時の検証を維持する |
+| 46. Backend テストの差分ビルド | 大きな LLM backend テスト TU を backend 別に分割し、既存 target と GTest 名を維持する | 全ケース本文の一致と全回帰を確認し、単一 TU 変更時の再compile 範囲を測る |
+| 47. JSON 応答と検査の境界 | tokenize の整数境界と構造化出力検査の JSON キー照合を確認する | 負数・最大 unsigned 値・大文字小文字の違いを反例で検証する |
+| 48. 設定比較と fixture 縮小 | 数値表記の等価性、backend 固有の値型、JSON キーの大小文字と配列形状を検査する | 異なる数値表記の等価例と不正型を区別し、縮小後も入れ子配列を保持する |
+| 49. 埋め込み応答の数値境界 | OpenAI 互換の token usage と Ollama の duration・計数の符号と範囲を確認する | signed 64 bit の上限と範囲外を区別し、正常応答の保持を回帰確認する |
+| 50. LM Studio 埋め込みの対応付け | REST v0 の応答 index と入力件数を照合する | 空・範囲外の index とベクトルを拒否し、正常応答を保持する |
+| 51. Tokenize 要求の構築境界 | tokenize/detokenize の要求構築と通信・応答検証を分離する | 各 backend の route・field と executor への引渡しを照合し、競合入力を通信前に拒否する |
+| 52. Model 操作の構築境界 | Ollama と LM Studio の model action 要求を通信前に構築できるようにする | 削除 method、認証・timeout、動的 ID の encoding と不正入力の拒否を検証する |
+| 53. llama.cpp model 操作 | load/unload/download/delete の要求構築を共通の内部入口へ集約する | model query の特殊文字、sidecar、操作固有の入力制約と executor への引渡しを検証する |
+| 54. LM Studio native chat | streaming と通常送信の要求構築・入力検証を共有する | model/input/stream の不正値を送信前に拒否し、認証と request body を両経路で照合する |
+| 55. 応答計数の整数境界 | Ollama の duration・計数と OpenAI 互換 input token count の符号付き変換を点検する | signed 上限・unsigned 超過・負数・小数を操作ごとの契約に従い検証する |
+| 56. Ollama 会話の通信構築 | chat/generate の通常・streaming で認証、timeout、header の構築を共有する | 出力形式と stream 指定の違いを維持し、Windows 全回帰を通す |
+| 57. 設定比較の入力 field | OpenAI の入力 field と未知 field の照合で JSON キーの大小文字を区別する | 大文字で始まる未知 field が消えず、両入力の未変換として報告されることを自己テストする |
+| 58. 音声 stream の計数 | vLLM transcription の usage 合計を安全な token parser で検査する | unsigned 境界での加算 overflow と不一致を拒否し、正常な usage を保持する |
+| 59. 画像 batch のコピー削減 | KoboldCpp upscale の各画像を JSON へ再直列化せず、検証済み Base64 から直接復号する | 画像形式・件数・不正入力の既存回帰を維持する |
+| 60. 画像 batch のメモリ測定 | 大容量の合成 PNG payload を2件復号し、プロセスの peak working set を測る | 内容一致を検証し、測定条件と allocation 数を測れない制約を記録する |
+| 61. 会話移行の添付構造 | OpenAI Chat の multipart 入力について role と必須 field の検査を追加する | text、画像、音声、file、refusal の正常例と欠落・未知型・role 不一致を自己テストし、内容を出力しない |
+| 62. Vertex AI 予測契約 | llama.cpp の予測 handler に合わせて instances と件数上限を検査し、無効な直接入力・streaming を送信前に拒否する | 正常な envelope と不正入力を注入 executor で検証し、Windows 全回帰と両 gate を通す |
+| 63. 音声 batch の計数境界 | vLLM-Omni の音声 batch 応答で入力内訳と合計の加算 overflow を拒否する | 両加算の unsigned 上限超過と通常応答を回帰確認する |
+| 64. Vertex AI 部分失敗 | llama.cpp の predictions 内の error を検出し、全結果を保持して失敗終了する | 成功と失敗が混在する loopback 応答で stdout と終了状態を確認する |
+| 65. 非 streaming 出力失敗 | CLI の HTTP・管理・音声結果の stdout 書込みを共通検査へ移す | text・binary・stream の閉じた pipe で失敗終了し、再送しないことを隔離 smoke で確認する |
+| 66. SSE media type | LLM adapter の SSE 判定を HTTP media type の大小文字を区別しない完全一致へ揃える | パラメータ付き正常値と類似した別形式を検証し、Windows 回帰を通す |
+| 67. ComfyUI 履歴状態 | 履歴に明示された status の型と状態値を検査し、不正状態で保存へ進まないようにする | 上流の success/error と未知値・型違いを注入し、追加照会なしで失敗することを確認する |
+| 68. 埋め込み Base64 応答 | OpenAI 互換の Base64 指定時に文字列の形式を検査し、既存の Base64 判定を再利用する | 正常応答と不正文字・padding・長さ・空文字を注入し、Windows 全回帰を通す |
+| 69. 埋め込み次元の対応 | 次元指定を受け付ける backend の上流契約を確認し、指定次元と数値ベクトルの長さ、同一 batch 内の次元一致を検証する範囲を評価する | 次元指定の省略・一致・不一致を固定応答で検証する。Base64 の内部表現や backend の保証が不明な場合は推測で次元を決めない |
+| 70. 埋め込み応答の複製 | Ollama 互換の大容量ベクトルを応答 JSON から直接参照し、欠落時の検証を先に行う | 正常応答と null・field 欠落を検証し、Windows 全回帰を通す |
+| 71. Chat stream の nullable field | OpenAI の stream chunk と tool call delta の nullable field を上流型に合わせる | null と欠落を許容し、非 null の不正型と usage 欠落は引き続き検出する |
+| 72. Chat stream の最終 usage | 最終 usage chunk の後に生成データが続く不正な順序を検出する | usage 後の追加 chunk を拒否し、正常な終端を Windows 全回帰で確認する |
+| 73. 並列 tool 結果の対応 | Ollama の履歴検査で tool_call_id と tool_name の矛盾を検出する | 逆順の正常結果、名前不一致、重複結果と未完了 call を自己テストする |
+| 74. 変更影響の依存欠落 | GCC の build rule に対応する依存ファイルの欠落を検出し、部分 build による検証漏れを防ぐ | 欠落・完全な合成 build tree を自己テストし、不完全な場合は全回帰を推奨する |
+| 75. 変更影響の依存鮮度 | GCC の依存記録を解析し、記録対象の project file の欠落・更新を検出する | escaped path、時刻境界、削除を自己テストし、古い記録では全回帰を推奨する |
+| 76. 変更影響の実 build 検証 | 新規 Windows build tree で依存選択の共有・test 専用経路を確認する | 全13 module の回帰と、共有 header の全回帰推奨・test header の対象選択を確認する |
+| 77. C++ source の依存選択 | GCC 依存記録から直接 include された source の利用先も調べる | translation unit 自身と include 元を区別し、既存の静的対応と合成反例を検証する |
+| 78. 生成 JSON の重複検査 | 生成 adapter の直接呼出しでも CLI と同様に重複キーを拒否する | llama.cpp、KoboldCpp、Anthropic の代表入口で transport 前の拒否を確認し、Windows 全回帰と両 gate を通す |
+| 79. 汎用 API JSON の重複検査 | backend-api の直接呼出しでも重複キーを拒否する | 入れ子と escape 表記の重複を送信前に拒否し、別 object の同名キーを保持する |
+| 80. Gradio の送信前検証 | modern call の API 名と出力保存依存を upload 前に検証する | 不正な経路と保存先 executor の欠落で file read・HTTP が発生しないことを確認する |
+| 81. Gradio mount prefix | percent decode 後の traversal・制御文字・backslash と不正 encoding を拒否する | legacy と modern の共通入口で送信前に拒否し、Windows 全回帰を通す |
+| 82. 画像・音声・decision JSON | 対象 adapter の直接呼出しでも request JSON の重複を拒否する | vLLM 画像・decision の反例と Windows 全回帰を確認する |
+| 83. 会話 JSON の検証 | OpenAI Responses、LM Studio・Ollama native chat、Text Generation Web UI の直接入口に重複検査を適用する | 重複キーが transport に到達しないことと Windows 全回帰を確認する |
+| 84. adapter JSON の検証範囲 | 動画・音声・vLLM 管理・ComfyUI・Stable Diffusion の構造化入力にも重複検査を適用する | 代表入口の拒否と Windows 全回帰を確認する。raw body は保持する |
+| 85. 専用 JSON option の検証 | vLLM 管理と KoboldCpp grammar の専用 option に重複検査を適用する | 代表入力の送信前拒否と Windows 全回帰を確認する |
+| 86. Gradio file map | legacy・modern 共通入口で重複 file index を通信前に拒否する | escape で同一になるキーの反例と Windows 全回帰を確認する |
+| 87. Context 予算の証拠検査 | 合成記録の field 名と計数元の型を厳密に照合する | 大小文字違い・配列の計数元・境界値の自己テストで誤判定を防ぐ |
+| 88. 会話移行の field 照合 | content と tool_calls の大小文字違いを正しい field として扱わない | 欠落の自己テストと既存の履歴移行検査を通す |
+| 89. 使用量の計測元照合 | cost 推定で source の大小文字と型を確認する | 誤った field を実測と扱わず、料金推定の自己テストを通す |
+| 90. model 選択の根拠照合 | model 一覧と instance・能力 field を大小文字区別で取得する | 不正な field を一致や能力ありと扱わず、選択検査の自己テストを通す |
+| 91. stream 入力の重複キー | OpenAI 互換 stream の検証時に raw JSON の重複キーを拒否する | file 入力の escape 重複が transport に到達しないことと Windows 全回帰を確認する |
+| 92. JSON media type | JSON の Content-Type を完全な media type として検査し、大小文字と parameter を扱う | 部分一致、不正 subtype、正常な JSON と +json の境界と Windows 全回帰を確認する |
+| 93. 音声転写の JSON 応答 | llama.cpp 転写で共通の JSON media type 判定を使用する | +json の不正な転写応答を検出し、Windows 全回帰を通す |
+| 94. SSE 応答の重複キー | OpenAI 互換 completion と Responses の event JSON を厳密に検査する | 分割入力と escape 表記の重複を回帰確認し、Windows 全回帰を通す |
+| 95. Ollama NDJSON の終端 | generation stream の record の重複キーを拒否する | done の escape 重複を回帰確認し、Windows 全回帰を通す |
+| 96. native SSE の event | LM Studio chat と llama.cpp router の event JSON の重複キーを拒否する | escape 重複の回帰と Windows 全回帰を通す |
+| 97. stream JSON の共通検査 | Anthropic、vLLM の音声・画像・token・Cohere、Ollama 転写に重複キー検査を適用する | 共通 parser の重複・深さ境界と Windows 全回帰を確認する |
+| 98. 状態と保存の JSON 境界 | Ollama model status と Gradio 完了応答の重複キーを拒否する | 単一・複数 record と保存前の反例、vLLM 転写の反例を Windows 全回帰で確認する |
+| 99. Gradio の応答境界 | 設定・upload・送信結果・WebSocket event の JSON を厳密に検査する | event ID と message type の重複を後続処理前に拒否し、Windows 全回帰を通す |
+| 100. 音声と動画の入力境界 | 転写の専用入口と Omni WebSocket の設定・入力 event を重複キー検査に通す | 音声読み込み・接続前の拒否を回帰確認し、Windows 全回帰を通す |
+| 101. Realtime 転写の event | llama.cpp と vLLM の WebSocket event の重複キーを拒否する | 両 backend の session type 重複を回帰確認し、Windows 全回帰を通す |
+| 102. 生成結果の比較 | 指標と duration の型・範囲・field 名を厳密に扱う | 大文字小文字の違い、非数値、変換時の overflow を自己テストする |
+| 103. TCP stream の例外解放 | consumer 例外時に保持中の接続を閉じ、元の例外を伝播する | loopback で transport の破棄前に切断を確認し、Windows 全回帰を通す |
+| 104. 画像・動画の復号コピー | JSON 内の base64 を参照で渡し、復号前の文字列複製を除く | 画像編集・mask の既存回帰と Windows 全回帰を確認する |
+| 105. バイナリ保存境界の検証 | 保存先解決後も入力のバイト列を複製せず writer へ渡すことを確認する | 1 MiB の合成入力で pointer・長さ・書込み失敗の伝播を検証する |
+| 106. TCP stream の途中切断 | 送受信エラー時にも保持中の接続を閉じる | 半閉鎖 loopback で受信例外と接続解放を確認し、Windows 全回帰を通す |
+| 107. 動画 segmentation の ID | JSON の非負整数 ID を符号なしのまま照合する | 最大値と異なる ID の反例を検証し、Windows 全回帰を通す |
+| 108. 大容量転送の測定 | 合成 base64 と画像 batch の working set を比較する | 同一 fixture の測定限界を記録し、効果が確認できない変更を見送る |
+| 109. Ollama usage の整数境界 | 非負 JSON 整数を符号付きへ縮小せず検査する | 大きな整数の usage と System One の回帰、Windows 全回帰を通す |
+| 110. System One と cloud の応答 | 重複 JSON キーを共通 parser で拒否する | usage と answer の重複を検証し、Windows 全回帰を通す |
+| 111. adapter 単独試作 | 仮想 embedding adapter を production core と独立した test target で実行する | 注入 HTTP の成功・失敗、入力検証、出力 index と次元を確認。公開登録を増やさず Windows 全回帰を通す |
+| 112. 新規 test target の発見 | 既存 build tree にない指定 target で CMake を再構成する | 一時 test source の追加から単独実行まで確認し、試験用 source を除去する |
+| 113. embedding JSON 境界 | 応答と token ID 入力の重複キーを拒否する | escape された重複キーを含む応答の反例と Windows 全回帰を確認する |
+| 114. 生成設定の上書き | typed CLI option を適用する前に request JSON の重複キーを拒否する | native、Responses、Messages の反例と Windows 全回帰を確認する |
+| 115. 生成設定比較の数値精度 | OpenAI と Ollama の設定比較で極小値と整数を丸めずに比較する | 等価な表記、極小値、異なる大整数の PowerShell self-test を確認する |
+| 116. 設定移行候補の分類 | option 契約の削除を移行候補・廃止・手動確認に分類する | 移行先の存在と型・既定値・範囲の一致、null と欠落、field 名の大小文字を自己テストで確認する |
+| 117. 生成設定の wire 比較 | CLI の共通生成設定を vLLM と Ollama の実 request で照合する | completions と chat、ゼロと非ゼロの温度で token 上限・top-p・停止列の対応を回帰確認する |
+| 118. seed と penalty の wire 比較 | 共通生成設定の比較を seed と frequency/presence penalty に広げる | 明示したゼロと非ゼロ、Ollama の省略時の field 不在を CLI 回帰で確認する |
+| 119. 料金期間と計数の検証 | ローカル費用推定で field 名・時刻 offset・期間・token 整数を検査する | offset の等価境界、大小文字違い、空期間、端数 token の自己テストを確認する |
+| 120. model 一覧の再取得比較 | 保存済み LM Studio 一覧と再取得結果の観測状態を比較する | 並び替え、能力変更、unload、重複、照会失敗、未再取得を自己テストする |
+| 121. model 再照会の失敗境界 | 状態変更後の一覧照会失敗と外部変更を注入 executor で確認する | 過去の観測を保持し、失敗を伝播し、自動再照会・再送しないことを検証する |
+| 122. download 状態列の検査 | LM Studio の download 応答列から job ID と終端の整合を検査する | 完了・失敗・未知状態・別 job・終端後の応答を自己テストし、暗黙に polling しない |
+| 123. 生成設定の優先順位 | CLI と INI の明示設定を実際の生成 request で照合する | vLLM と Ollama で CLI 優先、INI の継承、ゼロ値、出所の記録を検証する |
+| 124. 動画と音声の応答所有権 | 動画取得と音声応答の不要な body コピーを除く | 1 MiB の注入応答でバッファの移動と内容の長さを確認する |
+| 125. native chat 応答の変異 | 独立 fixture の LM Studio 応答を変異させて adapter に注入する | 必須 field 欠落、型違い、負値、未知出力を拒否し、再送しないことを確認する |
+| 126. embedding 指定次元 | vLLM と Ollama native の指定次元を応答と照合する | 2件の入力で一致と片方の次元欠落を注入し、失敗時に再送しないことを確認する |
+| 127. schema 能力根拠の型 | 保存 OpenAPI の path と operation の型を検査する | 不正 schema と未記載を区別し、field 名と HTTP method の扱いを自己テストする |
+| 128. HTTP header の送信境界 | 認証 option と直接設定した header を送信前に検証する | 制御文字、不正な field 名、大小文字の異なる認証重複を拒否し、executor 未呼出しを確認する |
+| 129. 認証有無の表示 | wire inspection の認証有無を API key header にも対応させる | Authorization、X-API-Key、API-Key と非認証 header を値を出さずに識別する |
+| 130. stream 受信数の整合 | Windows・POSIX HTTPS の直接 stream executor で callback へ渡した byte 数を記録する | 取消を含む受信数、空 handler 拒否、取消後の callback 抑止を検証する |
+| 131. Content-Type の転送整合 | TCP から型消去 request への変換と WinHTTP で Content-Type の重複送信を防ぐ | 固有 media type を一度だけ保持し、Windows 全回帰を通す |
+| 132. 音声 batch の復号回避 | vLLM-Omni batch 応答の検証では Base64 の形式だけを検査する | 不正・空の音声を拒否し、大容量の有効な音声を保持する |
+| 133. segmentation mask の部分復号 | 画像 PNG と動画 MP4 の検証で Base64 全体の復号を避ける | 全体の形式と先頭 signature を確認し、大容量と破損入力を回帰検証する |
+| 134. WinHTTP timeout の整数境界 | HTTP と WebSocket の signed millisecond 変換を共通化する | 0、最大値、最大値超過を検査し、負の timeout への変換を防ぐ |
+| 135. 動画応答の検証共通化 | depth と bodies の Base64・MP4・NPZ 検証を共有する | 正常な binary と形式不一致・破損を回帰検証する |
+| 136. Base64 の文字集合 | ロケールに依存する文字分類を ASCII の Base64 alphabet に限定する | 非 ASCII、NUL、途中 padding を拒否し、正常な境界を検証する |
+| 137. HTTPS stream の直接呼出し | platform executor も空 handler を接続前に拒否する | wrapper を経由しない呼出しと Windows 全回帰を確認する |
+| 138. tokenizer 応答の一意性 | KoboldCpp・vLLM の tokenize/detokenize 応答で重複キーと過剰な入れ子を拒否する | 両 backend の重複キー回帰と Windows 全14 module、両 gate を確認する |
+| 139. 共通生成設定の往復 | 開発用比較 script で OpenAI・Ollama の共通設定を双方向に変換して照合する | 両方向の明示値・停止列と変換不能 field を自己テストする |
+| 140. stream 並行利用 | 同じ HTTP stream executor の取消と consumer 例外の分離を確認する | 同期した二要求で callback 抑止と例外伝播、受信数を検証する |
+| 141. 会話履歴の入力境界 | chat history の重複キーと非配列を送信前に拒否する | 不正履歴で HTTP と保存が呼ばれないことを回帰確認する |
+| 142. 変更影響の保守的な選択 | production TU の実行時依存を include 記録だけで限定しない | production 変更で全回帰を提示し、選択 script の自己テストを確認する |
+| 143. 大容量 body の所有権 | request 構築と vLLM-Omni 画像 file 応答でバッファ移動を検証する | 4 MiB request と 1 MiB 画像でポインタと内容境界を確認する |
+| 144. multipart の再割り当て | 音声・動画の最初の大容量 part に必要な領域を先に確保する | 既存 multipart の内容と Windows 全回帰を確認する |
+| 145. 操作別の効果測定 | 生成・埋め込み・管理の代表 source と共有 header の依存数を分類する | 同じ build tree と target で再コンパイル・回帰時間を測り、測定限界を記録する |
+| 146. 生成条件と一括取消の検証 | 生成条件の型を比較し、ComfyUI 一括取消の入力を上流 schema に合わせる | 不正な条件の自己テスト、UUID・件数・追加 field の回帰、Windows 全回帰と両 gate を確認する |
+| 147. 共通生成設定の値域 | OpenAI・Ollama の往復を Hermit の共通 CLI 値域に限定する | 全7 field の両方向と範囲外・停止列境界を自己テストする |
+| 148. TCP stream の同時終了 | 取消と consumer 例外を別々の実 loopback 接続で同時に発生させる | 両接続の切断と例外伝播を確認し、Windows 全回帰を実行する |
+| 149. TCP adapter の binary 応答 | HTTP executor から Beast response への body 移動を確認する | 4 MiB のバッファ同一性と内容を回帰検証する |
+| 150. tokenizer 拡張 field | 全 tokenizer adapter で未知 field の保持と入力衝突の拒否を検証する | 予約入力と messages の競合が transport に到達しないことを確認する |
+| 151. 音声 multipart の衝突 | timestamp の配列名と直接指定名の衝突を拒否する | 不正な field 名・予約名・配列要素と競合が送信されないことを検証する |
+| 152. 画像・音声応答の重複キー | JSON 応答を共通の一意キー検証へ移す | 重複した data・text を拒否する回帰と Windows 全回帰を確認する |
+| 153. llama.cpp 生成応答の重複キー | native completion・管理・予測の JSON 応答を共通 parser で検証する | 重複 content の拒否と Windows 全回帰を確認する |
+| 154. 会話応答の重複キー | Anthropic・LM Studio・Ollama の JSON 応答と Ollama NDJSON を共通 parser で検証する | 重複キーの拒否と Windows 全回帰を確認する |
+| 155. Responses と診断応答の重複キー | OpenAI 互換 Responses・token count・Text Generation Web UI の診断 JSON を共通 parser で検証する | 重複 ID・計数の拒否と Windows 全回帰を確認する |
+| 156. option 契約の構造比較 | JSON object の field 順序に依存しない設定契約比較を行う | object の並べ替え、配列順序の変更、null を自己テストする |
+| 157. schema pointer の解決 | URI fragment を復号してから JSON pointer を分割し、配列 index と escape を検証する | percent encoding、~0/~1、無効 index、循環参照を自己テストする |
+| 158. schema 変更の影響範囲 | 文書ルート参照と直接変更 route の間接利用元を候補へ含める | 循環、直接・間接候補、入力型と Unicode の差分を自己テストする |
+| 159. ComfyUI asset 応答 | 一覧・作成・状態変更の JSON 重複キーを共通検査し、単体 record の再解析を除く | 重複キーと単体 record の正常・異常例、Windows 全回帰と両 gate を確認する |
+| 160. ComfyUI 生成履歴 | 生成受付と履歴の重複 JSON キーを拒否し、誤った ID による polling を防ぐ | 重複 ID・状態の反例で追加照会が発生せず、Windows 全回帰と両 gate が成功する |
+| 161. ComfyUI 管理応答 | model、settings、subgraph、node catalog の重複キーを検査する | 正常応答と重複キーの反例、Windows 全回帰と両 gate を確認する |
+| 162. ComfyUI upload と WebSocket | upload 応答と送信 text frame の重複キーを拒否する | 重複 frame が接続前に拒否され、Windows 全回帰と両 gate が成功する |
+| 163. Windows 配布の確認 | 静的 import の実測から GCC runtime 通知を整理し、隔離 wire inspection を追加する | 現行 binary の隔離起動と通知原文の一致を確認し、動的 load と配布条件の確認範囲を明示する |
+| 164. JSON 編集の適用順 | Merge Patch と順序付き JSON Pointer 編集の境界を確認する | escape、null、配列、無効な編集と部分変更の非確定を回帰検証する |
+| 165. 画像生成 CLI の JSON | script 引数と override settings の重複キーを入力時に拒否する | CLI の usage error と Windows 全回帰、両 gate を確認する |
+| 166. Gradio ファイル入力 | JSON と gallery captions の重複キーを拒否し、gallery の入力順を保持する | 生成前の拒否と既存 gallery 順序の回帰、Windows 全回帰を確認する |
+| 167. 画像生成 JSON の適用順 | txt2img/img2img の追加 JSON が既存 field を置換し、nested object と null をそのまま渡す契約を検証する | typed 設定との競合、script の置換、Windows 全回帰と両 gate を確認する |
+| 168. 差分比較の入力形状 | Windows PowerShell が展開する JSON の最上位配列を保持し、scalar・null と区別する | 空・単一・入れ子配列と不正な入力を比較 script の自己テストで確認する |
+| 169. llama.cpp tokenizer の独立契約 | 公式の tokenize/detokenize 例を固定 fixture として追加し、catalog から独立して通信内容を確認する | 両 route の method・JSON と応答保持を注入 executor で検証し、Windows 全回帰と両 gate を通す |
+| 170. llama.cpp tokenizer の応答契約 | tokenize の ID/piece と detokenize の content を検証し、不正な option を送信前に拒否する | 文字列・byte piece、型不一致・重複キー・不正 byte の回帰と Windows 全回帰を確認する |
+| 171. 実装の差分再生 | 固定入力から生成・埋め込み・管理・tokenizer の実装出力を採取し、二つの build を比較する | 同じシナリオの採取と比較 script、Windows 全回帰と両 gate を確認する |
+| 172. revision 間の差分再生 | 同じ採取コードを Git revision と現行へ適用し、executor 境界で比較する | HEAD の隔離 build と現行 build を実行し、比較件数と変更 path を確認する |
+| 173. 応答と失敗の差分再生 | 会話生成とモデル管理の成功・不正応答・HTTP 失敗を注入し、呼出回数と結果を比較する | 合成応答で期待分類を検証し、同一 build 比較と比較器の自己テストを通す |
+| 174. 画像・音声の差分再生 | Stable Diffusion と Style-Bert-VITS2 の合成応答から binary 出力と失敗を比較する | 成功時の byte 列、空画像・不正 WAV の拒否と呼出回数を検証し、HEAD と現行を比較する |
+| 175. 比較 JSON の厳密化 | キーの大小文字、重複キー、数値精度による誤一致を防ぐ | 厳密な JSON 読み取りの自己テストと既存の再生比較を実行する |
+| 176. 差分検出の自動判定 | 再生比較で差分がある場合に任意で失敗を返す | 異なる数値で失敗し、除外指定では成功することを確認する |
+| 177. 埋め込みと Responses の差分再生 | 埋め込みの重複 index と Responses の拡張 field・不正応答を比較する | 合成応答の期待分類と HEAD の隔離 build を検証する |
+| 178. 通信設定の差分再生 | 認証有無、timeout、header、TLS、受理 status を比較する | 固定入力で期待値と HEAD の隔離 build 比較を確認する |
+| 179. TCP request 構築の共有 | 通常送信と streaming の HTTP request 構築を共通化する | 全 method と content type、認証、追加 header、binary body の一致を Windows 全回帰で確認する |
+| 180. 画像 multipart の入力衝突 | vLLM segmentation の JSON 拡張と画像 file の重複を拒否する | 重複入力で file 読込みと送信が起きず、Windows 全回帰が成功する |
+| 181. 画像編集の入力衝突 | URL 指定時も vLLM 画像編集の JSON 内 image field を拒否する | URL と image・image[] の競合を回帰検証し、仕様を同期する |
+| 182. schema と option 比較の厳密化 | 重複キーと数値精度による誤判定、未解決 path 参照の欠落判定を防ぐ | schema と契約比較の自己テストで反例を確認する |
+| 183. 生成設定の入力精度 | JSON 変換で失われる値や重複キーを検出する | 高精度数値と重複キーの拒否、既存の往復自己テストを確認する |
+| 184. モデル応答の一意キー | OpenAI 互換モデル一覧・詳細と llama.cpp health の重複キーを拒否する | 入れ子と状態 field の反例、Windows 全回帰と両 gate を確認する |
+| 185. マルチメディア応答の一意キー | vLLM-Omni 画像・音声・動画の構造化応答を共通 parser で検証する | 重複した寸法 field の反例と Windows 全回帰を確認する |
+| 186. 管理応答の一意キー | Ollama・llama.cpp の model 操作と LoRA の構造化応答に一意キー検証を適用する | version の重複を拒否し、Windows 全回帰と両 gate を確認する |
+| 187. 音声・render 応答の一意キー | KoboldCpp・vLLM-Omni の音声管理と vLLM render/derender の JSON 応答を検証する | 音声一覧と render の重複キーを拒否し、Windows 全回帰と両 gate を確認する |
+| 188. 画像カタログ応答の一意キー | KoboldCpp の画像 options・model・関連一覧の JSON 応答を検証する | 入れ子と一覧の重複キーを拒否し、Windows 全回帰と両 gate を確認する |
+| 189. Decisions 応答の一意キー | LM Studio と vLLM の Decisions 応答を共通 parser で検証する | answers の重複を拒否し、Windows 全回帰と両 gate を確認する |
+| 190. Text Generation Web UI 応答 | 構造化応答の一意キー検証と moderation の不正な単一結果の扱いを確認する | 不正な結果と重複キーを契約エラーとして拒否し、Windows 全回帰と両 gate を確認する |
+| 191. llama.cpp runtime 応答 | slot・properties・template の構造化応答を共通 parser で検証する | slot と prompt の重複を拒否し、Windows 全回帰と両 gate を確認する |
+| 192. Cohere 応答 | vLLM の Cohere chat/embed の JSON 応答を共通 parser で検証する | 入れ子の重複キーを拒否し、Windows 全回帰と両 gate を確認する |
+| 193. 検索・画像・管理応答 | rerank、KoboldCpp 画像・管理、model 操作、音楽準備の JSON 応答を検証する | score と grammar の重複を拒否し、Windows 全回帰と両 gate を確認する |
+| 194. vLLM server 応答 | server action の JSON 応答検証を共通 parser に統一する | version の重複を拒否し、Windows 全回帰と両 gate を確認する |
+| 195. readiness エラーの秘匿 | vLLM readiness の HTTP 503 で server 本文を公開例外へ含めない | 503 と固定の診断文を検証し、Windows 全回帰と両 gate を確認する |
+| 196. HTTP エラーの判定 | 重複キーを含む 501 応答から frontend を誤判定しない | 通常の HTTP status 例外に戻ることを確認する |
+| 197. WebSocket 取消競合 | Windows の受信停止・例外後に送信 source を再呼出ししない | callback 停止後の呼出しと接続解放を loopback で確認する |
+| 198. 設定往復の境界 | 共通生成設定の整数上限、Unicode 停止列、null options を検証する | 変換不能と文字列差異の自己テストを実行する |
+| 199. TCP 応答の移動 | TCP の応答返却で const による string body のコピーを防ぐ | Windows 全回帰と両 gate を確認する。通信内部の allocation 総数は別途測定する |
+| 200. 変更影響選択の入力境界 | 相対パスの正規化と header 変更時の保守的な選択を検証する | 親 directory 参照・未知パス・依存記録のない header で全回帰を推奨する |
+| 201. TCP stream の失敗時解放 | HTTP エラーの未読 body を破棄し接続を閉じる | loopback で body 未受渡し・status/header 保持・接続解放を確認する |
+| 202. 複合メディアの送信 | 画像・音声・動画の組合せを対応 backend ごとに確認する | loopback で順序・形式・base64 を確認し、Windows 全回帰と両 gate を実行する |
+| 203. 統合効果の実測 | 代表 TU と fresh build の HEAD 比較を記録する | 同一 flags の交互 compile、差分再生成数、全回帰の結果と測定限界を確認する |
+| 204. 大容量 multipart 入力 | 複数画像と mask の binary upload を検証する | 注入 executor で順序・内容・終端を確認し、合成プロセスの peak working set を測る |
+| 205. batch 保存の途中失敗 | 音声 batch の保存先が途中で書込み不能になった場合を検証する | 成功済みファイルを保持し、失敗後の保存と summary 出力を停止することを loopback で確認する |
+| 206. Gradio 添付の保存時点 | complete event 後も stream が失敗する場合の出力副作用を防ぐ | upload・submit・HTTP status・終端・切断の失敗で、保存と追加 file 要求が発生しないことを注入試験する |
+| 207. Gradio 複数添付の事前検証 | 後続の不正な FileData による先行添付の部分保存を防ぐ | traversal・未知 route・欠落 URL を含む一覧で取得と保存が始まらないことを確認する |
+| 208. Gradio 保存失敗の停止 | 複数添付の書込み失敗後に後続取得を停止する | 2件目の保存失敗を注入し、3件目の取得・保存と summary 出力がないことを確認する |
+| 209. Gradio ローカル添付の入力境界 | 空 path と NUL を含む path を upload 前に拒否する | 複数添付の後半が不正な場合も file read・通信が始まらないことを確認する |
+| 210. context 予算の入力精度 | 予算 JSON の重複キーと変換による値の変化を拒否する | escape された重複キー、非整数、最大整数境界の自己テストを確認する |
+| 211. 構造化出力検査の入力精度 | request JSON の重複キーと変換損失を拒否する | 入れ子の escape 重複キーと非 object の自己テストを確認する |
+| 212. download 観測列の入力精度 | 状態の重複キーと変換損失を拒否する | 単一要素の配列保持と重複キーの自己テストを確認する |
+| 213. model snapshot の入力精度 | model 一覧と再取得結果の重複キーと変換損失を拒否する | 入れ子の重複キー、空一覧、精度損失の自己テストを確認する |
+| 214. 料金見積もりの入力精度 | usage と料金表の重複キーと変換損失を拒否する | 重複キー、高精度数値、料金表の配列形状の自己テストを確認する |
+| 215. OpenAPI 比較の入力精度 | schema の重複キーと変換損失を拒否する | escape 重複キー、高精度数値、paths の型を自己テストする |
+| 216. 埋め込み比較の入力精度 | model metadata の重複キーと変換損失を拒否する | 重複キーと非 object の自己テストを確認する |
+| 217. 生成結果比較の入力精度 | metrics の重複キーと変換損失を拒否する | 高精度数値と正常値の自己テストを確認する |
+| 218. 会話移行の入力精度 | 履歴と tool 引数 JSON の重複キーと変換損失を拒否する | escape 重複キー、精度損失、既存往復の自己テストを確認する |
+| 219. 展開後の context 予算 | macro と generation prefix を展開してから切り詰める | 展開で増えた行の除外と prefix の出力保持を Windows 回帰で確認する |
+| 220. 全文 token 予算 | completions の候補全文を再計数し、改行を保持して末尾行を除く | 非加算的 tokenizer、負の計数、予約境界を検証する |
+| 221. Gradio 添付名の事前検証 | 全添付の filename を読み取り前に検証する | 後半の不正 filename で先行 file read・通信が発生しないことを確認する |
+| 222. ComfyUI userdata 経路 | remote path の ASCII 制御文字を送信前に拒否する | source と destination の制御文字で通信が発生しないことを Windows 回帰で確認する |
+| 223. ComfyUI node class 経路 | dot segment、backslash、制御文字を送信前に拒否する | slash を含む class 名の encode と不正 selector の通信抑止を Windows 回帰で確認する |
+| 224. ComfyUI model folder 経路 | models-folder の dot segment、backslash、制御文字を送信前に拒否する | nested folder の encode と不正 selector の通信抑止を Windows 回帰で確認する |
+| 225. ComfyUI HTTP・WS 経路 | 両経路で percent encoding と decode 後の経路を同じ規則で検証する | 不正経路で file read と送信が始まらず、Windows 全回帰が成功することを確認する |
+| 226. context 予算の backend 境界 | backend 未設定時に prompt truncation を拒否する | 注入計数の有無にかかわらず例外を返すことを Windows 回帰で確認する |
+| 227. Gradio upload 参照の寿命 | upload 応答にも server file path 検証を適用する | traversal・外部 URL・network path を生成要求前に拒否し、Windows 回帰を確認する |
+| 228. 利用量の単位境界 | 生成結果比較で token・byte の端数を拒否する | 時間の小数を保持し、token・byte の端数を PowerShell 自己テストで拒否する |
+| 229. 配布 smoke の出力分離 | subprocess の stdout・stderr を並行して読み取る | Windows 隔離起動と失敗時の終了状態を確認する |
+| 230. 生成速度の単位 | 明示された評価 token 数と評価 duration から毎秒速度を比較する | 異なる時間単位、ゼロ時間、欠測を自己テストする |
+| 231. history polling の残時間 | ComfyUI history の接続・要求 timeout を残り予算以内に設定する | 仮想時計による残時間と Windows 全回帰を確認する |
+| 232. history timeout の端数 | 接続待機が要求予算を超えないことを仮想時計で検証する | 250 ms 残存時の両 timeout と polling 終了を確認する |
+| 233. 絶対時刻の比較 | Unix 秒を明示した場合だけ生成結果の作成時刻を比較する | epoch、欠測、不正型・範囲の自己テストを確認する |
+| 234. JSON 時刻文字列 | PowerShell の日時自動変換を抑えて元の JSON 文字列を保持する | ISO 時刻の読み取りと JSON 往復の自己テストを確認する |
+| 235. 料金・schema の JSON 文字列 | 料金見積もりと OpenAPI 比較でも日時文字列を保持する | 両自己テストと空料金配列の検証を確認する |
+| 236. legacy embedding の拡張競合 | Ollama legacy の prompt を拡張 JSON で上書きできないようにする | 競合拒否と未知 field の保持を Windows 回帰で確認する |
+| 237. embedding 入力 field の競合 | input と content の混在を選択 route に応じて拒否する | Ollama と llama.cpp の反例を Windows 回帰で確認する |
+| 238. llama.cpp embedding 応答 | OpenAI-compatible route に共通の record・usage・index 検証を適用する | 正常応答と欠落・不正値を Windows 回帰で確認する |
+| 239. Base64 embedding 長 | float32 の byte 長と record 間の次元を照合する | 不正長・次元不一致を Windows 回帰で確認する |
+| 240. HTTP 経路検証の共有 | ComfyUI と backend-api の local target 検査を共通化する | encoded traversal・制御文字・不正 query と正常な encoded ID を Windows 回帰で確認する |
+| 241. 添付参照の観測検査 | 接続先・所有者・削除・鮮度を含む観測列を開発用に検査する | 別接続先、期限切れ、削除済み、利用者所有資源の削除を自己テストする |
+| 242. Windows runtime notice | 配布 smoke の DLL を MSYS2 package metadata と照合する | 所有 package・版・license・notice の有無と未解決 DLL を確認する |
+| 243. llama.cpp embedding 独立契約 | 上流の応答構築を根拠とする固定 fixture を追加する | request と応答および index 重複の反例を回帰で確認する |
+| 244. Ollama 並行 stream | native generate の応答断片と失敗を要求ごとに分離する | 同時進行する正常要求と transport 失敗を Windows 回帰で確認する |
+| 245. NDJSON chunk 境界 | Ollama の複数 record を含む大きな受信 chunk を順次処理する | 個別 record の上限と複数 record の合計を区別して Windows 回帰で確認する |
+| 246. SSE chunk 境界 | 各 SSE adapter の受信 chunk を分割して pending event を制限する | 大きな複数イベントと既存の分割・終端検証を Windows 回帰で確認する |
+| 247. 動画 binary 保存 | vLLM-Omni の最初の binary frame を直接書き込み、空の先行書込みを除く | writer の呼出回数・buffer 所有・不正な終端件数と保存失敗を Windows 回帰で確認する |
+| 248. Anthropic token count | 非負 token 数の検証で unsigned 値を保持する | count と usage の整数境界、負数・小数を Windows 回帰で確認する |
+| 249. WebSocket と音楽 JSON | WebSocket の送信 event と KoboldCpp 音楽 plan の重複キーを送信前に拒否する | escape で一致するキーと file 入力を注入境界で検証する |
+| 250. 動画補助 JSON | vLLM-Omni の frames・intrinsics file に重複キー検査を適用する | 重複を含む file 入力が通信前に拒否されることを確認する |
+| 251. token limit 競合 | vLLM Chat Completions の二種類の limit field の競合を検査する | JSON の競合拒否と明示 CLI 上書きを検証する |
+| 252. 生成設定の limit 比較 | Chat の reasoning token を含み得る上限を比較時に区別する | 異なる値と条件付き一致、両 field の競合を自己テストする |
+| 253. 生成設定の往復変換 | 条件付きの token 上限を損失のない変換から除外する | 未変換の報告を自己テストする |
+| 254. 会話履歴の比較 | JSON 配列の空・単一要素と Unicode の比較を保持する | 会話移行の自己テストを確認する |
+| 255. stream choice の対応 | 同一 chunk 内の choice index 重複を拒否する | 分割された正常な choice と重複入力を Windows 回帰で確認する |
+| 256. stream tool の対応 | 同一 delta 内の tool index 重複を拒否する | 並列 tool の分割と重複入力を Windows 回帰で確認する |
+| 257. WinHTTP 長さ変換 | HTTP と WebSocket の長さを Windows API の型へ安全に変換する | int と DWORD の境界と超過拒否を Windows 回帰で確認する |
+| 258. ComfyUI timeout の伝達 | TCP 経路でも history polling の残時間を要求へ渡す | 要求単位の timeout と Windows 回帰を確認する |
+| 259. TCP deadline の実効性 | Beast の非同期操作で接続・送受信の deadline を適用する | 応答停止時の通常・stream 読取りを loopback で検証する |
+| 260. DNS 失敗の分類 | 名前解決の失敗を DNS 専用例外へ統一する | 無効な service の回帰と Windows 全回帰を確認する |
+| 261. HEAD 応答 | HTTP HEAD の Content-Length を受信 body として待たない | 通常・stream の loopback 回帰で確認する |
+| 262. stream timeout の伝達 | TCP stream へ要求単位の timeout を渡し、未指定時は CLI 設定を適用する | 注入 executor の timeout・取消回帰と Windows 全回帰で確認する |
+| 263. 統合 gate の検出力 | 隔離コピーで CLI 登録漏れと dispatch 不整合を模擬する | baseline の成功と両 mutation の拒否を launcher 経由で確認する |
+| 264. HTTP informational response | TCP で途中の 1xx を読み進め、最終応答を返す | 通常・stream の loopback で 100・103 と最終応答を検証する |
+| 265. Responses stream の差分再生 | 分割・未完了・重複終端・取消を合成 replay に含める | 期待分類と呼出回数を検査し HEAD と現行を比較する |
+| 266. Windows 接続 port | WinHTTP と WebSocket の port 変換で切り詰めと部分解釈を拒否する | 1・65535 と範囲外・非数値の境界回帰を確認する |
+| 267. Ollama NDJSON 差分再生 | 成功・未完了・重複終端・取消を replay に追加する | HEAD 比較で取消後の終端検証の差を分類する |
+| 268. HTTP header の競合 | 注入 request の header 名を大小文字を区別せず検査する | 重複 header を transport 呼出し前に拒否する回帰を確認する |
+| 269. SD query option の適用 | progress と Gradio info の未知 field を拒否する | 未使用 field の送信前拒否と Windows 全回帰を確認する |
+| 270. 差分レビューと binary 所有権 | replay の変更 path をレビュー対象別に分類し、音声応答の buffer 移動を検査する | 比較器の自己テスト、Windows 全回帰と両 gate を確認する |
+
+各項目は既存 runtime・配布試験の再利用を先に評価する。公開 option の追加や OS 設定変更は前提にしない。Windows の閉じた stdout pipe を subprocess と loopback で検証し、書込み失敗を runtime error に分類した。INI の読み込み、CLI 優先、設定無効化を隔離 subprocess で確認した。動画 binary 保存失敗後の停止は注入試験で確認した。各 backend の WebSocket と proxy を必要とする実環境は未検証。
+
+代表操作の差分測定では、Windows x64/MSYS2/GCC の同じ build tree で各 source の更新時刻を一時変更した。生成・埋め込み・model 管理は各1 TU が再compileされ、対象3 module の build/test は順に46.66 s、44.87 s、44.53 s で成功した。CTest 部分は30.58 s、29.90 s、30.01 s。更新時刻は復元した。
+
+同じ GCC flags で HEAD と現行の代表 TU を交互に2回 compile した。生成は HEAD 7.60 / 7.28 s、現行 6.38 / 6.40 s、埋め込みは HEAD 6.07 / 5.37 s、現行 5.49 / 5.46 s、model 管理は HEAD 11.55 / 8.86 s、現行 9.32 / 7.89 s だった。少数回の測定であり、環境負荷による変動を含む。
+
+ccache を無効にした fresh build と全 test の比較は HEAD 273.54 s（13 module）、現行 286.98 s（14 module）で成功した。HEAD を先に実行した1組の比較であり、テスト構成も異なるため全体高速化は確認できない。新規 backend 全体の開発工数はこれらの測定から確定できない。
+### 再点検と実行順
+
+段階1〜8の代表契約、合成検証、測定と採否の整理を完了した。実環境を必要とする確認は既存の Windows 検証計画と保留条件に従う。要求本文は変更しない。
+
+### 実施結果
+
+- 追加の Windows x64/MSYS2/GCC 回帰で全13 module が成功した。CLI inventory と runtime dispatch gate も成功した。embedding index の重複・範囲外、HTTP header の競合、HTTP path の不正 encoding と制御文字、並行 embedding の設定分離を合成テストで確認した。実 backend の互換性検証は未実施。
+
+- tokenize/detokenize の route・field と model action の route・副作用を内部契約に集約した。backend 固有の入力・応答検証は handler に残した。生成の音声・動画対応を CLI と test で共有した。明示ゼロと未指定の Ollama 設定、非テキスト Responses の保持、text・画像・音声・動画の同時送信を検証した。SSE は全分割位置と重複終端を検証した。
+- schema のローカル参照追跡、合成応答の差分比較、共通生成設定の比較、保存 schema の能力根拠確認、廃止名の残存検索を追加した。各 script の自己テストが成功した。live 能力検出は外部状態と認証に依存するため採用せず、未確認を unknown とする。
+- 登録模擬は baseline と現行で各2ファイルを検出した。全追加工数の測定ではない。GCC 依存ファイルでは catalog 9/130、config 126/130 TU が参照する。単独 TU の交互測定は embedding が baseline 5.83/5.44秒、現行 5.82/5.47秒、token が baseline 5.15/5.02秒、現行 5.08/5.03秒だった。改善効果は判定できない。
+- Windows x64/MSYS2/GCC、Release `-O1`、並列7、ccache 無効の fresh build と全テストは HEAD 296.20秒、現行 274.95秒で各13/13成功した。順序と OS cache の影響があり、速度改善の根拠にはしない。CLI inventory と runtime dispatch gate は成功した。固定 stream buffer テストの sampled peak working set は 2,760,704 byte だった。実通信のメモリやコピー数を表す値ではない。
+- 残る検証は設定の完全な可逆変換、全 backend の未知 field と複合入力、stream 取消競合と binary コピー数、版別の live 互換性、adapter 単独の追加工数。共通設定の比較は対応する field に限定し、未知の設定は値を表示せず報告する。実 backend の能力と版を確認できる環境が得られた際に live 互換性を検証する。コピー数と adapter 単独 build は代表操作で測定可能な場合に再評価する。新規公開変換機能や lifecycle 抽象化の導入は効果を確認できるまで見送る。POSIX、trusted WSS、vLLM Responses の保留は維持する。
+
+- 追加の単独 TU 比較では embedding が baseline 5.83/5.18秒、現行 5.30/5.30秒、token が baseline 5.15/4.85秒、現行 4.94/4.85秒だった。交互に各2回測定した値で、差分の高速化や adapter 追加工数を立証するには不足する。
+- 動画・音楽・音声の応答返却で、const により移動できない場合の binary body の複製を避ける。実 allocation 数と通信時 peak は未測定。
+- 段階43は Windows で完了した。streaming の各 adapter が HTTP status 例外へ response header を渡し、Retry-After の秒数を共通分類へ引き継ぐ。Stable Diffusion と音声 stream の失敗時の保持、TCP 変換での重複 response header の保持を回帰検証した。Windows 全13 module、両 gate、隔離 CLI・配布 smoke、開発支援 script の自己テスト18件が成功した。
+- 段階25の履歴検査は Ollama の上流型にある tool ID を保持し、ID または tool_name と結果の対応を検査する。段階3の設定比較では Ollama の options 外の think・format 等を未変換として報告する。両 script の自己テストが成功した。
+- 段階25では ID 付き tool call と文字列履歴の双方向往復を検査し、引数 JSON の順序差を正規化した。段階3では共通設定の型と options の大小文字を検査する。Ollama generate の NDJSON に共通の未完了行上限と取消処理を適用し、Windows 全13 module と両 gate が成功した。
 
 ## 既存計画: Windows 検証
 
@@ -256,6 +683,519 @@ Windows x64/MSYS2/GCC の対象5 module はすべて成功し、最終実行は2
 - **各段階を検証・同期する:** Windows x64 launcher で Makefile/CMake 差分 build と影響範囲に対応する module/case test を実施し、影響範囲を限定できない場合は全 test target を選びます。公開 CLI・設定・backend 動作は `SPECIFICATION.md` と所管の CLI 台帳へ、内部責務は `DEVELOPMENT_REFERENCE.md` へ同期します。README は導入手順・代表例・利用機能の入口に影響するときに更新します。検証する platform は ISS-040 に従います。
 - **可変 API を確認する:** 適切な server/version/model/extension が利用できる場合に限り、起動 flag、custom route、streaming、WebSocket などの availability と互換性を確認します。実 server smoke と loopback contract test を区別し、利用できない環境に作業を仮定しません。
 - **要求を完了判定する:** REQ-005 の対象 operation 全件に公式根拠・契約・実装・専用回帰 test があり、可変条件を説明できることを確認します。保留中の operation を含め未対応・未検証が残る間は要求を完了にしません。
+
+段階30では、動的 ID のドット成分・backslash・制御文字の送信前拒否を OpenAI 互換モデル、LM Studio、Ollama account、vLLM-Omni video、SageMaker LoRA、ComfyUI の該当経路へ適用しました。予約文字を含む通常の ID は segment builder で保持します。Windows 全13 test module と inventory・dispatch gate は成功しました。その他の URL 経路の網羅性は継続確認します。
+
+段階28の Gradio 添付では upload 応答の空 path・制御文字と、不正な modern event ID を後続通信前に拒否する回帰を追加しました。upload 後の資源削除は server の所有権を推定できないため行いません。Windows 全13 module と両 gate は成功しました。backend 全体の資源寿命は継続確認します。
+
+段階26では context 上限・入力・生成予約・template 付加分を明示した合成記録の検査を追加しました。計数元と重複の有無が確認できない場合は判定を unknown とします。実 backend の template 計数が取得できない経路は引き続き未検証です。
+
+段階20の vLLM-Omni 画像生成では ZIP 応答のディレクトリ構造、重複名、形式別の画像数を照合します。独立生成した ZIP と件数・形式不一致を検証しました。画像内容と CRC は検証対象外です。Windows 全13 module と両 gate は成功しました。
+
+段階20の vLLM batch chat と rerank では入力 index の範囲・一意性を検査します。batch chat の assistant role と beam search 非対応は [vLLM の契約](https://docs.vllm.ai/en/latest/api/vllm/entrypoints/openai/chat_completion/protocol/) に合わせました。実 server の検証は未実施です。
+
+vLLM score と generative scoring も結果 index の範囲・一意性を照合する回帰を追加しました。入力の broadcast と pairwise の件数計算は既存の動作を維持します。
+
+vLLM classify は文字列 batch と token ID 列を区別し、結果件数と index を照合します。上流 schema の nullable label を保持します。[vLLM classification](https://docs.vllm.ai/en/latest/models/pooling_models/classify/)
+
+段階16の ComfyUI history polling は request timeout を待機と HTTP 処理を含む期限として扱います。失敗・空の完了・期限到達で停止し、時計・待機・executor の注入で照会回数を検証します。HTTP timeout は秒単位に切り上げるため、実際の接続終了は期限を超える場合があります。
+
+段階18の binary 保存は path 解決側で macro を展開することを確認し、保存側の未使用の展開を除去した。既存の path 注入回帰を含む Windows 全13 module、CLI inventory、runtime dispatch gate が成功した。段階25では共通 text 履歴の JSON 往復と、欠落内容・不正な添付・tool field の検出を自己テストした。実 backend を経由する往復と大容量転送の測定は未実施。
+
+段階18では Base64 decode 前の形式検証と padding 除去後の復号を共通化し、encode 時の入力全体の複製を除去した。0〜259 byte の binary 往復、padding 境界、破損入力を単体テストした。8 MiB + 1 byte の合成 payload の往復では Windows の sampled process peak working set は 45,842,432 byte だった。test process 全体の値であり、個別の allocation や実画像・音声・動画の通信時 peak は未測定。Windows 全13 module と両 gate が成功した。
+
+段階34では WebUI generation options の `send_images` が非 boolean の場合も画像取得契約に反するため拒否する。未知拡張と既存 field の top-level 置換は維持した。Windows 全13 module と両 gate が成功した。並行 build/test が同じ一時 path を使用して失敗したため、既存 process 終了後に再検証した。
+
+段階21では [構造化出力の検査](BACKEND_INTEGRATION_WORKFLOW.md) を追加し、Responses・Chat Completions・Ollama の request 形式を合成例で確認した。schema の全制約と model の実行能力はこの検査では判定しない。
+
+段階17では HTTP 429/503 の Retry-After の秒数を内部例外情報に保持し、stream transport でも header を渡す。重複・不正・範囲外・HTTP-date は秒数不明とし、自動再送しない。非成功 status の本文は生成 consumer に渡さず、TCP loopback で header の保持を確認した。Windows の全13 module、両 gate は成功した。POSIX curl の status line は reason phrase のない形式も静的に考慮した。HTTP-date の解釈と実サービスの負荷制限は未検証。
+
+段階23では LM Studio の一覧 key、loaded instance ID、生成応答の instance ID を照合する開発用検査を追加した。未ロード、複数 instance、識別子衝突、一覧不備と能力不明を区別する。別名の解決と一覧取得後の状態変更は実 server での確認が必要で、選択やロードは自動化しない。段階36の独立 fixture に native chat の要求・応答を追加し、注入 executor で照合した。Windows 全13 module と両 gate は成功した。
+
+段階12の追加検証では、HTTP と WebSocket の loopback origin が別 port へ redirect した場合、接続を追跡せず合成 credential を転送しないことを確認した。Windows 全13 module と両 gate は成功した。HTTPS の実証は既存の trust 条件に従う。
+
+段階40では WebSocket の出力も共通の書込み失敗検査を通す。隔離 subprocess の stdout を閉じ、HTTP binary、stream、WebSocket の失敗終了・再送なしを Windows loopback で確認した。POSIX と実 backend は未検証。
+
+段階38では同時画像生成の片方だけに保存失敗を注入し、要求回数、保存先、内容が呼出しごとに独立することを確認した。Windows 全13 module と両 gate が成功した。
+
+段階42では request JSON の重複検査を内部処理へ整理し、`--embedding-options`、`--tokenize-json`、`--model-action-json` に適用した。別 object の同名キーを許容し、escape で同一になるキーと深さ超過を送信前に拒否する。Ollama model-info も同じ検査を適用した。Windows 全13 module と両 gate は成功した。その他の透過 JSON option は既存契約を確認して適用範囲を判断する。
+
+Stable Diffusion と ComfyUI の HTTP header は共通検証を使用し、大文字小文字や JSON escape による重複を送信前に拒否する。ComfyUI の予約 header を維持し、履歴照会での二重適用を解消した。Windows 全13 module と両 gate が成功した。
+
+段階13では GCC 依存記録から共有 production header の利用が判明した場合と、依存記録がない場合に全回帰を推奨する。実 build の依存記録と未知 header、自己テストで確認した。記録の鮮度は別途確認する。
+
+段階12の CLI 診断では未知 command・operation・backend の入力値を表示せず、未知 option は安全な名前部分だけを表示する。代入値と未知 command の非表示を回帰確認した。段階42の JSON 検査と model 操作解析は専用 TU に移し、例外処理 header の依存を利用側から除いた。Windows 全13 module と両 gate は成功した。
+
+段階44では LLM と Gradio の未処理 buffer に共通上限を適用し、Gradio と vLLM-Omni の複数行 SSE data にも累積上限を適用した。Ollama の取消と超過、Gradio と vLLM-Omni の複数行超過を回帰確認した。Windows 全13 module と両 gate、実行ファイル build、隔離 CLI・配布 smoke は成功した。binary 出力全体のメモリ使用量はこの上限の対象外とする。
+
+段階45では LM Studio native chat、vLLM Cohere・token 生成・音声転写、Ollama 音声転写、Anthropic Messages の transport 取消後の終端検証を省略する。LM Studio と vLLM 転写の途中取消を注入し、Windows 全13 module と両 gate が成功した。実 server の取消時の処理停止は未検証。
+
+段階46では349ケースを7 TU に分割し、既存の target と case 名を維持した。分割前後の本文を照合し、Windows 全13 module と両 gate が成功した。LM Studio TU の更新時は対象 TU のみが再compileされ、関連する既存 production TU の再buildと filtered test を含め8.69秒だった。単一測定のため速度比は算出しない。
+
+段階47では vLLM tokenize 応答の非負整数検査で unsigned 値を符号付きへ変換しない。構造化出力の開発用検査は JSON キーを大文字小文字を区別して照合する。Windows 全13 module、両 gate、検査 script の自己テストが成功した。
+
+段階48では生成設定比較で数値表記を正規化し、Ollama の stop は配列として検査する。fixture 縮小ではキーを大小文字区別で選び、空配列・入れ子配列・null の形状を維持する。両 script の自己テストが成功した。
+
+段階49では埋め込み応答の符号付き変換を確認し、Ollama の上流 [EmbedResponse](https://github.com/ollama/ollama/blob/main/api/types.go) の duration・計数の範囲外を拒否する。Windows 全13 module と両 gate が成功した。OpenAI 互換の非負整数は unsigned 値を符号付きへ変換せず検査する。
+
+段階50では [LM Studio REST v0](https://beta.lmstudio.ai/docs/developer/rest/endpoints) の埋め込み応答の件数・index・空ベクトルを検査する。Windows 全13 module と両 gate が成功した。
+
+段階51では tokenize/detokenize の要求構築を内部関数へ分離した。4 backend の契約と executor に渡る内容、vLLM の競合入力と負の token ID の拒否を検証した。公開 CLI は変更していない。Windows 全13 module と両 gate が成功した。
+
+段階52では Ollama と LM Studio の model action の要求構築を内部関数へ分離した。LM Studio の JSON 初期化で object が配列に包まれる回帰を検出し、値代入へ修正した。削除 method、認証・timeout、download-status の ID encoding と拒否を検証し、Windows 全13 module と両 gate が成功した。
+
+段階53では llama.cpp の4 model 操作を通信しない要求構築関数へ集約した。削除 query の特殊文字と sidecar、download の入力制約を検証し、Windows 全13 module と両 gate が成功した。実 server は未接続。
+
+段階54では LM Studio native chat の streaming と通常送信で要求構築を共有した。llama.cpp model action の sidecar 許容値と transport 設定も重複を解消した。Windows 全13 module と両 gate が成功した。
+
+段階55では Ollama chat/generate/embedding の signed 64 bit 計数・duration 検証を揃えた。OpenAI 互換 input token count は unsigned 値を符号付きへ変換せず検査する。Windows 全13 module と両 gate が成功した。
+
+段階56では Ollama chat/generate の通常・streaming で通信構築を共有した。Windows 全13 module と両 gate が成功した。
+
+段階57では設定比較で `Model` 等の未知 field が既知の入力 field として無視される問題を修正した。PowerShell の自己テストが成功した。
+
+段階58では vLLM 音声 stream の usage 加算を共通 parser に移し、整数 overflow を拒否する。Windows 全13 module と両 gate が成功した。
+
+段階59では KoboldCpp 画像 batch の JSON 再構築と再解析を除去し、画像文字列を直接復号した。vLLM と KoboldCpp の Base64 入力も参照で渡す。Windows 全13 module と両 gate が成功した。allocation 数と peak の改善量は未測定。
+
+段階60では 4 MiB + 1 byte の合成 PNG payload 2件の復号と内容一致を検証した。Windows の sampled process peak working set は 67,756,032 byte。fixture とテスト自身のメモリを含み、変更前との差や個別 allocation 数は未測定。全13 module と両 gate が成功した。
+
+段階61では OpenAI Chat の multipart の構造検査を追加し、PowerShell の自己テストが成功した。URL・Base64 の実体、任意 field の全制約、実 model の対応能力は未検証。添付の backend 間変換は行わない。
+
+段階62では [llama.cpp の予測 handler](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-http.cpp#L960-L1050) が instances を要求し、stream を無効化することを確認した。直接入力・streaming・128件超過を送信前に拒否する。Windows 全13 module と両 gate は成功した。実 server は未検証。
+
+段階63では音声 batch の token 内訳と合計を unsigned 64 bit の加算前に検査する。overflow の反例と正常応答を含む Windows 全13 module と両 gate が成功した。検証・保存時の Base64 文字列の複製を除き、summary 出力に共通の書込み失敗検査を適用した。
+
+段階64では llama.cpp が HTTP 200 の predictions に返す項目別 error を終了状態1へ反映する。成功・失敗混在時も応答全体を出力する。Windows 全13 module の回帰が成功した。
+
+段階65では非 streaming の stdout も共通の書込み・flush 失敗検査を通す。Windows 全13 module、CLI build、text・binary・stream・WebSocket の隔離 smoke、両 gate が成功した。
+
+段階66では [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3.1) に従い、LLM の SSE media type を完全一致で判定する。大小文字、空白、parameter、類似する別形式の境界を検証し、Windows 全13 module が成功した。
+
+段階67では [ComfyUI の履歴 status](https://github.com/comfyanonymous/ComfyUI/blob/master/execution.py#L1353-L1375) の明示的な型・状態値を検査する。status が省略または null の旧形式は維持する。Windows 全13 module が成功した。
+
+段階68では [OpenAI の埋め込み応答契約](https://developers.openai.com/api/reference/resources/embeddings/methods/create) に沿って Base64 指定時の形式を検査する。KoboldCpp の互換 route で正常例と不正例を検証した。ベクトルの内容や次元の妥当性はこの検査では判定しない。Windows 全13 module が成功した。
+
+段階69では [Ollama の EmbedRequest](https://github.com/ollama/ollama/blob/main/api/types.go#L3435-L3477) と [vLLM の埋め込み API](https://docs.vllm.ai/en/latest/models/pooling_models/embed/) を根拠に、正の整数で指定された次元と数値ベクトルの長さを照合する。vLLM の数値 batch は指定省略時も次元一致を検査する。Base64 は内部表現を推測せず、未指定・null・非正値の解釈は server に委ねる。正常・不一致の Windows 全13 module が成功した。
+
+段階70では条件式が Ollama 互換の embeddings 配列を値として複製する経路を除去した。欠落・null と正常応答を含む Windows 全13 module が成功した。allocation 数と peak memory の差は未測定。
+
+段階71では [OpenAI SDK の chunk 定義](https://github.com/openai/openai-python/blob/main/src/openai/types/chat/chat_completion_chunk.py) に合わせ、途中の usage と tool call delta の任意 field の null を許容した。最終 usage の要求と非 null の型検証は維持し、Windows 全13 module が成功した。
+
+段階72では最終 usage chunk 後の追加データを拒否する。連続 usage の通常 chunk は最終 usage と区別し、Windows 全13 module が成功した。
+
+段階73では [Ollama の Message 型](https://github.com/ollama/ollama/blob/main/api/types.go#L2464-L2483) にある tool_call_id と tool_name を照合する。並列結果の逆順、名前不一致、重複と未完了の自己テストが成功した。履歴の自動変換は行わない。
+
+段階74では GCC build rule と依存ファイルを照合し、欠落時は全回帰を推奨する。合成 tree の自己テストと現行 build tree の header 選択を確認した。既存依存ファイルの鮮度は引き続き手動確認する。
+
+段階75では GCC 依存記録の project file の欠落・更新時刻を検査する。現行 tree には削除済み source の記録があり、全回帰推奨となった。escaped path と時刻境界の自己テストは成功した。時刻が保持された変更や新しい include 解決は検出できない。
+
+段階76では新規 Windows MSYS2/GCC build tree の全13 module が成功した。共有 `llm_api.hpp` は全回帰、test 専用 `loopback_http_server.hpp` は core CLI/runtime を選択した。検証用 tree は確認後に削除した。
+
+段階77では C++ source の依存記録も選択に利用する。translation unit 自身の対応は既存の静的 mapping を使い、直接 include された source は依存元 target を追加する。自己テストと Windows build tree の test source 選択を確認した。古い依存記録は全回帰へ切り替える。
+
+段階78では生成 JSON を重複キー検査付き parser に統一した。直接呼出しの代表入口で escape 表記の重複が送信前に拒否され、Windows 全13 module と両 gate が成功した。
+
+段階79では backend-api の JSON request も直接呼出し時に重複と過剰な入れ子を拒否する。raw body file はそのまま送信する。Windows 全13 module と両 gate が成功した。
+
+段階80では Gradio modern call の API 名と保存依存を upload 前に検証する。制御文字と traversal を拒否し、無効入力で file read・HTTP が起きない回帰を追加した。Windows 全13 module と両 gate が成功した。
+
+段階81では Gradio mount prefix の decode 後の経路と encoding を検査する。不正 prefix の送信前拒否を検証し、Windows 全13 module と両 gate が成功した。
+
+段階82では画像・音声・decision・template の request JSON に共通の重複検査を適用した。代表入口の送信前拒否と Windows 全13 module、両 gate が成功した。
+
+段階83では Responses と native 会話の request JSON を同じ検査へ移した。代表入口の送信前拒否と Windows 全13 module、両 gate が成功した。
+
+段階84では動画・音声・vLLM 管理等の構造化入力と ComfyUI・Stable Diffusion の JSON 構築経路に重複検査を適用した。汎用 ComfyUI request の raw body は透過転送を維持する。代表反例と Windows 全13 module、両 gate が成功した。
+
+段階85では vLLM の profile・weight transfer・RPC 等と KoboldCpp grammar の専用 JSON option に重複検査を適用した。代表反例と Windows 全13 module、両 gate が成功した。
+
+段階86では Gradio file map の重複キーを `/config` 取得前に拒否する。数値として等しい異なる表記の index も従来どおり拒否する。Windows 全13 module と両 gate が成功した。
+
+段階87では context 予算の検査 script で field 名を大小文字区別で読み取り、計数元が文字列でない記録を unknown とする。合成記録の自己テストで境界値と誤った field・型を確認する。実 backend の計数精度はこの検査では保証しない。
+
+段階88では会話移行検査の content と tool_calls を大小文字区別で確認する。誤った表記を含む欠落例と既存の履歴移行の自己テストが成功した。
+
+段階89では cost 推定の計測元を厳密に照合する。大小文字違いを実測として採用しない自己テストと既存の料金推定検査が成功した。
+
+段階90では model 選択検査で一覧・識別子・能力の field 名を厳密に照合する。大小文字違いを有効な識別子や能力と扱わない自己テストが成功した。
+
+段階91では OpenAI 互換 stream の JSON 検証で重複キーを拒否する。raw file の escape 重複が送信されない回帰を追加し、Windows 全13 module と両 gate が成功した。正常な raw body の byte 列は維持する。
+
+段階92では JSON media type の token と subtype を検査し、OpenAI 互換 stream の Content-Type 判定にも適用した。大小文字・parameter・不正な部分一致の回帰と Windows 全13 module、両 gate が成功した。
+
+段階93では llama.cpp 転写応答の JSON 判定を共通化した。problem+json の不正な text field の回帰、Windows 全13 module、両 gate が成功した。
+
+段階94では OpenAI 互換 completion と Responses の SSE event で JSON の重複キーと過剰な入れ子を拒否する。分割入力と escape 重複の回帰、Windows 全13 module、両 gate が成功した。
+
+段階95では Ollama generation の NDJSON record で done の重複を拒否する。escape 重複の回帰、Windows 全13 module と両 gate が成功した。
+
+段階96では LM Studio native chat と llama.cpp router の SSE event JSON で重複キーを拒否する。両経路の escape 重複の回帰、Windows 全13 module と両 gate が成功した。
+
+段階97では Anthropic、vLLM の音声・画像・token・Cohere、Ollama 転写の event に共通の重複キー検査を適用した。共通 parser の境界回帰、Windows 全13 module と両 gate が成功した。個別の実 server は未検証。
+
+段階98では Ollama model status の JSON/NDJSON と Gradio modern SSE の完了データを重複キー検査に通した。Ollama、Gradio、vLLM 転写の反例を追加し、Windows 全13 module と両 gate が成功した。
+
+段階99では Gradio の設定・upload・送信結果・WebSocket event の重複キーを拒否する。event ID と message type の反例を追加し、Windows 全13 module と両 gate が成功した。
+
+段階100では音声転写の JSON option と vLLM-Omni の WebSocket 設定・入力を厳密に検査する。重複入力が file read・接続に到達しない回帰、Windows 全13 module と両 gate が成功した。
+
+段階101では llama.cpp と vLLM の realtime 転写 event に重複キー検査を適用した。音声出力形式の runtime 読み取りも共通 parser に統一した。両 backend の反例、Windows 全13 module と両 gate が成功した。
+
+段階102では生成結果比較の field 名を大文字小文字区別で読み、duration の非数値と overflow を拒否する。Windows PowerShell で自己テストが成功した。
+
+段階103では TCP stream の consumer 例外時にも接続を閉じる。transport を保持した loopback test で切断と元の例外を確認し、Windows 全13 module と両 gate が成功した。
+
+段階104では vLLM-Omni の画像編集と画像・動画 mask の復号前に行っていた base64 文字列の複製3か所を除いた。Windows 全13 module と両 gate が成功した。実通信の peak memory は未測定。
+
+段階105ではバイナリ保存の入力と writer が同じバッファを使うことを合成テストで確認した。書込み失敗の伝播と Windows 全13 module、両 gate が成功した。通信・復号を含む総コピー数は未測定。
+
+段階106では TCP stream の送受信エラー時に接続を閉じ、元のエラー情報を保持する。途中切断の loopback と Windows 全13 module、両 gate が成功した。
+
+段階107では動画 segmentation の ID を符号なし整数で照合する。最大値と不一致の回帰、Windows 全13 module、両 gate が成功した。
+
+段階108では Windows の合成 stream-buffer、8 MiB base64、4 MiB×2画像 batch を測定した。変更前の sampled peak working set は順に 2,756,608、41,734,144、63,787,008 bytes。復号出力の事前確保案では 2,756,608、46,866,432、67,313,664 bytes だった。単回のプロセス全体の測定で改善を示せず、事前確保案は戻した。短時間のピークと実通信のコピー数は測定できない。
+
+管理 TU の HEAD は 5.66/5.09秒、現行は 5.04/5.07秒、画像 TU の HEAD は 6.23/5.92秒、現行は 5.91/5.84秒だった。各2回の交互測定で、追加工数や高速化の証明には不足する。
+
+段階109では Ollama usage と System One の非負整数検査を修正した。大きな整数の回帰、Windows 全13 module と両 gate が成功した。
+
+段階110では System One と Ollama cloud の応答に重複キー検査を適用した。usage・answer の重複回帰、Windows 全13 module と両 gate が成功した。
+
+段階111では仮想 embedding adapter を `hermit_test_adapter_prototype` に分離した。production core を link せず、共有契約と注入 HTTP を検証する。JSON の単一要素 initializer が配列を作る誤りを試作 test で検出して修正した。CMake 再構成後、単独 test、Windows 全14 module と両 gate が成功した。実 backend の追加工数はこの試作からは算出できない。
+
+段階112では新規 test target が既存 build tree にない場合の再構成を `test-affected` に追加した。一時 source で再構成と単独実行を確認し、試験用 source を除去した。
+
+段階113では embedding 応答の重複キーを拒否し、Text Generation Web UI の応答本文を保持した。token ID 入力にも深さ制限付き parser を適用した。対象回帰、Windows 全14 module と両 gate が成功した。
+
+段階114では生成設定の CLI 上書き時に重複キーを失わないよう、共通 JSON 検査を適用した。対象 CLI 回帰、Windows 全14 module と両 gate が成功した。
+
+段階115では生成設定比較の数値正規化で Decimal による丸めを避け、JSON 数値の桁と指数を比較するようにした。極小値と大整数の反例を含む自己テスト、Windows 全14 module と両 gate が成功した。
+
+段階116では option 契約比較に移行候補の分類を追加した。明示された候補の契約一致を確認し、廃止と根拠不足を区別する。null と欠落の識別、大小文字の反例を含む自己テストで確認した。実履歴からの自動判定は未実施。
+
+段階117では vLLM と Ollama の CLI から生成した completions/chat request を比較した。温度のゼロと非ゼロ、top-p、token 上限、停止列の対応を対象 CLI 回帰で確認した。Windows 全14 module と両 gate が成功した。
+
+段階118では wire 比較に seed と両 penalty を追加し、Ollama の未指定時の省略を確認した。対象 CLI 回帰、Windows 全14 module と両 gate が成功した。
+
+段階119では料金期間の offset と順序、field 名の大小文字、token の整数を検査する。期間境界と不正入力の自己テストが成功した。実請求単位との対応は引き続き backend ごとの確認が必要。
+
+段階120では LM Studio の一覧再取得比較を追加した。観測した key・instance・能力の変化と照会失敗を区別し、合成例で確認した。照会後の外部変更は保証できない。
+
+段階121では LM Studio の外部変更と unload 後の一覧照会失敗を注入した。明示照会だけが新状態を取得し、503 では再送せず過去の観測を保持することを対象 test で確認した。Windows 全14 module と両 gate が成功した。
+
+段階122では LM Studio の download 観測列を検査する開発用 script を追加した。job ID 不一致、未知状態、終端後の応答を自己テストで確認した。実際の取消・polling は行わない。
+
+段階123では vLLM と Ollama の CLI/INI 優先順位を wire と option 出所で検証した。明示的なゼロ値と INI の継承を対象 CLI 回帰で確認し、Windows 全14 module と両 gate が成功した。
+
+段階124では動画取得と音声応答の body を移動可能にした。1 MiB の注入応答でバッファの保持を対象 backend test で確認した。Windows 全14 module と両 gate が成功した。通信全体の allocation 数と peak は未測定。
+
+段階125では LM Studio native chat の独立 fixture に7種類の応答変異を適用した。正常例と各拒否、および executor の単一呼出しを対象 test で確認した。Windows 全14 module と両 gate が成功した。
+
+段階126では vLLM と Ollama native の embedding 次元指定を検証した。2件の応答で片方の次元を減らす反例を対象 test で確認した。Windows 全14 module と両 gate が成功した。
+
+段階128では HTTP header の送信前検証を追加した。認証の重複と不正な制御文字を executor 呼出し前に拒否する test、および Windows 全14 module と両 gate が成功した。POSIX 側の検証呼出しは実装済みで、実行検証は保留する。
+
+段階129では wire inspection の認証有無に API key header を含めた。Content-Type の直接設定にも制御文字検証を適用し、認証 header の大小文字と非認証の反例を回帰確認した。Windows 全14 module と両 gate が成功した。
+
+TCP の直接送信経路にも同じ header 値の検証を適用した。通常送信と stream の双方で不正値を socket 書込み前に拒否する回帰を追加し、Windows 全14 module と両 gate が成功した。
+
+段階130では HTTPS stream の直接 executor に受信 byte 数を記録した。共通 wrapper の空 handler 拒否と取消後の callback 抑止を回帰確認し、Windows 全14 module と両 gate が成功した。POSIX 実行検証は保留する。
+
+段階131では TCP 変換時の Content-Type 二重保持と WinHTTP の重複 header を解消した。変換回帰と Windows 全14 module、両 gate が成功した。
+
+同じ TCP 互換変換の response version に本文サイズを渡していた不具合を修正した。要求の HTTP version を保持する回帰と Windows 全14 module、両 gate が成功した。
+
+段階132では音声 batch の検証時に破棄していた復号バッファをなくした。段階133では画像・動画 mask の形式を全体で検査し、signature に必要な先頭だけを復号する。各大容量入力と破損入力を検証し、Windows 全14 module と両 gate が成功した。実通信の peak は未測定。
+
+段階134では WinHTTP の timeout を signed int の上限で制限した。境界値と Windows 全14 module、両 gate が成功した。
+
+段階135では動画 depth と bodies の media 復号・署名検証を共通化した。形式不一致・破損と正常 binary の回帰、Windows 全14 module と両 gate が成功した。
+
+段階136では Base64 判定の文字集合を ASCII に限定した。非 ASCII、NUL、padding の境界と Windows 全14 module、両 gate が成功した。
+
+段階137では HTTPS stream の直接呼出しでも空 handler を接続前に拒否する。Windows の直接呼出し回帰と全14 module、両 gate が成功した。POSIX 実行検証は保留する。
+
+段階138では KoboldCpp と vLLM の tokenize・detokenize 応答で重複 JSON キーと過剰な入れ子を拒否する。両 backend の重複キー回帰、Windows 全14 module と両 gate が成功した。実 server 互換性は未検証。
+
+段階139では共通生成設定の往復比較を追加した。OpenAI・Ollama の双方向と変換不能設定の PowerShell 自己テストが成功した。本文・固有 field と JSON 表記の完全復元は対象外。
+
+段階140では共有 HTTP stream executor の並行取消と consumer 例外を注入し、要求ごとの状態分離を確認した。Windows 全14 module と両 gate が成功した。実 HTTPS server での競合は未検証。
+
+段階141では chat history の重複キーと非配列を送信前に拒否する。保存未実行の回帰と Windows 全14 module、両 gate が成功した。
+
+段階142では production TU の変更時に全回帰を提示する。GCC include 記録だけでは共有 library の runtime consumer を特定できないため、対象の依存解析を省く。自己テストと実 build tree を使った代表入力を確認した。
+
+共通 test main の依存も全回帰として扱い、CMake の runtime test source に該当しない未知の core test source は全回帰へ案内する。既知の CLI・runtime・public API の分類を確認した。
+
+段階143では request 構築と画像 file 応答のバッファ移動をポインタで確認した。Windows 全14 module と両 gate が成功した。HTTP の TCP adapter は Beast request へ body をコピーする。通信全体の allocation 数と peak は未測定。
+
+段階144では音声・動画 multipart の最初の大容量 part で領域を事前確保し、逐次拡張を抑える。Windows 全14 module と両 gate が成功した。追加 field が予約量を超える場合は再割り当てがあり得る。TCP adapter の body コピーと通信全体の allocation 数は残る。
+
+段階145では生成・埋め込み・管理の代表 source を比較した。GCC 記録133 TU 中 catalog は9、operation contract は5 TU が参照した。同一 Windows build tree、並列7、runtime test で各1 TU を再コンパイルした際の build/test は順に31.98、31.76、31.89秒で、各1 object の再生成と test 成功を確認した。各1回の測定で、実際の adapter 追加工数や高速化は判断できない。登録模擬は HEAD・現行とも2ファイルだった。
+
+段階146では生成条件の不正な型・空文字列を不明として扱い、[ComfyUI OpenAPI](https://github.com/Comfy-Org/ComfyUI/blob/master/openapi.yaml) の一括取消入力に合わせて UUID 1〜100件と field を検証する。実サーバーとの通信は未検証。
+
+段階147では共通 CLI の値域に合わせて生成設定の変換可否を判定する。OpenAI と Ollama の7 field の往復、範囲外と停止列の境界を自己テストする。provider 固有設定の完全な可逆変換は対象外とする。
+
+段階148では二つの TCP loopback 接続を同期し、取消と consumer 例外で双方が切断されることを検証する。HTTPS の実 handshake と POSIX runtime は対象環境の保留を維持する。
+
+段階147の自己テストと段階148の対象回帰、Windows 全14 module、CLI inventory・runtime dispatch gate が成功した。並行 TCP の検証では実 backend の処理停止までは確認できない。
+
+段階149では TCP adapter の応答 body が4 MiB の同一バッファを保持することを対象回帰で確認した。HTTP request 側と socket 内部のコピー数・allocation 総数は未測定。
+
+段階150では全4 tokenizer 契約の未知 field 保持と prompt・messages の競合拒否を対象回帰で確認した。各上流の未知 field の実際の受理可否は server に依存する。
+
+段階151では音声 multipart の timestamp field の二重指定を拒否する。段階152では vLLM-Omni 画像、音声 JSON 検証、llama.cpp 音声転写の重複キーを共通 parser で拒否する。
+
+段階151〜152の対象回帰、Windows 全14 module、CLI inventory・runtime dispatch gate が成功した。音声の予約名・不正な field 名・timestamp 競合は送信前に拒否する。
+
+段階153では llama.cpp 生成・管理・予測応答の重複キー検査を統一した。重複 content の回帰、Windows 全14 module と両 gate が成功した。
+
+段階154では会話 JSON と Ollama NDJSON の重複キー検査を統一した。重複応答の回帰、Windows 全14 module と両 gate が成功した。
+
+段階155では対応済み OpenAI 互換 Responses と token count、Text Generation Web UI の診断応答を共通 parser に移した。重複 ID・計数の回帰、Windows 全14 module と両 gate が成功した。保留中の vLLM Responses は対象外。
+
+段階156では option 契約比較の object キーを整列し、配列順序と null を保持する。並べ替えによる誤検出と実際の配列変更を自己テストした。
+
+段階157では schema 参照の URI fragment と JSON pointer の復号順を修正した。配列の先頭ゼロ・範囲外・不正 escape を未解決とし、percent encoding と循環の自己テストが成功した。
+
+段階158では文書ルートへの schema 参照と、直接変更された route を参照する他の route の候補を追跡する。paths の型と大小文字、Unicode の異なる表現も含む自己テストが成功した。
+
+段階159では ComfyUI asset 応答の重複キーを拒否し、単体応答の record 検証で body の複製と再解析を省いた。対象回帰、Windows 全14モジュール、両 gate が成功した。
+
+段階160では ComfyUI 生成受付と履歴の重複キーを拒否した。重複 ID・状態で追加照会しない回帰と Windows 全14モジュール、両 gate が成功した。
+
+段階161では ComfyUI 管理応答の重複キーを拒否した。settings、node、model の回帰と Windows 全14モジュール、両 gate が成功した。
+
+段階162では画像 upload 応答と WebSocket 送信 JSON の一意キー検査を統一した。重複 frame の拒否と Windows 全14モジュール、両 gate が成功した。
+
+段階163では現行 Windows binary の静的 import から runtime DLL 3件を確認し、対応する GCC・winpthreads 通知を整理した。隔離 wire inspection と配布 smoke は成功した。動的 load と実際の再配布条件は別途確認が必要となる。
+
+段階164〜165では JSON 編集の順序と失敗時の非確定を回帰検証し、Stable Diffusion の script 引数と override settings の重複キーを CLI で拒否した。Windows 全14モジュールと両 gate が成功した。
+
+段階166では Gradio の JSON ファイルと gallery captions を一意キー検査に通し、gallery の挿入順を維持した。GCC の依存名指定を修正後、Windows 全14モジュールと両 gate が成功した。
+
+段階167では Stable Diffusion の両 mode で prompt・steps・script の上書きと null の保持を回帰検証した。Windows 全14モジュールと両 gate が成功した。
+
+段階168では差分比較 script が最上位の配列形状を保持するよう修正した。Windows PowerShell の自己テストが成功した。比較は PowerShell の JSON parser が保持する値に限られ、重複キーや数値表記の厳密な比較は保証しない。
+
+段階169では llama.cpp の公式例を基に両 tokenizer route の独立 fixture を追加した。テストの JSON 初期化を修正後、Windows 全14モジュールと両 gate が成功した。実 model による token ID の一致は未検証。
+
+段階170では llama.cpp の tokenizer 応答を検証した。旧 CLI fixture の piece 形式を修正後、Windows 全14モジュールと両 gate が成功した。
+
+段階171では通信なしの replay target と二つの executable の比較 script を追加した。同一 build の比較、Windows 全14モジュールと両 gate が成功した。過去 revision との比較には同じシナリオを互換 API に対して build する必要がある。全 operation の網羅と異なる revision 間の実測は残る。
+
+段階172では HEAD を隔離 build し、現行と同じ executor 境界の採取コードで8 record を比較した。初回は旧版の未設定 tokenizer target が差として検出されたため、CLI と同じ target を明示した。再比較は変更 path 0件。対象外の operation と旧 API に互換性のない revision は別途対応が必要となる。
+
+段階173では Ollama chat と LM Studio download-status の応答を再生し、成功・契約違反・HTTP 失敗の分類と呼出回数を確認した。Windows の HEAD 隔離 build と現行の13 record は変更 path 0件だった。比較器の自己テストも成功した。
+
+段階174では画像と WAV の合成応答を追加した。Windows の HEAD と現行の17 record は変更 path 0件だった。実メディア生成や全形式の検証は未実施。
+
+段階175では比較用 JSON を ordinal なキーと正確な十進数値で比較するよう変更した。重複キー、不正な Unicode、過大な深さと指数を拒否し、除外した部分も構文を検証する。Windows の自己テストと17 record の同一実行ファイル比較、HEAD の隔離 build と現行の比較が成功した。revision 間の変更 path は0件だった。
+
+段階176では比較 script に `-FailOnDifference` を追加した。Windows で精度境界を超える整数の差分が失敗になり、除外した場合は成功することを確認した。
+
+段階177では vLLM 埋め込みと llama.cpp Responses の成功・不正応答を追加した。Windows の期待分類を確認し、HEAD と現行の21 record が一致した。実 server の互換性は未確認。
+
+段階178では再生 request に TLS、認証の有無、timeout、header、受理 status を追加した。認証値は採取しない。Windows で期待値を確認し、HEAD と現行の21 record が一致した。
+
+段階179では TCP の通常送信と streaming の request 構築を共有した。全 method、既定・明示 content type、認証、追加 header、NUL を含む body を比較した。Windows 全14 module と CLI inventory・runtime dispatch gate が成功した。TCP body のコピー数削減は今回の変更範囲に含まない。
+
+段階180では vLLM segmentation の `image` と `image[]` の重複指定を読み込み前に拒否した。読込み・送信回数0の回帰、Windows 全14 module と両 gate が成功した。
+
+段階181では vLLM 画像編集の URL 指定時にも JSON の `image` と `image[]` を拒否する。Windows 全14 module と両 gate が成功した。
+
+段階182では schema と option 契約比較に厳密な JSON 読み取りを適用した。未解決の path 参照は完全 schema 指定時も unknown とする。Windows の比較・能力確認・再生の自己テストが成功した。
+
+段階183では生成設定のファイル入力で重複キーと JSON 変換による値の変化を検出する。Windows の往復・精度境界の自己テストが成功した。
+
+段階184では OpenAI 互換モデル一覧・詳細と llama.cpp health に一意キー検証を適用した。Windows 全14 module と両 gate が成功した。
+
+段階185では vLLM-Omni 画像・音声・動画の JSON 応答に一意キー検証を適用した。画像・動画の重複寸法の反例と Windows 全14 module、両 gate が成功した。実 server の応答は未検証。
+
+段階186では Ollama・llama.cpp の model 管理と LoRA の JSON 応答に一意キー検証を適用した。Ollama version の重複キー反例と Windows 全14 module、両 gate が成功した。
+
+段階187では音声一覧・音声管理と render/derender の構造化応答に一意キー検証を適用した。音声一覧と render の重複キー反例、Windows 全14 module、両 gate が成功した。
+
+段階188では KoboldCpp の画像 options・model・関連一覧に一意キー検証を適用した。入れ子と model 一覧の重複キー反例、Windows 全14 module、両 gate が成功した。
+
+段階189では LM Studio・vLLM の Decisions 応答に一意キー検証を適用した。answers の重複キー反例、Windows 全14 module、両 gate が成功した。
+
+段階190では Text Generation Web UI の構造化応答に一意キー検証を適用し、moderation の不正な単一結果を安全に拒否した。段階191では llama.cpp の slot・properties・template 応答を検証した。両段階とも Windows 全14 module と両 gate が成功した。
+
+段階192では vLLM Cohere chat/embed の JSON 応答に一意キー検証を適用した。入れ子の重複キー反例、Windows 全14 module、両 gate が成功した。
+
+段階193では検索・画像・管理・音楽準備の JSON 応答を共通 parser に揃えた。score と grammar の重複キー反例、Windows 全14 module、両 gate が成功した。
+
+段階194では vLLM server action の JSON 応答を共通 parser に揃え、構文不正も内容を表示しない runtime error に分類した。CLI の終了状態・秘匿表示の回帰と version 重複の反例を確認し、Windows 全14 module と両 gate が成功した。
+
+段階195では vLLM readiness の HTTP 503 に含まれる server 本文を例外表示から除外した。HTTP status と固定診断の回帰、Windows 全14 module、両 gate が成功した。
+
+段階196では HTTP 501 の frontend 判定に一意キー検証を適用した。重複キーを含む本文では通常の HTTP status 例外を維持する回帰と Windows 全14 module、両 gate が成功した。
+
+段階197では Windows WebSocket の受信停止・例外を callback ロック内で送信側へ通知し、停止後の source 再呼出しを防いだ。loopback と Windows 全14 module、両 gate が成功した。POSIX 実測は保留中。
+
+段階198では設定比較の token 上限を CLI の整数範囲に合わせ、停止列の比較を ordinal に変更した。明示 null の options を拒否し、境界値の自己テストが成功した。
+
+段階199では TCP 応答の返却時に string body の暗黙コピーを生じさせる const を除去した。Windows 全14 module と両 gate が成功した。socket 内部のコピー数と allocation 総数は未測定。
+
+段階201では TCP stream の HTTP エラー時に未読 body を handler へ渡さず接続を閉じる。loopback で 503 と Retry-After の保持、接続解放を確認し、Windows 全14 module と両 gate が成功した。
+
+段階202では llama-cpp、vllm、koboldcpp、ollama の複合 chat 入力を loopback で検証した。画像・音声と対応する動画の順序、base64、backend 別の形式を確認した。vLLM の拡張子の大小文字と未対応メディアを併用した CLI の拒否も検証し、Windows 全14 module と両 gate が成功した。
+
+段階203では生成・埋め込み・model 管理の TU と差分 build、HEAD と現行の fresh build を測定した。双方の全 test が成功した。条件と時間は本計画の代表操作測定に記録した。
+
+段階204では KoboldCpp の画像 multipart に 4 MiB + 1 byte、1 MiB + 3 byte と binary mask を渡し、順序・内容・終端を検証した。Windows の合成プロセス peak working set は 28,131,328 byte だった。測定時は request を保持して50 ms 待機する。入力生成と fixture を含む値で、個別 allocation や実通信の peak は未測定。全14 module と両 gate が成功した。
+
+段階205では vLLM 音声 batch の2件目の保存先を directory にして書込み失敗を再現した。1件目の保持、3件目の未作成、summary 未出力と終了状態1を確認した。Windows 全14 module と両 gate が成功した。
+
+段階206では Gradio の complete event 受信後、stream が正常終了してから添付を取得・保存するよう変更した。upload 件数不一致、submit 503、stream 503、complete 後の event と切断で保存・追加 file 要求がないことを確認した。Windows 全14 module と両 gate が成功した。既に server に upload した資源は削除しない。
+
+段階207では Gradio の全 FileData 参照を取得・保存前に検証する。後半の traversal、未知 route、URL 欠落で取得・保存・出力が始まらないことを確認した。取得や書込み自体の途中失敗による部分保存は残る。Windows 全14 module と両 gate が成功した。
+
+段階208では2件目の Gradio 添付保存を失敗させ、3件目を取得せず出力も通知しないことを確認した。先行保存は保持される。Windows 全14 module と両 gate が成功した。
+
+段階209では Gradio の空・NUL 含有 local path を収集時に拒否する。先行する正常 path も読まず、HTTP・stream 呼出しがないことを確認した。Windows 全14 module と両 gate が成功した。
+
+段階210では context 予算検査に既存の厳密 JSON reader と変換往復の照合を適用した。重複キー、非整数、最大 signed 64 bit の自己テストが成功した。backend の実計数を取得する機能は追加していない。
+
+段階211では構造化出力検査にも厳密 JSON reader と変換往復照合を適用した。入れ子の escape 重複キーと非 object の自己テストが成功した。
+
+段階212〜213では download 観測列と model snapshot に厳密 JSON reader と変換往復照合を適用した。重複キー、精度損失、配列形状の自己テストが Windows PowerShell で成功した。
+
+段階214では料金見積もりの usage と料金表にも同じ入力検査を適用した。重複キー、精度損失、空・単一要素の料金表を自己テストで確認した。
+
+段階215〜217では OpenAPI、埋め込み metadata、生成結果の比較入力を厳密に読み取る。各比較の Windows PowerShell 自己テストが成功した。変換で表現できない数値や深さは比較を中止する。
+
+段階218では会話履歴と文字列内の tool 引数も厳密に検査する。Windows PowerShell で重複キー・精度損失の拒否と既存の往復テストが成功した。
+
+段階219では completions の prompt と prefix を一度展開してから行単位で切り詰める。生成結果には残った prefix を含める。行単位計数と全文計数の差や server 側 template の付加分は引き続き未確定となる。
+
+段階220では completions の切り詰めに候補全文の計数を適用し、元の改行を保持する。非加算的な tokenizer の合成例と Windows 全14 module、両 gate が成功した。server 側 template の付加分は取得できず、context 全体の保証は引き続きできない。多数の行が超過する場合、候補ごとに計数要求が発生する。
+
+段階221では Gradio の全 local filename を file read 前に検証する。後半の制御文字を含む名前でも読み取り・通信が始まらないことを確認し、Windows 全14 module と両 gate が成功した。
+
+段階222では ComfyUI userdata の source と destination に ASCII 制御文字を含む場合を送信前に拒否する。注入 executor の回帰と Windows 全14 module、両 gate が成功した。
+
+段階223では ComfyUI node class に既存の識別子検証を適用した。slash を含む正常名と不正 selector の回帰、Windows 全14 module、両 gate が成功した。
+
+段階224では models-folder にも識別子検証を適用した。中断で空になった object を再生成し、直列 build で Windows 全14 module と両 gate が成功した。
+
+段階225では ComfyUI HTTP・WS の経路検証を共有した。encoded traversal と制御文字の反例を確認し、Windows 全14 module と両 gate が成功した。
+
+段階226では prompt truncation の backend 未設定を例外として扱う。計数注入の有無を含む回帰、Windows 全14 module と両 gate が成功した。
+
+段階227では Gradio upload 応答を取得用 path と同じ規則で検証した。生成失敗時に upload 済み資源を削除・再送しない既存動作を維持し、Windows 全14 module と両 gate が成功した。
+
+段階228では生成結果比較の token・byte 数を整数に限定した。経過時間の小数を維持し、自己テストが成功した。
+
+段階229では配布 smoke の出力読み取りを並行化し、Windows 隔離起動と依存確認が成功した。
+
+段階230では評価 token 数と duration の単位を指定して生成速度を比較する。異なる単位と欠測・ゼロの自己テストが成功した。
+
+段階231では history polling の残時間を millisecond 精度で要求 timeout に渡し、接続 timeout も残時間以内に制限した。仮想時計の回帰と Windows 全14 module、両 gate が成功した。transport 固有の timeout は厳密な全体 deadline の保証を伴わない。
+
+段階232では残り250 ms の polling を仮想時計で検証した。Windows 全14 module と両 gate が成功した。
+
+段階233では Unix 秒の作成時刻を明示指定で比較する。経過時間と区別し、epoch・欠測・不正値の自己テストが成功した。
+
+段階234では PowerShell の DateKind が利用可能な場合に文字列保持を指定し、ISO 時刻の往復自己テストが成功した。旧版で変換が起きた場合は既存の往復照合で拒否する。
+
+段階235では料金見積もりと OpenAPI 比較にも日時文字列の保持を適用した。両自己テストと空料金配列の検証が成功した。
+
+段階236では Ollama legacy embedding の prompt 上書きを拒否した。必須 model を含む fixture へ修正後、Windows 全14 module と両 gate が成功した。
+
+段階237では選択した入力 field と異なる input/content の混在を拒否した。Windows 全14 module と両 gate が成功した。
+
+段階238では llama.cpp `/v1/embeddings` の応答に共通検証を適用した。上流形式に fixture を更新し、Windows 全14 module と両 gate が成功した。
+
+段階239では Base64 vector の float32 長と次元を検証した。Windows 全14 module と両 gate が成功した。
+
+段階240では ComfyUI と backend-api の local target 検査を共有した。path と query の境界値、Windows 全14 module と両 gate を確認した。
+
+段階241では添付参照の観測検査を追加し、Windows PowerShell の自己テストが成功した。外部資源の鮮度は観測入力に依存し、実照会は行わない。
+
+段階242では Windows 配布 smoke が同梱 DLL の package metadata を照合した。3 DLL の notice metadata を確認し、隔離起動が成功した。notice 内容の法的確認は配布時に必要となる。
+
+段階243では llama.cpp の上流応答構築を根拠に独立 fixture を追加した。正常な batch と重複 index の拒否を Windows 全14 module と両 gate で確認した。
+
+段階244では Ollama native generate の並行 stream を同期させ、一方の失敗が他方の生成結果へ波及しないことを Windows 全14 module と両 gate で確認した。
+
+段階245では Ollama の NDJSON を record 単位で排出し、複数の正常 record を含む大きな chunk を受理する。未完了 record の上限超過と Windows 全14 module、両 gate を確認した。
+
+段階246では SSE adapter の受信処理にも bounded feed を適用し、pending event の上限を維持しながら複数イベントを順次処理する。大容量 Responses イベントと NDJSON の取消を含む Windows 全14 module、両 gate が成功した。
+
+段階247では vLLM-Omni 動画の最初の binary frame を trunc で直接保存し、以降は append する。終端の unsigned 件数は符号付き整数へ変換せず比較する。buffer の受渡し、保存失敗、終端件数を含む Windows 全14 module と両 gate が成功した。
+
+段階248では Anthropic の count と usage の非負整数検査で unsigned 値を符号付きへ変換せず扱う。最大 unsigned 値、負数、小数を含む Windows 全14 module と両 gate が成功した。
+
+段階249では汎用 WebSocket event と KoboldCpp 音楽生成 plan に重複キー検査を適用した。escape で一致するキーと音楽 plan の inline/file 入力の送信前拒否を確認し、Windows 全14 module と両 gate が成功した。
+
+段階250では vLLM-Omni 動画の frames・intrinsics file を共通 JSON 検査へ通した。重複キーの拒否と正常な multipart を含む Windows 全14 module、両 gate が成功した。
+
+段階251では vLLM Chat Completions の limit field 競合を拒否し、明示した CLI limit は両 field を解決する。Windows 全14 module と両 gate が成功した。
+
+段階252では生成設定比較で `max_completion_tokens` の一致を条件付きとして扱い、二重指定を未変換とする。PowerShell 自己テストが成功した。
+
+段階253では reasoning token を含み得る上限を往復変換から除外し、`conditional-unconverted` として報告する。PowerShell 自己テストで確認する。
+
+段階254では会話履歴の空・単一要素の配列を保持し、往復比較を Unicode の ordinal 比較に統一した。会話移行と生成設定の自己テスト、Windows 全14 module と両 gate が成功した。CTest は29.09秒だった。
+
+段階255では OpenAI 互換 stream の同一 chunk 内の choice index 重複を拒否する。chunk をまたぐ同一 index は保持する。Windows 全14 module と両 gate が成功し、CTest は32.53秒だった。
+
+段階256では同一 delta 内の tool index 重複を拒否する。分割された並列 tool の回帰を含め、Windows 全14 module と両 gate が成功した。CTest は32.13秒だった。
+
+段階257では WinHTTP の body・header 長と文字列変換長の切り詰めを防止した。境界値の回帰、Windows 全14 module と両 gate が成功した。CTest は32.94秒だった。
+
+段階258〜259では ComfyUI の要求単位 timeout を TCP に伝え、Beast の非同期 I/O を同期 API の内部で完了まで実行して deadline を有効にした。停止した loopback 応答を通常・stream の header 待機と body 途中で検証した。同期 DNS 解決は deadline の対象外。Windows 全14 module、実行ファイル build と両 gate が成功した。最終 CTest は29.74秒だった。
+
+段階260では DNS 解決失敗を専用例外へ分類した。Asio の取消は OS の実行中の名前解決を即時停止する保証がなく、DNS の厳密な期限は未実装。Windows 全14 module と両 gate が成功し、CTest は31.98秒だった。
+
+段階261では HEAD 応答の body 読取りを省略した。Content-Length があっても通常・stream の両経路で完了することを確認した。Windows 全14 module、両 gate、開発支援 script の自己テスト22件が成功した。
+
+段階262では TCP stream に要求単位の timeout を伝達する。未指定の HTTP timeout は runtime の CLI 設定を用いる。注入 executor の回帰、Windows 全14 module と両 gate が成功した。CTest は33.04秒だった。
+
+binary 処理の Windows 合成 test を `measure-stream-test-memory.ps1` で測定した。sampled peak working set は stream-buffer 3,596,288 byte、base64-payload 46,759,936 byte、image-batch 64,446,464 byte、image-multipart 29,028,352 byte だった。各1回のプロセス全体の値で、入力生成・test runtime を含む。個別 allocation 数と実通信時の peak は未測定。Windows 実行ファイル build と廃止参照検査の自己テストも成功した。
+
+段階263では隔離コピーの登録漏れと dispatch 不整合を両 gate が拒否することを確認した。HEAD と現行を Windows で build し、合成 replay 21 record の差分は0件だった。比較対象外の operation と実 server の互換性は未検証。
+
+試作 adapter の fresh 単独 build/test は compiler cache 無効で13.82秒だった。prototype object 1件、production core object 0件、CTest 1/1成功。設定・launcher 時間を含む単発測定で、実 backend 追加工数は推定できない。
+
+段階264では TCP が途中の informational response を読み進める。101 は upgrade 応答として返し、途中応答が16件を超えた場合は接続を閉じて失敗する。100・103・200 の連続応答を通常・stream で検証し、Windows 全14 module と両 gate が成功した。CTest は33.97秒だった。17件の途中応答の拒否も対象 test で確認した。
+
+操作別の現行 GCC 依存記録は catalog 9/134 TU、操作契約 header 5/134 TU だった。変更ファイル数は HEAD との差分を含むため、追加工数の直接測定には使わない。
+
+段階265では Responses stream の成功・未完了・重複終端・取消を replay に追加した。各1回の呼出しを確認し、HEAD と現行の25 record は差分0件だった。
+
+段階267では29 record の HEAD 比較で1 path の差を検出した。Ollama generate の取消後、HEAD は未受信の終端を要求して失敗し、現行は取消を正常に返す。HEAD の実装と期待分類を照合した。差分は意図した取消契約の修正として残し、`-FailOnDifference` は差分があるため失敗する。
+
+段階268では HTTP header 名の大小文字違いによる重複を送信前に拒否する。Ollama 取消の専用回帰、Windows 全14 module、実行ファイル build と両 gate が成功した。CTest は33.25秒だった。
+
+段階269では SD progress と Gradio info の未知 query option を送信前に拒否する。Windows 全14 module と両 gate が成功し、CTest は32.95秒だった。
+
+段階270では replay の変更 path を request、outcome、output、call-count、manual-review に分類し、既知の outcome 遷移に破壊的変更候補または条件付きレビューの表示を追加した。互換性の最終判断は手動で行う。1 MiB の音声応答で executor の buffer が返却まで移動されることを確認した。通信全体の allocation 数は未測定。比較器の自己テスト、Windows 全14 module と両 gate が成功し、CTest は30.64秒だった。
+
+代表3操作の差分 build を再測定した。並列4、既存 build tree、各 source の更新時刻を一時変更して復元した。生成33.14秒、埋め込み33.48秒、model 管理33.32秒で、各1 core TU の再生成と対象 CTest 1/1 を確認した。時間には launcher と約25秒の test を含む。単発測定であり追加開発工数は示さない。
+
+段階266では Windows の HTTP・WebSocket port を10進数1..65535に限定した。境界回帰、Windows 全14 module と両 gate が成功し、CTest は33.05秒だった。
+
+段階200では変更影響選択で親 directory 参照と絶対 path を拒否し、依存記録のない test header も全回帰へ案内する。自己テストと実パスの選択を確認した。
+
+段階198では設定比較の token 上限を CLI の整数範囲に合わせ、停止列の比較を ordinal に変更した。明示 null の options を拒否し、境界値の自己テストが成功した。
+
+
+## アルゴリズムの最適化
+
+公開動作を維持したまま、production code の計算量、割り当て、データ移動を調査して改善します。入力順、例外、出力、通信契約を維持し、利益を説明できる変更を対象にします。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 調査 | production source の探索と候補選定 | なし | 既存変更を確認し、採否の根拠を整理 | 完了 |
+| 2. 実装 | 安全な改善と境界回帰 test | 段階1の候補 | Windows 差分 build と関連 test | 完了 |
+| 3. 再確認 | 全差分と残候補のレビュー | 段階2 | 全 test、差分確認、資料同期 | 完了 |
+
+ストリームの先頭削除・改行変換、区間除去、ファイル名変換、トークン予算の行分割、thinking 値と ComfyUI tag の重複検査を改善しました。小さな固定長 option 集合の探索と外部 I/O は、追加の索引や並列化による利益が確認できないため維持します。Windows の並列 build で生成アーカイブの破損を観測し、該当アーカイブを再生成しました。最終の GCC Release 直列 build と全13 test module は成功しました。
 
 ## 更新ルール
 

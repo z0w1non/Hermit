@@ -2,6 +2,7 @@
 #define HERMIT_BACKEND_FAILURE_INTERNAL_HPP
 
 #include <boost/exception/info.hpp>
+#include <cstdint>
 
 namespace hermit::internal
 {
@@ -14,6 +15,7 @@ namespace hermit::internal
         RetryAdvice retry;
     };
     using FailureInfo = boost::error_info<struct TagBackendFailure, FailureClassification>;
+    using RetryAfterSeconds = boost::error_info<struct TagRetryAfterSeconds, std::uint64_t>;
 
     constexpr FailureClassification ClassifyFailure(int status, bool transport_failure, bool request_sent, bool idempotent)
     {

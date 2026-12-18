@@ -11,6 +11,16 @@
 #include "generation.hpp"
 #include "errors.hpp"
 
+TEST(cu, rejects_duplicate_action_options_before_transport)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "settings-set";
+    cfg.cu.api_options = R"({"theme":"first","\u0074heme":"second"})";
+    const hermit::public_api::HttpExecutor executor{ [](const auto&) -> hermit::public_api::HttpResponseData
+        { ADD_FAILURE() << "Unexpected HTTP request"; return {}; } };
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, executor), std::invalid_argument);
+}
+
 TEST(cu, multipart_helpers)
 {
     const std::string boundary{ "boundary" };
@@ -18,6 +28,28 @@ TEST(cu, multipart_helpers)
     const std::string body{ hermit::cu::MakeImageBody("data", "image.png", boundary, true) };
     EXPECT_THAT(body, testing::HasSubstr("image.png"));
     EXPECT_THAT(body, testing::HasSubstr("data"));
+}
+
+TEST(cu, asset_list_returns_one_page_without_following_cursor)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "asset-list";
+    cfg.cu.api_options = R"({"after":"cursor/one","limit":5,"sort":"name"})";
+    int calls{};
+    const std::string page{ R"({"assets":[],"total":10,"has_more":true,"next_cursor":"cursor/two"})" };
+    const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+    {
+        ++calls;
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/api/assets?after=cursor/one&limit=5&sort=name");
+        return hermit::public_api::HttpResponseData{ 200, page, "application/json" };
+    } };
+    EXPECT_EQ(hermit::cu::ManageApi(cfg, executor), page);
+    EXPECT_EQ(calls, 1);
+
+    cfg.cu.api_options = R"({"after":"cursor","sort":"last_access_time"})";
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, executor), std::invalid_argument);
+    EXPECT_EQ(calls, 1);
 }
 
 TEST(cu, manages_user_settings_get_and_set_contracts)
@@ -904,6 +936,99 @@ TEST(cu, generated_file_info_is_received_from_history)
     EXPECT_THAT(targets.front(), testing::HasSubstr("/history/prompt-1"));
 }
 
+TEST(cu, rejects_duplicate_prompt_id_without_polling)
+{
+    hermit::Config cfg;
+    int calls{};
+    const hermit::public_api::HttpExecutor executor{ [&](const auto&)
+    {
+        ++calls;
+        return hermit::public_api::HttpResponseData{ 200, R"({"prompt_id":"wrong","prompt_id":"prompt-1"})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::cu::SendRequest(cfg, "{}", executor), std::invalid_argument);
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(cu, history_polling_stops_on_completion_failure_and_limit)
+{
+    hermit::Config cfg;
+    cfg.timeout_request = 2;
+    int calls{};
+    int waits{};
+    std::chrono::steady_clock::time_point now{};
+    const hermit::cu::HistoryClock clock{ [&] { return now; } };
+    const hermit::cu::WaitFunction wait{ [&](auto duration)
+        { EXPECT_GT(duration.count(), 0); EXPECT_LE(duration.count(), 1000); ++waits; now += duration; } };
+    const auto run = [&](const std::string& body)
+    {
+        calls = 0;
+        waits = 0;
+        now = {};
+        const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+        {
+            ++calls;
+            EXPECT_EQ(request.target, "/history/prompt-1");
+            EXPECT_EQ(request.options.request_timeout, std::chrono::milliseconds{ 1000 });
+            EXPECT_GT(request.options.connect_timeout.count(), 0);
+            EXPECT_LE(request.options.connect_timeout, request.options.request_timeout);
+            now += std::chrono::milliseconds{ 500 };
+            return hermit::public_api::HttpResponseData{ 200, body, "application/json" };
+        } };
+        EXPECT_ANY_THROW(hermit::cu::ReceiveGeneratedFileInfo(cfg, "prompt-1", executor, wait, clock));
+    };
+    run("{}");
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(waits, 2);
+    run(R"({"prompt-1":{"status":{"status_str":"error"}}})");
+    EXPECT_EQ(calls, 1);
+    for (const std::string body : {
+        R"({"prompt-1":{"status":{"status_str":"unknown","completed":true},"outputs":{"1":{"images":[{"filename":"a.png","type":"output"}]}}}})",
+        R"({"prompt-1":{"status":{"status_str":1},"outputs":{"1":{"images":[{"filename":"a.png","type":"output"}]}}}})",
+        R"({"prompt-1":{"status":{"status_str":"success","completed":"true"},"outputs":{}}})",
+        R"({"prompt-1":{"status":"success","outputs":{}}})" })
+    {
+        run(body);
+        EXPECT_EQ(calls, 1);
+    }
+    run(R"({"prompt-1":{"status":{"status_str":"success","completed":true},"outputs":{}}})");
+    EXPECT_EQ(calls, 1);
+    run(R"({"prompt-1":{"status":{"status_str":"error","status_str":"success"},"outputs":{"node":{"images":[{"filename":"a.png","type":"output"}]}}}})");
+    EXPECT_EQ(calls, 1);
+    run(R"({"prompt-1":{},"prompt-1":{"outputs":{"node":{"images":[{"filename":"a.png","type":"output"}]}}}})");
+    EXPECT_EQ(calls, 1);
+    run("[]");
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(cu, history_polling_caps_connect_timeout_to_fractional_remaining_budget)
+{
+    hermit::Config cfg;
+    cfg.timeout_request = 3;
+    cfg.timeout_connect = 30;
+    std::chrono::steady_clock::time_point now{};
+    const hermit::cu::HistoryClock clock{ [&] { return now; } };
+    const hermit::cu::WaitFunction wait{ [&](auto duration) { now += duration; } };
+    int calls{};
+    const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+    {
+        ++calls;
+        if (calls == 1)
+        {
+            EXPECT_EQ(request.options.request_timeout, std::chrono::milliseconds{ 2000 });
+            now += std::chrono::milliseconds{ 750 };
+        }
+        else
+        {
+            EXPECT_EQ(request.options.request_timeout, std::chrono::milliseconds{ 250 });
+            now += std::chrono::milliseconds{ 250 };
+        }
+        EXPECT_EQ(request.options.connect_timeout, request.options.request_timeout);
+        return hermit::public_api::HttpResponseData{ 200, "{}", "application/json" };
+    } };
+    EXPECT_ANY_THROW(hermit::cu::ReceiveGeneratedFileInfo(cfg, "prompt-1", executor, wait, clock));
+    EXPECT_EQ(calls, 2);
+}
+
 TEST(cu, forwards_proxy_headers_to_history_and_generated_output)
 {
     hermit::Config cfg;
@@ -1095,7 +1220,7 @@ TEST(cu, routes_queue_and_control_operations_with_json_contracts)
         { "jobs", hermit::public_api::HttpMethod::kGet, "/api/jobs?limit=20&offset=4&sort_by=created_at&sort_order=desc&status=pending,failed&workflow_id=workflow+one", "", "", R"({"status":"pending,failed","workflow_id":"workflow one","sort_by":"created_at","sort_order":"desc","limit":20,"offset":4})", "", "" },
         { "job", hermit::public_api::HttpMethod::kGet, "/api/jobs/job%2Fone", "", "", "", "", "job/one" },
         { "job-cancel", hermit::public_api::HttpMethod::kPost, "/api/jobs/job%2Fone/cancel", "", "", "", "{}", "job/one" },
-        { "jobs-cancel", hermit::public_api::HttpMethod::kPost, "/api/jobs/cancel", "", "", R"({"job_ids":["job-1","job-2"]})", R"({"job_ids":["job-1","job-2"]})", "" }
+        { "jobs-cancel", hermit::public_api::HttpMethod::kPost, "/api/jobs/cancel", "", "", R"({"job_ids":["01234567-89ab-cdef-0123-456789abcdef","11234567-89ab-cdef-0123-456789abcdef"]})", R"({"job_ids":["01234567-89ab-cdef-0123-456789abcdef","11234567-89ab-cdef-0123-456789abcdef"]})", "" }
     };
     for (const ApiCase& test_case : cases)
     {
@@ -1905,7 +2030,7 @@ TEST(cu, routes_userdata_api_with_binary_bodies_user_header_and_safe_paths)
         return hermit::public_api::HttpResponseData{ 200, "{}" };
     } };
     for (const std::string& unsafe_path : { "/absolute/file", "\\root/file", "nested\\file", "nested//file",
-        "nested/./file", "nested/../file", "X:/file", "nested%2Ffile" })
+        "nested/./file", "nested/../file", "X:/file", "nested%2Ffile", "nested\nfile", "nested\x7f" })
     {
         hermit::Config unsafe_cfg;
         unsafe_cfg.cu.api_action = "userdata-get";
@@ -1915,7 +2040,7 @@ TEST(cu, routes_userdata_api_with_binary_bodies_user_header_and_safe_paths)
         EXPECT_FALSE(request_sent) << unsafe_path;
     }
     for (const std::string& unsafe_destination : { "/absolute/file", "nested\\file", "nested//file",
-        "nested/./file", "nested/../file", "X:/file", "nested%2Ffile" })
+        "nested/./file", "nested/../file", "X:/file", "nested%2Ffile", "nested\rfile", "nested\x7f" })
     {
         hermit::Config unsafe_cfg;
         unsafe_cfg.cu.api_action = "userdata-move";
@@ -1924,6 +2049,24 @@ TEST(cu, routes_userdata_api_with_binary_bodies_user_header_and_safe_paths)
         request_sent = false;
         EXPECT_THROW(hermit::cu::ManageApi(unsafe_cfg, executor), hermit::CommandLineException) << unsafe_destination;
         EXPECT_FALSE(request_sent) << unsafe_destination;
+    }
+    for (const std::string& unsafe_node : { ".", "..", "node/../other", "node\\other", "node\nother" })
+    {
+        hermit::Config unsafe_cfg;
+        unsafe_cfg.cu.api_action = "object-info";
+        unsafe_cfg.cu.api_node_class = unsafe_node;
+        request_sent = false;
+        EXPECT_THROW(hermit::cu::ManageApi(unsafe_cfg, executor), std::invalid_argument) << unsafe_node;
+        EXPECT_FALSE(request_sent) << unsafe_node;
+    }
+    for (const std::string& unsafe_folder : { ".", "..", "folder/../other", "folder\\other", "folder\nother" })
+    {
+        hermit::Config unsafe_cfg;
+        unsafe_cfg.cu.api_action = "models-folder";
+        unsafe_cfg.cu.api_model_folder = unsafe_folder;
+        request_sent = false;
+        EXPECT_THROW(hermit::cu::ManageApi(unsafe_cfg, executor), std::invalid_argument) << unsafe_folder;
+        EXPECT_FALSE(request_sent) << unsafe_folder;
     }
 }
 
@@ -2014,6 +2157,30 @@ TEST(cu, routes_event_receive_through_shared_session_executor)
     const nlohmann::json binary_event = nlohmann::json::parse(output[1]);
     EXPECT_EQ(binary_event.at("type"), "binary");
     EXPECT_EQ(binary_event.at("data"), "YWJj");
+}
+
+TEST(cu, websocket_output_failure_stops_event_processing)
+{
+    hermit::Config cfg;
+    int writes{};
+    int delivered{};
+    const hermit::public_api::WebsocketSessionExecutor executor{ [&delivered](
+        const hermit::public_api::HttpRequestData&, const hermit::public_api::WebsocketMessageSource&,
+        const hermit::public_api::WebsocketMessageHandler& handler)
+    {
+        ++delivered;
+        handler({ "first", true });
+        ++delivered;
+        handler({ "second", false });
+    } };
+    const hermit::cu::WebsocketEventWriter writer{ [&writes](std::string_view)
+    {
+        ++writes;
+        throw std::runtime_error{ "injected output failure" };
+    } };
+    EXPECT_THROW(hermit::cu::ReceiveEvents(cfg, executor, writer), std::runtime_error);
+    EXPECT_EQ(writes, 1);
+    EXPECT_EQ(delivered, 1);
 }
 
 TEST(cu, strips_http_scheme_without_enabling_secure_transport_for_events)
@@ -2130,12 +2297,46 @@ TEST(cu, rejects_invalid_generic_websocket_path_headers_and_frames)
     const hermit::public_api::WebsocketMessageHandler handler{ [](const hermit::public_api::WebsocketMessage&) { return true; } };
     const hermit::filesystem::FileReader reader{ [](const std::filesystem::path&, std::ios_base::openmode) { return std::string{}; } };
 
-    cfg.cu.api_path = "/api/%2e%2e/agent";
-    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    for (const auto path : { "/api/%2e%2e/agent", "/api/%5cagent", "/%2fremote", "/api/%00agent", "/api/%zz",
+        "/api/../agent", "/api/%7fagent", "/api/agent?x=%zz" })
+    {
+        cfg.cu.api_path = path;
+        EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument) << path;
+    }
     cfg.cu.api_path = "/api/agent";
     cfg.http_headers = R"({"Sec-WebSocket-Key":"override"})";
     EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    for (const auto headers : { R"({"X-Test":"a","x-test":"b"})", R"({"X-Test":"a","X-\u0054est":"b"})",
+        R"({"Comfy-User":"override"})" })
+    {
+        cfg.http_headers = headers;
+        EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    }
     cfg.http_headers.clear();
     cfg.cu.api_websocket_messages = { "[]" };
     EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+    cfg.cu.api_websocket_messages = { R"({"type":"first","type":"second"})" };
+    EXPECT_THROW(hermit::cu::PerformApiWebsocket(cfg, executor, reader, handler), std::invalid_argument);
+}
+
+TEST(cu, rejects_unsafe_generic_http_paths_before_reading_or_sending)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "request";
+    cfg.cu.api_method = "POST";
+    cfg.cu.api_body_file = "unused";
+    bool read{};
+    bool sent{};
+    const hermit::filesystem::FileReader reader{ [&read](const std::filesystem::path&, std::ios_base::openmode)
+    { read = true; return std::string{}; } };
+    const hermit::public_api::HttpExecutor executor{ [&sent](const hermit::public_api::HttpRequestData&)
+    { sent = true; return hermit::public_api::HttpResponseData{ 200, "{}" }; } };
+    for (const auto path : { "/api/%2e%2e/agent", "/api/%5cagent", "/%2fremote", "/api/%00agent", "/api/%zz",
+        "/api/../agent", "/api/%7fagent", "/api/agent?x=%zz" })
+    {
+        cfg.cu.api_path = path;
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, executor, reader), std::invalid_argument) << path;
+        EXPECT_FALSE(read) << path;
+        EXPECT_FALSE(sent) << path;
+    }
 }

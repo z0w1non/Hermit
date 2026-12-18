@@ -2,6 +2,8 @@
 #define HERMIT_LLM_VIDEO_CONTRACT_INTERNAL_HPP
 
 #include "nlohmann/json.hpp"
+#include <string>
+#include <string_view>
 
 namespace hermit
 {
@@ -13,6 +15,8 @@ namespace hermit
         nlohmann::json BuildVideoDepthOptions(const Config& cfg);
         void ValidateVideoDepthResponse(const nlohmann::json& result, bool depth_requested,
             const nlohmann::json& request_fields);
+        std::string DecodeVideoMedia(const nlohmann::json& value, std::string_view operation,
+            std::string_view label, bool npz_archive);
     }
 }
 

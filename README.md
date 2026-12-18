@@ -65,6 +65,7 @@ backend 接続先や各 command の option は `hermit.exe <command> --help` で
 
 - [はじめての Hermit](docs/TUTORIAL.md): Ollama への接続、生成、prompt file、反復、INI 設定を試すチュートリアル
 - [技術仕様書](docs/SPECIFICATION.md): CLI と現行の製品仕様
+- [C++ ライブラリ](docs/CPP_LIBRARY.md): Boost.DLL を使った組み込み方法
 - [資料ガイド](docs/README.md): 資料の役割と正本
 
 ## ライセンス

@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <string_view>
 #include <optional>
 #include <string_view>
 
@@ -30,7 +29,7 @@ namespace hermit
         Tcp(); ~Tcp();
         Tcp(const Tcp&) = delete; Tcp& operator=(const Tcp&) = delete;
         Tcp(Tcp&&) = default; Tcp& operator=(Tcp&&) = default;
-        void Connect(std::string_view host, std::string_view port);
+        void Connect(std::string_view host, std::string_view port, bool log_connection = true);
         void Close() noexcept;
         Response PerformRequest(const Request& request, bool ensure_success = true);
         StreamResponse StreamRequest(const Request& request, const StreamHandler& handler);

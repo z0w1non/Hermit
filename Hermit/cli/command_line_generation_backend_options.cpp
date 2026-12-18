@@ -1,4 +1,5 @@
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -8,6 +9,7 @@
 
 #include "command_line_generation_backend_options_internal.hpp"
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
 #include "string_utils.hpp"
 
 namespace hermit
@@ -22,13 +24,21 @@ namespace hermit
                 namespace po = boost::program_options;
                 const auto make_to_json_notifier = [](auto& ref)
                 {
-                    return [&ref](const std::string& value) { ref = nlohmann::json::parse(value); };
+                    return [&ref](const std::string& value)
+                    {
+                        try { ref = hermit::internal::ParseJsonWithUniqueKeys(value); }
+                        catch (const nlohmann::json::exception&) { throw po::validation_error(po::validation_error::invalid_option_value); }
+                        catch (const std::invalid_argument&) { throw po::validation_error(po::validation_error::invalid_option_value); }
+                    };
                 };
                 const auto make_to_json_object_notifier = [](auto& ref)
                 {
                     return [&ref](const std::string& value)
                     {
-                        auto parsed = nlohmann::json::parse(value);
+                        nlohmann::json parsed;
+                        try { parsed = hermit::internal::ParseJsonWithUniqueKeys(value); }
+                        catch (const nlohmann::json::exception&) { throw po::validation_error(po::validation_error::invalid_option_value); }
+                        catch (const std::invalid_argument&) { throw po::validation_error(po::validation_error::invalid_option_value); }
                         if (!parsed.is_object())
                         {
                             throw po::invalid_option_value(value);

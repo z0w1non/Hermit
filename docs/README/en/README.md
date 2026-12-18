@@ -65,6 +65,7 @@ Run `hermit.exe <command> --help` to see connection settings and options. Backen
 
 - [Getting started](../../TUTORIAL.md): connect to Ollama, generate text, and try prompt files, repeated runs, and INI settings
 - [Specification](../../SPECIFICATION.md): complete CLI and product usage reference
+- [C++ library](../../CPP_LIBRARY.md): embedding Hermit with Boost.DLL
 - [Documentation map (Japanese)](../../README.md): document roles and sources of truth
 
 ## License

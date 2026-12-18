@@ -17,10 +17,12 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_api.hpp"
 #include "llm_video_types.hpp"
+#include "llm_video_contract_internal.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
 #include "string_utils.hpp"
@@ -96,25 +98,6 @@ namespace hermit::llm
                 .append(field).append("\"; filename=\"").append(VideoFilename(path))
                 .append("\"\r\nContent-Type: ").append(VideoUploadContentType(path, field)).append("\r\n\r\n")
                 .append(contents).append("\r\n");
-        }
-
-        std::string DecodeVideoMedia(const nlohmann::json& value, std::string_view operation,
-            std::string_view label, bool npz_archive)
-        {
-            std::string bytes;
-            try { bytes = string_utils::Base64Decode(value.get_ref<const std::string&>()); }
-            catch (...) { hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " must contain valid base64" }); }
-            const bool valid_mp4{ !npz_archive && bytes.size() >= 12U && std::string_view{ bytes }.substr(4U, 4U) == "ftyp" };
-            const bool valid_npz{ npz_archive && bytes.size() >= 4U && bytes[0] == 'P' && bytes[1] == 'K'
-                && ((static_cast<unsigned char>(bytes[2]) == 3U && static_cast<unsigned char>(bytes[3]) == 4U)
-                    || (static_cast<unsigned char>(bytes[2]) == 5U && static_cast<unsigned char>(bytes[3]) == 6U)
-                    || (static_cast<unsigned char>(bytes[2]) == 7U && static_cast<unsigned char>(bytes[3]) == 8U)) };
-            if (!valid_mp4 && !valid_npz)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " does not have the expected "
-                    + (npz_archive ? "NPZ/ZIP" : "MP4") + " signature" });
-            return bytes;
         }
 
         public_api::HttpTransportOptions VideoTransportOptions(const Config& cfg)
@@ -371,7 +354,7 @@ namespace hermit::llm
                 }
             }
             if (vertices_requested)
-                vertices_data = DecodeVideoMedia(result.at("vertices"), "video bodies", "vertices", true);
+                vertices_data = internal::DecodeVideoMedia(result.at("vertices"), "video bodies", "vertices", true);
         }
 
         struct VideoBodiesOptions
@@ -391,7 +374,7 @@ namespace hermit::llm
         {
             VideoBodiesOptions options;
             options.fields = cfg.llm.api_options.empty()
-                ? nlohmann::json::object() : nlohmann::json::parse(cfg.llm.api_options);
+                ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
             static const std::set<std::string> allowed_fields{
                 "frames", "intrinsics", "use_masks", "return_vertices", "model" };
             if (!options.fields.is_object())
@@ -431,7 +414,7 @@ namespace hermit::llm
                 if (options.frames_data.empty() || options.frames_data.size() > 32U * 1024U * 1024U)
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni video bodies frames file must be non-empty and no larger than 32 MiB" });
-                options.fields["frames"] = nlohmann::json::parse(options.frames_data);
+                options.fields["frames"] = internal::ParseGenerationJson(options.frames_data);
                 options.frames_are_file = true;
             }
             if (!cfg.vllm_omni_video.intrinsics_file.empty())
@@ -444,7 +427,7 @@ namespace hermit::llm
                 if (options.intrinsics_data.empty() || options.intrinsics_data.size() > 32U * 1024U * 1024U)
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni video bodies intrinsics file must be non-empty and no larger than 32 MiB" });
-                options.fields["intrinsics"] = nlohmann::json::parse(options.intrinsics_data);
+                options.fields["intrinsics"] = internal::ParseGenerationJson(options.intrinsics_data);
                 options.intrinsics_are_file = true;
             }
             else if (options.fields.contains("intrinsics") && options.fields.at("intrinsics").dump().size() > 1024U * 1024U)
@@ -509,7 +492,7 @@ namespace hermit::llm
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video bodies response must use a JSON content type" });
-        nlohmann::json result = nlohmann::json::parse(response.body);
+        nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         VllmOmniVideoBodiesResult bodies_result;
         ValidateVideoBodiesResponse(result, options.frame_ids, options.fields.at("frames"),
             options.return_vertices, bodies_result.vertices_data);

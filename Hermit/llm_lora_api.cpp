@@ -9,11 +9,14 @@
 #include <boost/url.hpp>
 #include "nlohmann/json.hpp"
 
+#include "model_action_json_internal.hpp"
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
+#include "path_segment_internal.hpp"
 
 namespace hermit
 {
@@ -70,7 +73,7 @@ namespace hermit
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
@@ -84,7 +87,7 @@ namespace hermit
 
         std::string ManageVllmLora(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.model_action_options);
+            const nlohmann::json body = internal::ParseModelActionJson(cfg.llm.model_action_options);
             const bool is_sagemaker{ cfg.llm.model_action == "sagemaker-load" || cfg.llm.model_action == "sagemaker-unload" };
             const bool is_load{ cfg.llm.model_action == "load" || cfg.llm.model_action == "sagemaker-load" };
             const bool valid_action{ is_load || cfg.llm.model_action == "unload" || cfg.llm.model_action == "sagemaker-unload" };
@@ -117,6 +120,9 @@ namespace hermit
                 }
                 else
                 {
+                    if (!hermit::internal::IsSafeIdentifierSegment(body.at(name_key).get_ref<const std::string&>()))
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "LoRA adapter name must not be a dot segment or contain control characters" });
                     boost::urls::url adapter_target{ "/adapters" };
                     adapter_target.segments().push_back(body.at(name_key).get_ref<const std::string&>());
                     target = adapter_target.encoded_target();
@@ -148,7 +154,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
 if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/api/ps")
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaModelList(response_json, true))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -179,7 +185,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json adapters = nlohmann::json::parse(response.body);
+            const nlohmann::json adapters = llm::internal::ParseResponseJson(response.body);
             if (!adapters.is_array() || !std::all_of(adapters.begin(), adapters.end(), [](const nlohmann::json& adapter)
                 {
                     return adapter.is_object() && adapter.contains("id")
@@ -201,7 +207,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
 
         std::string SetLlamaCppLoras(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json adapters = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json adapters = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (!adapters.is_array() || !std::all_of(adapters.begin(), adapters.end(), [](const nlohmann::json& adapter)
                 {
                     return adapter.is_object() && adapter.contains("id")
@@ -232,7 +238,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {

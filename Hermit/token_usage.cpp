@@ -5,6 +5,14 @@
 
 namespace hermit::llm::internal
 {
+    bool IsNonnegativeInt64(const nlohmann::json& value)
+    {
+        if (!value.is_number_integer()) return false;
+        if (value.is_number_unsigned())
+            return value.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+        return value.get<std::int64_t>() >= 0;
+    }
+
     namespace
     {
         std::optional<std::uint64_t> Count(const nlohmann::json& object, const char* key)
@@ -38,6 +46,10 @@ namespace hermit::llm::internal
 
     TokenUsage ParseOllamaTokenUsage(const nlohmann::json& response)
     {
+        if (!response.is_object()) throw std::invalid_argument{ "Invalid token usage object" };
+        for (const char* field : { "prompt_eval_count", "eval_count", "prompt_eval_cached_count" })
+            if (response.contains(field) && !response.at(field).is_null() && !IsNonnegativeInt64(response.at(field)))
+                throw std::invalid_argument{ "Invalid Ollama token count" };
         return TokenUsage{ Count(response, "prompt_eval_count"), Count(response, "eval_count"), std::nullopt,
             Count(response, "prompt_eval_cached_count"), std::nullopt };
     }

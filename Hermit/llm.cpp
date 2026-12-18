@@ -15,12 +15,15 @@
 #include "builtin.hpp"
 #include "config.hpp"
 #include "filesystem.hpp"
+#include "generation_json_internal.hpp"
+#include "json_object_keys_internal.hpp"
 #include "llm_http_api_internal.hpp"
 #include "llm_tcp_api.hpp"
 #include "log.hpp"
 #include "public_http_adapter.hpp"
 #include "runtime.hpp"
 #include "string_utils.hpp"
+#include "stream_buffer_internal.hpp"
 #include "tcp.hpp"
 
 namespace hermit
@@ -36,7 +39,7 @@ namespace hermit
             if (target != expected_target)
                 throw std::invalid_argument{ "--request-json generation fields require the matching Ollama OpenAI-compatible target" };
 
-            const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!options.is_object())
                 throw std::invalid_argument{ "--request-json must be a JSON object of additional Ollama OpenAI-compatible generation fields" };
 
@@ -112,61 +115,68 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
 
             std::string pending;
+            std::size_t scanned{};
             std::string generated;
             bool saw_record{};
             bool saw_done{};
             const public_api::HttpStreamHandler validator{ [&](std::string_view bytes)
             {
-                pending.append(bytes);
-                std::size_t line_end{};
-                while ((line_end = pending.find('\n')) != std::string::npos)
+                return internal::FeedStreamLines(pending, bytes, [&]
                 {
-                    std::string line{ pending.substr(0, line_end) };
-                    pending.erase(0, line_end + 1);
-                    if (!line.empty() && line.back() == '\r') line.pop_back();
-                    if (line.empty() || saw_done)
+                    return internal::ConsumeStreamLines(pending, scanned, [&](std::string_view line)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama generation stream contains an empty line or data after its terminal record" });
-                    }
-                    nlohmann::json record = nlohmann::json::parse(line);
-                    if (!record.is_object() || !record.contains("model") || !record.at("model").is_string()
-                        || record.at("model").get<std::string>().empty() || !record.contains("created_at")
-                        || !record.at("created_at").is_string() || !record.contains("done")
-                        || !record.at("done").is_boolean())
-                    {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama generation stream returned an invalid record" });
-                    }
-                    if (is_chat)
-                    {
-                        if (!record.contains("message") || !record.at("message").is_object()
-                            || record.at("message").value("role", std::string{}) != "assistant"
-                            || (record.at("message").contains("content") && !record.at("message").at("content").is_string()))
+                        line.remove_suffix(1);
+                        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+                        if (line.empty() || saw_done)
                         {
                             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama chat stream returned an invalid assistant message" });
+                                "Ollama generation stream contains an empty line or data after its terminal record" });
                         }
-                        if (record.at("message").contains("content"))
-                            generated += record.at("message").at("content").get<std::string>();
-                    }
-                    else
-                    {
-                        if (!record.contains("response") || !record.at("response").is_string())
+                        nlohmann::json record;
+                        try { record = hermit::internal::ParseJsonWithUniqueKeys(std::string{ line }); }
+                        catch (const std::invalid_argument&)
                         {
                             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama generate stream returned an invalid response fragment" });
+                                "Ollama generation stream requires unique JSON keys and at most 128 nesting levels" });
                         }
-                        generated += record.at("response").get<std::string>();
-                    }
-                    saw_record = true;
-                    saw_done = record.at("done").get<bool>();
-                }
-                return true;
+                        if (!record.is_object() || !record.contains("model") || !record.at("model").is_string()
+                            || record.at("model").get<std::string>().empty() || !record.contains("created_at")
+                            || !record.at("created_at").is_string() || !record.contains("done")
+                            || !record.at("done").is_boolean())
+                        {
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                "Ollama generation stream returned an invalid record" });
+                        }
+                        if (is_chat)
+                        {
+                            if (!record.contains("message") || !record.at("message").is_object()
+                                || record.at("message").value("role", std::string{}) != "assistant"
+                                || (record.at("message").contains("content") && !record.at("message").at("content").is_string()))
+                            {
+                                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                    "Ollama chat stream returned an invalid assistant message" });
+                            }
+                            if (record.at("message").contains("content"))
+                                generated += record.at("message").at("content").get<std::string>();
+                        }
+                        else
+                        {
+                            if (!record.contains("response") || !record.at("response").is_string())
+                            {
+                                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                    "Ollama generate stream returned an invalid response fragment" });
+                            }
+                            generated += record.at("response").get<std::string>();
+                        }
+                        saw_record = true;
+                        saw_done = record.at("done").get<bool>();
+                        return true;
+                    });
+                });
             } };
 
             const public_api::HttpStreamResponseData response{ executor(request, validator) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
             {
@@ -376,11 +386,12 @@ namespace hermit
         }
 
         static std::string CompletionsImpl(const Config& cfg, std::string_view prompt, const Context& ctx,
-            const Tcp::RequestExecutor* tcp_executor, const public_api::HttpExecutor* http_executor)
+            const Tcp::RequestExecutor* tcp_executor, const public_api::HttpExecutor* http_executor,
+            std::size_t prepared_prefix_size = 0, bool prepared = false)
         {
-            std::string expanded_prompt{ ExpandMacro(prompt, cfg, ctx) };
-            const std::string expanded_prefix{ ExpandMacro(cfg.llm.generation_prefix, cfg, ctx) };
-            const std::size_t initial_prompt_size{ expanded_prompt.size() };
+            std::string expanded_prompt{ prepared ? std::string{ prompt } : ExpandMacro(prompt, cfg, ctx) };
+            const std::string expanded_prefix{ prepared ? std::string{} : ExpandMacro(cfg.llm.generation_prefix, cfg, ctx) };
+            const std::size_t initial_prompt_size{ expanded_prompt.size() - prepared_prefix_size };
             expanded_prompt += expanded_prefix;
 
             const auto count_tokens = [&cfg, tcp_executor, http_executor](std::string_view value)
@@ -475,13 +486,16 @@ namespace hermit
                     : tcp_executor ? SendTokenCountRequest(cfg, value, *tcp_executor)
                     : hermit::SendTokenCountRequest(cfg, value);
             };
+            std::string expanded_prompt{ ExpandMacro(prompt, cfg, ctx) };
+            const std::size_t prompt_size{ expanded_prompt.size() };
+            const std::string prefix{ ExpandMacro(cfg.llm.generation_prefix, cfg, ctx) };
+            expanded_prompt += prefix;
             const std::string truncated_prompt{ http_executor || tcp_executor
-                ? string_utils::TruncatePromptByConfig(prompt, cfg, count_tokens)
-                : string_utils::TruncatePromptByConfig(prompt, cfg) };
+                ? string_utils::TruncatePromptByConfig(expanded_prompt, cfg, count_tokens)
+                : string_utils::TruncatePromptByConfig(expanded_prompt, cfg) };
 
-            std::string response{ http_executor ? Completions(cfg, truncated_prompt, ctx, *http_executor)
-                : tcp_executor ? Completions(cfg, truncated_prompt, ctx, *tcp_executor)
-                : Completions(cfg, truncated_prompt, ctx) };
+            const std::size_t prefix_size{ truncated_prompt.size() > prompt_size ? truncated_prompt.size() - prompt_size : 0U };
+            std::string response{ CompletionsImpl(cfg, truncated_prompt, ctx, tcp_executor, http_executor, prefix_size, true) };
             response = RemoveDelimitedSections(response, cfg.llm.strip_section_start, cfg.llm.strip_section_end);
 
             if (writer)

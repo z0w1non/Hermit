@@ -12,8 +12,10 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit
@@ -22,6 +24,11 @@ namespace hermit
     {
         namespace
         {
+            bool IsNonnegativeTokenCount(const nlohmann::json& value)
+            {
+                return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
+            }
+
             void ValidateAnthropicMessagesRequest(const nlohmann::json& body, bool require_model,
                 bool require_max_tokens, bool allow_empty_messages)
             {
@@ -92,10 +99,8 @@ namespace hermit
                     || (response.at("stop_reason") != "end_turn" && response.at("stop_reason") != "max_tokens"
                         && response.at("stop_reason") != "tool_use")
                     || !response.contains("usage") || !response.at("usage").is_object()
-                    || !response.at("usage").contains("input_tokens") || !response.at("usage").at("input_tokens").is_number_integer()
-                    || response.at("usage").at("input_tokens").get<std::int64_t>() < 0
-                    || !response.at("usage").contains("output_tokens") || !response.at("usage").at("output_tokens").is_number_integer()
-                    || response.at("usage").at("output_tokens").get<std::int64_t>() < 0)
+                    || !response.at("usage").contains("input_tokens") || !IsNonnegativeTokenCount(response.at("usage").at("input_tokens"))
+                    || !response.at("usage").contains("output_tokens") || !IsNonnegativeTokenCount(response.at("usage").at("output_tokens")))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Ollama Anthropic Messages response requires a valid stop_reason and non-negative token usage" });
@@ -128,11 +133,9 @@ namespace hermit
                     || (!response.at("stop_sequence").is_null() && !response.at("stop_sequence").is_string())
                     || !response.contains("usage") || !response.at("usage").is_object()
                     || !response.at("usage").contains("input_tokens")
-                    || !response.at("usage").at("input_tokens").is_number_integer()
-                    || response.at("usage").at("input_tokens").get<std::int64_t>() < 0
+                    || !IsNonnegativeTokenCount(response.at("usage").at("input_tokens"))
                     || !response.at("usage").contains("output_tokens")
-                    || !response.at("usage").at("output_tokens").is_number_integer()
-                    || response.at("usage").at("output_tokens").get<std::int64_t>() < 0)
+                    || !IsNonnegativeTokenCount(response.at("usage").at("output_tokens")))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Text Generation Web UI Anthropic Messages response requires stop metadata and non-negative token usage" });
@@ -201,7 +204,7 @@ namespace hermit
                 }
                 if (data.empty()) return;
 
-                const nlohmann::json value = nlohmann::json::parse(data);
+                const nlohmann::json value = internal::ParseStreamJson(data);
                 if (!value.is_object() || !value.contains("type") || !value.at("type").is_string())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Text Generation Web UI Anthropic stream data must contain an event type" });
@@ -346,14 +349,12 @@ namespace hermit
                 }
             }
 
-            void ConsumeTgAnthropicSseEvents(std::string& event_buffer, AnthropicSseState& state, bool flush)
+        void ConsumeTgAnthropicSseEvents(std::string& event_buffer, std::size_t& scanned, AnthropicSseState& state, bool flush)
             {
-                std::size_t event_end{};
-                while ((event_end = event_buffer.find("\n\n")) != std::string::npos)
+            internal::ConsumeStreamFrames(event_buffer, scanned, [&](std::string_view frame)
                 {
-                    ValidateTgAnthropicSseEvent(state, std::string_view{ event_buffer }.substr(0, event_end));
-                    event_buffer.erase(0, event_end + 2);
-                }
+                    ValidateTgAnthropicSseEvent(state, frame);
+                });
                 if (flush && !event_buffer.empty())
                 {
                     ValidateTgAnthropicSseEvent(state, event_buffer);
@@ -398,7 +399,7 @@ namespace hermit
         }
         std::string CreateAnthropicMessages(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             ValidateAnthropicMessagesRequest(body, cfg.llm.backend_name != "text-generation-webui", true, false);
             if (cfg.llm.backend_name == "ollama") ValidateOllamaAnthropicMessagesRequest(body);
             if (body.value("stream", false))
@@ -416,7 +417,7 @@ namespace hermit
             AddAnthropicMessagesHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || response_json.at("id").get<std::string>().empty()
                 || !response_json.contains("type") || response_json.at("type") != "message"
@@ -436,7 +437,7 @@ namespace hermit
         std::string CreateAnthropicMessages(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (body.is_object() && body.contains("stream") && body.at("stream").is_boolean() && body.at("stream").get<bool>())
             {
                 ValidateAnthropicMessagesRequest(body, cfg.llm.backend_name != "text-generation-webui", true, false);
@@ -452,29 +453,32 @@ namespace hermit
                 AddAnthropicMessagesHeaders(cfg, request);
                 AnthropicSseState stream_state;
                 std::string event_buffer;
+                std::size_t scanned{};
                 const public_api::HttpStreamHandler forwarding_handler{ cfg.llm.backend_name == "text-generation-webui"
-                    ? public_api::HttpStreamHandler{ [&handler, &stream_state, &event_buffer](std::string_view chunk)
+                    ? public_api::HttpStreamHandler{ [&handler, &stream_state, &event_buffer, &scanned](std::string_view chunk)
                     {
-                        event_buffer.append(chunk);
-                        std::size_t line_ending{};
-                        while ((line_ending = event_buffer.find("\r\n")) != std::string::npos)
-                            event_buffer.replace(line_ending, 2, "\n");
-                        ConsumeTgAnthropicSseEvents(event_buffer, stream_state, false);
+                        internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t previous_size)
+                        {
+                            internal::NormalizeAppendedStreamLineEndings(event_buffer, previous_size, &scanned);
+                            ConsumeTgAnthropicSseEvents(event_buffer, scanned, stream_state, false);
+                            return true;
+                        });
                         const bool keep_streaming{ handler(chunk) };
                         stream_state.consumer_cancelled = !keep_streaming;
                         return keep_streaming;
                     } }
                     : handler };
                 const public_api::HttpStreamResponseData response{ stream_executor(request, forwarding_handler) };
-                public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
-                if (response.content_type.find("text/event-stream") == std::string::npos)
+                public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+                if (response.stopped_by_handler) return {};
+                if (!internal::IsEventStreamContentType(response.content_type))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Anthropic Messages streaming API did not return text/event-stream" });
                 }
                 if (cfg.llm.backend_name == "text-generation-webui" && !stream_state.consumer_cancelled)
                 {
-                    ConsumeTgAnthropicSseEvents(event_buffer, stream_state, true);
+                    ConsumeTgAnthropicSseEvents(event_buffer, scanned, stream_state, true);
                     if (!stream_state.saw_error && !stream_state.saw_message_stop)
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Text Generation Web UI Anthropic stream ended before message_stop" });
@@ -486,7 +490,7 @@ namespace hermit
 
         std::string CountAnthropicMessageTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             ValidateAnthropicMessagesRequest(body, true, false, true);
 
             public_api::HttpTransportOptions options;
@@ -499,16 +503,14 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("input_tokens")
-                || !response_json.at("input_tokens").is_number_integer()
-                || response_json.at("input_tokens").get<std::int64_t>() < 0
+                || !IsNonnegativeTokenCount(response_json.at("input_tokens"))
                 || (response_json.contains("context_management") && !response_json.at("context_management").is_object()
                     && !response_json.at("context_management").is_null())
                 || (response_json.contains("context_management") && response_json.at("context_management").is_object()
                     && response_json.at("context_management").contains("original_input_tokens")
-                    && (!response_json.at("context_management").at("original_input_tokens").is_number_integer()
-                        || response_json.at("context_management").at("original_input_tokens").get<std::int64_t>() < 0)))
+                    && !IsNonnegativeTokenCount(response_json.at("context_management").at("original_input_tokens"))))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Anthropic count_tokens API returned an invalid response object" });

@@ -1256,3 +1256,15 @@ TEST(ParseCommandLine, accepts_stable_diffusion_webui_generation_options)
 }
 
 
+TEST(ParseCommandLine, rejects_duplicate_generation_json_options)
+{
+    for (const auto option : { "--stable-diffusion-webui-override-settings", "--stable-diffusion-webui-script-args" })
+    {
+        const char* value = std::string_view{ option }.ends_with("script-args")
+            ? R"([{"x":1,"x":2}])" : R"({"nested":{"x":1,"x":2}})";
+        CommandLineArgs args{ "hermit", "generate", "--backend", "stable-diffusion-webui", option, value, "--config", "" };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << option;
+    }
+}

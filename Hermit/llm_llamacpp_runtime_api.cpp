@@ -11,6 +11,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -34,7 +35,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_array()
                 || std::any_of(response_json.begin(), response_json.end(), [](const nlohmann::json& slot)
                     {
@@ -77,7 +78,7 @@ namespace hermit
             request.content_type = "application/json";
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const bool has_slot_id{ response_json.is_object() && response_json.contains("id_slot")
                 && response_json.at("id_slot").is_number_integer()
                 && response_json.at("id_slot") == cfg.llama_cpp.slot_id };
@@ -144,7 +145,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("default_generation_settings")
                 || !response_json.at("default_generation_settings").is_object()
                 || !response_json.contains("total_slots") || !response_json.at("total_slots").is_number_unsigned()
@@ -159,7 +160,7 @@ namespace hermit
 
         std::string CreateLlamaCppApplyTemplate(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json request_json = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json request_json = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!request_json.is_object() || !request_json.contains("messages") || !request_json.at("messages").is_array())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -177,7 +178,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

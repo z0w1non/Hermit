@@ -128,6 +128,24 @@ TEST(parser_grammar, ast_attribute_cast_wraps_the_complete_placeholder_parser)
     EXPECT_TRUE(parsed_expression->empty());
 }
 
+TEST(parser, concatenates_owned_temporaries_without_mutating_context)
+{
+    hermit::Config cfg;
+    hermit::Context ctx;
+    ctx.set("part", std::string{ "ab" });
+    std::string expression{ "{{ part + \"!\"" };
+    std::string expected{ "ab!" };
+    for (std::size_t index{}; index < 256; ++index)
+    {
+        expression += " + part";
+        expected += "ab";
+    }
+    expression += " }}";
+    EXPECT_EQ(hermit::parser::Evaluate(expression, cfg, ctx), expected);
+    EXPECT_EQ(hermit::ValueToString(*ctx.get("part")), "ab");
+    EXPECT_EQ(hermit::parser::Evaluate("{{ \"a\" + \"b\" + part }}", cfg, ctx), "abab");
+}
+
 TEST(parser, evaluates_literal_and_variable_macros)
 {
     hermit::Config cfg;

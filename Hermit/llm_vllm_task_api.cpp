@@ -10,10 +10,13 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
+#include "result_index_internal.hpp"
 
 namespace hermit
 {
@@ -29,7 +32,7 @@ namespace hermit
 
         std::string CreateVllmBatchChat(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("messages")
@@ -52,10 +55,11 @@ namespace hermit
                 }
             }
             if ((body.contains("stream") && (!body.at("stream").is_boolean() || body.at("stream").get<bool>()))
+                || (body.contains("use_beam_search") && (!body.at("use_beam_search").is_boolean() || body.at("use_beam_search").get<bool>()))
                 || body.contains("tools") || (body.contains("n") && (!body.at("n").is_number_integer() || body.at("n") != 1)))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM batch chat does not support streaming/tools and requires n=1" });
+                    "vLLM batch chat does not support streaming, tools, or beam search and requires n=1" });
             }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -67,13 +71,21 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("choices") || !response_json.at("choices").is_array()
                 || response_json.at("choices").size() != body.at("messages").size())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM batch chat response must contain one choice for each conversation" });
             }
+            if (!internal::HasValidResultIndexes(response_json.at("choices"), body.at("messages"))
+                || std::any_of(response_json.at("choices").begin(), response_json.at("choices").end(), [](const auto& choice)
+                {
+                    return !choice.contains("message") || !choice.at("message").is_object()
+                        || !choice.at("message").contains("role") || choice.at("message").at("role") != "assistant";
+                }))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM batch chat choices must have unique conversation indices and assistant messages" });
             return response.body;
         }
 
@@ -83,7 +95,7 @@ namespace hermit
             if (target != "/rerank" && target != "/v1/rerank" && target != "/v2/rerank")
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM rerank API path must be /rerank, /v1/rerank, or /v2/rerank" });
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             const auto is_rerank_input = [](const nlohmann::json& value)
             {
@@ -109,8 +121,9 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
-            if (!response_json.is_object() || !response_json.contains("results") || !response_json.at("results").is_array()
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
+            if (!response_json.is_object() || !response_json.contains("results")
+                || !internal::HasValidResultIndexes(response_json.at("results"), body.at("documents"))
                 || std::any_of(response_json.at("results").begin(), response_json.at("results").end(), [](const nlohmann::json& result)
                     {
                         return !result.is_object() || !result.contains("index") || !result.at("index").is_number_integer()
@@ -129,7 +142,7 @@ namespace hermit
 
         std::string CreateVllmPooling(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("input") || body.at("input").is_null()
                 || (!body.at("input").is_string() && !body.at("input").is_array() && !body.at("input").is_object())
@@ -151,7 +164,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
                     {
@@ -167,7 +180,7 @@ namespace hermit
 
         std::string CreateVllmClassify(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("input") || body.at("input").is_null()
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -191,12 +204,18 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
+            const auto& input{ body.at("input") };
+            const std::size_t input_count{ input.is_array() && !input.empty() && !input.at(0).is_number_integer()
+                ? input.size() : 1U };
             if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
+                || response_json.at("data").size() != input_count
+                || !internal::HasValidResultIndexes(response_json.at("data"), input_count)
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
                     {
                         return !item.is_object() || !item.contains("index") || !item.at("index").is_number_integer()
-                            || item.at("index") < 0 || !item.contains("label") || !item.at("label").is_string()
+                            || item.at("index") < 0 || !item.contains("label")
+                            || (!item.at("label").is_string() && !item.at("label").is_null())
                             || !item.contains("probs") || !item.at("probs").is_array()
                             || !item.contains("num_classes") || !item.at("num_classes").is_number_integer()
                             || item.at("num_classes") <= 0 || item.at("probs").size() != item.at("num_classes").get<std::size_t>()
@@ -212,7 +231,7 @@ namespace hermit
 
         std::string CreateVllmScore(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             const auto is_score_input = [](const nlohmann::json& value)
             {
@@ -246,9 +265,10 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
                 || response_json.at("data").size() != score_count
+                || !internal::HasValidResultIndexes(response_json.at("data"), score_count)
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
                     {
                         return !item.is_object() || !item.contains("index") || !item.at("index").is_number_integer()
@@ -264,7 +284,7 @@ namespace hermit
 
         std::string CreateVllmGenerativeScore(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("query") || !body.at("query").is_string()
                 || !body.contains("items") || !body.at("items").is_array() || body.at("items").empty()
@@ -293,9 +313,10 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
                 || response_json.at("data").size() != body.at("items").size()
+                || !internal::HasValidResultIndexes(response_json.at("data"), body.at("items"))
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
                     {
                         return !item.is_object() || !item.contains("index") || !item.at("index").is_number_integer()
@@ -311,7 +332,7 @@ namespace hermit
 
         std::string CreateVllmTokenGeneration(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             const bool valid_token_ids{ body.is_object() && body.contains("token_ids") && body.at("token_ids").is_array()
                 && !body.at("token_ids").empty()
                 && std::all_of(body.at("token_ids").begin(), body.at("token_ids").end(), [](const nlohmann::json& id)
@@ -338,7 +359,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const std::string output_mode{ body.value("output_mode", std::string{ "tokens" }) };
             if (!response_json.is_object() || !response_json.contains("choices") || !response_json.at("choices").is_array()
                 || response_json.at("choices").empty()
@@ -381,7 +402,7 @@ namespace hermit
         std::string CreateVllmTokenGeneration(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             const bool valid_token_ids{ body.is_object() && body.contains("token_ids") && body.at("token_ids").is_array()
                 && !body.at("token_ids").empty()
                 && std::all_of(body.at("token_ids").begin(), body.at("token_ids").end(), [](const nlohmann::json& id)
@@ -401,6 +422,8 @@ namespace hermit
 
             const std::string output_mode{ body.value("output_mode", std::string{ "tokens" }) };
             std::string event_buffer;
+            std::size_t scanned{};
+            std::size_t next_normalize{};
             bool saw_data{};
             bool saw_done{};
             const auto consume_event = [&output_mode, &saw_data, &saw_done](std::string_view event_block)
@@ -438,7 +461,7 @@ namespace hermit
                     saw_done = true;
                     return;
                 }
-                const nlohmann::json payload = nlohmann::json::parse(data);
+                const nlohmann::json payload = internal::ParseStreamJson(data);
                 const bool valid_payload{ payload.is_object() && payload.contains("choices")
                     && payload.at("choices").is_array()
                     && (!payload.at("choices").empty() || payload.contains("usage"))
@@ -486,21 +509,20 @@ namespace hermit
                 }
                 saw_data = true;
             };
-            const public_api::HttpStreamHandler validating_handler{ [&event_buffer, &consume_event, &handler](std::string_view chunk)
+            const public_api::HttpStreamHandler validating_handler{ [&event_buffer, &scanned, &next_normalize,
+                &consume_event, &handler](std::string_view chunk)
             {
-                event_buffer.append(chunk);
-                std::size_t carriage_return{};
-                while ((carriage_return = event_buffer.find("\r\n", carriage_return)) != std::string::npos)
+                internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t previous_size)
                 {
-                    event_buffer.replace(carriage_return, 2, "\n");
-                    ++carriage_return;
-                }
-                std::size_t event_end{};
-                while ((event_end = event_buffer.find("\n\n")) != std::string::npos)
-                {
-                    consume_event(std::string_view{ event_buffer }.substr(0, event_end));
-                    event_buffer.erase(0, event_end + 2);
-                }
+                    internal::NormalizeAppendedStreamLineEndingsOnce(event_buffer, previous_size, next_normalize, scanned);
+                    const std::size_t normalized_size{ event_buffer.size() };
+                    internal::ConsumeStreamFrames(event_buffer, scanned, [&](std::string_view frame)
+                    {
+                        consume_event(frame);
+                    });
+                    internal::AdjustStreamSearchAfterConsumption(next_normalize, normalized_size, event_buffer.size());
+                    return true;
+                });
                 return handler(chunk);
             } };
 
@@ -514,7 +536,8 @@ namespace hermit
             request.content_type = "application/json";
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+            if (response.stopped_by_handler) return {};
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
             {

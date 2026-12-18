@@ -7,6 +7,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -18,7 +19,7 @@ namespace hermit
     {
         std::string CreateLmstudioSystemOne(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("state")
                 || (!body.at("state").is_string() && !body.at("state").is_object() && !body.at("state").is_array())
@@ -56,7 +57,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseGenerationJson(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -80,7 +81,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama System One requires the ollama backend and an HTTP executor" });
             }
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             const bool valid_state{ body.is_object() && body.contains("state")
                 && ((body.at("state").is_string() && !body.at("state").get_ref<const std::string&>().empty())
                     || body.at("state").is_object() || body.at("state").is_array()) };
@@ -164,15 +165,15 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseGenerationJson(response.body);
             if (!response_json.is_object() || !response_json.contains("model") || !response_json.at("model").is_string()
                 || response_json.at("model") != body.at("model")
                 || !response_json.contains("answers") || !response_json.at("answers").is_object()
                 || !response_json.contains("usage") || !response_json.at("usage").is_object()
                 || !response_json.at("usage").contains("input_tokens") || !response_json.at("usage").at("input_tokens").is_number_integer()
-                || response_json.at("usage").at("input_tokens").get<std::int64_t>() < 0
+                || response_json.at("usage").at("input_tokens") < 0
                 || !response_json.at("usage").contains("output_tokens") || !response_json.at("usage").at("output_tokens").is_number_integer()
-                || response_json.at("usage").at("output_tokens").get<std::int64_t>() < 0)
+                || response_json.at("usage").at("output_tokens") < 0)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama System One API returned an invalid response object" });
@@ -197,7 +198,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM System One requires the vllm backend and an HTTP executor" });
             }
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty() || !body.contains("state")
                 || !body.contains("questions") || !body.at("questions").is_object()
@@ -276,7 +277,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseGenerationJson(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

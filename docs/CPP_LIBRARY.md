@@ -1,0 +1,136 @@
+# C++ ライブラリ
+
+Hermit は CLI と共通の backend 実装を共有ライブラリとして提供します。C++20 の `hermit/library.hpp` は Boost.DLL で明示したファイルを読み込みます。DLL 境界ではバージョン付き C ABI を使い、C++ 標準ライブラリの型や例外を渡しません。
+
+## build と利用
+
+Windows x64/MSYS2/GCC で `.\build.ps1 build-library` を実行すると `build-network/hermit_library.dll` を生成します。CMake の `HERMIT_BUILD_SHARED` は既定で ON です。Linux/macOS の共有ライブラリ構成は保持していますが実行検証は未実施です。
+
+CMake の `cmake --install <build-directory> --prefix <prefix>` で header、共有ライブラリ、CMake package を配置できます。利用側は Boost の filesystem を検出できる環境で `find_package(Hermit CONFIG REQUIRED)` を呼び、`hermit::cpp` に link します。インストール先は `CMAKE_PREFIX_PATH` に指定できます。独立した利用例は [library/examples](../library/examples) にあります。DLL と依存する runtime DLL を読み込めるよう配置してください。依存と再配布条件は [DEPENDENCIES.md](DEPENDENCIES.md) と [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) を参照してください。
+
+```cpp
+#include <hermit/library.hpp>
+#include <iostream>
+
+int main()
+{
+    hermit::Library library{ "hermit_library.dll" };
+    hermit::LibraryRequest request;
+    request.backend = "ollama";
+    request.operation = "generate";
+    request.body_json = R"({"model":"llama3.2","prompt":"Hello","stream":false})";
+    const auto result = library.Execute(request);
+    if (result.status != HERMIT_OK) return 1;
+    std::cout << result.data;
+}
+```
+
+接続先は `host` と文字列の `port` で指定します。既定は localhost と backend の既定 port です。HTTPS は host に `https://` を付け、必要に応じて port を指定します。認証には `api_key` または `headers_json` を使用します。TLS は OS/platform adapter の設定に従います。
+
+## リクエスト
+
+`Execute` は `LibraryRequest` または UTF-8 JSON object の `string_view` を受け取ります。JSON では `body`、`headers`、`inputs`、`tokens` を直接指定できます。C++ 構造体では対応する `*_json` に JSON 文を渡します。重複キーは拒否します。
+
+| field | 内容 |
+| --- | --- |
+| `backend`, `operation` | 必須。backend 名と操作名。 |
+| `host`, `port`, `api_key`, `headers_json` | 接続先、認証、追加 HTTP header。予約 header と競合する認証は拒否します。 |
+| `connect_timeout`, `request_timeout` | 秒単位の正整数。既定は 10、300。 |
+| `model`, `prompt` | 対応する型付き操作のモデルと入力テキスト。generate と responses では body の同名入力と競合すると拒否します。 |
+| `body_json` | backend 固有の JSON option または request body。操作ごとの上流契約に従います。 |
+| `method`, `path`, `content_type` | 汎用 request/stream の HTTP method、ローカル絶対 route、Content-Type。 |
+| `inputs_json`, `tokens_json` | embedding 用文字列配列、detokenize 用整数配列。 |
+| `action` | model 操作の backend 固有 action。 |
+| `data_base64`, `filename` | request/stream の生 body、または transcribe の音声。音声名の既定は input.wav。filename は安全な basename のみ。 |
+| `parameters_json` | 操作固有の追加設定を持つ JSON object。 |
+| `media_json` | 安全な basename をキー、base64 データを値とする object。parameters のメディア名はこの辞書を参照します。 |
+| `messages_json`, `receive_count` | WebSocket の送信フレーム配列と受信数。受信数の既定は 1。 |
+
+`request` は全 backend の HTTP API に接続します。`stream` は ComfyUI を除く backend の対応 stream route に使用します。JSON body と `data_base64` は併用できません。raw multipart の場合は Content-Type の boundary を含め、body を base64 で渡します。任意のローカルファイルは読み込みません。
+
+型付き操作の対応は次の一覧を参照してください。
+
+## 操作一覧
+
+下表は operation と backend の対応です。対応しない組み合わせは拒否します。
+
+| operation | backend |
+| --- | --- |
+| models, embeddings | text-generation-webui、koboldcpp、lm-studio、llama-cpp、vllm、ollama |
+| tokenize, detokenize | text-generation-webui、koboldcpp、llama-cpp、vllm |
+| generate, chat | text backend。Ollama は native API、LM Studio の chat は native API |
+| completion, infill, apply-template, vertex-predict | llama-cpp |
+| responses | ollama、llama-cpp、koboldcpp |
+| ollama-response, compact | ollama |
+| messages, count-message-tokens | 6 種の text backend |
+| count-response-tokens, count-chat-tokens | llama-cpp |
+| model | ollama、llama-cpp、lm-studio、text-generation-webui |
+| get-model | text-generation-webui、ollama |
+| health | text-generation-webui、koboldcpp、llama-cpp、vllm、ollama |
+| metrics, slots, slot, stream-control, stream-lookup, stream-cancel, stream-resume | llama-cpp |
+| properties | llama-cpp、koboldcpp |
+| version, usage, balance, cloud-status, account, signout, disconnect, blob-check, create-blob, recommendations, web-fetch | ollama |
+| running-models | ollama、koboldcpp |
+| show-model | ollama、koboldcpp、lm-studio |
+| web-search | ollama、koboldcpp |
+| rerank | vllm、llama-cpp |
+| pooling, classify, score, generative-score, batch-chat, render, derender, token-generation, cohere-chat, cohere-chat-stream, cohere-embed, server-action | vllm |
+| decision | vllm、lm-studio |
+| systemone | vllm、lm-studio、ollama |
+| loras | vllm、llama-cpp、text-generation-webui、koboldcpp |
+| lora | vllm、text-generation-webui。llama-cpp は action=set |
+| model-info, billing, logits, moderations, tg-image, chat-prompt, stop | text-generation-webui |
+| info, admin-options, reload-config, admin-state, server-feature, mcp, kc-generation, kc-generation-stream, json-to-grammar | koboldcpp |
+| speech | ollama、llama-cpp、vllm |
+| image, image-edit | koboldcpp、vllm |
+| image-segment, audio-generate, speech-batch, voice-upload, voice-delete | vllm |
+| voices | koboldcpp、vllm |
+| image-interrogate, image-progress, image-result, image-options, image-models, image-loras, image-samplers, image-schedulers, image-upscalers, image-latent-upscale-modes, image-upscale, image-upscale-batch, music-prepare, music, music-transcribe | koboldcpp |
+| tts | llama-cpp、koboldcpp |
+| transcribe | ollama、vllm、llama-cpp、text-generation-webui、koboldcpp |
+| translate | ollama、vllm |
+| transcribe-realtime | llama-cpp、vllm |
+| duplex, openpi-session, video-stream, video-stream-output, speech-stream | vllm |
+| video, video-sync, video-download, video-segment, video-depth, video-bodies, video-list, video-get, video-delete | vllm |
+| synthesize, audio-get, sb-models, sb-refresh, sb-status, phonemes | style-bert-vits2 |
+| sd-generate, stable-diffusion-api, gradio | stable-diffusion-webui |
+| comfy-generate, comfy | comfyui |
+| request, websocket | 全 backend |
+| stream | comfyui 以外 |
+| websocket-handshake | text backend、style-bert-vits2 |
+
+## 入出力の指定
+
+生成・評価・管理操作の body は上流 API の JSON object を指定します。操作により model、prompt を併用できます。model 管理、LoRA、slot、server-action、kc-generation、admin-state、server-feature、comfy、stable-diffusion-api では action を指定します。comfy と stable-diffusion-api の action は CLI の同名コマンドに従います。
+
+| parameters の用途 | field |
+| --- | --- |
+| メディア入力 | image、mask、audio、video、images、frames、intrinsics、upload。単一値は media のキー、images はキーの配列。 |
+| 動画 upload | uploads は field=media-key の配列。 |
+| 動画 job | video_id、variant。 |
+| 音声と voice | sample_rate、voice、consent、reference_text、description。 |
+| slot と stream | slot_id、slot_file、conversation_id、offset、fail_on_no_slot。slot_file は server 側の名前。 |
+| ComfyUI | prefix、prompt_id、asset_id、asset_hash、task_id、export_name、node_class、model_folder、model_file、model_path_index、metadata_folder、user_id、setting_id、subgraph_id、userdata_path、userdata_destination、template_path、client_id、prompt_target、upload_target。 |
+| Style-Bert-VITS2 | target、audio_path、model_id、speaker_id、speaker_name、language、assist_text、assist_text_weight、style、style_weight、sdp_ratio、noise、noisew、length、auto_split、split_interval、reference_audio_path。 |
+| SD | negative_prompt。生成 option は body で上書きできます。 |
+| Gradio | gradio_fn_index または gradio_api_name、gradio_files、gradio_session_hash、gradio_path_prefix、gradio_output。body は入力配列。 |
+| Ollama service | query、url、digest、max_results、web_target、usage_range、usage_scope、usage_group_by、account_key。hosted web は HTTPS と API key が必要です。 |
+| server 管理 | config_filename、pause_mode、checkpoint_mode、sleep_mode、sleep_level、sleep_reset_connector、reset_running_requests、reset_external_cache、world_size_include_dp、wake_up_tags、abort_request_ids。 |
+| vLLM session | events_file、controls_file は media の JSON データを参照します。duplex は response_count、resume_mode、resume_session_id、resume_token、last_received_server_event_seq を使用します。 |
+
+comfy-generate の body は workflow object です。結果は name と data_base64 の配列です。vLLM image と image-edit は content_type と data_base64 の配列、sd-generate、speech、tts、synthesize、audio-get はバイト列を返します。speech-stream は音声の base64 配列を返します。video-depth と video-bodies は metadata と base64 メディアを含む object を返します。
+
+llama.cpp の transcribe は multipart 全体を data_base64 と content_type で渡します。その他の transcribe は音声データを data_base64 で渡します。translate と realtime transcription には media に音声を置き、parameters.audio を指定します。
+
+WebSocket の messages は [{"text":"{\"type\":\"ping\"}"},{"binary_base64":"YQBi"}] の形式です。text は JSON object を表す文字列で、binary は text の後に指定します。受信 callback は text または binary_base64 を持つ JSON object を受け取ります。duplex は messages に client event の text を指定します。video-stream-output の callback はイベント JSON と video_chunk_base64 の object を受け取ります。
+
+
+## 結果とストリーミング
+
+`LibraryResult.status` は `HERMIT_OK`、`HERMIT_INVALID_REQUEST`、`HERMIT_BACKEND_ERROR`、`HERMIT_INTERNAL_ERROR`、`HERMIT_CANCELLED` のいずれかです。`http_status` は取得できた HTTP status で、取得できない場合は 0 です。成功時の `data` は backend の応答またはバイナリです。失敗時は機密情報を含まない診断文です。
+
+`Execute(request, handler)` の handler は chunk を受け取り、続行時に true を返します。false で中断します。chunk は callback 中だけ有効です。callback の C++ 例外は DLL 境界を越えず、呼び出し元で再送出されます。型付き generate/chat/responses で streaming を使う場合は body に `"stream":true` を指定します。汎用 stream には handler が必須です。
+
+## C ABI
+
+低水準の利用には [abi.h](../library/include/hermit/abi.h) と Boost.DLL の `hermit_get_api_v1` alias を使用します。取得した table の version と size を確認し、UTF-8 JSON の pointer と byte length を execute に渡します。入力は呼び出し中保持してください。入力上限は 128 MiB です。返された buffer は同じ table の release で必ず解放し、DLL の unload は全呼び出しと解放の終了後に行ってください。callback は同期実行されます。並行呼び出しは可能ですが、共有 callback 状態の同期は呼び出し元の責任です。

@@ -8,9 +8,11 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
+#include "path_segment_internal.hpp"
 
 namespace hermit
 {
@@ -29,7 +31,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const bool requires_complete_model_records{ cfg.llm.backend_name == "text-generation-webui" || cfg.llm.backend_name == "ollama" };
             if (!response_json.is_object() || response_json.value("object", std::string{}) != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
@@ -57,10 +59,10 @@ namespace hermit
 
         std::string GetOpenaiModel(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            if (cfg.llm.model.empty())
+            if (!hermit::internal::IsSafeIdentifierSegment(cfg.llm.model))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible model lookup requires --model" });
+                    "OpenAI-compatible model lookup requires a non-empty, non-dot model ID without control characters" });
             }
             boost::urls::url target{};
             target.set_path("/");
@@ -77,7 +79,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json model = nlohmann::json::parse(response.body);
+            const nlohmann::json model = internal::ParseResponseJson(response.body);
             if (!model.is_object() || model.value("id", std::string{}) != cfg.llm.model
                 || model.value("object", std::string{}) != "model" || !model.contains("created")
                 || !model.at("created").is_number_integer() || !model.contains("owned_by")

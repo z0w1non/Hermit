@@ -10,13 +10,25 @@
 #include "log.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string_view>
 
 namespace
 {
+    int ReadTokenCount(const nlohmann::json& value)
+    {
+        if (!value.is_number_integer()
+            || (value.is_number_unsigned() && value.get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+            || (!value.is_number_unsigned() && (value.get<std::int64_t>() < 0
+                || value.get<std::int64_t>() > std::numeric_limits<int>::max())))
+            throw std::invalid_argument{ "Token count must be a non-negative integer in range" };
+        return value.get<int>();
+    }
+
     void RemoveUnspecifiedFields(nlohmann::json& request, const std::set<std::string>& explicitly_set_fields,
         std::initializer_list<std::string_view> fields)
     {
@@ -234,9 +246,9 @@ namespace hermit
         const nlohmann::json response_json = nlohmann::json::parse(response);
         if (openai_compatible)
         {
-            return response_json.at("usage").at("prompt_tokens").get<int>();
+            return ReadTokenCount(response_json.at("usage").at("prompt_tokens"));
         }
-        return response_json.at("length").get<int>();
+        return ReadTokenCount(response_json.at("length"));
     }
 
     nlohmann::json TgParameters::GetRequestForChatCompletions(const nlohmann::json& messages) const
@@ -378,8 +390,8 @@ namespace hermit
     int KcParameters::ParseResponseForTokenCount(const std::string& response) const
     {
         const nlohmann::json response_json = nlohmann::json::parse(response);
-        if (ollama_compatible) return response_json.at("prompt_eval_count").get<int>();
-        return response_json.at("value").get<int>();
+        if (ollama_compatible) return ReadTokenCount(response_json.at("prompt_eval_count"));
+        return ReadTokenCount(response_json.at("value"));
     }
 
     nlohmann::json KcParameters::GetRequestForChatCompletions(const nlohmann::json& messages) const

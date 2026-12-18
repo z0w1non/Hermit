@@ -1,11 +1,19 @@
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdio>
+#include <stdexcept>
+
+#include <boost/archive/iterators/binary_from_base64.hpp>
+#include <boost/archive/iterators/base64_from_binary.hpp>
+#include <boost/archive/iterators/transform_width.hpp>
+
 #include "string_utils.hpp"
 #include "config.hpp"
 #include "platform.hpp"
 #if BOOST_OS_WINDOWS
 #include "platform/windows/windows_api.hpp"
 #endif
-
-#include <boost/algorithm/string.hpp>
 
 namespace hermit
 {
@@ -98,47 +106,61 @@ namespace hermit
 
         std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg)
         {
-            const int truncation_length{ cfg.llm.backend->GetTruncationLength() };
-            if (truncation_length <= 0)
-            {
-                return std::string{ prompt };
-            }
-
-            std::string result;
-            int remaining_tokens{ truncation_length - cfg.llm.backend->GetMaxTokens() };
-            TruncatePrompt(prompt, cfg, false, result, remaining_tokens);
-            return result;
+            return TruncatePromptByConfig(prompt, cfg, {});
         }
 
         std::string TruncatePromptByConfig(std::string_view prompt, const Config& cfg,
             const std::function<int(std::string_view)>& token_counter)
         {
+            if (!cfg.llm.backend) throw std::invalid_argument{ "Prompt truncation requires a text backend" };
             const int truncation_length{ cfg.llm.backend->GetTruncationLength() };
             if (truncation_length <= 0)
             {
                 return std::string{ prompt };
             }
 
-            std::string result;
-            int remaining_tokens{ truncation_length - cfg.llm.backend->GetMaxTokens() };
-            const TokenCountString truncated{ TruncateByTokens(prompt, remaining_tokens, cfg, false, token_counter) };
-            result += truncated.str;
-            return result;
+            const int reserved{ cfg.llm.backend->GetMaxTokens() };
+            if (reserved < 0 || reserved >= truncation_length) return {};
+            const int budget{ truncation_length - reserved };
+            const auto count = [&](std::string_view value)
+            {
+                const int tokens{ token_counter ? token_counter(value) : cfg.lru_cache.GetTokens(value) };
+                if (tokens < 0) throw std::runtime_error{ "Token count must be nonnegative" };
+                return tokens;
+            };
+            // Tokenization across line boundaries is not necessarily additive.
+            // Count each actual candidate, keeping its original line separators.
+            if (count(prompt) <= budget) return std::string{ prompt };
+            std::size_t boundary{ prompt.size() };
+            while (boundary != 0)
+            {
+                boundary = prompt.rfind('\n', boundary - 1);
+                if (boundary == std::string_view::npos || boundary == 0) break;
+                const auto candidate{ prompt.substr(0, boundary) };
+                if (count(candidate) <= budget) return std::string{ candidate };
+            }
+            return {};
         }
 
         std::string Base64Encode(std::string_view input)
         {
             using namespace boost::archive::iterators;
-            using Iterator = base64_from_binary<transform_width<std::string::const_iterator, 6, 8>>;
-
-            const std::size_t missing_size{ (3 - input.size() % 3) % 3 };
-            std::string padded_input{ input };
-            padded_input.append(missing_size, '\0');
-
-            std::string encoded{ Iterator{ padded_input.begin() }, Iterator{ padded_input.end() } };
-            if (missing_size > 0)
+            using Iterator = base64_from_binary<transform_width<std::string_view::const_iterator, 6, 8>, char>;
+            std::string encoded;
+            const std::size_t groups{ input.size() / 3 + (input.size() % 3 != 0) };
+            if (groups > encoded.max_size() / 4) throw std::length_error{ "Base64 input too large" };
+            if (input.empty()) return encoded;
+            encoded.reserve(groups * 4);
+            const std::size_t complete_bytes{ input.size() - input.size() % 3 };
+            encoded.append(Iterator{ input.begin() }, Iterator{ input.begin() + complete_bytes });
+            if (complete_bytes != input.size())
             {
-                encoded.replace(encoded.size() - missing_size, missing_size, missing_size, '=');
+                std::array<char, 3> tail{};
+                const std::size_t remaining{ input.size() - complete_bytes };
+                std::copy_n(input.begin() + complete_bytes, remaining, tail.begin());
+                const std::string_view tail_view{ tail.data(), tail.size() };
+                encoded.append(Iterator{ tail_view.begin() }, Iterator{ tail_view.end() });
+                std::fill(encoded.end() - static_cast<std::ptrdiff_t>(3 - remaining), encoded.end(), '=');
             }
             return encoded;
         }
@@ -148,20 +170,19 @@ namespace hermit
             using namespace boost::archive::iterators;
             using Iterator = transform_width<binary_from_base64<std::string_view::const_iterator>, 8, 6>;
 
+            if (!IsBase64(input, 0)) throw std::invalid_argument{ "Invalid base64" };
+            if (input.empty()) return {};
             std::size_t padding_count{};
             while (padding_count < input.size() && input[input.size() - 1 - padding_count] == '=')
             {
                 ++padding_count;
             }
 
-            const std::string_view trimed_input{ input.substr(0, input.size() - padding_count) };
-            std::string decoded{ Iterator{ input.begin() }, Iterator{ input.end() } };
+            const std::string_view trimmed_input{ input.substr(0, input.size() - padding_count) };
+            std::string decoded{ Iterator{ trimmed_input.begin() }, Iterator{ trimmed_input.end() } };
 
-            std::size_t expected_size{ input.size() / 4 * 3 - padding_count };
-            if (decoded.size() > expected_size)
-            {
-                decoded.resize(expected_size);
-            }
+            const std::size_t expected_size{ input.size() / 4 * 3 - padding_count };
+            if (decoded.size() > expected_size) decoded.resize(expected_size);
 
             return decoded;
         }
@@ -174,7 +195,7 @@ namespace hermit
                 for (std::size_t i{}; i < str.size(); ++i)
                 {
                     const char c{ str[i] };
-                    if (std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '/')
+                    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/')
                     {
                         if (padding_count > 0)
                         {
@@ -280,39 +301,36 @@ namespace hermit
         {
             TokenCountString result;
 
-            std::vector<std::string> lines;
-            boost::split(lines, string, boost::is_any_of("\n"));
-            std::vector<std::string> temp;
-
-            const auto truncate = [&](auto first, auto last)
+            std::size_t position{ reverse ? string.size() : 0U };
+            std::size_t boundary{ position };
+            for (;;)
+            {
+                std::size_t start{ position };
+                std::size_t end{ position };
+                if (reverse)
                 {
-                    for (; first != last; ++first)
-                    {
-                        const int next_tokens{ token_counter ? token_counter(*first) : cfg.lru_cache.GetTokens(*first) };
-                        if (result.tokens + next_tokens > max_tokens)
-                        {
-                            break;
-                        }
-                        temp.push_back(*first);
-                        result.tokens += next_tokens;
-                    }
-                };
-
-            if (reverse)
-            {
-                truncate(lines.rbegin(), lines.rend());
-                std::reverse(temp.begin(), temp.end());
-            }
-            else
-            {
-                truncate(lines.begin(), lines.end());
+                    const std::size_t newline{ string.substr(0, end).rfind('\n') };
+                    start = newline == std::string_view::npos ? 0U : newline + 1U;
+                }
+                else
+                {
+                    const std::size_t newline{ string.find('\n', start) };
+                    end = newline == std::string_view::npos ? string.size() : newline;
+                }
+                const std::string_view line{ string.substr(start, end - start) };
+                const int next_tokens{ token_counter ? token_counter(line) : cfg.lru_cache.GetTokens(line) };
+                if (next_tokens < 0) throw std::runtime_error{ "Token count must be nonnegative" };
+                if (max_tokens < result.tokens || next_tokens > max_tokens - result.tokens) break;
+                result.tokens += next_tokens;
+                boundary = reverse ? start : end;
+                if (reverse ? start == 0 : end == string.size()) break;
+                position = reverse ? start - 1U : end + 1U;
             }
 
-            for (const std::string& line : temp)
-            {
-                result.str += line;
-            }
-
+            const std::string_view accepted{ reverse ? string.substr(boundary) : string.substr(0, boundary) };
+            result.str.reserve(accepted.size());
+            for (const char character : accepted)
+                if (character != '\n') result.str.push_back(character);
             return result;
         }
 

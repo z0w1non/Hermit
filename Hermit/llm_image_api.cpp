@@ -11,7 +11,9 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
+#include "image_archive_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
@@ -24,7 +26,7 @@ namespace hermit::llm
         const public_api::HttpExecutor& executor)
     {
         if (!executor) throw std::invalid_argument{ "vLLM-Omni image generation HTTP executor is required" };
-        nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+        nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
         if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string()
             || body.at("prompt").get_ref<const std::string&>().empty()
             || (body.contains("model") && (!body.at("model").is_string() || body.at("model").get_ref<const std::string&>().empty()))
@@ -71,7 +73,7 @@ namespace hermit::llm
         request.method = public_api::HttpMethod::kPost;
         request.content_type = "application/json";
         internal::AddApiHeaders(cfg, request);
-        const public_api::HttpResponseData response{ executor(request) };
+        public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
 
         const std::size_t expected_count{ body.value("n", 1U) };
@@ -96,18 +98,21 @@ namespace hermit::llm
             while (!content_type.empty() && content_type.back() == ' ') content_type.pop_back();
             const bool valid_image{ content_type == expected_content_type && HasExpectedImageSignature(response.body) };
             constexpr std::string_view kZipSignature{ "PK\x03\x04", 4 };
-            const bool valid_zip{ content_type == "application/zip" && std::string_view{ response.body }.starts_with(kZipSignature) };
+            const bool valid_zip{ content_type == "application/zip" && std::string_view{ response.body }.starts_with(kZipSignature)
+                && internal::HasImageArchiveCount(response.body, expected_count, output_format) };
             if (!response.is_binary || response.body.empty() || (expected_count == 1U ? !valid_image : !valid_zip))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni image file response must match output_format or be a ZIP archive matching requested n" });
-            if (valid_image) return { public_api::HttpResponseData{ response.status_code, response.body, expected_content_type, true } };
-            return { public_api::HttpResponseData{ response.status_code, response.body, "application/zip", true } };
+            response.content_type = valid_image ? expected_content_type : "application/zip";
+            std::vector<public_api::HttpResponseData> images;
+            images.push_back(std::move(response));
+            return images;
         }
 
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni image JSON response must use a JSON content type" });
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_object() || !response_json.contains("created")
             || !response_json.at("created").is_number_integer() || !response_json.contains("data")
             || !response_json.at("data").is_array() || response_json.at("data").size() != expected_count)
@@ -128,7 +133,7 @@ namespace hermit::llm
             std::string image_data;
             try
             {
-                image_data = string_utils::Base64Decode(image.at("b64_json").get<std::string>());
+                image_data = string_utils::Base64Decode(image.at("b64_json").get_ref<const std::string&>());
             }
             catch (const std::exception&)
             {

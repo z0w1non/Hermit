@@ -7,6 +7,7 @@
 
 #include "filesystem.hpp"
 #include "config.hpp"
+#include "errors.hpp"
 
 TEST(filesystem, pure_path_helpers)
 {
@@ -91,6 +92,26 @@ TEST(filesystem, propagates_injected_reader_failure)
     EXPECT_THROW(hermit::filesystem::ReadTextFileToString("prompt", cfg, reader), std::runtime_error);
 }
 
+TEST(filesystem, forwards_binary_storage_to_writer_without_copying)
+{
+    hermit::Config cfg;
+    const std::string bytes(1024 * 1024, '\0');
+    std::size_t calls{};
+    const hermit::filesystem::FileWriter writer{ [&](const std::filesystem::path& path, const char* data,
+        std::size_t size, std::ios_base::openmode mode)
+    {
+        ++calls;
+        EXPECT_EQ(path, std::filesystem::path{ "base/output.bin" });
+        EXPECT_EQ(data, bytes.data());
+        EXPECT_EQ(size, bytes.size());
+        EXPECT_NE(mode & std::ios::binary, std::ios_base::openmode{});
+        throw std::runtime_error{ "writer failure" };
+    } };
+    cfg.base_path = "base";
+    EXPECT_THROW(hermit::filesystem::WriteFile(cfg, bytes, "output.bin", std::ios::binary, writer), std::runtime_error);
+    EXPECT_EQ(calls, 1U);
+}
+
 TEST(filesystem, rejects_missing_files_and_prefers_prompt_text_over_file)
 {
     hermit::Config cfg;
@@ -171,6 +192,20 @@ TEST(filesystem, propagates_injected_writer_failure)
     } };
 
     EXPECT_THROW(hermit::filesystem::WriteFile(cfg, "payload", "result", std::ios::binary, writer), std::runtime_error);
+}
+
+TEST(filesystem, file_contents_rejects_directory_and_preserves_binary_bytes)
+{
+    const auto root = std::filesystem::temp_directory_path() / "hermit-file-contents-test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    const std::string bytes{ "a\0b", 3 };
+    const auto file = root / "output.bin";
+    EXPECT_THROW(hermit::filesystem::WriteFileContents(root, bytes.data(), bytes.size(), std::ios::binary),
+        hermit::FileOpenException);
+    hermit::filesystem::WriteFileContents(file, bytes.data(), bytes.size(), std::ios::binary);
+    EXPECT_EQ(hermit::filesystem::ReadFileToString(file, std::ios::binary), bytes);
+    std::filesystem::remove_all(root);
 }
 
 TEST(filesystem, reads_image_bytes_and_encodes_base64)

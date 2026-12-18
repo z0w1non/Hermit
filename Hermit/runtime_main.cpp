@@ -13,6 +13,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
+#include "generation_json_internal.hpp"
 #include "cu_generation_api.hpp"
 #include "cu_runtime_api.hpp"
 #include "cu_websocket_api.hpp"
@@ -25,10 +26,12 @@
 #include "log.hpp"
 #include "lru.hpp"
 #include "public_http_adapter.hpp"
+#include "http_headers_internal.hpp"
 #include "public_websocket_adapter.hpp"
 #include "runtime.hpp"
 #include "runtime_kc_image_dispatch.hpp"
 #include "runtime_llm_image_dispatch.hpp"
+#include "runtime_output_internal.hpp"
 #include "runtime_vllm_omni_video_dispatch.hpp"
 #include "string_utils.hpp"
 
@@ -38,8 +41,13 @@ namespace hermit
     {
         void WriteOutput(std::string_view output)
         {
-            boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
-            boost::nowide::cout.flush();
+            runtime_internal::WriteStreamOutput(boost::nowide::cout, output);
+        }
+
+        void WriteOutputLine(std::string_view output, bool ensure_newline = false)
+        {
+            runtime_internal::WriteStreamOutput(boost::nowide::cout, output,
+                !ensure_newline || !output.ends_with('\n'));
         }
 
         void WritePublicError(std::string_view category, std::string_view message) noexcept
@@ -74,7 +82,7 @@ namespace hermit
         }
     }
 
-    int ExceptionSafeMain(int argc, char** argv) noexcept
+    static int RunCommand(int argc, char** argv) noexcept
     {
         try
         {
@@ -121,6 +129,7 @@ namespace hermit
             }
             if (!cfg.llm.api_json_inspect.empty())
             {
+                std::string inspection_output;
                 try
                 {
                     if (cfg.llm.api_json_inspect == "wire")
@@ -135,7 +144,8 @@ namespace hermit
                                 ? llm::internal::BuildApiRequestData(cfg, reader)
                                 : throw std::invalid_argument{ "Wire inspection is unavailable for this operation" };
                         nlohmann::json summary = { { "scope", "wire" }, { "body_bytes", request.body.size() },
-                            { "header_count", request.headers.size() }, { "authenticated", request.options.authorization.has_value() } };
+                            { "header_count", request.headers.size() },
+                            { "authenticated", public_api::internal::HasAuthenticationHeader(request) } };
                         // Expose only fixed option names, never arbitrary values or variable names.
                         nlohmann::json origins = nlohmann::json::object();
                         for (const auto& [name, source] : cfg.explicit_option_origins)
@@ -157,10 +167,9 @@ namespace hermit
                             summary["body_type"] = body.type_name();
                             if (body.is_structured()) summary["members"] = body.size();
                         }
-                        WriteOutput(summary.dump() + "\n");
+                        inspection_output = summary.dump() + "\n";
                     }
-                    else WriteOutput(command_line::detail::InspectRequestJson(cfg) + "\n");
-                    return 0;
+                    else inspection_output = command_line::detail::InspectRequestJson(cfg) + "\n";
                 }
                 catch (const boost::exception&)
                 {
@@ -172,6 +181,8 @@ namespace hermit
                     WritePublicError("usage error", "Invalid request inspection mode or JSON input.");
                     return 2;
                 }
+                WriteOutput(inspection_output);
+                return 0;
             }
             command_line::AfterParse(cfg);
 
@@ -332,8 +343,7 @@ namespace hermit
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
                         const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
-                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
-                        boost::nowide::cout << '\n' << std::flush;
+                        runtime_internal::WriteStreamOutput(boost::nowide::cout, output, true);
                         return true;
                     } };
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -348,8 +358,7 @@ namespace hermit
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
                         const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
-                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
-                        boost::nowide::cout << '\n' << std::flush;
+                        runtime_internal::WriteStreamOutput(boost::nowide::cout, output, true);
                         return true;
                     } };
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -360,26 +369,34 @@ namespace hermit
                     return 0;
                 }
                 Tcp transport;
-                const public_api::HttpExecutor executor{ public_api::MakeHttpExecutor(
-                    [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request)
-                    {
-                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request, false);
-                    }) };
-                const public_api::HttpStreamExecutor stream_executor{ public_api::MakeHttpStreamExecutor(
+                const public_api::HttpExecutor executor{ public_api::MakeTimedHttpExecutor(
                     [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request,
-                        const Tcp::StreamHandler& handler)
+                        const public_api::HttpTransportOptions& options)
                     {
-                        transport.expires_after(std::chrono::seconds{ cfg.timeout_connect }).Connect(host, port);
-                        return transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).StreamRequest(request, handler);
+                        const auto connect_timeout{ options.connect_timeout.count() > 0 ? options.connect_timeout
+                            : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds{ cfg.timeout_connect }) };
+                        const auto request_timeout{ options.request_timeout.count() > 0 ? options.request_timeout
+                            : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds{ cfg.timeout_request }) };
+                        transport.expires_after(connect_timeout).Connect(host, port);
+                        return transport.expires_after(request_timeout).PerformRequest(request, false);
+                    }) };
+                const public_api::HttpStreamExecutor stream_executor{ public_api::MakeTimedHttpStreamExecutor(
+                    [&transport, &cfg](std::string_view host, std::string_view port, const Tcp::Request& request,
+                        const Tcp::StreamHandler& handler, const public_api::HttpTransportOptions& options)
+                    {
+                        const auto connect_timeout{ options.connect_timeout.count() > 0 ? options.connect_timeout
+                            : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds{ cfg.timeout_connect }) };
+                        const auto request_timeout{ options.request_timeout.count() > 0 ? options.request_timeout
+                            : std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds{ cfg.timeout_request }) };
+                        transport.expires_after(connect_timeout).Connect(host, port);
+                        return transport.expires_after(request_timeout).StreamRequest(request, handler);
                     }) };
                 if (cfg.command_mode == CommandMode::kGradioSdApi)
                 {
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
                         const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
-                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
-                        boost::nowide::cout << '\n' << std::flush;
+                        runtime_internal::WriteStreamOutput(boost::nowide::cout, output, true);
                         return true;
                     } };
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -427,7 +444,7 @@ namespace hermit
                 if (cfg.command_mode == CommandMode::kLlmApiWebSocketHandshake)
                 {
                     llm::PerformApiWebsocketHandshake(cfg, public_api::MakeWebsocketHandshakeExecutor());
-                    boost::nowide::cout << "WebSocket handshake completed\n" << std::flush;
+                    WriteOutput("WebSocket handshake completed\n");
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kLlmApiWebSocket)
@@ -435,8 +452,7 @@ namespace hermit
                     const public_api::WebsocketMessageHandler writer{ [](const public_api::WebsocketMessage& message)
                     {
                         const std::string output{ public_api::FormatWebsocketMessageForOutput(message) };
-                        boost::nowide::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
-                        boost::nowide::cout << '\n' << std::flush;
+                        runtime_internal::WriteStreamOutput(boost::nowide::cout, output, true);
                         return true;
                     } };
                     const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
@@ -461,7 +477,7 @@ namespace hermit
                     }
                     else
                     {
-                        boost::nowide::cout << response.body << '\n' << std::flush;
+                        WriteOutputLine(response.body);
                     }
                     return 0;
                 }
@@ -491,26 +507,25 @@ namespace hermit
                     }
                     else
                     {
-                        boost::nowide::cout << response.body << '\n' << std::flush;
+                        WriteOutputLine(response.body);
                     }
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCallKcMcp)
                 {
                     const public_api::HttpResponseData response{ llm::CallKcMcp(cfg, executor) };
-                    boost::nowide::cout << response.body << '\n' << std::flush;
+                    WriteOutputLine(response.body);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kPredictLlamaCppVertexAi)
                 {
-                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
-                    {
-                        WriteOutput(chunk);
-                        return true;
-                    } };
-                    const std::string response{ llm::PredictLlamaCppVertexAi(cfg, executor, stream_executor, writer) };
-                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
-                    return 0;
+                    const std::string response{ llm::PredictLlamaCppVertexAi(cfg, executor, {}, {}) };
+                    const nlohmann::json predictions = nlohmann::json::parse(response);
+                    const bool failed{ std::any_of(predictions.at("predictions").begin(), predictions.at("predictions").end(),
+                        [](const nlohmann::json& prediction) { return prediction.is_object() && prediction.contains("error"); }) };
+                    WriteOutput(response);
+                    WriteOutput("\n");
+                    return failed ? 1 : 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateOpenAiResponse || cfg.command_mode == CommandMode::kCreateOllamaResponse
                     || cfg.command_mode == CommandMode::kCreateLmStudioChat
@@ -537,7 +552,7 @@ namespace hermit
                         : cfg.command_mode == CommandMode::kCreateAnthropicMessages
                             ? llm::CreateAnthropicMessages(cfg, executor, stream_executor, writer)
                             : llm::CreateOpenAiResponse(cfg, executor, stream_executor, writer) };
-                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    if (!response.empty()) WriteOutputLine(response);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateLlamaCppCompletion)
@@ -548,7 +563,7 @@ namespace hermit
                         return true;
                     } };
                     const std::string response{ llm::CreateLlamaCppCompletion(cfg, executor, stream_executor, writer) };
-                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    if (!response.empty()) WriteOutputLine(response);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateLlamaCppInfill)
@@ -559,7 +574,7 @@ namespace hermit
                         return true;
                     } };
                     const std::string response{ llm::CreateLlamaCppInfill(cfg, executor, stream_executor, writer) };
-                    if (!response.empty()) boost::nowide::cout << response << '\n' << std::flush;
+                    if (!response.empty()) WriteOutputLine(response);
                     return 0;
                 }
                 if (runtime_internal::DispatchLlmImageCommand(cfg, executor, stream_executor)) return 0;
@@ -632,12 +647,13 @@ namespace hermit
                         std::string suffix{ std::to_string(index + 1U) };
                         suffix.insert(0, 4U - std::min<std::size_t>(4U, suffix.size()), '0');
                         const std::string output_path{ output_base.string() + "-" + suffix + std::string{ extension } };
-                        const std::string audio{ string_utils::Base64Decode(result.at("audio_data").get<std::string>()) };
+                        const std::string audio{ string_utils::Base64Decode(result.at("audio_data").get_ref<const std::string&>()) };
                         filesystem::WriteFile(cfg, audio, output_path, std::ios::binary);
                         result.erase("audio_data");
                         result["output_file"] = output_path;
                     }
-                    boost::nowide::cout << results.dump(2) << '\n' << std::flush;
+                    WriteOutput(results.dump(2));
+                    WriteOutput("\n");
                     return failed == 0U ? 0 : 1;
                 }
                 if (cfg.command_mode == CommandMode::kRunVllmOmniOpenPiSession)
@@ -678,8 +694,8 @@ namespace hermit
                     } };
                     const public_api::WebsocketSessionExecutor websocket_executor{ public_api::MakeWebsocketSessionExecutor() };
                     const std::vector<std::string> segments{ llm::CreateVllmOmniSpeechStream(cfg, websocket_executor, reader) };
-                    const nlohmann::json options = cfg.llm.api_options.empty() ? nlohmann::json::object()
-                        : nlohmann::json::parse(cfg.llm.api_options);
+                    const nlohmann::json options = llm::internal::ParseGenerationJson(
+                        cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
                     const std::string extension{ options.value("response_format", std::string{ "wav" }) == "pcm" ? ".pcm" : ".wav" };
                     const std::string output_path{ filesystem::ComplementExtension(cfg.llm.output_file, extension) };
                     const std::size_t extension_position{ output_path.find_last_of('.') };
@@ -699,19 +715,19 @@ namespace hermit
                 if (cfg.command_mode == CommandMode::kPrepareKcMusic)
                 {
                     const std::string response{ llm::PrepareKcMusic(cfg, executor) };
-                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    WriteOutputLine(response, true);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kListKcSpeakers)
                 {
                     const std::string response{ llm::ListKcSpeakers(cfg, executor) };
-                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    WriteOutputLine(response, true);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kListVllmOmniVoices)
                 {
                     const std::string response{ llm::ListVllmOmniVoices(cfg, executor) };
-                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    WriteOutputLine(response, true);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kUploadVllmOmniVoice)
@@ -721,13 +737,13 @@ namespace hermit
                         return filesystem::ReadFileToString(path, mode);
                     } };
                     const std::string response{ llm::UploadVllmOmniVoice(cfg, executor, reader) };
-                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    WriteOutputLine(response, true);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kDeleteVllmOmniVoice)
                 {
                     const std::string response{ llm::DeleteVllmOmniVoice(cfg, executor) };
-                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    WriteOutputLine(response, true);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kGenerateKcMusic)
@@ -752,7 +768,7 @@ namespace hermit
                         return filesystem::ReadFileToString(path, mode);
                     } };
                     const std::string response{ llm::CreateLlamaCppTranscription(cfg, executor, reader) };
-                    boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                    WriteOutputLine(response, true);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kTranscribeVllmAudio
@@ -790,17 +806,17 @@ namespace hermit
                         if (cfg.command_mode == CommandMode::kTranscribeTgAudio)
                         {
                             const std::string response{ llm::TranscribeTgAudio(cfg, executor, reader) };
-                            boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                            WriteOutputLine(response, true);
                         }
                         else if (cfg.command_mode == CommandMode::kTranscribeKcAudio)
                         {
                             const std::string response{ llm::TranscribeKcAudio(cfg, executor, reader) };
-                            boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                            WriteOutputLine(response, true);
                         }
                         else if (cfg.command_mode == CommandMode::kTranscribeKcMusic)
                         {
                             const std::string response{ llm::TranscribeKcMusic(cfg, executor, reader) };
-                            boost::nowide::cout << response << (response.ends_with('\n') ? "" : "\n") << std::flush;
+                            WriteOutputLine(response, true);
                         }
                         else if (cfg.command_mode == CommandMode::kTranscribeOllamaAudio
                             || cfg.command_mode == CommandMode::kTranslateOllamaAudio)
@@ -809,17 +825,17 @@ namespace hermit
                                 ? llm::TranslateOllamaAudio(cfg, executor, stream_executor, reader, writer)
                                 : llm::TranscribeOllamaAudio(cfg, executor, stream_executor, reader, writer) };
                             if (!streamed && (!wrote_output || last_character != '\n'))
-                                boost::nowide::cout << '\n' << std::flush;
+                                WriteOutput("\n");
                         }
                         else if (cfg.command_mode == CommandMode::kTranscribeVllmAudio)
                         {
                             const bool streamed{ llm::TranscribeVllmAudio(cfg, executor, stream_executor, reader, writer) };
-                            if (!streamed && (!wrote_output || last_character != '\n')) boost::nowide::cout << '\n' << std::flush;
+                            if (!streamed && (!wrote_output || last_character != '\n')) WriteOutput("\n");
                         }
                         else
                         {
                             const bool streamed{ llm::TranslateVllmAudio(cfg, executor, stream_executor, reader, writer) };
-                            if (!streamed && (!wrote_output || last_character != '\n')) boost::nowide::cout << '\n' << std::flush;
+                            if (!streamed && (!wrote_output || last_character != '\n')) WriteOutput("\n");
                         }
                     }
                     return 0;
@@ -841,7 +857,7 @@ namespace hermit
                         llm::TranscribeVllmRealtime(cfg, websocket_executor, reader, writer);
                     else
                         llm::TranscribeLlamaCppRealtime(cfg, websocket_executor, reader, writer);
-                    boost::nowide::cout << '\n' << std::flush;
+                    WriteOutput("\n");
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kResumeLlamaCppStream)
@@ -856,7 +872,7 @@ namespace hermit
                 }
                 if (cfg.command_mode == CommandMode::kLookupLlamaCppStreams)
                 {
-                    boost::nowide::cout << llm::LookupLlamaCppStreams(cfg, executor) << '\n' << std::flush;
+                    WriteOutputLine(llm::LookupLlamaCppStreams(cfg, executor));
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCancelLlamaCppStream)
@@ -867,7 +883,7 @@ namespace hermit
                 if (cfg.command_mode == CommandMode::kCreateLlamaCppChatControl)
                 {
                     const std::string response{ llm::ControlLlamaCppChatCompletion(cfg, executor) };
-                    boost::nowide::cout << response << '\n' << std::flush;
+                    WriteOutputLine(response);
                     return 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateOllamaBlob)
@@ -876,7 +892,7 @@ namespace hermit
                     {
                         return filesystem::ReadFileToString(path, mode);
                     } };
-                    boost::nowide::cout << llm::CreateOllamaBlob(cfg, executor, reader) << '\n' << std::flush;
+                    WriteOutputLine(llm::CreateOllamaBlob(cfg, executor, reader));
                     return 0;
                 }
                 const std::string response{ cfg.command_mode == CommandMode::kGetOpenAiModel ? llm::GetOpenaiModel(cfg, executor)
@@ -978,7 +994,7 @@ namespace hermit
                 }
                 else
                 {
-                    boost::nowide::cout << response << '\n' << std::flush;
+                    WriteOutputLine(response);
                 }
                 return 0;
             }
@@ -1016,4 +1032,20 @@ namespace hermit
         return 0;
     }
 
+    int ExceptionSafeMain(int argc, char** argv) noexcept
+    {
+        const int status{ RunCommand(argc, argv) };
+        if (status != 0) return status;
+        try
+        {
+            // Check buffered output from commands that write directly to stdout as well.
+            runtime_internal::WriteStreamOutput(boost::nowide::cout, {});
+            return 0;
+        }
+        catch (...)
+        {
+            WritePublicError("runtime error", "Unable to write standard output.");
+            return 1;
+        }
+    }
 }

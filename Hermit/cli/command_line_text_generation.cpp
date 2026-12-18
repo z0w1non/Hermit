@@ -10,6 +10,7 @@
 
 #include "command_line.hpp"
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
 #include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::text_generation
@@ -81,8 +82,13 @@ namespace hermit::command_line::text_generation
 
         using Json = nlohmann::json;
         Json body;
-        try { body = Json::parse(cfg.llm.api_options); }
-        catch (const Json::exception&)
+        try { body = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.api_options); }
+        catch (const nlohmann::json::exception&)
+        {
+            boost::nowide::cerr << "native generation create の --request-json は JSON object で指定してください。\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        catch (const std::invalid_argument&)
         {
             boost::nowide::cerr << "native generation create の --request-json は JSON object で指定してください。\n";
             return ParseResult::kProgramOptionsError;
@@ -126,8 +132,13 @@ namespace hermit::command_line::text_generation
         const std::string command_name{ command };
         using Json = nlohmann::json;
         Json body;
-        try { body = nlohmann::json::parse(cfg.llm.api_options); }
+        try { body = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.api_options); }
         catch (const nlohmann::json::exception&)
+        {
+            boost::nowide::cerr << command_name << " create の --request-json は JSON object で指定してください。\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        catch (const std::invalid_argument&)
         {
             boost::nowide::cerr << command_name << " create の --request-json は JSON object で指定してください。\n";
             return ParseResult::kProgramOptionsError;
@@ -143,6 +154,16 @@ namespace hermit::command_line::text_generation
                 ? "completions create は string または array の prompt が必要です。stream は boolean で指定してください。\n"
                 : "chat-completions create は空でない messages 配列が必要です。stream は boolean で指定してください。\n");
             return ParseResult::kProgramOptionsError;
+        }
+        if (command == "chat-completions" && backend_name == "vllm"
+            && body.contains("max_tokens") && body.contains("max_completion_tokens"))
+        {
+            const auto limit = vm.find("max-tokens");
+            if (limit == vm.end() || limit->second.defaulted())
+            {
+                boost::nowide::cerr << "vLLM chat-completions create の max_tokens と max_completion_tokens は併用できません。\n";
+                return ParseResult::kProgramOptionsError;
+            }
         }
         bool has_generation_override{};
         if (const auto option = vm.find("model"); option != vm.end() && !option->second.defaulted())
@@ -228,8 +249,13 @@ namespace hermit::command_line::text_generation
         }
 
         nlohmann::json body;
-        try { body = nlohmann::json::parse(cfg.llm.api_options); }
+        try { body = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.api_options); }
         catch (const nlohmann::json::exception&)
+        {
+            boost::nowide::cerr << "responses create の --request-json は JSON object で指定してください。\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        catch (const std::invalid_argument&)
         {
             boost::nowide::cerr << "responses create の --request-json は JSON object で指定してください。\n";
             return ParseResult::kProgramOptionsError;
@@ -262,8 +288,13 @@ namespace hermit::command_line::text_generation
         const bool has_stop_sequences{ stop_sequence_option != vm.end() && !stop_sequence_option->second.defaulted() };
         if (!has_model && !has_max_tokens && !has_stop_sequences) return ParseResult::kSuccess;
         nlohmann::json body;
-        try { body = nlohmann::json::parse(cfg.llm.api_options); }
+        try { body = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.api_options); }
         catch (const nlohmann::json::exception&)
+        {
+            boost::nowide::cerr << "messages create の --request-json は JSON object で指定してください。\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        catch (const std::invalid_argument&)
         {
             boost::nowide::cerr << "messages create の --request-json は JSON object で指定してください。\n";
             return ParseResult::kProgramOptionsError;

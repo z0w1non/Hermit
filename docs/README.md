@@ -12,6 +12,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [README/en/README.md](README/en/README.md) | 英語版の導入と基本的な使い方。日本語版と用途・情報の粒度を同期します。 |
 | [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | Hermit の利用に必要な command、option、設定、backend、macro、入出力、エラーの完全な現行仕様。 |
+| [CPP_LIBRARY.md](CPP_LIBRARY.md) | C++ から共有ライブラリを読み込み、backend を利用するための API 仕様。 |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | build・実行時依存とライセンスの一覧。 |
 | [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 同梱ソースの表示と、外部 runtime 依存を再配布するときに必要な notice。 |
 

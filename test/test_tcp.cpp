@@ -271,3 +271,177 @@ TEST(tcp, delivers_http_response_body_incrementally_to_stream_handler)
     EXPECT_EQ(received, body);
     EXPECT_GT(callback_count, 0U);
 }
+
+TEST(tcp, response_deadline_interrupts_stalled_buffered_and_streaming_reads)
+{
+    for (const bool streaming : { false, true })
+    for (const bool partial_body : { false, true })
+    {
+        boost::asio::io_context context;
+        boost::asio::ip::tcp::acceptor acceptor{ context,
+            { boost::asio::ip::address_v4::loopback(), 0 } };
+        const auto port{ std::to_string(acceptor.local_endpoint().port()) };
+        std::promise<void> finished;
+        auto done{ finished.get_future() };
+        std::thread server{ [&acceptor, partial_body, done = std::move(done)]() mutable
+        {
+            boost::system::error_code error;
+            boost::asio::ip::tcp::socket socket{ acceptor.get_executor() };
+            acceptor.accept(socket, error);
+            if (error) return;
+            boost::beast::flat_buffer buffer;
+            boost::beast::http::request<boost::beast::http::string_body> request;
+            boost::beast::http::read(socket, buffer, request, error);
+            if (error) return;
+            if (partial_body)
+            {
+                const std::string partial{ "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nO" };
+                boost::asio::write(socket, boost::asio::buffer(partial), error);
+                if (error) return;
+            }
+            done.wait_for(std::chrono::seconds{ 2 });
+            const std::string response{ partial_body ? "K" : "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK" };
+            boost::asio::write(socket, boost::asio::buffer(response), error);
+        } };
+        hermit::Tcp transport;
+        transport.expires_after(std::chrono::seconds{ 2 }).Connect("127.0.0.1", port);
+        const auto request{ hermit::Tcp::MakeGetJsonRequest("localhost", "/stall") };
+        if (streaming)
+            EXPECT_THROW(transport.expires_after(std::chrono::milliseconds{ 100 }).StreamRequest(request,
+                [](std::string_view) { return true; }), hermit::HttpReceiveException);
+        else
+            EXPECT_THROW(transport.expires_after(std::chrono::milliseconds{ 100 }).PerformRequest(request),
+                hermit::HttpReceiveException);
+        finished.set_value();
+        server.join();
+    }
+}
+
+TEST(tcp, classifies_invalid_service_as_dns_resolution_failure)
+{
+    hermit::Tcp transport;
+    EXPECT_THROW(transport.expires_after(std::chrono::seconds{ 1 }).Connect("127.0.0.1", "invalid-service-name"),
+        hermit::DnsResolveException);
+}
+
+TEST(tcp, head_response_does_not_wait_for_declared_body)
+{
+    for (const bool streaming : { false, true })
+    {
+        boost::asio::io_context context;
+        boost::asio::ip::tcp::acceptor acceptor{ context, { boost::asio::ip::address_v4::loopback(), 0 } };
+        const auto port{ std::to_string(acceptor.local_endpoint().port()) };
+        std::promise<void> finished;
+        std::thread server{ [&acceptor, done = finished.get_future()]() mutable
+        {
+            boost::system::error_code error;
+            boost::asio::ip::tcp::socket socket{ acceptor.get_executor() };
+            acceptor.accept(socket, error);
+            if (error) return;
+            boost::beast::flat_buffer buffer;
+            boost::beast::http::request<boost::beast::http::string_body> request;
+            boost::beast::http::read(socket, buffer, request, error);
+            if (error) return;
+            const std::string response{ "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n" };
+            boost::asio::write(socket, boost::asio::buffer(response), error);
+            done.wait_for(std::chrono::seconds{ 2 });
+        } };
+        hermit::Tcp transport;
+        transport.expires_after(std::chrono::seconds{ 2 }).Connect("127.0.0.1", port);
+        const auto request{ hermit::Tcp::MakeRequest(boost::beast::http::verb::head, "localhost", "/head") };
+        if (streaming)
+        {
+            bool delivered{};
+            EXPECT_EQ(transport.expires_after(std::chrono::milliseconds{ 500 }).StreamRequest(request,
+                [&](std::string_view) { delivered = true; return true; }).result_int(), 200);
+            EXPECT_FALSE(delivered);
+        }
+        else
+        {
+            const auto response{ transport.expires_after(std::chrono::milliseconds{ 500 }).PerformRequest(request) };
+            EXPECT_EQ(response.result_int(), 200);
+            EXPECT_TRUE(response.body().empty());
+        }
+        finished.set_value();
+        server.join();
+    }
+}
+
+TEST(tcp, skips_interim_responses_before_final_response)
+{
+    for (const bool streaming : { false, true })
+    {
+        boost::asio::io_context context;
+        boost::asio::ip::tcp::acceptor acceptor{ context, { boost::asio::ip::address_v4::loopback(), 0 } };
+        const auto port{ std::to_string(acceptor.local_endpoint().port()) };
+        std::thread server{ [&acceptor]
+        {
+            boost::system::error_code error;
+            boost::asio::ip::tcp::socket socket{ acceptor.get_executor() };
+            acceptor.accept(socket, error);
+            if (error) return;
+            boost::beast::flat_buffer buffer;
+            boost::beast::http::request<boost::beast::http::string_body> request;
+            boost::beast::http::read(socket, buffer, request, error);
+            if (error) return;
+            const std::string response{ "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\n"
+                "Link: </fixture>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone" };
+            boost::asio::write(socket, boost::asio::buffer(response), error);
+        } };
+        hermit::Tcp transport;
+        transport.expires_after(std::chrono::seconds{ 2 }).Connect("127.0.0.1", port);
+        const auto request{ hermit::Tcp::MakeGetJsonRequest("localhost", "/fixture") };
+        if (streaming)
+        {
+            std::string body;
+            const auto response{ transport.expires_after(std::chrono::seconds{ 2 }).StreamRequest(request,
+                [&](std::string_view chunk) { body.append(chunk); return true; }) };
+            EXPECT_EQ(response.result_int(), 200);
+            EXPECT_EQ(body, "done");
+        }
+        else
+        {
+            const auto response{ transport.expires_after(std::chrono::seconds{ 2 }).PerformRequest(request) };
+            EXPECT_EQ(response.result_int(), 200);
+            EXPECT_EQ(response.body(), "done");
+        }
+        server.join();
+    }
+}
+
+TEST(tcp, rejects_excessive_interim_responses)
+{
+    for (const bool streaming : { false, true })
+    {
+        boost::asio::io_context context;
+        boost::asio::ip::tcp::acceptor acceptor{ context, { boost::asio::ip::address_v4::loopback(), 0 } };
+        const auto port{ std::to_string(acceptor.local_endpoint().port()) };
+        std::thread server{ [&acceptor]
+        {
+            boost::system::error_code error;
+            boost::asio::ip::tcp::socket socket{ acceptor.get_executor() };
+            acceptor.accept(socket, error);
+            if (error) return;
+            boost::beast::flat_buffer buffer;
+            boost::beast::http::request<boost::beast::http::string_body> request;
+            boost::beast::http::read(socket, buffer, request, error);
+            if (error) return;
+            std::string response;
+            for (int index = 0; index < 17; ++index) response += "HTTP/1.1 103 Early Hints\r\n\r\n";
+            response += "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+            boost::asio::write(socket, boost::asio::buffer(response), error);
+        } };
+        hermit::Tcp transport;
+        transport.expires_after(std::chrono::seconds{ 2 }).Connect("127.0.0.1", port);
+        const auto request{ hermit::Tcp::MakeGetJsonRequest("localhost", "/fixture") };
+        if (streaming)
+        {
+            bool delivered{};
+            EXPECT_THROW(transport.expires_after(std::chrono::seconds{ 2 }).StreamRequest(request,
+                [&](std::string_view) { delivered = true; return true; }), hermit::HttpReceiveException);
+            EXPECT_FALSE(delivered);
+        }
+        else EXPECT_THROW(transport.expires_after(std::chrono::seconds{ 2 }).PerformRequest(request), hermit::HttpReceiveException);
+        server.join();
+    }
+}

@@ -23,6 +23,8 @@ namespace hermit
             const filesystem::FileReader&);
         public_api::HttpStreamResponseData StreamApiRequest(const Config&,
             const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        public_api::HttpStreamResponseData StreamApiRequest(const Config&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&, const filesystem::FileReader&);
         void PerformApiWebsocket(const Config&, const public_api::WebsocketExecutor&,
             const filesystem::FileReader&, const public_api::WebsocketMessageHandler&);
     }

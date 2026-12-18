@@ -18,7 +18,9 @@
 #include "cu_manage_asset_api_internal.hpp"
 #include "cu_manage_validation_internal.hpp"
 #include "http.hpp"
+#include "json_object_keys_internal.hpp"
 #include "log.hpp"
+#include "path_segment_internal.hpp"
 #include "public_http_adapter.hpp"
 #include "string_utils.hpp"
 
@@ -48,7 +50,7 @@ namespace hermit
             const bool settings_set{ cfg.cu.api_action == "settings-set" };
             if (!generic_request && !cfg.cu.api_options.empty())
             {
-                body = nlohmann::json::parse(cfg.cu.api_options);
+                body = hermit::internal::ParseJsonWithUniqueKeys(cfg.cu.api_options);
                 if (!settings_set && !body.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -152,6 +154,8 @@ namespace hermit
             }
             else if (cfg.cu.api_action == "settings-get" || settings_set)
             {
+                if (!cfg.cu.api_setting_id.empty() && !hermit::internal::IsSafeIdentifierSegment(cfg.cu.api_setting_id))
+                    throw std::invalid_argument{ "ComfyUI setting ID contains an unsafe path component" };
                 boost::urls::url url{};
                 url.set_path("/");
                 url.segments().push_back("settings");
@@ -180,6 +184,8 @@ namespace hermit
                 else if (cfg.cu.api_action == "node-replacements") url.segments().push_back("node_replacements");
                 else
                 {
+                    if (!hermit::internal::IsSafeIdentifierSegment(cfg.cu.api_subgraph_id))
+                        throw std::invalid_argument{ "ComfyUI subgraph ID contains an unsafe path component" };
                     url.segments().push_back("global_subgraphs");
                     url.segments().push_back(cfg.cu.api_subgraph_id);
                 }
@@ -299,10 +305,10 @@ namespace hermit
             }
             else if (cfg.cu.api_action == "job" || cfg.cu.api_action == "job-cancel")
             {
-                if (cfg.cu.api_prompt_id.empty())
+                if (!hermit::internal::IsSafeIdentifierSegment(cfg.cu.api_prompt_id))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "comfyui job operations require --comfyui-prompt-id" });
+                        "comfyui job operations require a safe --comfyui-prompt-id" });
                 }
                 if (!body.empty())
                 {
@@ -325,11 +331,12 @@ namespace hermit
             else if (cfg.cu.api_action == "jobs-cancel")
             {
                 if (!body.contains("job_ids") || body.size() != 1 || !body.at("job_ids").is_array()
+                    || body.at("job_ids").empty() || body.at("job_ids").size() > 100U
                     || std::any_of(body.at("job_ids").begin(), body.at("job_ids").end(), [](const nlohmann::json& id)
-                        { return !id.is_string() || id.get<std::string>().empty(); }))
+                        { return !id.is_string() || !detail::IsCanonicalComfyUuid(id.get_ref<const std::string&>()); }))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "comfyui jobs-cancel requires --comfyui-api-options job_ids as an array of non-empty IDs" });
+                        "comfyui jobs-cancel requires 1 to 100 UUIDs in --comfyui-api-options job_ids" });
                 }
                 target = "/api/jobs/cancel";
             }
@@ -444,6 +451,8 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfyui object-info does not accept --comfyui-api-options" });
                 }
+                if (!cfg.cu.api_node_class.empty() && !hermit::internal::IsSafeIdentifierSegment(cfg.cu.api_node_class))
+                    throw std::invalid_argument{ "ComfyUI node class must not contain dot segments or control characters" };
                 boost::urls::url url{};
                 url.set_path("/");
                 url.segments().push_back("object_info");
@@ -520,6 +529,8 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui models-folder requires --comfyui-model-folder" });
                     }
+                    if (!hermit::internal::IsSafeIdentifierSegment(cfg.cu.api_model_folder))
+                        throw std::invalid_argument{ "ComfyUI model folder must not contain dot segments or control characters" };
                     url.segments().push_back("models");
                     url.segments().push_back(cfg.cu.api_model_folder);
                 }
@@ -549,10 +560,10 @@ namespace hermit
             }
             else if (cfg.cu.api_action == "history-item")
             {
-                if (cfg.cu.api_prompt_id.empty())
+                if (!hermit::internal::IsSafeIdentifierSegment(cfg.cu.api_prompt_id))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "comfyui history-item requires --comfyui-prompt-id" });
+                        "comfyui history-item requires a safe --comfyui-prompt-id" });
                 }
                 if (!cfg.cu.api_options.empty())
                 {

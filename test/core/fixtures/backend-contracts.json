@@ -25,6 +25,41 @@
     "request": { "prompt": "blue square", "negative_prompt": "blur" },
     "response": { "images": ["aW1hZ2U="] }
   },
+  "lm-studio-native-chat": {
+    "source": "https://lmstudio.ai/docs/developer/rest/chat",
+    "source_checked": "2026-12-18",
+    "operation": "chat",
+    "target": "/api/v1/chat",
+    "request": { "model": "fixture-instance", "input": "hello", "store": false },
+    "response": {
+      "model_instance_id": "fixture-instance",
+      "output": [{ "type": "message", "content": "world" }],
+      "stats": { "input_tokens": 1, "total_output_tokens": 1, "reasoning_output_tokens": 0, "tokens_per_second": 1, "time_to_first_token_seconds": 1 }
+    }
+  },
+  "llama-cpp-embeddings": {
+    "source": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp#L1665-L1706",
+    "source_checked": "2026-12-18",
+    "operation": "embeddings",
+    "target": "/v1/embeddings",
+    "request": { "model": "fixture-model", "input": ["hello", "world"], "encoding_format": "float" },
+    "response": {
+      "object": "list", "model": "fixture-model", "usage": { "prompt_tokens": 2, "total_tokens": 2 },
+      "data": [{ "object": "embedding", "index": 0, "embedding": [0.1, 0.2] },
+        { "object": "embedding", "index": 1, "embedding": [0.3, 0.4] }]
+    }
+  },
+  "llama-cpp-tokenize": {
+    "source": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-tokenize-tokenize-a-given-text",
+    "source_checked": "2026-12-18",
+    "operation": "tokenize",
+    "target": "/tokenize",
+    "request": { "content": "hello", "add_special": false, "parse_special": true, "with_pieces": false },
+    "response": { "tokens": [123, 456] },
+    "decode_target": "/detokenize",
+    "decode_request": { "tokens": [123, 456] },
+    "decode_response": { "content": "hello" }
+  },
   "style-bert-vits2": {
     "source": "https://github.com/litagin02/Style-Bert-VITS2/blob/66de777e06392c0f313600be03c43ef96658b244/server_fastapi.py",
     "source_revision": "66de777e06392c0f313600be03c43ef96658b244",

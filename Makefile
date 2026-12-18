@@ -1,4 +1,4 @@
-.PHONY: all configure build ensure-build configure-tests ensure-tests test test-affected test-all check-cli-option-inventory check-runtime-dispatch clean
+.PHONY: all configure build build-library build-replay ensure-build configure-tests ensure-tests test test-affected test-all check-cli-option-inventory check-runtime-dispatch test-integration-gates clean
 
 BUILD_DIR ?= build-network
 TEST_BUILD_DIR ?= $(BUILD_DIR)
@@ -53,7 +53,13 @@ ensure-build:
 	else $(MAKE) configure; fi
 
 build: ensure-build
-	"$(CMAKE)" --build "$(BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit --parallel $(BUILD_JOBS)
+	"$(CMAKE)" --build "$(BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --parallel $(BUILD_JOBS)
+
+build-library: configure
+	"$(CMAKE)" --build "$(BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit_shared --parallel $(BUILD_JOBS)
+
+build-replay: configure
+	"$(CMAKE)" --build "$(BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit_backend_replay --parallel $(BUILD_JOBS)
 
 configure-tests:
 	"$(CMAKE)" -G "$(CMAKE_GENERATOR)" -S . -B "$(TEST_BUILD_DIR)" -DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) -DCMAKE_CXX_FLAGS_RELEASE="$(CMAKE_RELEASE_FLAGS)" -DCMAKE_CXX_COMPILER_LAUNCHER="$(CMAKE_CXX_COMPILER_LAUNCHER)" -DHERMIT_BUILD_TESTS=ON $(CMAKE_ARGS)
@@ -87,8 +93,16 @@ check-cli-option-inventory:
 check-runtime-dispatch:
 	"$(CMAKE)" -P scripts/check_runtime_dispatch_coverage.cmake
 
+test-integration-gates: ensure-build
+	pwsh -NoProfile -File scripts/test-integration-gates.ps1 -CMake "$(CMAKE)" -BuildDirectory "$(BUILD_DIR)"
+
 test-affected: ensure-tests
 	$(if $(strip $(TEST_TARGETS)),,$(error Set TEST_TARGETS to the affected hermit_test_* target names))
+	@for target in $(TEST_TARGETS); do \
+		if test ! -d "$(TEST_BUILD_DIR)/CMakeFiles/$$target.dir"; then \
+			$(MAKE) configure-tests || exit $$?; break; \
+		fi; \
+	done
 	"$(CMAKE)" --build "$(TEST_BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target $(TEST_TARGETS) --parallel $(BUILD_JOBS)
 	"$(CMAKE)" -E env GTEST_FILTER="$(TEST_FILTER)" ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --tests-regex "$(TEST_TARGET_REGEX)"
 

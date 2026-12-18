@@ -21,6 +21,8 @@
 #include <curl/websockets.h>
 
 #include "public_websocket_adapter.hpp"
+#include "http_headers_internal.hpp"
+#include "websocket_message_limit_internal.hpp"
 #include "platform/posix/curl_runtime.hpp"
 #include "tcp.hpp"
 
@@ -142,6 +144,7 @@ namespace hermit::public_api
             explicit CurlWebsocketConnection(const HttpRequestData& request)
                 : request_timeout_{ request.options.request_timeout }
             {
+                internal::ValidateHttpHeaders(request);
                 posix::EnsureCurlInitialized();
                 handle_.reset(curl_easy_init());
                 if (!handle_) throw std::bad_alloc{};
@@ -222,9 +225,8 @@ namespace hermit::public_api
                     else if (*is_binary != frame_is_binary)
                         throw std::runtime_error{ "WebSocket message changed text/binary type between fragments" };
 
+                    internal::CheckWebsocketMessageSize(payload.size(), received, Tcp::kMaxResponseBodySize);
                     payload.append(buffer.data(), received);
-                    if (payload.size() > Tcp::kMaxResponseBodySize)
-                        throw std::runtime_error{ "WebSocket message exceeds the 128 MiB limit" };
                     if (metadata->bytesleft == 0 && (metadata->flags & CURLWS_CONT) == 0)
                     {
                         message.data = std::move(payload);

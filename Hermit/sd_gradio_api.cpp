@@ -1,20 +1,30 @@
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <optional>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include <boost/algorithm/hex.hpp>
+#include <boost/url/encode.hpp>
+#include <boost/url.hpp>
+#include <boost/url/rfc/unreserved_chars.hpp>
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
 #include "filesystem.hpp"
 #include "public_http_api.hpp"
 #include "sd_api_request_internal.hpp"
@@ -24,6 +34,52 @@
 
 namespace hermit::sd
 {
+    namespace
+    {
+        class GradioComponentIndex
+        {
+        public:
+            explicit GradioComponentIndex(const nlohmann::json& components) : components_(components)
+            {
+                for (const auto& component : components_)
+                {
+                    if (!component.is_object() || !component.contains("id")) continue;
+                    const auto& id{ component.at("id") };
+                    if (!IsIndexable(id))
+                    {
+                        indexed_ = false;
+                        indexes_.clear();
+                        return;
+                    }
+                    indexes_.emplace(id.get<std::int64_t>(), &component);
+                }
+            }
+
+            const nlohmann::json* Find(const nlohmann::json& id) const
+            {
+                if (indexed_ && IsIndexable(id))
+                {
+                    const auto found{ indexes_.find(id.get<std::int64_t>()) };
+                    return found == indexes_.end() ? nullptr : found->second;
+                }
+                for (const auto& component : components_)
+                    if (component.is_object() && component.contains("id") && component.at("id") == id) return &component;
+                return nullptr;
+            }
+
+        private:
+            static bool IsIndexable(const nlohmann::json& id)
+            {
+                return id.is_number_integer() && (!id.is_number_unsigned()
+                    || id.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()));
+            }
+
+            const nlohmann::json& components_;
+            std::map<std::int64_t, const nlohmann::json*> indexes_;
+            bool indexed_{ true };
+        };
+    }
+
     namespace internal
     {
         std::string NormalizeGradioPathPrefix(std::string_view configured_path_prefix)
@@ -33,10 +89,27 @@ namespace hermit::sd
             {
                 if (path_prefix.front() != '/' || path_prefix.starts_with("//")
                     || path_prefix.find_first_of("?#\\") != std::string::npos
+                    || !boost::urls::make_pct_string_view(path_prefix)
                     || std::any_of(path_prefix.begin(), path_prefix.end(), [](unsigned char character)
                         { return character <= 0x20 || character == 0x7f; }))
                 {
                     throw std::invalid_argument{ "stable-diffusion-api gradio path prefix must be a local absolute path without query or fragment" };
+                }
+                const std::string decoded{ boost::urls::pct_string_view{ path_prefix }.decode() };
+                if (decoded.starts_with("//") || decoded.find('\\') != std::string::npos
+                    || std::any_of(decoded.begin(), decoded.end(), [](unsigned char character)
+                        { return character < 0x20 || character == 0x7f; }))
+                    throw std::invalid_argument{ "Gradio path prefix contains an unsafe encoded path" };
+                std::size_t start{};
+                while (start <= decoded.size())
+                {
+                    const std::size_t end{ decoded.find('/', start) };
+                    const std::string_view segment{ decoded.data() + start,
+                        (end == std::string::npos ? decoded.size() : end) - start };
+                    if (segment == "." || segment == "..")
+                        throw std::invalid_argument{ "Gradio path prefix must not contain traversal segments" };
+                    if (end == std::string::npos) break;
+                    start = end + 1;
                 }
                 while (path_prefix.size() > 1 && path_prefix.back() == '/') path_prefix.pop_back();
                 if (path_prefix == "/") path_prefix.clear();
@@ -83,16 +156,39 @@ namespace hermit::sd
         }
         std::random_device random_device{};
         std::uniform_int_distribution<unsigned int> digit{ 0U, 15U };
-        constexpr char kHexDigits[]{ "0123456789abcdef" };
+        std::array<unsigned char, 16> bytes{};
+        for (unsigned char& byte : bytes)
+        {
+            const unsigned int high{ digit(random_device) };
+            const unsigned int low{ digit(random_device) };
+            byte = static_cast<unsigned char>((high << 4) | low);
+        }
         std::string session_hash{};
         session_hash.reserve(32);
-        for (int index{}; index < 32; ++index) session_hash.push_back(kHexDigits[digit(random_device)]);
+        boost::algorithm::hex_lower(bytes.begin(), bytes.end(), std::back_inserter(session_hash));
         return session_hash;
+    }
+
+    bool internal::IsValidGradioUploadedPath(const nlohmann::json& value)
+    {
+        if (!value.is_string()) return false;
+        const auto& path{ value.get_ref<const std::string&>() };
+        try
+        {
+            static_cast<void>(EncodeGradioFilePath(path));
+            return true;
+        }
+        catch (const std::invalid_argument&)
+        {
+            return false;
+        }
     }
 
     std::string internal::EncodeGradioFilePath(std::string_view path)
     {
-        if (path.empty() || path.starts_with("//") || path.starts_with("\\\\") || path.find("://") != std::string_view::npos)
+        if (path.empty() || path.starts_with("//") || path.starts_with("\\\\") || path.find("://") != std::string_view::npos
+            || std::any_of(path.begin(), path.end(), [](unsigned char character)
+                { return character < 0x20 || character == 0x7f; }))
             throw std::invalid_argument{ "Gradio output file path must identify a local server file" };
         std::size_t segment_start{};
         while (segment_start <= path.size())
@@ -105,21 +201,8 @@ namespace hermit::sd
             if (segment_end == std::string_view::npos) break;
             segment_start = segment_end + 1;
         }
-        constexpr char kHexDigits[]{ "0123456789ABCDEF" };
-        std::string encoded_path{};
-        for (const unsigned char character : path)
-        {
-            const bool unreserved{ (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                || (character >= '0' && character <= '9') || character == '-' || character == '.' || character == '_' || character == '~' };
-            if (unreserved || character == '/') encoded_path.push_back(static_cast<char>(character));
-            else
-            {
-                encoded_path.push_back('%');
-                encoded_path.push_back(kHexDigits[character >> 4]);
-                encoded_path.push_back(kHexDigits[character & 0x0f]);
-            }
-        }
-        return encoded_path;
+        constexpr auto path_characters{ boost::urls::unreserved_chars + '/' };
+        return boost::urls::encode(boost::core::string_view{ path.data(), path.size() }, path_characters);
     }
 
     public_api::HttpRequestData internal::BuildGradioApiRequest(const Config& cfg, std::string_view method,
@@ -160,8 +243,11 @@ namespace hermit::sd
         if ((cfg.stable_diffusion.api_gradio_fn_index < 0 && cfg.stable_diffusion.api_gradio_api_name.empty())
             || (cfg.stable_diffusion.api_gradio_fn_index >= 0 && !cfg.stable_diffusion.api_gradio_api_name.empty()) || cfg.stable_diffusion.api_options.empty())
             throw std::invalid_argument{ "stable-diffusion-api gradio requires exactly one function index or API name and a JSON input array" };
-        nlohmann::json inputs = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+        nlohmann::json inputs = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
         if (!inputs.is_array()) throw std::invalid_argument{ "stable-diffusion-api gradio inputs must be a JSON array" };
+        if (!cfg.stable_diffusion.api_gradio_files.empty()
+            && !hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_gradio_files).is_object())
+            throw std::invalid_argument{ "stable-diffusion-api gradio files must be a JSON object" };
 
         const std::string path_prefix{ internal::NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) };
         const std::string session_hash{ internal::MakeGradioSessionHash(cfg.stable_diffusion.api_gradio_session_hash) };
@@ -175,7 +261,7 @@ namespace hermit::sd
         const public_api::HttpRequestData config_request{ internal::BuildGradioApiRequest(cfg, "GET", path_prefix + "/config", {}, {}) };
         const public_api::HttpResponseData config_response{ http_executor(config_request) };
         public_api::EnsureSuccess(config_response);
-        const nlohmann::json config = nlohmann::json::parse(config_response.body);
+        const nlohmann::json config = hermit::internal::ParseJsonWithUniqueKeys(config_response.body);
         if (!config.is_object() || !config.contains("dependencies") || !config.at("dependencies").is_array())
             throw std::invalid_argument{ "Gradio /config response must contain a dependencies array" };
         const auto& dependencies{ config.at("dependencies") };
@@ -342,7 +428,7 @@ namespace hermit::sd
                                 streamed_bytes.append(chunk);
                                 return true;
                             }) };
-                        public_api::EnsureSuccess({ stream_response.status_code, {}, stream_response.content_type, false });
+                        public_api::EnsureSuccess({ stream_response.status_code, {}, stream_response.content_type, false, stream_response.headers });
                         const std::string hint{ value.contains("orig_name") && value.at("orig_name").is_string()
                             ? value.at("orig_name").get<std::string>() : std::string{} };
                         return save_bytes(output_index, item_suffix, extension_for(hint, {}), streamed_bytes, output_base);
@@ -367,16 +453,13 @@ namespace hermit::sd
                     throw std::invalid_argument{ "inline Gradio FileData output must contain a data URI" };
                 return save_data_uri(output_index, item_suffix, value.at("data"), output_base);
             } };
+            const GradioComponentIndex components{ config.at("components") };
             for (std::size_t output_index{}; output_index < output_data.size()
                 && output_index < dependency.at("outputs").size(); ++output_index)
             {
                 const nlohmann::json& component_id{ dependency.at("outputs").at(output_index) };
-                const auto component_iterator{ std::find_if(config.at("components").begin(), config.at("components").end(),
-                    [&](const nlohmann::json& component)
-                    {
-                        return component.is_object() && component.contains("id") && component.at("id") == component_id;
-                    }) };
-                if (component_iterator == config.at("components").end() || !component_iterator->contains("type")
+                const auto* component_iterator{ components.Find(component_id) };
+                if (!component_iterator || !component_iterator->contains("type")
                     || !component_iterator->at("type").is_string()) continue;
                 std::string component_serializer{};
                 if (component_iterator->contains("serializer") && component_iterator->at("serializer").is_string())
@@ -436,27 +519,26 @@ namespace hermit::sd
         if (!cfg.stable_diffusion.api_gradio_files.empty())
         {
             if (!file_reader) throw std::invalid_argument{ "stable-diffusion-api gradio file input requires a file reader" };
-            const nlohmann::json files = nlohmann::json::parse(cfg.stable_diffusion.api_gradio_files);
+            const nlohmann::json files = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_gradio_files);
             if (!files.is_object()) throw std::invalid_argument{ "stable-diffusion-api gradio files must be a JSON object" };
             if (!config.contains("components") || !config.at("components").is_array())
                 throw std::invalid_argument{ "Gradio /config response must contain components to validate file inputs" };
+            const GradioComponentIndex components{ config.at("components") };
+            std::set<std::size_t> seen_indexes;
             for (const auto& [input_index_text, file_values] : files.items())
             {
                 std::size_t input_index{};
                 const auto index_result{ std::from_chars(input_index_text.data(), input_index_text.data() + input_index_text.size(), input_index) };
                 if (input_index_text.empty() || index_result.ec != std::errc{}
                     || index_result.ptr != input_index_text.data() + input_index_text.size()
-                    || input_index >= inputs.size() || input_index >= dependency.at("inputs").size())
+                    || input_index >= inputs.size() || input_index >= dependency.at("inputs").size()
+                    || !seen_indexes.insert(input_index).second)
                 {
                     throw std::invalid_argument{ "stable-diffusion-api gradio file input index is invalid or out of range" };
                 }
                 const nlohmann::json& component_id{ dependency.at("inputs").at(input_index) };
-                const auto component_iterator{ std::find_if(config.at("components").begin(), config.at("components").end(),
-                    [&](const nlohmann::json& component)
-                    {
-                        return component.is_object() && component.contains("id") && component.at("id") == component_id;
-                    }) };
-                if (component_iterator == config.at("components").end() || !component_iterator->contains("type")
+                const auto* component_iterator{ components.Find(component_id) };
+                if (!component_iterator || !component_iterator->contains("type")
                     || !component_iterator->at("type").is_string())
                 {
                     throw std::invalid_argument{ "stable-diffusion-api gradio file input index must identify a configured component" };
@@ -568,11 +650,12 @@ namespace hermit::sd
                     std::move(multipart_body), "multipart/form-data; boundary=" + boundary) };
                 const public_api::HttpResponseData upload_response{ http_executor(upload_request) };
                 public_api::EnsureSuccess(upload_response);
-                const nlohmann::json uploaded_paths = nlohmann::json::parse(upload_response.body);
+            const nlohmann::json uploaded_paths = hermit::internal::ParseJsonWithUniqueKeys(upload_response.body);
                 if (!uploaded_paths.is_array() || uploaded_paths.size() != upload_original_names.size()
-                    || std::any_of(uploaded_paths.begin(), uploaded_paths.end(), [](const nlohmann::json& value) { return !value.is_string(); }))
+                    || std::any_of(uploaded_paths.begin(), uploaded_paths.end(), [](const nlohmann::json& value)
+                        { return !internal::IsValidGradioUploadedPath(value); }))
                 {
-                    throw std::invalid_argument{ "Gradio /upload response must contain one path per uploaded file" };
+                    throw std::invalid_argument{ "Gradio /upload response must contain one valid path per uploaded file" };
                 }
                 std::size_t uploaded_index{};
                 for (const GradioFileInput* file_input : upload_inputs)
@@ -593,7 +676,8 @@ namespace hermit::sd
                 {
                     const std::filesystem::path gallery_path{ filesystem::StringToPathByConfig(file_input.paths.at(0), cfg) };
                     const std::filesystem::path captions_path{ gallery_path / "captions.json" };
-                    const nlohmann::ordered_json captions = nlohmann::ordered_json::parse(file_reader(captions_path, std::ios::binary));
+                    const nlohmann::ordered_json captions = hermit::internal::ParseOrderedJsonWithUniqueKeys(
+                        file_reader(captions_path, std::ios::binary));
                     if (!captions.is_object()) throw std::invalid_argument{ "Gradio GallerySerializable captions.json must contain an object" };
                     nlohmann::json gallery_items = nlohmann::json::array();
                     for (const auto& [image_path_text, caption] : captions.items())
@@ -625,16 +709,16 @@ namespace hermit::sd
                         throw std::invalid_argument{ "Gradio input filename is empty or contains control characters" };
                     }
                     const std::string contents{ file_reader(path, std::ios::binary) };
+                    if (file_input.serializer == "json")
+                    {
+                        inputs[file_input.input_index] = hermit::internal::ParseJsonWithUniqueKeys(contents);
+                        continue;
+                    }
                     const std::string mime_type{ mime_type_for(path) };
                     const std::string data_uri{ "data:" + mime_type + ";base64," + string_utils::Base64Encode(contents) };
                     if (file_input.serializer == "image")
                     {
                         inputs[file_input.input_index] = data_uri;
-                        continue;
-                    }
-                    if (file_input.serializer == "json")
-                    {
-                        inputs[file_input.input_index] = nlohmann::json::parse(contents);
                         continue;
                     }
                     const std::u8string utf8_path{ path.u8string() };
@@ -658,7 +742,7 @@ namespace hermit::sd
             const public_api::HttpRequestData request{ internal::BuildGradioApiRequest(cfg, "POST", path_prefix + "/api/predict/", payload.dump(), "application/json") };
             const public_api::HttpResponseData response{ http_executor(request) };
             public_api::EnsureSuccess(response);
-            nlohmann::json result = nlohmann::json::parse(response.body);
+            nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
             if (!result.is_object() || !result.contains("data") || !result.at("data").is_array())
                 throw std::invalid_argument{ "Gradio /api/predict response must contain a data array" };
             if (!cfg.stable_diffusion.api_gradio_output_dir.empty())
@@ -687,7 +771,7 @@ namespace hermit::sd
         const public_api::WebsocketMessageHandler message_handler{ [&](const public_api::WebsocketMessage& message)
         {
             if (message.binary) return handler(message);
-            nlohmann::json event = nlohmann::json::parse(message.data);
+            nlohmann::json event = hermit::internal::ParseJsonWithUniqueKeys(message.data);
             if (!event.is_object() || !event.contains("msg") || !event.at("msg").is_string())
                 throw std::invalid_argument{ "Gradio WebSocket event must contain a string msg" };
             const std::string& message_type{ event.at("msg").get_ref<const std::string&>() };

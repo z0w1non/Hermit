@@ -1,7 +1,31 @@
 [CmdletBinding()]
-param([string]$Base = 'HEAD')
+param([string]$Base = 'HEAD', [switch]$SelfTest)
 
 $ErrorActionPreference = 'Stop'
+
+function Get-ContractCounts
+{
+    param([string]$Source)
+    $counts = [ordered]@{}
+    foreach ($kind in @('EmbeddingContract', 'TokenContract', 'ModelActionContract')) {
+        # Count entries only, excluding the type declarations and lookup functions.
+        $pattern = '(?m)^\s*' + $kind + '\s*\{\s*"'
+        $counts[$kind] = [regex]::Matches($Source, $pattern).Count
+    }
+    return $counts
+}
+
+if ($SelfTest) {
+    $sample = 'struct TokenContract {}; ' + "`n" +
+        ' TokenContract{ "a" },' + "`n" + ' TokenContract{ "b" },' + "`n" +
+        ' ModelActionContract{ "a" },' + "`n" + ' EmbeddingContract{ "a" },'
+    $counts = Get-ContractCounts $sample
+    if ($counts.TokenContract -ne 2 -or $counts.ModelActionContract -ne 1 -or $counts.EmbeddingContract -ne 1) {
+        throw 'Contract counting self-test failed.'
+    }
+    'Registration comparison self-test passed.'
+    return
+}
 
 # Simulate registration edits in memory. Backend-specific implementation is excluded.
 $rules = @(
@@ -27,7 +51,12 @@ $results = foreach ($revision in 'baseline', 'current') {
             $source = Get-Content -LiteralPath $rule.File -Raw -Encoding UTF8
         }
         if ($source.Contains($rule.Anchor)) {
-            $modified = $source.Replace($rule.Anchor, "$($rule.Anchor) || $($rule.Added)")
+            $replacement = if ($rule.File -eq 'Hermit/text_backend_catalog.hpp') {
+                $suffix = $source.Substring($source.IndexOf($rule.Anchor) + $rule.Anchor.Length).Split([char]10)[0].TrimEnd([char]13)
+                "$($rule.Added)$suffix" +
+                    [char]10 + '        ' + $rule.Anchor
+            } else { "$($rule.Anchor) || $($rule.Added)" }
+            $modified = $source.Replace($rule.Anchor, $replacement)
             if ($modified -ne $source) { $rule.File }
         }
     }
@@ -37,3 +66,15 @@ if ($results[0].RegistrationFiles -eq 0 -or $results[1].RegistrationFiles -eq 0)
     throw 'No matching registration anchors found.'
 }
 $results
+
+$contractFile = 'Hermit/backend_operation_contract.hpp'
+$oldContract = & git show "${Base}:$contractFile" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    [pscustomobject]@{ ContractComparison = 'baseline-unavailable'; File = $contractFile }
+} else {
+    $before = Get-ContractCounts ($oldContract -join "`n")
+    $after = Get-ContractCounts (Get-Content -LiteralPath $contractFile -Raw -Encoding UTF8)
+    foreach ($kind in $before.Keys) {
+        [pscustomobject]@{ Contract = $kind; Before = $before[$kind]; After = $after[$kind] }
+    }
+}

@@ -9,9 +9,12 @@
 #include <utility>
 #include <vector>
 
+#include <boost/url/grammar/hexdig_chars.hpp>
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_server_internal.hpp"
@@ -125,7 +128,7 @@ namespace hermit
             const std::vector<std::int64_t> omni_stage_ids{ is_vllm_omni_control ? detail::GetVllmOmniStageIds(cfg) : std::vector<std::int64_t>{} };
             if (cfg.llm.model_action == "run")
             {
-                const nlohmann::json run_options = nlohmann::json::parse(cfg.llm.api_options);
+                const nlohmann::json run_options = llm::internal::ParseGenerationJson(cfg.llm.api_options);
                 const bool valid_replica_id{ !run_options.is_object() || !run_options.contains("replica_id")
                     || (run_options.at("replica_id").is_number_unsigned()
                         && run_options.at("replica_id").get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
@@ -146,7 +149,7 @@ namespace hermit
             nlohmann::json weight_transfer_options;
             if (is_weight_transfer_action && !cfg.vllm.weight_transfer_options.empty())
             {
-                weight_transfer_options = nlohmann::json::parse(cfg.vllm.weight_transfer_options);
+                weight_transfer_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.vllm.weight_transfer_options);
                 if (!weight_transfer_options.is_object()
                     || (cfg.llm.model_action == "init-weight-transfer"
                         && (!weight_transfer_options.contains("init_info") || !weight_transfer_options.at("init_info").is_object()))
@@ -173,7 +176,7 @@ namespace hermit
             nlohmann::json profile_options;
             if (cfg.llm.model_action == "start-profile" && !cfg.vllm.profile_options.empty())
             {
-                profile_options = nlohmann::json::parse(cfg.vllm.profile_options);
+                profile_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.vllm.profile_options);
                 if (!profile_options.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -188,7 +191,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM collective RPC requires --vllm-server-collective-rpc-options with a method" });
                 }
-                collective_rpc_options = nlohmann::json::parse(cfg.vllm.collective_rpc_options);
+                collective_rpc_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.vllm.collective_rpc_options);
                 const bool valid_args{ collective_rpc_options.is_object() && collective_rpc_options.contains("args")
                     && collective_rpc_options.at("args").is_array() };
                 const bool valid_kwargs{ collective_rpc_options.is_object() && collective_rpc_options.contains("kwargs")
@@ -227,7 +230,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM SageMaker invocations requires a JSON object request body" });
                 }
-                invocation_options = nlohmann::json::parse(cfg.llm.api_options);
+                invocation_options = llm::internal::ParseGenerationJson(cfg.llm.api_options);
                 if (!invocation_options.is_object())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -237,7 +240,7 @@ namespace hermit
             nlohmann::json fault_tolerance_options;
             if (cfg.llm.model_action == "fault-tolerance-apply")
             {
-                fault_tolerance_options = nlohmann::json::parse(cfg.llm.api_options);
+                fault_tolerance_options = llm::internal::ParseGenerationJson(cfg.llm.api_options);
                 const bool valid_instruction{ fault_tolerance_options.is_object() && fault_tolerance_options.contains("instruction")
                     && fault_tolerance_options.at("instruction").is_string()
                     && (fault_tolerance_options.at("instruction") == "retry" || fault_tolerance_options.at("instruction") == "scale_down") };
@@ -262,7 +265,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM scale-elastic-ep requires --vllm-server-elastic-ep-options" });
                 }
-                elastic_ep_options = nlohmann::json::parse(cfg.vllm.elastic_ep_options);
+                elastic_ep_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.vllm.elastic_ep_options);
                 const auto is_positive_integer = [](const nlohmann::json& value)
                 {
                     return value.is_number_unsigned() ? value.get<std::uint64_t>() > 0
@@ -286,7 +289,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM weight checker requires --vllm-server-weight-checker-options" });
                 }
-                weight_checker_options = nlohmann::json::parse(cfg.vllm.weight_checker_options);
+                weight_checker_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.vllm.weight_checker_options);
                 if (!weight_checker_options.is_object() || !weight_checker_options.contains("action")
                     || !weight_checker_options.at("action").is_string())
                 {
@@ -307,8 +310,8 @@ namespace hermit
                             {
                                 if (!digest_value.is_string()) return false;
                                 const std::string& digest{ digest_value.get_ref<const std::string&>() };
-                                return digest.size() == 64 && std::all_of(digest.begin(), digest.end(), [](unsigned char character)
-                                    { return std::isxdigit(character) != 0; });
+                                return digest.size() == 64 && std::all_of(digest.begin(), digest.end(),
+                                    boost::urls::grammar::hexdig_chars);
                             }))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -383,7 +386,7 @@ namespace hermit
             }
             else if (is_vllm_omni_control)
             {
-                request.body = nlohmann::json::parse(cfg.llm.api_options).dump();
+                request.body = llm::internal::ParseGenerationJson(cfg.llm.api_options).dump();
                 request.headers.emplace("Content-Type", "application/json");
             }
             else if (cfg.llm.model_action == "invocations")

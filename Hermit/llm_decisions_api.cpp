@@ -6,6 +6,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -17,7 +18,7 @@ namespace hermit
     {
         std::string CreateLmstudioDecision(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get<std::string>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -45,7 +46,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_array())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -61,7 +62,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM Decisions requires the vllm backend and an HTTP executor" });
             }
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
@@ -156,7 +157,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_array()
                 || response_json.at("answers").size() != body.at("questions").size()
                 || (response_json.contains("usage") && !response_json.at("usage").is_object()))

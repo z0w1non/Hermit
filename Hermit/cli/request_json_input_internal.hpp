@@ -10,6 +10,7 @@ namespace hermit
     namespace command_line::detail
     {
         bool PrepareRequestJson(Config& cfg, std::istream& input);
+        bool ValidateDedicatedJsonOptions(const Config& cfg);
         std::string InspectRequestJson(const Config& cfg);
     }
 }

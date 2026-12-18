@@ -55,6 +55,89 @@ namespace hermit::llm::internal
         return true;
     }
     static_assert(ValidEmbeddingContracts());
+
+    struct TokenContract
+    {
+        std::string_view backend, tokenize_target, detokenize_target, text_field, tokens_field;
+        bool send_model, chat_messages;
+    };
+
+    inline constexpr std::array kTokenContracts{
+        TokenContract{ "text-generation-webui", "/v1/internal/encode", "/v1/internal/decode", "content", "tokens", false, false },
+        TokenContract{ "koboldcpp", "/api/extra/tokencount", "/api/extra/detokenize", "prompt", "ids", false, false },
+        TokenContract{ "llama-cpp", "/tokenize", "/detokenize", "content", "tokens", false, false },
+        TokenContract{ "vllm", "/tokenize", "/detokenize", "prompt", "tokens", true, true }
+    };
+
+    constexpr const TokenContract* FindTokenContract(std::string_view backend)
+    {
+        for (const auto& contract : kTokenContracts)
+            if (contract.backend == backend) return &contract;
+        return nullptr;
+    }
+
+    constexpr bool ValidTokenContracts()
+    {
+        for (std::size_t index{}; index < kTokenContracts.size(); ++index)
+        {
+            const auto& contract = kTokenContracts[index];
+            if (contract.backend.empty() || contract.tokenize_target.empty() || contract.tokenize_target.front() != '/'
+                || contract.detokenize_target.empty() || contract.detokenize_target.front() != '/'
+                || contract.text_field.empty() || contract.tokens_field.empty() || (contract.chat_messages && !contract.send_model))
+                return false;
+            for (std::size_t other{}; other < index; ++other)
+                if (contract.backend == kTokenContracts[other].backend) return false;
+        }
+        return true;
+    }
+    static_assert(ValidTokenContracts());
+
+    enum class OperationEffect { kRead, kGenerate, kChangeState, kDelete };
+
+    struct ModelActionContract
+    {
+        std::string_view backend, action, target;
+        OperationEffect effect;
+    };
+
+    // Dynamic targets and overrides remain the responsibility of their adapters.
+    inline constexpr std::array kModelActionContracts{
+        ModelActionContract{ "ollama", "create", "/api/create", OperationEffect::kChangeState },
+        ModelActionContract{ "ollama", "copy", "/api/copy", OperationEffect::kChangeState },
+        ModelActionContract{ "ollama", "delete", "/api/delete", OperationEffect::kDelete },
+        ModelActionContract{ "ollama", "pull", "/api/pull", OperationEffect::kChangeState },
+        ModelActionContract{ "ollama", "push", "/api/push", OperationEffect::kChangeState },
+        ModelActionContract{ "llama-cpp", "load", "/models/load", OperationEffect::kChangeState },
+        ModelActionContract{ "llama-cpp", "unload", "/models/unload", OperationEffect::kChangeState },
+        ModelActionContract{ "llama-cpp", "download", "/models", OperationEffect::kChangeState },
+        ModelActionContract{ "llama-cpp", "delete", "/models", OperationEffect::kDelete },
+        ModelActionContract{ "lm-studio", "load", "/api/v1/models/load", OperationEffect::kChangeState },
+        ModelActionContract{ "lm-studio", "unload", "/api/v1/models/unload", OperationEffect::kChangeState },
+        ModelActionContract{ "lm-studio", "download", "/api/v1/models/download", OperationEffect::kChangeState },
+        ModelActionContract{ "lm-studio", "download-status", "/api/v1/models/download", OperationEffect::kRead }
+    };
+
+    constexpr const ModelActionContract* FindModelActionContract(std::string_view backend, std::string_view action)
+    {
+        for (const auto& contract : kModelActionContracts)
+            if (contract.backend == backend && contract.action == action) return &contract;
+        return nullptr;
+    }
+
+    constexpr bool ValidModelActionContracts()
+    {
+        for (std::size_t index{}; index < kModelActionContracts.size(); ++index)
+        {
+            const auto& contract = kModelActionContracts[index];
+            if (contract.backend.empty() || contract.action.empty() || contract.target.empty() || contract.target.front() != '/')
+                return false;
+            for (std::size_t other{}; other < index; ++other)
+                if (contract.backend == kModelActionContracts[other].backend && contract.action == kModelActionContracts[other].action)
+                    return false;
+        }
+        return true;
+    }
+    static_assert(ValidModelActionContracts());
 }
 
 #endif

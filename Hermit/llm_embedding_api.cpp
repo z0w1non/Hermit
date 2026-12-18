@@ -1,18 +1,24 @@
-#include <algorithm>
+﻿#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "nlohmann/json.hpp"
+#include "json_object_keys_internal.hpp"
+#include "generation_json_internal.hpp"
 
 #include "config.hpp"
 #include "backend_operation_contract.hpp"
+#include "result_index_internal.hpp"
+#include "string_utils.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "token_usage_internal.hpp"
 #include "public_http_api.hpp"
 
 namespace hermit::llm
@@ -54,9 +60,14 @@ namespace hermit::llm
                     "--embedding-token-ids is supported by Text Generation Web UI and vLLM /v1/embeddings, and cannot be combined with text input" });
             try
             {
-                token_id_input = nlohmann::json::parse(cfg.llm.embedding_token_ids);
+                token_id_input = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.embedding_token_ids);
             }
             catch (const nlohmann::json::exception&)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "--embedding-token-ids must be a JSON array of non-negative integers or a batch of such arrays" });
+            }
+            catch (const std::invalid_argument&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "--embedding-token-ids must be a JSON array of non-negative integers or a batch of such arrays" });
@@ -110,12 +121,18 @@ namespace hermit::llm
         }
         if (!cfg.llm.embedding_options.empty())
         {
-            nlohmann::json extra_options = nlohmann::json::parse(cfg.llm.embedding_options);
+            nlohmann::json extra_options;
+            try { extra_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.embedding_options); }
+            catch (const std::invalid_argument&)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "--embedding-options requires unique JSON keys and at most 128 nesting levels" });
+            }
             const bool has_input_override{ extra_options.is_object() && extra_options.contains(input_key) };
-            const std::string_view other_input_key{ llama_cpp_native_embedding ? "input" : "content" };
             if (!extra_options.is_object() || extra_options.contains("model")
-                || (extra_options.contains("input") && !has_input_override)
-                || (extra_options.contains("content") && !has_input_override)
+                || (ollama_legacy_embeddings && extra_options.contains("prompt"))
+                || (input_key != "input" && extra_options.contains("input"))
+                || (input_key != "content" && extra_options.contains("content"))
                 || (has_input_override && !llama_cpp_native_embedding && !llama_cpp_embeddings
                     && !llama_cpp_openai_embeddings && !openai_compatible_embeddings
                     && !ollama_native_embeddings)
@@ -197,11 +214,6 @@ namespace hermit::llm
                 }
                 extra_options.erase(input_key);
             }
-            if (extra_options.contains(other_input_key))
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "--embedding-options uses the wrong input field for the selected llama.cpp endpoint" });
-            }
             body.update(extra_options);
         }
         if (kc_native_embeddings && (!body.contains("input") || !body.at("input").is_string()
@@ -239,20 +251,35 @@ namespace hermit::llm
             && cfg.llm.embedding_target == "/api/embed" };
         const bool openai_compatible_embeddings{ ((cfg.llm.backend_name == "ollama" || cfg.llm.backend_name == "koboldcpp")
             && cfg.llm.embedding_target == "/v1/embeddings") || kc_native_embeddings
-            || (cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings") };
+            || ((cfg.llm.backend_name == "vllm" || cfg.llm.backend_name == "llama-cpp")
+                && cfg.llm.embedding_target == "/v1/embeddings") };
         const auto request = internal::BuildEmbeddingRequest(cfg);
         const auto body = nlohmann::json::parse(request.body);
+        const bool dimension_contract{ (cfg.llm.backend_name == "vllm" && cfg.llm.embedding_target == "/v1/embeddings")
+            || (cfg.llm.backend_name == "ollama" && cfg.llm.embedding_target == "/api/embed") };
+        const auto has_requested_dimension = [&body, dimension_contract](std::size_t size)
+        {
+            if (!dimension_contract || !body.contains("dimensions") || body.at("dimensions").is_null()) return true;
+            const auto& dimensions{ body.at("dimensions") };
+            if (!dimensions.is_number_integer()) return true;
+            if (!dimensions.is_number_unsigned() && dimensions.get<std::int64_t>() <= 0) return true;
+            const auto requested{ dimensions.get<std::uint64_t>() };
+            return requested == 0 || requested == size;
+        };
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (lmstudio_rest_v0)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
+            const std::size_t expected_count{ body.at("input").is_array() ? body.at("input").size() : 1U };
             if (!response_json.is_object() || !response_json.contains("object") || response_json.at("object") != "list"
                 || !response_json.contains("data") || !response_json.at("data").is_array()
+                || expected_count == 0 || response_json.at("data").size() != expected_count
+                || !internal::HasValidResultIndexes(response_json.at("data"), expected_count)
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
                 {
                     return item.is_object() && item.contains("object") && item.at("object") == "embedding"
-                        && item.contains("embedding") && item.at("embedding").is_array()
+                        && item.contains("embedding") && item.at("embedding").is_array() && !item.at("embedding").empty()
                         && std::all_of(item.at("embedding").begin(), item.at("embedding").end(), [](const nlohmann::json& value)
                         {
                             return value.is_number();
@@ -270,7 +297,7 @@ namespace hermit::llm
         }
         else if (openai_compatible_embeddings)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const nlohmann::json& request_input{ body.at("input") };
             const bool expects_base64{ body.contains("encoding_format") && body.at("encoding_format") == "base64" };
             const std::size_t expected_count{ request_input.is_string() ? 1
@@ -286,6 +313,7 @@ namespace hermit::llm
                             && item.contains("embedding")
                             && (expects_base64
                                 ? item.at("embedding").is_string() && !item.at("embedding").get_ref<const std::string&>().empty()
+                                    && string_utils::IsBase64(item.at("embedding").get_ref<const std::string&>(), 4U)
                                 : item.at("embedding").is_array() && !item.at("embedding").empty()
                                     && std::all_of(item.at("embedding").begin(), item.at("embedding").end(),
                                         [](const nlohmann::json& value) { return value.is_number(); }))
@@ -295,11 +323,53 @@ namespace hermit::llm
                 && response_json.contains("usage") && response_json.at("usage").is_object()
                 && response_json.at("usage").contains("prompt_tokens")
                 && response_json.at("usage").at("prompt_tokens").is_number_integer()
-                && response_json.at("usage").at("prompt_tokens").get<std::int64_t>() >= 0
+                && (response_json.at("usage").at("prompt_tokens").is_number_unsigned()
+                    || response_json.at("usage").at("prompt_tokens").get<std::int64_t>() >= 0)
                 && response_json.at("usage").contains("total_tokens")
                 && response_json.at("usage").at("total_tokens").is_number_integer()
-                && response_json.at("usage").at("total_tokens").get<std::int64_t>() >= 0 };
-            if (!valid_records)
+                && (response_json.at("usage").at("total_tokens").is_number_unsigned()
+                    || response_json.at("usage").at("total_tokens").get<std::int64_t>() >= 0) };
+            // Each index identifies an input; response order may differ from input order.
+            bool valid_indices{ valid_records };
+            if (valid_indices && dimension_contract && !expects_base64)
+            {
+                const auto& records{ response_json.at("data") };
+                const auto size{ records.front().at("embedding").size() };
+                valid_indices = has_requested_dimension(size) && std::all_of(records.begin(), records.end(),
+                    [size](const auto& record) { return record.at("embedding").size() == size; });
+            }
+            if (valid_indices && expects_base64)
+            {
+                const auto& records{ response_json.at("data") };
+                const auto byte_count = [](const std::string& encoded)
+                {
+                    return encoded.size() / 4U * 3U - (encoded.back() == '=' ? 1U : 0U)
+                        - (encoded[encoded.size() - 2U] == '=' ? 1U : 0U);
+                };
+                const auto size{ byte_count(records.front().at("embedding").template get_ref<const std::string&>()) };
+                valid_indices = size > 0 && size % sizeof(float) == 0 && has_requested_dimension(size / sizeof(float))
+                    && std::all_of(records.begin(), records.end(), [&byte_count, size](const auto& record)
+                    {
+                        return byte_count(record.at("embedding").template get_ref<const std::string&>()) == size;
+                    });
+            }
+            if (valid_indices)
+            {
+                std::vector<bool> seen(expected_count, false);
+                for (const auto& record : response_json.at("data"))
+                {
+                    const auto& index{ record.at("index") };
+                    if ((!index.is_number_unsigned() && index.get<std::int64_t>() < 0)
+                        || index.get<std::uint64_t>() >= expected_count
+                        || seen[static_cast<std::size_t>(index.get<std::uint64_t>())])
+                    {
+                        valid_indices = false;
+                        break;
+                    }
+                    seen[static_cast<std::size_t>(index.get<std::uint64_t>())] = true;
+                }
+            }
+            if (!valid_indices)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "OpenAI-compatible embeddings response must contain one valid embedding record per input, model, and usage" });
@@ -307,7 +377,7 @@ namespace hermit::llm
         }
         else if (ollama_legacy_embeddings)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const bool valid_embedding{ response_json.is_object() && response_json.contains("embedding")
                 && response_json.at("embedding").is_array() && !response_json.at("embedding").empty()
                 && std::all_of(response_json.at("embedding").begin(), response_json.at("embedding").end(),
@@ -320,9 +390,13 @@ namespace hermit::llm
         }
         else if (ollama_compatible_embeddings)
         {
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
-            const nlohmann::json& embeddings{ response_json.is_object() && response_json.contains("embeddings")
-                ? response_json.at("embeddings") : nlohmann::json{} };
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
+            if (!response_json.is_object() || !response_json.contains("embeddings"))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics" });
+            }
+            const nlohmann::json& embeddings = response_json.at("embeddings");
             const nlohmann::json& request_input{ body.at("input") };
             const std::size_t expected_count{ request_input.is_string() ? 1 : request_input.is_array()
                 ? request_input.size() : 0 };
@@ -332,7 +406,8 @@ namespace hermit::llm
                     return vector.is_array() && !vector.empty()
                         && std::all_of(vector.begin(), vector.end(), [](const nlohmann::json& value) { return value.is_number(); });
                 }) };
-            const bool consistent_dimensions{ valid_vectors && std::all_of(embeddings.begin(), embeddings.end(),
+            const bool consistent_dimensions{ valid_vectors && has_requested_dimension(embeddings.front().size())
+                && std::all_of(embeddings.begin(), embeddings.end(),
                 [&embeddings](const nlohmann::json& vector)
                 {
                     return vector.size() == embeddings.front().size();
@@ -341,7 +416,7 @@ namespace hermit::llm
             for (const char* field : { "total_duration", "load_duration", "prompt_eval_count" })
             {
                 if (response_json.is_object() && response_json.contains(field)
-                    && (!response_json.at(field).is_number_integer() || response_json.at(field).get<std::int64_t>() < 0))
+                    && !internal::IsNonnegativeInt64(response_json.at(field)))
                 {
                     valid_metrics = false;
                 }
@@ -352,6 +427,11 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics" });
             }
+        }
+        else if (cfg.llm.backend_name == "text-generation-webui" && cfg.llm.embedding_target == "/v1/embeddings")
+        {
+            // Preserve the upstream response while rejecting ambiguous JSON at the boundary.
+            static_cast<void>(internal::ParseResponseJson(response.body));
         }
         return response.body;
     }

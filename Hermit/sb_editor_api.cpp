@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
+#include "uuid_internal.hpp"
 
 namespace hermit::llm
 {
@@ -83,19 +84,7 @@ namespace hermit::llm
 
         bool IsCanonicalUuid(std::string_view value)
         {
-            if (value.size() != 36) return false;
-            for (size_t index{}; index < value.size(); ++index)
-            {
-                if (index == 8 || index == 13 || index == 18 || index == 23)
-                {
-                    if (value[index] != '-') return false;
-                    continue;
-                }
-                const char character{ value[index] };
-                if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')))
-                    return false;
-            }
-            return true;
+            return hermit::internal::IsCanonicalUuid(value, true);
         }
 
         void ValidateEditorUserDictionaryResponse(const Json& response)

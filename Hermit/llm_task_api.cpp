@@ -10,10 +10,13 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
+#include "result_index_internal.hpp"
 
 namespace hermit
 {
@@ -33,7 +36,7 @@ namespace hermit
             if (target != "/reranking" && target != "/rerank" && target != "/v1/rerank" && target != "/v1/reranking")
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "llama.cpp rerank API path must be /reranking, /rerank, /v1/rerank, or /v1/reranking" });
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             const auto is_rerank_input = [](const nlohmann::json& value)
             {
@@ -65,11 +68,11 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const bool jina_response{ response_json.is_object() && response_json.contains("results") };
             const nlohmann::json* results{ jina_response ? &response_json.at("results")
                 : response_json.is_array() ? &response_json : nullptr };
-            if (!results || !results->is_array()
+            if (!results || !internal::HasValidResultIndexes(*results, body.at(has_documents ? "documents" : "texts"))
                 || std::any_of(results->begin(), results->end(), [jina_response](const nlohmann::json& result)
                     {
                         const std::string_view score_key{ jina_response ? "relevance_score" : "score" };
@@ -90,7 +93,7 @@ namespace hermit
 
         std::string ConvertKcJsonToGrammar(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.kc.json_to_grammar_options);
+            const nlohmann::json body = hermit::internal::ParseJsonWithUniqueKeys(cfg.kc.json_to_grammar_options);
             if (!body.is_object() || !body.contains("schema") || !body.at("schema").is_object())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -106,7 +109,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("grammar") || !response_json.at("grammar").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

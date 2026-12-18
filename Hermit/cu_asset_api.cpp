@@ -3,13 +3,16 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include <boost/algorithm/string/trim.hpp>
 #include "nlohmann/json.hpp"
 
 #include "cu_asset_api_internal.hpp"
 #include "cu_manage_validation_internal.hpp"
+#include "json_object_keys_internal.hpp"
 
 namespace hermit
 {
@@ -40,6 +43,7 @@ namespace hermit
                 }
                 static const std::vector<std::string> allowed_fields{ "name", "tags", "user_metadata", "hash", "mime_type", "preview_id" };
                 std::vector<std::string> normalized_tags;
+                std::unordered_set<std::string> seen_tags;
                 const auto contains_control = [](std::string_view value)
                 {
                     return std::any_of(value.begin(), value.end(), [](unsigned char character)
@@ -56,19 +60,13 @@ namespace hermit
                         for (const auto& tag : value)
                         {
                             std::string normalized_tag{ tag.get<std::string>() };
-                            const auto first_non_space{ std::find_if_not(normalized_tag.begin(), normalized_tag.end(), [](unsigned char character)
+                            boost::algorithm::trim_if(normalized_tag, [](unsigned char character)
                             {
                                 return std::isspace(character) != 0;
-                            }) };
-                            const auto last_non_space{ std::find_if_not(normalized_tag.rbegin(), normalized_tag.rend(), [](unsigned char character)
-                            {
-                                return std::isspace(character) != 0;
-                            }).base() };
-                            normalized_tag = first_non_space < last_non_space
-                                ? std::string{ first_non_space, last_non_space } : std::string{};
+                            });
                             if (contains_control(normalized_tag))
                                 throw std::invalid_argument{ "ComfyUI asset tags must be non-empty and contain no control characters" };
-                            if (!normalized_tag.empty() && std::find(normalized_tags.begin(), normalized_tags.end(), normalized_tag) == normalized_tags.end())
+                            if (!normalized_tag.empty() && seen_tags.insert(normalized_tag).second)
                                 normalized_tags.push_back(std::move(normalized_tag));
                         }
                     }
@@ -126,44 +124,43 @@ namespace hermit
                 return body;
             }
 
+            void ValidateAssetRecord(const nlohmann::json& asset)
+            {
+                if (!asset.is_object() || !asset.contains("id") || !asset.at("id").is_string()
+                    || asset.at("id").get_ref<const std::string&>().empty() || !asset.contains("name")
+                    || !asset.at("name").is_string() || !asset.contains("created_at") || !asset.at("created_at").is_string()
+                    || !asset.contains("updated_at") || !asset.at("updated_at").is_string()
+                    || !asset.contains("tags") || !asset.at("tags").is_array()
+                    || std::any_of(asset.at("tags").begin(), asset.at("tags").end(), [](const auto& tag) { return !tag.is_string(); })
+                    || !asset.contains("user_metadata") || !asset.at("user_metadata").is_object()
+                    || (asset.contains("size") && !asset.at("size").is_null()
+                        && (!asset.at("size").is_number_integer() || asset.at("size") < 0))
+                    || (asset.contains("is_immutable") && !asset.at("is_immutable").is_boolean()))
+                {
+                    throw std::runtime_error{ "ComfyUI asset list contains an invalid Asset record" };
+                }
+                for (const std::string field : { "hash", "loader_path", "display_name", "asset_hash", "mime_type",
+                    "preview_url", "preview_id", "job_id", "prompt_id", "last_access_time" })
+                {
+                    if (asset.contains(field) && !asset.at(field).is_null() && !asset.at(field).is_string())
+                        throw std::runtime_error{ "ComfyUI asset list contains an invalid optional string field" };
+                }
+                if (asset.contains("metadata") && !asset.at("metadata").is_null() && !asset.at("metadata").is_object())
+                    throw std::runtime_error{ "ComfyUI asset list contains invalid metadata" };
+            }
             void ValidateAssetListResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("assets") || !result.at("assets").is_array()
                     || !result.contains("total") || !result.at("total").is_number_integer() || result.at("total") < 0
                     || !result.contains("has_more") || !result.at("has_more").is_boolean()
                     || (result.contains("next_cursor") && !result.at("next_cursor").is_null() && !result.at("next_cursor").is_string()))
-                {
                     throw std::runtime_error{ "ComfyUI asset list returned an invalid AssetsList response" };
-                }
-                for (const nlohmann::json& asset : result.at("assets"))
-                {
-                    if (!asset.is_object() || !asset.contains("id") || !asset.at("id").is_string()
-                        || asset.at("id").get_ref<const std::string&>().empty() || !asset.contains("name")
-                        || !asset.at("name").is_string() || !asset.contains("created_at") || !asset.at("created_at").is_string()
-                        || !asset.contains("updated_at") || !asset.at("updated_at").is_string()
-                        || !asset.contains("tags") || !asset.at("tags").is_array()
-                        || std::any_of(asset.at("tags").begin(), asset.at("tags").end(), [](const auto& tag) { return !tag.is_string(); })
-                        || !asset.contains("user_metadata") || !asset.at("user_metadata").is_object()
-                        || (asset.contains("size") && !asset.at("size").is_null()
-                            && (!asset.at("size").is_number_integer() || asset.at("size") < 0))
-                        || (asset.contains("is_immutable") && !asset.at("is_immutable").is_boolean()))
-                    {
-                        throw std::runtime_error{ "ComfyUI asset list contains an invalid Asset record" };
-                    }
-                    for (const std::string field : { "hash", "loader_path", "display_name", "asset_hash", "mime_type",
-                        "preview_url", "preview_id", "job_id", "prompt_id", "last_access_time" })
-                    {
-                        if (asset.contains(field) && !asset.at(field).is_null() && !asset.at(field).is_string())
-                            throw std::runtime_error{ "ComfyUI asset list contains an invalid optional string field" };
-                    }
-                    if (asset.contains("metadata") && !asset.at("metadata").is_null() && !asset.at("metadata").is_object())
-                        throw std::runtime_error{ "ComfyUI asset list contains invalid metadata" };
-                }
+                for (const nlohmann::json& asset : result.at("assets")) ValidateAssetRecord(asset);
             }
             void ValidateAssetTagsResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("tags") || !result.at("tags").is_array()
                     || !result.contains("total") || !result.at("total").is_number_integer() || result.at("total") < 0
                     || !result.contains("has_more") || !result.at("has_more").is_boolean())
@@ -178,7 +175,7 @@ namespace hermit
             }
             void ValidateAssetTagHistogramResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("tag_counts")
                     || !result.at("tag_counts").is_object())
                     throw std::runtime_error{ "ComfyUI asset tag refinement returned an invalid TagHistogram response" };
@@ -190,7 +187,7 @@ namespace hermit
             }
             void ValidateAssetTagMutationResponse(const public_api::HttpResponseData& response, bool removal)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 const std::vector<std::string> required_fields{ removal ? "removed" : "added",
                     removal ? "not_present" : "already_present", "total_tags" };
                 const auto are_strings = [](const nlohmann::json& values)
@@ -206,13 +203,10 @@ namespace hermit
             }
             void ValidateAssetResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json asset = nlohmann::json::parse(response.body);
+                const nlohmann::json asset = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !asset.is_object())
                     throw std::runtime_error{ "ComfyUI asset operation returned an invalid Asset response" };
-                public_api::HttpResponseData list_response{ response };
-                list_response.body = nlohmann::json::object({ { "assets", nlohmann::json::array({ asset }) },
-                    { "total", 1 }, { "has_more", false } }).dump();
-                ValidateAssetListResponse(list_response);
+                ValidateAssetRecord(asset);
             }
             bool IsNonNegativeInteger(const nlohmann::json& value)
             {
@@ -233,7 +227,7 @@ namespace hermit
             }
             void ValidateAssetSeedResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!result.is_object() || !result.contains("status") || !result.at("status").is_string())
                     throw std::runtime_error{ "ComfyUI asset seed returned an invalid response" };
                 const std::string& status{ result.at("status").get_ref<const std::string&>() };
@@ -246,7 +240,7 @@ namespace hermit
             }
             void ValidateAssetSeedStatusResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("state")
                     || !result.at("state").is_string() || result.at("state").get_ref<const std::string&>().empty()
                     || !result.contains("errors") || !result.at("errors").is_array()
@@ -258,14 +252,14 @@ namespace hermit
             }
             void ValidateAssetSeedCancelResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("status")
                     || !result.at("status").is_string() || (result.at("status") != "cancelling" && result.at("status") != "idle"))
                     throw std::runtime_error{ "ComfyUI asset seed cancel returned an invalid response" };
             }
             void ValidateAssetPruneResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("status")
                     || !result.at("status").is_string() || (result.at("status") != "completed" && result.at("status") != "cancelled")
                     || !result.contains("marked") || !IsNonNegativeInteger(result.at("marked")))
@@ -274,7 +268,7 @@ namespace hermit
 
             void ValidateAssetExportCreateResponse(const public_api::HttpResponseData& response)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 202 || !result.is_object() || !result.contains("task_id")
                     || !result.at("task_id").is_string() || !IsCanonicalComfyUuid(result.at("task_id").get_ref<const std::string&>())
                     || !result.contains("status") || result.at("status") != "created"
@@ -284,7 +278,7 @@ namespace hermit
 
             void ValidateAssetExportTaskResponse(const public_api::HttpResponseData& response, std::string_view expected_task_id)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (response.status_code != 200 || !result.is_object() || !result.contains("id")
                     || !result.at("id").is_string() || !IsCanonicalComfyUuid(result.at("id").get_ref<const std::string&>())
                     || !EqualComfyUuid(result.at("id").get_ref<const std::string&>(), expected_task_id)
@@ -303,7 +297,7 @@ namespace hermit
 
             void ValidateAssetExportUrlResponse(const public_api::HttpResponseData& response, std::string_view export_name)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 const std::string expected_url{ "/api/view?filename=" + std::string{ export_name } + "&type=temp&subfolder=exports" };
                 if (response.status_code != 200 || !result.is_object() || !result.contains("url")
                     || !result.at("url").is_string() || result.at("url") != expected_url)
@@ -312,7 +306,7 @@ namespace hermit
             nlohmann::json NormalizeAssetMutationTags(const nlohmann::json& value)
             {
                 if (!value.is_array()) throw std::invalid_argument{ "ComfyUI asset tag mutation requires a tags array" };
-                std::vector<std::string> tags;
+                std::unordered_set<std::string> tags;
                 nlohmann::json normalized_tags = nlohmann::json::array();
                 for (const auto& value_tag : value)
                 {
@@ -320,15 +314,13 @@ namespace hermit
                         throw std::invalid_argument{ "ComfyUI asset tags must contain only strings" };
                     std::string tag{ value_tag.get<std::string>() };
                     const auto is_space = [](unsigned char character) { return std::isspace(character) != 0; };
-                    tag.erase(tag.begin(), std::find_if_not(tag.begin(), tag.end(), is_space));
-                    tag.erase(std::find_if_not(tag.rbegin(), tag.rend(), is_space).base(), tag.end());
+                    boost::algorithm::trim_if(tag, is_space);
                     if (tag.empty()) continue;
                     if (tag == "missing" || tag == "preview")
                         throw std::invalid_argument{ "ComfyUI asset tags cannot modify system-managed tags" };
-                    if (std::find(tags.begin(), tags.end(), tag) == tags.end())
+                    if (tags.insert(tag).second)
                     {
-                        tags.push_back(std::move(tag));
-                        normalized_tags.push_back(tags.back());
+                        normalized_tags.push_back(std::move(tag));
                     }
                 }
                 if (normalized_tags.empty()) throw std::invalid_argument{ "ComfyUI asset tag mutation requires at least one non-empty tag" };
@@ -336,7 +328,7 @@ namespace hermit
             }
             void ValidateAssetCreatedResponse(const public_api::HttpResponseData& response, bool validate_created_status)
             {
-                const nlohmann::json result = nlohmann::json::parse(response.body);
+                const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!result.is_object() || !result.contains("id") || !result.at("id").is_string()
                     || result.at("id").get<std::string>().empty() || !result.contains("name")
                     || !result.at("name").is_string() || result.at("name").get<std::string>().empty()

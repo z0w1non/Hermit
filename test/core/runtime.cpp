@@ -1,10 +1,15 @@
 #include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
+#include <sstream>
+#include <streambuf>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,10 +27,76 @@
 #include "generation.hpp"
 #include "llm_types.hpp"
 #include "runtime.hpp"
+#include "runtime_output_internal.hpp"
+#include "errors.hpp"
+#include "llm_api.hpp"
+#include "public_http_adapter.hpp"
+#include "tcp.hpp"
 #include "stable_diffusion_config.hpp"
 #include "tg_kc_config.hpp"
 #include "test_support.hpp"
 #include "core/loopback_http_server.hpp"
+
+TEST(runtime, stream_output_reports_write_and_flush_failures)
+{
+    struct FailingBuffer final : std::streambuf
+    {
+        explicit FailingBuffer(bool fail_sync) : fail_sync_{ fail_sync } {}
+        std::streamsize xsputn(const char*, std::streamsize count) override { return fail_sync_ ? count : 0; }
+        int sync() override { return fail_sync_ ? -1 : 0; }
+        bool fail_sync_;
+    };
+    std::ostringstream successful;
+    hermit::runtime_internal::WriteStreamOutput(successful, "sample", true);
+    EXPECT_EQ(successful.str(), "sample\n");
+    for (const bool fail_sync : { false, true })
+    {
+        FailingBuffer buffer{ fail_sync };
+        std::ostream output{ &buffer };
+        EXPECT_THROW(hermit::runtime_internal::WriteStreamOutput(output, "sample"), hermit::IoException);
+        std::ostream throwing_output{ &buffer };
+        throwing_output.exceptions(std::ios::badbit | std::ios::failbit);
+        EXPECT_THROW(hermit::runtime_internal::WriteStreamOutput(throwing_output, "sample"), hermit::IoException);
+    }
+}
+
+TEST(runtime, embedding_requests_use_their_own_loopback_endpoint)
+{
+    const auto respond = [](const LoopbackHttpServer::Request& request, const char* key)
+    {
+        EXPECT_EQ(request.target(), "/api/embed");
+        EXPECT_EQ(request[boost::beast::http::field::authorization], key);
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"model":"fixture","embeddings":[[0.1]],"total_duration":1,"load_duration":0,"prompt_eval_count":1})";
+        return response;
+    };
+    LoopbackHttpServer first{ [&](const auto& request) { return respond(request, "Bearer first"); } };
+    LoopbackHttpServer second{ [&](const auto& request) { return respond(request, "Bearer second"); } };
+    const auto executor = hermit::public_api::MakeHttpExecutor([](std::string_view host, std::string_view port,
+        const hermit::Tcp::Request& request)
+    {
+        hermit::Tcp transport;
+        transport.expires_after(std::chrono::seconds{ 3 }).Connect(host, port);
+        return transport.expires_after(std::chrono::seconds{ 3 }).PerformRequest(request);
+    });
+    const auto run = [&executor](const std::string& port, const char* key)
+    {
+        hermit::Config cfg;
+        cfg.llm.backend_name = "ollama";
+        cfg.llm.embedding_target = "/api/embed";
+        cfg.llm.model = "fixture";
+        cfg.llm.prompt = "sample";
+        cfg.backend_connection.host = "127.0.0.1";
+        cfg.backend_connection.port = port;
+        cfg.backend_connection.api_key = key;
+        return hermit::llm::CreateEmbeddings(cfg, executor);
+    };
+    EXPECT_FALSE(run(first.port(), "first").empty());
+    EXPECT_FALSE(run(second.port(), "second").empty());
+    first.Finish();
+    second.Finish();
+}
 TEST(runtime, generate_and_output_uses_injected_http_and_file_boundaries)
 {
     hermit::Config cfg;
@@ -72,6 +143,58 @@ TEST(runtime, generate_and_output_uses_injected_http_and_file_boundaries)
     EXPECT_EQ(written_path, std::filesystem::path{ "runtime-images/result.png" });
     EXPECT_EQ(written_data, "generated-image");
     EXPECT_EQ(written_mode, std::ios::binary);
+}
+
+TEST(runtime, parallel_binary_generation_keeps_output_failures_and_paths_isolated)
+{
+    std::mutex mutex;
+    std::condition_variable rendezvous;
+    int arrived{};
+    const auto run = [&](const std::string& name, bool fail)
+    {
+        hermit::Config cfg;
+        cfg.command_mode = hermit::CommandMode::kSd;
+        cfg.base_path = name;
+        cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+        cfg.stable_diffusion.txt2img.target = "/txt2img";
+        cfg.stable_diffusion.common.prompt = name;
+        cfg.stable_diffusion.common.negative_prompt = "negative";
+        cfg.stable_diffusion.output_file = "result.png";
+        int requests{}, writes{};
+        std::filesystem::path destination;
+        std::string bytes;
+        const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+        {
+            ++requests;
+            EXPECT_EQ(nlohmann::json::parse(request.body).at("prompt"), name);
+            std::unique_lock lock{ mutex };
+            ++arrived;
+            rendezvous.notify_all();
+            if (!rendezvous.wait_for(lock, std::chrono::seconds{ 5 }, [&] { return arrived == 2; }))
+                throw std::runtime_error{ "parallel fixture timed out" };
+            return hermit::public_api::HttpResponseData{ 200, R"({"images":["aW1hZ2U="]})" };
+        } };
+        const hermit::filesystem::FileWriter writer{ [&](const auto& path, const char* data, std::size_t size, auto mode)
+        {
+            ++writes;
+            destination = path;
+            bytes.assign(data, size);
+            EXPECT_TRUE((mode & std::ios::binary) != 0);
+            if (fail) throw std::runtime_error{ "injected save failure" };
+        } };
+        bool failed{};
+        try { hermit::GenerateAndOutput(cfg, writer, executor, hermit::filesystem::FileReader{}); }
+        catch (const std::runtime_error&) { failed = true; }
+        EXPECT_EQ(failed, fail);
+        EXPECT_EQ(requests, 1);
+        EXPECT_EQ(writes, 1);
+        EXPECT_EQ(destination, std::filesystem::path{ name } / "result.png");
+        EXPECT_EQ(bytes, "image");
+    };
+    auto first = std::async(std::launch::async, run, "first", true);
+    auto second = std::async(std::launch::async, run, "second", false);
+    first.get();
+    second.get();
 }
 
 TEST(runtime, propagates_generated_file_writer_failure)

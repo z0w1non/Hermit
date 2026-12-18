@@ -16,6 +16,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
+#include "json_object_keys_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
@@ -70,7 +71,7 @@ namespace hermit::llm
             throw std::invalid_argument{ "backend-api websocket requires a positive receive count" };
         for (const std::string& message : cfg.llm.api_websocket_messages)
         {
-            const nlohmann::json event = nlohmann::json::parse(message);
+            const nlohmann::json event = hermit::internal::ParseJsonWithUniqueKeys(message);
             if (!event.is_object()) throw std::invalid_argument{ "backend-api WebSocket events must be JSON objects" };
         }
         const filesystem::FileReader unused_reader{ [](const std::filesystem::path&, std::ios_base::openmode)

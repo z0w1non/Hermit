@@ -11,6 +11,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -99,8 +100,7 @@ namespace hermit
                 }
                 for (const char* field : { "total_duration", "load_duration", "prompt_eval_duration", "eval_duration" })
                 {
-                    if (chunk.contains(field) && (!chunk.at(field).is_number_integer()
-                        || chunk.at(field).get<std::int64_t>() < 0))
+                    if (chunk.contains(field) && !internal::IsNonnegativeInt64(chunk.at(field)))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama chat response metrics must be non-negative integers" });
@@ -150,8 +150,7 @@ namespace hermit
                 }
                 for (const char* field : { "total_duration", "load_duration", "prompt_eval_duration", "eval_duration" })
                 {
-                    if (chunk.contains(field) && (!chunk.at(field).is_number_integer()
-                        || chunk.at(field).get<std::int64_t>() < 0))
+                    if (chunk.contains(field) && !internal::IsNonnegativeInt64(chunk.at(field)))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama generate response metrics must be non-negative integers" });
@@ -176,21 +175,22 @@ namespace hermit
                 done = chunk.at("done").get<bool>();
             }
 
-            public_api::HttpRequestData MakeOllamaGenerateRequest(const Config& cfg, const nlohmann::json& body)
+            public_api::HttpRequestData MakeOllamaConversationRequest(const Config& cfg, const nlohmann::json& body,
+                std::string_view target)
             {
                 public_api::HttpTransportOptions options;
                 options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
                 options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
                 if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
                 public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                    cfg.backend_connection.host, cfg.backend_connection.port, "/api/generate", body.dump(), std::move(options)) };
+                    cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
                 request.content_type = "application/json";
                 internal::AddApiHeaders(cfg, request);
                 return request;
             }        }
         std::string CreateOllamaChat(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             ValidateOllamaChatRequest(body);
             if (body.contains("stream") && (!body.at("stream").is_boolean() || body.at("stream").get<bool>()))
             {
@@ -199,17 +199,10 @@ namespace hermit
             }
             nlohmann::json request_body = body ;
             request_body["stream"] = false;
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/api/chat", request_body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            const auto request{ MakeOllamaConversationRequest(cfg, request_body, "/api/chat") };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             bool done{};
             ValidateOllamaChatRecord(response_json, done);
             if (!done)
@@ -223,7 +216,7 @@ namespace hermit
         std::string CreateOllamaChat(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             ValidateOllamaChatRequest(body);
             if (!body.contains("stream") || !body.at("stream").is_boolean() || !body.at("stream").get<bool>())
             {
@@ -233,46 +226,38 @@ namespace hermit
 
             nlohmann::json request_body = body ;
             request_body["stream"] = true;
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/api/chat", request_body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            const auto request{ MakeOllamaConversationRequest(cfg, request_body, "/api/chat") };
 
             std::string pending{};
+            std::size_t scanned{};
             bool saw_chunk{};
             bool saw_done{};
             const public_api::HttpStreamHandler validator{ [&](std::string_view chunk)
             {
-                internal::AppendStreamEvent(pending, chunk);
-                std::size_t line_end{};
-                while ((line_end = pending.find('\n')) != std::string::npos)
+                return internal::FeedStreamLines(pending, chunk, [&]
                 {
-                    std::string line{ pending.substr(0, line_end + 1) };
-                    pending.erase(0, line_end + 1);
-                    std::string_view json_line{ line };
-                    if (!json_line.empty() && json_line.back() == '\n') json_line.remove_suffix(1);
-                    if (!json_line.empty() && json_line.back() == '\r') json_line.remove_suffix(1);
-                    if (json_line.empty() || saw_done)
+                    return internal::ConsumeStreamLines(pending, scanned, [&](std::string_view line)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama chat stream contains an empty line or data after its terminal chunk" });
-                    }
-                    const nlohmann::json stream_chunk = nlohmann::json::parse(json_line);
-                    bool chunk_done{};
-                    ValidateOllamaChatRecord(stream_chunk, chunk_done);
-                    saw_chunk = true;
-                    saw_done = chunk_done;
-                    if (!handler(line)) return false;
-                }
-                return true;
+                        std::string_view json_line{ line };
+                        if (!json_line.empty() && json_line.back() == '\n') json_line.remove_suffix(1);
+                        if (!json_line.empty() && json_line.back() == '\r') json_line.remove_suffix(1);
+                        if (json_line.empty() || saw_done)
+                        {
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                "Ollama chat stream contains an empty line or data after its terminal chunk" });
+                        }
+                        const nlohmann::json stream_chunk = internal::ParseStreamJson(std::string{ json_line });
+                        bool chunk_done{};
+                        ValidateOllamaChatRecord(stream_chunk, chunk_done);
+                        saw_chunk = true;
+                        saw_done = chunk_done;
+                        return handler(line);
+                    });
+                });
             } };
 
             const public_api::HttpStreamResponseData response{ stream_executor(request, validator) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (response.stopped_by_handler) return {};
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
@@ -294,7 +279,7 @@ namespace hermit
 
         std::string CreateOllamaGenerate(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             ValidateOllamaGenerateRequest(body);
             if (body.value("stream", false))
             {
@@ -302,9 +287,9 @@ namespace hermit
                     "Ollama generate streaming requires the streaming executor" });
             }
             body["stream"] = false;
-            const public_api::HttpResponseData response{ executor(MakeOllamaGenerateRequest(cfg, body)) };
+            const public_api::HttpResponseData response{ executor(MakeOllamaConversationRequest(cfg, body, "/api/generate")) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             bool done{};
             ValidateOllamaGenerateRecord(response_json, done);
             if (!done)
@@ -318,42 +303,42 @@ namespace hermit
         std::string CreateOllamaGenerate(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             ValidateOllamaGenerateRequest(body);
             if (body.contains("stream") && !body.at("stream").get<bool>()) return CreateOllamaGenerate(cfg, executor);
             if (!stream_executor || !handler) throw std::invalid_argument{ "Ollama generate stream executor and handler are required" };
             body["stream"] = true;
 
             std::string pending{};
+            std::size_t scanned{};
             bool saw_record{};
             bool saw_done{};
             const public_api::HttpStreamHandler validator{ [&](std::string_view bytes)
             {
-                pending.append(bytes);
-                std::size_t line_end{};
-                while ((line_end = pending.find('\n')) != std::string::npos)
+                return internal::FeedStreamLines(pending, bytes, [&]
                 {
-                    std::string line{ pending.substr(0, line_end + 1) };
-                    pending.erase(0, line_end + 1);
-                    std::string_view json_line{ line };
-                    json_line.remove_suffix(1);
-                    if (!json_line.empty() && json_line.back() == '\r') json_line.remove_suffix(1);
-                    if (json_line.empty() || saw_done)
+                    return internal::ConsumeStreamLines(pending, scanned, [&](std::string_view line)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama generate stream contains an empty line or data after its terminal record" });
-                    }
-                    const nlohmann::json record = nlohmann::json::parse(json_line);
-                    bool record_done{};
-                    ValidateOllamaGenerateRecord(record, record_done);
-                    saw_record = true;
-                    saw_done = record_done;
-                    if (!handler(line)) return false;
-                }
-                return true;
+                        std::string_view json_line{ line };
+                        json_line.remove_suffix(1);
+                        if (!json_line.empty() && json_line.back() == '\r') json_line.remove_suffix(1);
+                        if (json_line.empty() || saw_done)
+                        {
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                                "Ollama generate stream contains an empty line or data after its terminal record" });
+                        }
+                        const nlohmann::json record = internal::ParseStreamJson(std::string{ json_line });
+                        bool record_done{};
+                        ValidateOllamaGenerateRecord(record, record_done);
+                        saw_record = true;
+                        saw_done = record_done;
+                        return handler(line);
+                    });
+                });
             } };
-            const public_api::HttpStreamResponseData response{ stream_executor(MakeOllamaGenerateRequest(cfg, body), validator) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            const public_api::HttpStreamResponseData response{ stream_executor(MakeOllamaConversationRequest(cfg, body, "/api/generate"), validator) };
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+            if (response.stopped_by_handler) return {};
             std::string content_type{ response.content_type.substr(0, response.content_type.find(';')) };
             std::transform(content_type.begin(), content_type.end(), content_type.begin(), [](unsigned char character)
             {

@@ -9,7 +9,9 @@
 #include <boost/url.hpp>
 #include "nlohmann/json.hpp"
 
+#include "model_action_json_internal.hpp"
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -35,7 +37,7 @@ namespace hermit
 
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("total_usage")
                 || !response_json.at("total_usage").is_number()
                 || !std::isfinite(response_json.at("total_usage").get<double>())
@@ -49,7 +51,7 @@ namespace hermit
 
         std::string CreateTgModerations(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("input"))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -77,7 +79,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const bool has_results_array{ response_json.is_object() && response_json.contains("results")
                 && response_json.at("results").is_array() };
             const nlohmann::json* results{ has_results_array ? &response_json.at("results") : nullptr };
@@ -91,7 +93,7 @@ namespace hermit
                         || !std::all_of(result.at("category_scores").begin(), result.at("category_scores").end(),
                             [](const nlohmann::json& value) { return value.is_number(); });
                 }) };
-            const bool disabled_moderation_stub{ expected_result_count > 1U && results != nullptr && results->size() == 1U
+            const bool disabled_moderation_stub{ valid_results && expected_result_count > 1U && results != nullptr && results->size() == 1U
                 && !results->front().at("flagged").get<bool>()
                 && std::all_of(results->front().at("categories").begin(), results->front().at("categories").end(),
                     [](const nlohmann::json& value) { return !value.get<bool>(); })
@@ -107,7 +109,7 @@ namespace hermit
 
         std::string CreateTgImageGeneration(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string()
                 || body.at("prompt").get_ref<const std::string&>().empty())
             {
@@ -124,7 +126,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("created") || !response_json.at("created").is_number_integer()
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& image)
@@ -152,7 +154,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("status") || !response_json.at("status").is_string()
                 || response_json.at("status") != "ok")
             {
@@ -174,7 +176,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("model_name") || !response_json.at("model_name").is_string()
                 || !response_json.contains("lora_names") || !response_json.at("lora_names").is_array()
                 || !std::all_of(response_json.at("lora_names").begin(), response_json.at("lora_names").end(), [](const nlohmann::json& name)
@@ -194,7 +196,7 @@ namespace hermit
             std::string_view target;
             if (cfg.llm.model_action == "load")
             {
-                body = nlohmann::json::parse(cfg.llm.model_action_options);
+                body = internal::ParseModelActionJson(cfg.llm.model_action_options);
                 if (!body.is_object() || !body.contains("model_name") || !body.at("model_name").is_string()
                     || body.at("model_name").get_ref<const std::string&>().empty()
                     || (body.contains("args") && !body.at("args").is_null() && !body.at("args").is_object())
@@ -230,7 +232,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -251,7 +253,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -262,7 +264,7 @@ namespace hermit
 
         std::string GetTgLogits(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("prompt") || !body.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -278,7 +280,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("logits") || !response_json.at("logits").is_object()
                 || std::any_of(response_json.at("logits").begin(), response_json.at("logits").end(), [](const auto& entry)
                 {
@@ -293,7 +295,7 @@ namespace hermit
 
         std::string CreateTgChatPrompt(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("messages") || !body.at("messages").is_array()
                 || body.at("messages").empty()
                 || std::any_of(body.at("messages").begin(), body.at("messages").end(), [](const auto& message)
@@ -314,7 +316,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -336,7 +338,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("lora_names") || !response_json.at("lora_names").is_array()
                 || !std::all_of(response_json.at("lora_names").begin(), response_json.at("lora_names").end(), [](const auto& name)
                 {
@@ -355,7 +357,7 @@ namespace hermit
             std::string_view target;
             if (cfg.llm.model_action == "load")
             {
-                body = nlohmann::json::parse(cfg.llm.model_action_options);
+                body = internal::ParseModelActionJson(cfg.llm.model_action_options);
                 if (!body.is_object() || !body.contains("lora_names") || !body.at("lora_names").is_array()
                     || !std::all_of(body.at("lora_names").begin(), body.at("lora_names").end(), [](const auto& name)
                     {
@@ -389,7 +391,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -411,7 +413,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("tokens") || !response_json.at("tokens").is_array()
                 || !std::all_of(response_json.at("tokens").begin(), response_json.at("tokens").end(), [](const nlohmann::json& token)
                 {
@@ -438,7 +440,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

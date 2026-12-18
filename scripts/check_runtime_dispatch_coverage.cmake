@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
 if(NOT DEFINED repository_root)
+if(NOT DEFINED repository_root)
     set(repository_root "${CMAKE_CURRENT_LIST_DIR}/..")
+endif()
 endif()
 file(READ "${repository_root}/Hermit/runtime_main.cpp" iteration_source)
 

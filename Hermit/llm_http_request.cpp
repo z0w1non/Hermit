@@ -9,11 +9,12 @@
 #include <string_view>
 #include <utility>
 
-#include <boost/url.hpp>
+#include "http_target_internal.hpp"
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
 #include "filesystem.hpp"
+#include "json_object_keys_internal.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
 
@@ -64,26 +65,7 @@ namespace hermit::llm::internal
         else throw std::invalid_argument{ "backend-api method must be GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS" };
 
         const std::string_view path{ path_override.empty() ? std::string_view{ cfg.llm.api_path } : path_override };
-        const std::string_view path_only{ path.substr(0, path.find('?')) };
-        const std::string decoded_path{ boost::urls::pct_string_view{ path_only }.decode() };
-        const bool has_dot_segment{ [&decoded_path]
-        {
-            std::size_t segment_start{};
-            while (segment_start <= decoded_path.size())
-            {
-                const std::size_t segment_end{ decoded_path.find('/', segment_start) };
-                const std::string_view segment{ decoded_path.data() + segment_start,
-                    (segment_end == std::string::npos ? decoded_path.size() : segment_end) - segment_start };
-                if (segment == "." || segment == "..") return true;
-                if (segment_end == std::string::npos) break;
-                segment_start = segment_end + 1;
-            }
-            return false;
-        }() };
-        if (path.empty() || path.front() != '/' || path.starts_with("//") || path.find('#') != std::string::npos
-            || path.find('\\') != std::string::npos || decoded_path.starts_with("//") || decoded_path.find('\\') != std::string::npos
-            || has_dot_segment
-            || std::any_of(path.begin(), path.end(), [](unsigned char character) { return character <= 0x20 || character == 0x7f; }))
+        if (!hermit::internal::IsSafeLocalHttpTarget(path))
         {
             throw std::invalid_argument{ "backend-api path must be a local absolute path without traversal, fragment, or whitespace" };
         }
@@ -102,11 +84,15 @@ namespace hermit::llm::internal
             nlohmann::json json_body;
             try
             {
-                json_body = nlohmann::json::parse(cfg.llm.api_options);
+                json_body = hermit::internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
             }
             catch (const nlohmann::json::parse_error&)
             {
                 throw std::invalid_argument{ "backend-api JSON request body is malformed" };
+            }
+            catch (const std::invalid_argument&)
+            {
+                throw std::invalid_argument{ "backend-api JSON request requires unique keys and at most 128 nesting levels" };
             }
             if (!json_body.is_object() && !json_body.is_array())
             {
@@ -164,17 +150,44 @@ namespace hermit::llm::internal
         AddApiHeaders(cfg, request);
         return request;
     }
+    bool IsEventStreamContentType(std::string_view content_type)
+    {
+        const std::size_t separator{ content_type.find(';') };
+        content_type = content_type.substr(0, separator);
+        while (!content_type.empty() && (content_type.front() == ' ' || content_type.front() == '\t'))
+            content_type.remove_prefix(1);
+        while (!content_type.empty() && (content_type.back() == ' ' || content_type.back() == '\t'))
+            content_type.remove_suffix(1);
+        constexpr std::string_view expected{ "text/event-stream" };
+        return content_type.size() == expected.size() && std::equal(content_type.begin(), content_type.end(), expected.begin(),
+            [](unsigned char actual, unsigned char wanted)
+            {
+                return (actual >= 'A' && actual <= 'Z' ? actual + ('a' - 'A') : actual) == wanted;
+            });
+    }
+
     bool IsJsonResponseContentType(std::string_view content_type)
     {
-        std::string normalized{ content_type };
-        std::transform(normalized.begin(), normalized.end(), normalized.begin(), [](unsigned char character)
+        content_type = content_type.substr(0, content_type.find(';'));
+        while (!content_type.empty() && (content_type.front() == ' ' || content_type.front() == '\t')) content_type.remove_prefix(1);
+        while (!content_type.empty() && (content_type.back() == ' ' || content_type.back() == '\t')) content_type.remove_suffix(1);
+        const std::size_t slash{ content_type.find('/') };
+        if (slash == 0 || slash == std::string_view::npos || slash + 1 == content_type.size()) return false;
+        const auto token_character = [](unsigned char character)
         {
-            return static_cast<char>(std::tolower(character));
-        });
-        const std::size_t separator{ normalized.find(';') };
-        normalized.resize(separator == std::string::npos ? normalized.size() : separator);
-        while (!normalized.empty() && normalized.back() == ' ') normalized.pop_back();
-        return normalized == "application/json" || normalized.ends_with("+json");
+            return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+                || (character >= '0' && character <= '9') || std::string_view{ "!#$%&'*+-.^_`|~" }.find(static_cast<char>(character)) != std::string_view::npos;
+        };
+        for (std::size_t index{}; index < content_type.size(); ++index)
+            if (index != slash && !token_character(static_cast<unsigned char>(content_type[index]))) return false;
+        const auto equals_ascii = [](std::string_view value, std::string_view expected)
+        {
+            return value.size() == expected.size() && std::equal(value.begin(), value.end(), expected.begin(),
+                [](unsigned char actual, unsigned char wanted) { return (actual >= 'A' && actual <= 'Z' ? actual + ('a' - 'A') : actual) == wanted; });
+        };
+        const std::string_view subtype{ content_type.substr(slash + 1) };
+        return (equals_ascii(content_type.substr(0, slash), "application") && equals_ascii(subtype, "json"))
+            || (subtype.size() > 5 && equals_ascii(subtype.substr(subtype.size() - 5), "+json"));
     }
 
 }

@@ -1,8 +1,6 @@
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <filesystem>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -12,48 +10,14 @@
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
 #include "filesystem.hpp"
 #include "public_http_api.hpp"
+#include "public_http_adapter.hpp"
 #include "sd_api_request_internal.hpp"
 
 namespace hermit::sd::internal
 {
-    std::map<std::string, std::string> ParseApiHeaders(std::string_view configured_headers)
-    {
-        std::map<std::string, std::string> parsed_headers{};
-        if (configured_headers.empty()) return parsed_headers;
-        const nlohmann::json headers = nlohmann::json::parse(configured_headers);
-        if (!headers.is_object()) throw std::invalid_argument{ "stable-diffusion-api request headers must be a JSON object of string values" };
-        const std::string token_characters{ "!#$%&'*+-.^_`|~" };
-        for (const auto& [name, value] : headers.items())
-        {
-            const bool valid_name{ !name.empty() && std::all_of(name.begin(), name.end(), [&](unsigned char character)
-            {
-                return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                    || (character >= '0' && character <= '9') || token_characters.find(static_cast<char>(character)) != std::string::npos;
-            }) };
-            std::string normalized_name{ name };
-            std::transform(normalized_name.begin(), normalized_name.end(), normalized_name.begin(), [](unsigned char character)
-            {
-                return static_cast<char>(std::tolower(character));
-            });
-            if (!valid_name || normalized_name == "host" || normalized_name == "content-length"
-                || normalized_name == "transfer-encoding" || normalized_name == "connection" || normalized_name == "content-type"
-                || !value.is_string())
-            {
-                throw std::invalid_argument{ "stable-diffusion-api request contains an invalid, reserved, or non-string header" };
-            }
-            const std::string header_value{ value.get<std::string>() };
-            if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
-                { return (character < 0x20 && character != '\t') || character == 0x7f; }))
-            {
-                throw std::invalid_argument{ "stable-diffusion-api request header value contains a control character" };
-            }
-            parsed_headers.emplace(name, header_value);
-        }
-        return parsed_headers;
-    }
-
     public_api::HttpRequestData BuildApiRequestData(const Config& cfg, const filesystem::FileReader& reader)
     {
         using public_api::HttpMethod;
@@ -109,7 +73,7 @@ namespace hermit::sd::internal
         }
         else if (!cfg.stable_diffusion.api_options.empty())
         {
-            const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+            const nlohmann::json options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
             if (!options.is_object() && !options.is_array())
             {
                 throw std::invalid_argument{ "stable-diffusion-api request body must be a JSON object or array" };
@@ -131,7 +95,7 @@ namespace hermit::sd::internal
             }
             request.content_type = cfg.stable_diffusion.api_content_type;
         }
-        request.headers = ParseApiHeaders(cfg.http_headers);
+        public_api::AddHttpHeaders(cfg.http_headers, request);
         return request;
     }
 } // namespace hermit::sd::internal

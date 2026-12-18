@@ -219,6 +219,30 @@ namespace hermit::parser
             switch (operator_)
             {
             case AdditiveOperator::kPlus:
+                // Only mutate an owned temporary. References can point into the context.
+                if (auto* text = boost::get<std::string>(&lhs))
+                {
+                    if (const auto* value = boost::get<std::string>(&rhs))
+                    {
+                        text->append(*value);
+                        break;
+                    }
+                    if (const auto* value = boost::get<std::reference_wrapper<std::string>>(&rhs))
+                    {
+                        text->append(value->get());
+                        break;
+                    }
+                    if (const auto* value = boost::get<char>(&rhs))
+                    {
+                        text->push_back(*value);
+                        break;
+                    }
+                    if (const auto* value = boost::get<std::reference_wrapper<char>>(&rhs))
+                    {
+                        text->push_back(value->get());
+                        break;
+                    }
+                }
                 lhs = Plus{}(lhs, rhs);
                 break;
             case AdditiveOperator::kMinus:

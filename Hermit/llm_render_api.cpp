@@ -7,6 +7,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
@@ -18,7 +19,7 @@ namespace hermit
     {
         std::string CreateVllmRender(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (body.is_object() && !cfg.llm.model.empty()) body["model"] = cfg.llm.model;
             const std::string target{ cfg.llm.api_path };
             const bool completion{ target == "/v1/completions/render" };
@@ -65,7 +66,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const auto has_token_ids = [](const nlohmann::json& value)
             {
                 return value.is_object() && value.contains("token_ids") && value.at("token_ids").is_array()
@@ -87,7 +88,7 @@ namespace hermit
 
         std::string CreateVllmDerender(const Config& cfg, const public_api::HttpExecutor& executor)
         {
-            const nlohmann::json body = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             const std::string target{ cfg.llm.api_path };
             const bool completion{ target == "/v1/completions/derender" };
             const bool chat{ target == "/v1/chat/completions/derender" };
@@ -151,7 +152,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const auto valid_choice = [completion](const nlohmann::json& choice)
             {
                 if (!choice.is_object() || !choice.contains("index") || !choice.at("index").is_number_integer()

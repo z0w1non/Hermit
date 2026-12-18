@@ -15,11 +15,14 @@
 
 #include "config.hpp"
 #include "sd_api.hpp"
+#include "sd_runtime_api.hpp"
 #include "filesystem.hpp"
 #include "log.hpp"
 #include "errors.hpp"
+#include "json_object_keys_internal.hpp"
 #include "string_utils.hpp"
 #include "public_http_api.hpp"
+#include "public_http_adapter.hpp"
 #include "sd_api_request_internal.hpp"
 
 namespace hermit
@@ -155,7 +158,7 @@ namespace hermit
         static void ApplyGenerationOptions(const Config& cfg, nlohmann::json& request)
         {
             if (cfg.stable_diffusion.generation_options.empty()) return;
-            const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.generation_options);
+            const nlohmann::json options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.generation_options);
             if (!options.is_object())
             {
                 throw std::invalid_argument{ "--stable-diffusion-webui-generation-options requires a JSON object" };
@@ -165,7 +168,7 @@ namespace hermit
 
         static void ValidateReturnedImages(const nlohmann::json& request)
         {
-            if (request.contains("send_images") && request["send_images"].is_boolean() && !request["send_images"].get<bool>())
+            if (request.contains("send_images") && (!request.at("send_images").is_boolean() || !request.at("send_images").get<bool>()))
             {
                 throw std::invalid_argument{ "Stable Diffusion WebUI generate requires send_images=true to retrieve and save the generated image" };
             }
@@ -353,10 +356,10 @@ namespace hermit
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.stable_diffusion.host, cfg.stable_diffusion.port, StableDiffusionModeToTarget(cfg.stable_diffusion.mode, cfg), json.dump(), std::move(options)) };
-            request.headers = internal::ParseApiHeaders(cfg.http_headers);
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = nlohmann::json::parse(response.body);
+            const nlohmann::json response_json = hermit::internal::ParseJsonWithUniqueKeys(response.body);
             const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
             if (base64_image_data.empty()) hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
             return string_utils::Base64Decode(base64_image_data);
@@ -375,8 +378,9 @@ namespace hermit
                 method = HttpMethod::kGet;
                 if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
-                    if (!options.is_object() || (options.size() > 1) || (options.contains("skip_current_image") && !options.at("skip_current_image").is_boolean()))
+                    const nlohmann::json options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
+                    if (!options.is_object() || options.size() > 1 || (!options.empty() && (!options.contains("skip_current_image")
+                        || !options.at("skip_current_image").is_boolean())))
                     {
                         throw std::invalid_argument{ "sd progress options must be an object containing only boolean skip_current_image" };
                     }
@@ -401,9 +405,9 @@ namespace hermit
                 method = HttpMethod::kGet;
                 if (!cfg.stable_diffusion.api_options.empty())
                 {
-                    const nlohmann::json gradio_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
-                    if (!gradio_options.is_object() || gradio_options.size() > 1
-                        || (gradio_options.contains("serialize") && !gradio_options.at("serialize").is_boolean()))
+                    const nlohmann::json gradio_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
+                    if (!gradio_options.is_object() || gradio_options.size() > 1 || (!gradio_options.empty() && (!gradio_options.contains("serialize")
+                        || !gradio_options.at("serialize").is_boolean())))
                     {
                         throw std::invalid_argument{ "stable-diffusion-api gradio-info options must contain only boolean serialize" };
                     }
@@ -431,7 +435,7 @@ namespace hermit
             {
                 target = internal::NormalizeGradioPathPrefix(cfg.stable_diffusion.api_gradio_path_prefix) + "/reset";
                 method = HttpMethod::kPost;
-                const nlohmann::json reset_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                const nlohmann::json reset_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
                 if (!reset_options.is_object() || reset_options.size() != 2
                     || !reset_options.contains("session_hash") || !reset_options.at("session_hash").is_string()
                     || reset_options.at("session_hash").get_ref<const std::string&>().empty()
@@ -452,7 +456,7 @@ namespace hermit
             else if (action == "internal-progress")
             {
                 target = "/internal/progress";
-                const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                const nlohmann::json options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
                 if (!options.is_object()) throw std::invalid_argument{ "stable-diffusion-api internal-progress requires a JSON object" };
                 body = options.dump();
             }
@@ -468,7 +472,7 @@ namespace hermit
             else if (action == "options-set")
             {
                 target = "/sdapi/v1/options";
-                const nlohmann::json request_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                const nlohmann::json request_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
                 if (!request_options.is_object() || request_options.empty())
                 {
                     throw std::invalid_argument{ "stable-diffusion-api options-set requires a non-empty JSON object in --stable-diffusion-api-options" };
@@ -478,7 +482,7 @@ namespace hermit
             else if (action == "create-embedding" || action == "create-hypernetwork"
                 || action == "train-embedding" || action == "train-hypernetwork")
             {
-                const nlohmann::json request_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                const nlohmann::json request_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
                 if (!request_options.is_object() || request_options.empty())
                 {
                     throw std::invalid_argument{ "stable-diffusion-api " + action + " requires a non-empty JSON object in --stable-diffusion-api-options" };
@@ -521,7 +525,7 @@ namespace hermit
             else if (action == "interrogate")
             {
                 target = "/sdapi/v1/interrogate";
-                const nlohmann::json options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                const nlohmann::json options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
                 if (!options.is_object() || !options.contains("image") || !options.at("image").is_string()
                     || options.at("image").get_ref<const std::string&>().empty() || !options.contains("model")
                     || !options.at("model").is_string() || (options.at("model") != "clip" && options.at("model") != "deepdanbooru"))
@@ -532,7 +536,7 @@ namespace hermit
             }
             else if (action == "extra-single-image" || action == "extra-batch-images" || action == "png-info")
             {
-                const nlohmann::json request_options = nlohmann::json::parse(cfg.stable_diffusion.api_options);
+                const nlohmann::json request_options = hermit::internal::ParseJsonWithUniqueKeys(cfg.stable_diffusion.api_options);
                 if (!request_options.is_object())
                 {
                     throw std::invalid_argument{ "Stable Diffusion API options must be a JSON object" };
@@ -557,12 +561,12 @@ namespace hermit
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.stable_diffusion.host, cfg.stable_diffusion.port, target, std::move(body), std::move(options)) };
             request.method = method;
-            request.headers = internal::ParseApiHeaders(cfg.http_headers);
+            public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (action == "gradio-info")
             {
-                const nlohmann::json info = nlohmann::json::parse(response.body);
+                const nlohmann::json info = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!info.is_object() || !info.contains("named_endpoints") || !info.at("named_endpoints").is_object()
                     || !info.contains("unnamed_endpoints") || !info.at("unnamed_endpoints").is_object())
                 {
@@ -584,7 +588,7 @@ namespace hermit
             }
             if (action == "gradio-queue-status")
             {
-                const nlohmann::json status = nlohmann::json::parse(response.body);
+                const nlohmann::json status = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!status.is_object() || !status.contains("queue_size") || !status.at("queue_size").is_number_integer()
                     || status.at("queue_size") < 0 || !status.contains("queue_eta") || !status.at("queue_eta").is_number()
                     || status.at("queue_eta") < 0)
@@ -604,14 +608,14 @@ namespace hermit
             }
             if (action == "gradio-startup-events")
             {
-                const nlohmann::json startup_events = nlohmann::json::parse(response.body);
+                const nlohmann::json startup_events = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!startup_events.is_boolean())
                     throw std::invalid_argument{ "Gradio /startup-events response must be a boolean" };
                 return startup_events.dump();
             }
             if (action == "gradio-reset")
             {
-                const nlohmann::json reset_result = nlohmann::json::parse(response.body);
+                const nlohmann::json reset_result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!reset_result.is_object() || !reset_result.contains("success") || !reset_result.at("success").is_boolean())
                     throw std::invalid_argument{ "Gradio /reset response must contain a boolean success" };
                 return reset_result.dump();
@@ -644,9 +648,17 @@ namespace hermit
             {
                 return filesystem::ReadFileToString(path, mode);
             } };
+            return StreamApiRequest(cfg, executor, handler, reader);
+        }
+
+        public_api::HttpStreamResponseData StreamApiRequest(const Config& cfg,
+            const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler,
+            const filesystem::FileReader& reader)
+        {
+            if (!executor || !handler) throw std::invalid_argument{ "stable-diffusion-api stream executor and handler are required" };
             const public_api::HttpRequestData request{ internal::BuildApiRequestData(cfg, reader) };
             const public_api::HttpStreamResponseData response{ executor(request, handler) };
-            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             return response;
         }
 
@@ -664,7 +676,7 @@ namespace hermit
                 throw std::invalid_argument{ "stable-diffusion-api websocket requires a positive receive count" };
             for (const std::string& message : cfg.stable_diffusion.api_websocket_messages)
             {
-                const nlohmann::json event = nlohmann::json::parse(message);
+                const nlohmann::json event = hermit::internal::ParseJsonWithUniqueKeys(message);
                 if (!event.is_object()) throw std::invalid_argument{ "stable-diffusion-api WebSocket messages must be JSON objects" };
             }
             const public_api::HttpRequestData request{ internal::BuildApiRequestData(cfg, reader) };

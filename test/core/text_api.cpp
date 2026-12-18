@@ -1915,6 +1915,25 @@ TEST(ExceptionSafeMain, maps_llama_cpp_vertex_ai_prediction_to_cli_request)
     EXPECT_EQ(cout.str(), response_body.dump() + "\n");
 }
 
+TEST(ExceptionSafeMain, preserves_vertex_ai_partial_predictions_and_reports_failure)
+{
+    const std::string body{ R"({"predictions":[{"choices":[]},{"error":{"code":400,"type":"invalid_request_error","message":"invalid"}}]})" };
+    LoopbackHttpServer server{ [&body](const LoopbackHttpServer::Request&)
+    {
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = body;
+        return response;
+    } };
+    CommandLineArgs args{ "hermit.exe", "vertex-ai", "predict", "--backend", "llama-cpp", "--backend-host", "127.0.0.1",
+        "--backend-port", server.port(), "--request-json",
+        R"({"instances":[{"@requestFormat":"chatCompletions"},{"@requestFormat":"unknown"}]})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
+    server.Finish();
+    EXPECT_EQ(cout.str(), body + "\n");
+}
+
 TEST(ExceptionSafeMain, maps_llama_cpp_chat_control_model_to_cli_request)
 {
     const std::string response_body{ R"({"success":true})" };

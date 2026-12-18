@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
@@ -44,7 +45,7 @@ namespace hermit
                 ValidateAudioJsonResponse(response.body);
             if (IsTgAudioTranscriptionTarget(cfg))
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -53,7 +54,7 @@ namespace hermit
             }
             if (IsTgBillingUsageTarget(cfg))
             {
-                const nlohmann::json response_json = nlohmann::json::parse(response.body);
+                const nlohmann::json response_json = internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("total_usage")
                     || !response_json.at("total_usage").is_number())
                 {

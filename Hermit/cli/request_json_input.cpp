@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <fstream>
 #include <istream>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,6 +15,7 @@
 
 #include "config.hpp"
 #include "filesystem.hpp"
+#include "json_object_keys_internal.hpp"
 
 namespace hermit::command_line::detail
 {
@@ -76,24 +76,7 @@ namespace hermit::command_line::detail
                     --index;
                 }
             }
-            std::vector<std::set<std::string>> keys;
-            const auto callback = [&keys](int depth, nlohmann::json::parse_event_t event, nlohmann::json& value)
-            {
-                using Event = nlohmann::json::parse_event_t;
-                if (depth > 128) throw std::invalid_argument{ "JSON nesting exceeds 128 levels" };
-                const auto index{ static_cast<std::size_t>(depth) };
-                if (event == Event::object_start)
-                {
-                    if (keys.size() <= index + 1) keys.resize(index + 2);
-                    keys[index + 1].clear();
-                }
-                else if (event == Event::key && !keys.at(index).insert(value.get<std::string>()).second)
-                {
-                    throw std::invalid_argument{ "Duplicate JSON object key" };
-                }
-                return true;
-            };
-            return nlohmann::json::parse(text, callback);
+            return internal::ParseJsonWithUniqueKeys(text);
         }
 
         nlohmann::json DescribeJson(const nlohmann::json& value)
@@ -124,6 +107,32 @@ namespace hermit::command_line::detail
             if (value.is_number()) return 0;
             return nullptr;
         }
+    }
+
+    bool ValidateDedicatedJsonOptions(const Config& cfg)
+    {
+        const std::pair<const char*, const std::string*> options[]{
+            { "--embedding-options", &cfg.llm.embedding_options },
+            { "--tokenize-json", &cfg.llm.tokenize_options },
+            { "--model-action-json", &cfg.llm.model_action_options },
+            { "--ollama-model-info-json", &cfg.ollama.model_info_options }
+        };
+        for (const auto& [name, value] : options)
+        {
+            if (value->empty()) continue;
+            try { static_cast<void>(hermit::internal::ParseJsonWithUniqueKeys(*value)); }
+            catch (const nlohmann::json::exception&)
+            {
+                boost::nowide::cerr << name << " requires valid JSON.\n";
+                return false;
+            }
+            catch (const std::invalid_argument&)
+            {
+                boost::nowide::cerr << name << " requires unique JSON keys and at most 128 nesting levels.\n";
+                return false;
+            }
+        }
+        return true;
     }
 
     bool PrepareRequestJson(Config& cfg, std::istream& input)

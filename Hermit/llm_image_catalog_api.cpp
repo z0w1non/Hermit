@@ -8,6 +8,7 @@
 
 #include "config.hpp"
 #include "errors.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
@@ -26,7 +27,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_object())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -47,7 +48,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -81,7 +82,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array() || !response_json.empty())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -102,7 +103,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -136,7 +137,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -169,7 +170,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -205,7 +206,7 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const nlohmann::json response_json = nlohmann::json::parse(response.body);
+        const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{

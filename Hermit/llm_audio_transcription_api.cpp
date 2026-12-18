@@ -13,11 +13,14 @@
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+#include "generation_json_internal.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
 #include "llm_audio_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
+#include "stream_buffer_internal.hpp"
+#include "token_usage_internal.hpp"
 #include "public_http_api.hpp"
 #include "string_utils.hpp"
 
@@ -32,7 +35,7 @@ namespace hermit::llm
     using internal::VllmTranscriptionEventResult;
     void internal::ValidateAudioJsonResponse(std::string_view body)
     {
-        const nlohmann::json response = nlohmann::json::parse(body);
+        const nlohmann::json response = internal::ParseResponseJson(std::string{ body });
         if (!response.is_object() || !response.contains("text") || !response.at("text").is_string())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "audio JSON response must contain string text" });
@@ -107,8 +110,9 @@ namespace hermit::llm
         if (data.empty()) return VllmTranscriptionEventResult::kIgnored;
         if (data == "[DONE]") return VllmTranscriptionEventResult::kTerminated;
         nlohmann::json event;
-        try { event = nlohmann::json::parse(data); }
-        catch (const nlohmann::json::exception&)
+        try { event = internal::ParseStreamJson(data); }
+        catch (const CommandLineException&) { throw; }
+        catch (const std::exception&)
         {
             if (strict)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -177,7 +181,7 @@ namespace hermit::llm
         if (data.empty()) return VllmTranscriptionEventResult::kIgnored;
         if (data == "[DONE]") return VllmTranscriptionEventResult::kTerminated;
 
-        const nlohmann::json chunk = nlohmann::json::parse(data);
+        const nlohmann::json chunk = internal::ParseStreamJson(data);
         if (chunk.contains("error")) return VllmTranscriptionEventResult::kError;
         if (!chunk.is_object() || !chunk.contains("id") || !chunk.at("id").is_string()
             || chunk.at("id").get<std::string>().empty() || !chunk.contains("object")
@@ -211,12 +215,14 @@ namespace hermit::llm
         if (chunk.contains("usage"))
         {
             const nlohmann::json& usage{ chunk.at("usage") };
-            if (!usage.is_object() || !usage.contains("prompt_tokens") || !usage.at("prompt_tokens").is_number_integer()
-                || usage.at("prompt_tokens") < 0 || !usage.contains("completion_tokens")
-                || !usage.at("completion_tokens").is_number_integer() || usage.at("completion_tokens") < 0
-                || !usage.contains("total_tokens") || !usage.at("total_tokens").is_number_integer()
-                || usage.at("total_tokens") != usage.at("prompt_tokens").get<std::int64_t>()
-                    + usage.at("completion_tokens").get<std::int64_t>())
+            bool valid{};
+            try
+            {
+                const auto counts{ internal::ParseOpenAiTokenUsage(usage) };
+                valid = counts.input.has_value() && counts.output.has_value() && counts.total.has_value();
+            }
+            catch (const std::invalid_argument&) {}
+            if (!valid)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM transcription chunk usage requires non-negative token counts with a consistent total" });
@@ -239,6 +245,10 @@ namespace hermit::llm
         if (audio_data.empty()) throw std::invalid_argument{ "speech operation requires a non-empty audio file" };
 
         std::string body;
+        // Reserve space for the file and typical multipart fields before appending.
+        constexpr std::size_t kMultipartOverhead{ 4096U };
+        if (audio_data.size() >= 64U * 1024U && audio_data.size() <= body.max_size() - kMultipartOverhead)
+            body.reserve(audio_data.size() + kMultipartOverhead);
         body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"")
             .append(internal::AudioFilename(audio_path)).append("\"\r\nContent-Type: ")
             .append(internal::AudioMimeType(audio_path)).append("\r\n\r\n").append(audio_data).append("\r\n");
@@ -246,9 +256,11 @@ namespace hermit::llm
 
         if (!cfg.llm.api_options.empty())
         {
-            const nlohmann::json options = nlohmann::json::parse(cfg.llm.api_options);
+            const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!options.is_object() || options.contains("file") || options.contains("model"))
                 throw std::invalid_argument{ "speech --request-json must be an object without file or model" };
+            if (options.contains("timestamp_granularities") && options.contains("timestamp_granularities[]"))
+                throw std::invalid_argument{ "speech --request-json contains conflicting timestamp fields" };
 
             for (const auto& [field_name, value] : options.items())
             {
@@ -293,10 +305,10 @@ namespace hermit::llm
     {
         if (!executor) throw std::invalid_argument{ "speech HTTP executor is required" };
         const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, target) };
-        const public_api::HttpResponseData response{ executor(request) };
+        public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (IsJsonResponseContentType(response.content_type)) ValidateAudioJsonResponse(response.body);
-        return response.body;
+        return std::move(response.body);
     }
 
     std::string TranscribeVllmAudio(const Config& cfg, const public_api::HttpExecutor& executor,
@@ -324,8 +336,7 @@ namespace hermit::llm
         const filesystem::FileReader& reader)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp transcription HTTP executor is required" };
-        const nlohmann::json options = nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/transcriptions"
             || cfg.llm.api_path == "/audio/transcriptions" };
         const bool has_audio_file{ !cfg.llm.audio_file.empty() };
@@ -384,8 +395,7 @@ namespace hermit::llm
         const filesystem::FileReader& reader)
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp music transcription HTTP executor is required" };
-        const nlohmann::json options = nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         const bool has_audio_file{ !cfg.llm.audio_file.empty() };
         const bool has_json_audio{ options.is_object() && options.contains("audio_data") };
         bool valid_fields{ options.is_object() && !options.contains("model") && !options.contains("file")
@@ -421,7 +431,7 @@ namespace hermit::llm
         if (!IsJsonResponseContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "KoboldCpp music transcription response must use a JSON content type" });
-        const nlohmann::json result = nlohmann::json::parse(response.body);
+        const nlohmann::json result = internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("text") || !result.at("text").is_string()
             || !result.contains("abc") || !result.at("abc").is_string())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -435,8 +445,7 @@ namespace hermit::llm
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "vLLM transcription HTTP executors and stream handler are required" };
-        const nlohmann::json options = nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!options.is_object())
             throw std::invalid_argument{ "vLLM transcription --request-json must be a JSON object" };
         if (options.contains("stream") && !options.at("stream").is_boolean())
@@ -456,41 +465,38 @@ namespace hermit::llm
 
         const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, "/v1/audio/transcriptions") };
         std::string event_buffer;
+        std::size_t scanned{};
         bool saw_done_event{};
         bool saw_done_terminator{};
         bool saw_chunk{};
-        const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, &saw_done_event,
+        const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, &scanned, &saw_done_event,
             &saw_done_terminator, &saw_chunk, diarized](std::string_view chunk)
         {
-            event_buffer.append(chunk);
-            std::size_t line_ending{};
-            while ((line_ending = event_buffer.find("\r\n")) != std::string::npos)
-                event_buffer.replace(line_ending, 2, "\n");
-            std::size_t event_end{};
-            while ((event_end = event_buffer.find("\n\n")) != std::string::npos)
+            internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t previous_size)
             {
-                if (saw_done_terminator)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM transcription stream contains data after its terminal event" });
-                const VllmTranscriptionEventResult event_status{ diarized
-                    ? ValidateVllmTranscriptionEvent(std::string_view{ event_buffer }.substr(0, event_end), true)
-                    : ValidateVllmTranscriptionChunk(std::string_view{ event_buffer }.substr(0, event_end)) };
-                if (event_status == VllmTranscriptionEventResult::kError)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM transcription stream returned an error event" });
-                saw_done_event = event_status == VllmTranscriptionEventResult::kCompleted || saw_done_event;
-                saw_chunk = saw_chunk || event_status == VllmTranscriptionEventResult::kCompleted;
-                saw_done_terminator = event_status == VllmTranscriptionEventResult::kTerminated || saw_done_terminator;
-                event_buffer.erase(0, event_end + 2);
-            }
+                internal::NormalizeAppendedStreamLineEndings(event_buffer, previous_size, &scanned);
+                internal::ConsumeStreamFrames(event_buffer, scanned, [&](std::string_view frame)
+                {
+                    if (saw_done_terminator)
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM transcription stream contains data after its terminal event" });
+                    const VllmTranscriptionEventResult event_status{ diarized
+                        ? ValidateVllmTranscriptionEvent(frame, true) : ValidateVllmTranscriptionChunk(frame) };
+                    if (event_status == VllmTranscriptionEventResult::kError)
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "vLLM transcription stream returned an error event" });
+                    saw_done_event = event_status == VllmTranscriptionEventResult::kCompleted || saw_done_event;
+                    saw_chunk = saw_chunk || event_status == VllmTranscriptionEventResult::kCompleted;
+                    saw_done_terminator = event_status == VllmTranscriptionEventResult::kTerminated || saw_done_terminator;
+                });
+                return true;
+            });
             return handler(chunk);
         } };
         const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
-        public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false });
-        std::string normalized_content_type{ response.content_type };
-        std::transform(normalized_content_type.begin(), normalized_content_type.end(), normalized_content_type.begin(),
-            [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-        if (normalized_content_type.find("text/event-stream") == std::string::npos)
+        public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+        if (response.stopped_by_handler) return true;
+        if (!internal::IsEventStreamContentType(response.content_type))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM transcription streaming response must use text/event-stream" });
         if (!event_buffer.empty())
@@ -526,8 +532,7 @@ namespace hermit::llm
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "vLLM translation HTTP executors and stream handler are required" };
-        const nlohmann::json options = nlohmann::json::parse(
-            cfg.llm.api_options.empty() ? std::string_view{ "{}" } : std::string_view{ cfg.llm.api_options });
+        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
         if (!options.is_object())
             throw std::invalid_argument{ "vLLM translation --request-json must be a JSON object" };
         if (options.contains("stream") && !options.at("stream").is_boolean())
@@ -574,12 +579,9 @@ namespace hermit::llm
             "POST", target, cfg.llm.api_content_type) };
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        std::string normalized_response_type{ response.content_type };
-        std::transform(normalized_response_type.begin(), normalized_response_type.end(), normalized_response_type.begin(),
-            [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-        if (normalized_response_type.starts_with("application/json"))
+        if (internal::IsJsonResponseContentType(response.content_type))
         {
-            const nlohmann::json body = nlohmann::json::parse(response.body);
+            const nlohmann::json body = internal::ParseResponseJson(response.body);
             if (!body.is_object() || !body.contains("text") || !body.at("text").is_string())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
