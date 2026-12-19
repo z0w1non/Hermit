@@ -387,6 +387,53 @@ TEST(CommandLineAfterParse, falls_back_to_stderr_when_log_file_cannot_be_opened)
     EXPECT_NE(console.str().find("stderr logging"), std::string::npos);
 }
 
+TEST(Log, falls_back_once_when_file_flush_fails)
+{
+    struct FailingBuffer : std::stringbuf
+    {
+        int sync() override { return -1; }
+    } buffer;
+    const ScopedOstreamRedirect console{ std::cerr };
+    struct ResetLog
+    {
+        ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
+    } reset_log;
+    hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kTrace);
+    hermit::log::InitLogFile({}, [&buffer](const std::filesystem::path&)
+    {
+        return std::make_shared<std::ostream>(&buffer);
+    });
+    HERMIT_LOG(error) << "First safe event";
+    HERMIT_LOG(error) << "Second safe event";
+    const std::string output{ console.str() };
+    const auto warning{ output.find("file logging is unavailable") };
+    ASSERT_NE(warning, std::string::npos);
+    EXPECT_EQ(output.find("file logging is unavailable", warning + 1), std::string::npos);
+    EXPECT_NE(output.find("Second safe event"), std::string::npos);
+}
+
+TEST(Log, does_not_use_default_sink_when_disabled)
+{
+    const ScopedOstreamRedirect output{ std::cout };
+    const ScopedOstreamRedirect errors{ std::cerr };
+    hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kTrace);
+    HERMIT_LOG(debug) << "Disabled event";
+    EXPECT_TRUE(output.str().empty());
+    EXPECT_TRUE(errors.str().empty());
+    hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo);
+}
+
+TEST(RequestJsonInput, reports_location_without_input_content)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = "{\n  \"secret-sentinel\": !\n}";
+    std::istringstream input;
+    const ScopedOstreamRedirect console{ boost::nowide::cerr };
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    EXPECT_NE(console.str().find("line 2, byte column"), std::string::npos);
+    EXPECT_EQ(console.str().find("secret-sentinel"), std::string::npos);
+}
+
 TEST(CommandLine, does_not_log_user_defined_variable_values)
 {
     const std::filesystem::path log_path{ std::filesystem::current_path()

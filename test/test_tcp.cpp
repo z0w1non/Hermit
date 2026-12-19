@@ -324,6 +324,24 @@ TEST(tcp, classifies_invalid_service_as_dns_resolution_failure)
         hermit::DnsResolveException);
 }
 
+TEST(tcp, rejects_expired_connect_deadline_before_resolution)
+{
+    hermit::Tcp transport;
+    transport.expires_after(std::chrono::milliseconds{ 1 });
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+    try
+    {
+        transport.Connect("127.0.0.1", "1");
+        FAIL() << "Expired deadline was accepted";
+    }
+    catch (const boost::exception& error)
+    {
+        const auto* code{ boost::get_error_info<hermit::error_info::beast::ErrorCode>(error) };
+        ASSERT_NE(code, nullptr);
+        EXPECT_EQ(*code, boost::asio::error::timed_out);
+    }
+}
+
 TEST(tcp, head_response_does_not_wait_for_declared_body)
 {
     for (const bool streaming : { false, true })

@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include "stream_limit_internal.hpp"
 
 namespace hermit::llm::internal
 {
@@ -14,7 +15,7 @@ namespace hermit::llm::internal
     inline void AppendStreamEvent(std::string& buffer, std::string_view chunk)
     {
         if (buffer.size() > kMaxPendingEventBytes || chunk.size() > kMaxPendingEventBytes - buffer.size())
-            throw std::length_error{ "Stream event exceeds the 16 MiB limit" };
+            throw hermit::internal::StreamLimitException{};
         buffer.append(chunk);
     }
 
@@ -26,7 +27,7 @@ namespace hermit::llm::internal
         while (!chunk.empty())
         {
             if (pending.size() >= kMaxPendingEventBytes)
-                throw std::length_error{ "Stream event exceeds the 16 MiB limit" };
+                throw hermit::internal::StreamLimitException{};
             const std::size_t size{ std::min(chunk.size(), kMaxPendingEventBytes - pending.size()) };
             const std::size_t previous_size{ pending.size() };
             AppendStreamEvent(pending, chunk.substr(0, size));

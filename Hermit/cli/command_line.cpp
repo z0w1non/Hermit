@@ -34,6 +34,7 @@
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "log.hpp"
+#include "errors.hpp"
 #include "string_utils.hpp"
 #include "text_backend_catalog.hpp"
 
@@ -641,7 +642,17 @@ namespace hermit
             {
                 log::InitLog(cfg.verbose, log_file_path, cfg.log_level);
             }
-            catch (...)
+            catch (const FileOpenException&)
+            {
+                log::InitLog(true, std::nullopt, cfg.log_level);
+                boost::nowide::cerr << "Hermit: warning: file logging is unavailable; continuing with stderr logging.\n";
+            }
+            catch (const std::filesystem::filesystem_error&)
+            {
+                log::InitLog(true, std::nullopt, cfg.log_level);
+                boost::nowide::cerr << "Hermit: warning: file logging is unavailable; continuing with stderr logging.\n";
+            }
+            catch (const std::ios_base::failure&)
             {
                 log::InitLog(true, std::nullopt, cfg.log_level);
                 boost::nowide::cerr << "Hermit: warning: file logging is unavailable; continuing with stderr logging.\n";

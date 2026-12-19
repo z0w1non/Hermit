@@ -70,14 +70,12 @@ namespace hermit::llm
             }
             if (event_name.empty() && data.empty()) return {};
             if (event_name.empty() || data.empty())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni speech SSE events require event and data fields" });
+                ThrowBackendResponse("vLLM-Omni speech SSE events require event and data fields");
 
             const nlohmann::json payload = internal::ParseStreamJson(data);
             if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                 || payload.at("type") != event_name)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni speech SSE event name must match the JSON type" });
+                ThrowBackendResponse("vLLM-Omni speech SSE event name must match the JSON type");
 
             if (event_name == "speech.audio.delta")
             {
@@ -88,35 +86,26 @@ namespace hermit::llm
                     || !payload.contains("sample_rate") || !payload.at("sample_rate").is_number_integer()
                     || payload.at("sample_rate") <= 0 || !payload.contains("channels")
                     || !payload.at("channels").is_number_integer() || payload.at("channels") <= 0)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech.audio.delta requires matching response_format, base64 audio, positive sample_rate and channels" });
+                    ThrowBackendResponse("vLLM-Omni speech.audio.delta requires matching response_format, base64 audio, positive sample_rate and channels");
                 const std::string& encoded{ payload.at("audio").get_ref<const std::string&>() };
                 if (!IsVllmOmniAudioBase64(encoded))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech.audio.delta audio must be valid base64" });
+                    ThrowBackendResponse("vLLM-Omni speech.audio.delta audio must be valid base64");
                 try
                 {
                     const std::string decoded{ string_utils::Base64Decode(encoded) };
                     if (decoded.empty())
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni speech.audio.delta audio must decode to non-empty bytes" });
+                        ThrowBackendResponse("vLLM-Omni speech.audio.delta audio must decode to non-empty bytes");
                     return decoded;
                 }
-                catch (const CommandLineException&)
+                catch (const std::invalid_argument&)
                 {
-                    throw;
-                }
-                catch (...)
-                {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech.audio.delta audio must be valid base64" });
+                    ThrowBackendResponse("vLLM-Omni speech.audio.delta audio must be valid base64");
                 }
             }
             if (event_name == "speech.audio.done")
             {
                 if (state.saw_done || !payload.contains("usage") || !payload.at("usage").is_object())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech.audio.done requires a single usage object" });
+                    ThrowBackendResponse("vLLM-Omni speech.audio.done requires a single usage object");
                 const nlohmann::json& usage{ payload.at("usage") };
                 if (!usage.contains("input_tokens") || !usage.at("input_tokens").is_number_integer()
                     || usage.at("input_tokens") < 0 || !usage.contains("output_tokens")
@@ -126,23 +115,20 @@ namespace hermit::llm
                     || (payload.contains("duration") && (!payload.at("duration").is_number()
                         || payload.at("duration").get<double>() < 0.0))
                     || (payload.contains("truncated") && !payload.at("truncated").is_boolean()))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech.audio.done usage or optional duration/truncated fields are invalid" });
+                    ThrowBackendResponse("vLLM-Omni speech.audio.done usage or optional duration/truncated fields are invalid");
                 const std::uint64_t input_tokens{ usage.at("input_tokens").get<std::uint64_t>() };
                 const std::uint64_t output_tokens{ usage.at("output_tokens").get<std::uint64_t>() };
                 if (input_tokens > std::numeric_limits<std::uint64_t>::max() - output_tokens
                     || input_tokens + output_tokens != usage.at("total_tokens").get<std::uint64_t>())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech.audio.done usage token counts must add up to total_tokens" });
+                    ThrowBackendResponse("vLLM-Omni speech.audio.done usage token counts must add up to total_tokens");
                 state.saw_done = true;
                 return {};
             }
             if (event_name == "speech.audio.error")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni speech generation failed" });
+                ThrowBackendResponse("vLLM-Omni speech generation failed");
             }
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni speech stream contains an unsupported event" });
+            ThrowBackendResponse("vLLM-Omni speech stream contains an unsupported event");
         }
 
         void ConsumeVllmOmniSpeechSseEvents(std::string& event_buffer, VllmOmniSpeechSseState& state,
@@ -257,12 +243,10 @@ namespace hermit::llm
                 if (const auto semicolon{ stream_content_type.find(';') }; semicolon != std::string::npos)
                     stream_content_type.resize(semicolon);
                 if (stream_content_type != "text/event-stream")
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech SSE response must use text/event-stream content type" });
+                    ThrowBackendResponse("vLLM-Omni speech SSE response must use text/event-stream content type");
                 ConsumeVllmOmniSpeechSseEvents(event_buffer, sse_state, audio, response_format, true);
                 if (!sse_state.saw_done || audio.empty())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech SSE response requires audio delta bytes and a terminal done event" });
+                    ThrowBackendResponse("vLLM-Omni speech SSE response requires audio delta bytes and a terminal done event");
                 const std::string audio_content_type{ response_format == "pcm" ? "audio/pcm" : "audio/wav" };
                 response = { streamed.status_code, std::move(audio), audio_content_type, true };
             }
@@ -285,8 +269,7 @@ namespace hermit::llm
             : content_type == "audio/ogg" || content_type == "audio/opus" };
         if (!content_type_matches || response.body.empty() || (!response.is_binary && stream_format != "audio"))
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni speech response must contain non-empty binary audio matching response_format" });
+            ThrowBackendResponse("vLLM-Omni speech response must contain non-empty binary audio matching response_format");
         }
         return response;
     }

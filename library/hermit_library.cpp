@@ -32,6 +32,7 @@
 #include "sd_gradio_api.hpp"
 #include "sb_api.hpp"
 #include "string_utils.hpp"
+#include "stream_limit_internal.hpp"
 #include "text_backend_catalog.hpp"
 #include "tcp.hpp"
 
@@ -39,6 +40,8 @@ namespace
 {
     using Json = nlohmann::json;
     using namespace hermit;
+
+    struct CallbackCancelled {};
 
     hermit_result_v1 Result(std::string_view data, int status, int http_status = 0)
     {
@@ -544,7 +547,7 @@ namespace
                             std::size_t size, std::ios_base::openmode)
                         {
                             const auto encoded = Json{ {"video_chunk_base64", string_utils::Base64Encode({ bytes, size })} }.dump();
-                            if (!handler(encoded)) throw std::runtime_error{ "cancelled" };
+                            if (!handler(encoded)) throw CallbackCancelled{};
                         } };
                         llm::StreamVllmOmniVideoOutput(cfg, websocket, no_files, writer, handler);
                     }
@@ -556,7 +559,7 @@ namespace
                         return Result(result.dump(), HERMIT_OK);
                     }
                 }
-                catch (...) { if (!cancelled) throw; }
+                catch (const CallbackCancelled&) {}
                 return Result({}, cancelled ? HERMIT_CANCELLED : HERMIT_OK);
             }
             if (operation == "comfy-generate" && backend == "comfyui")
@@ -588,7 +591,7 @@ namespace
                 const public_api::BinaryStorage storage{ [&](std::string_view name, std::string_view bytes)
                 {
                     const auto event = Json{ {"name", name}, {"data_base64", string_utils::Base64Encode(bytes)} }.dump();
-                    if (!handler(event)) throw std::runtime_error{ "cancelled" };
+                    if (!handler(event)) throw CallbackCancelled{};
                 } };
                 sd::CallGradioApi(cfg, executor, public_api::MakeWebsocketSessionExecutor(), stream,
                     events, no_files, storage);
@@ -737,7 +740,7 @@ namespace
                     if (backend == "llama-cpp") llm::TranscribeLlamaCppRealtime(cfg, websocket, no_files, handler);
                     else llm::TranscribeVllmRealtime(cfg, websocket, no_files, handler);
                 }
-                catch (...) { if (!cancelled) throw; }
+                catch (const CallbackCancelled&) {}
                 return Result({}, cancelled ? HERMIT_CANCELLED : HERMIT_OK);
             }
             if (operation == "translate" && (backend == "ollama" || backend == "vllm"))
@@ -872,18 +875,28 @@ namespace
             else throw std::invalid_argument{ "operation" };
             return Result(output, cancelled ? 4 : 0, last_status);
         }
+        catch (const CallbackCancelled&) { return Result({}, HERMIT_CANCELLED, last_status); }
         catch (const HttpStatusException& error)
         {
-            if (cancelled) return Result({}, HERMIT_CANCELLED, last_status);
             const auto* status{ boost::get_error_info<error_info::http::response::Status>(error) };
             return Result("HTTP request failed.", 2, status ? *status : 0);
         }
-        catch (const Json::exception&) { if (cancelled) return Result({}, HERMIT_CANCELLED, last_status); return Result("Invalid JSON request or response.", last_status ? 2 : 1, last_status); }
-        catch (const std::invalid_argument&) { if (cancelled) return Result({}, HERMIT_CANCELLED, last_status); return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status); }
-        catch (const std::out_of_range&) { if (cancelled) return Result({}, HERMIT_CANCELLED, last_status); return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status); }
-        catch (const CommandLineException&) { if (cancelled) return Result({}, HERMIT_CANCELLED, last_status); return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status); }
-        catch (const RuntimeException&) { if (cancelled) return Result({}, HERMIT_CANCELLED, last_status); return Result("Transport or backend failure.", 2); }
-        catch (...) { if (cancelled) return Result({}, HERMIT_CANCELLED, last_status); return Result("Internal failure.", 3); }
+        catch (const Json::exception&) { return Result("Invalid JSON request or response.", last_status ? 2 : 1, last_status); }
+        catch (const std::invalid_argument&) { return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status); }
+        catch (const std::out_of_range&) { return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status); }
+        catch (const CommandLineException& error)
+        {
+            const auto* origin{ boost::get_error_info<error_info::Origin>(error) };
+            if (origin && *origin == FailureOrigin::kBackendResponse)
+                return Result("Invalid backend response.", 2, last_status);
+            return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status);
+        }
+        catch (const hermit::internal::StreamLimitException&)
+        {
+            return Result("Stream event exceeds the 16 MiB limit.", 2, last_status);
+        }
+        catch (const RuntimeException&) { return Result("Transport or backend failure.", 2); }
+        catch (...) { return Result("Internal failure.", 3); }
     }
 
     const hermit_api_v1* GetApi() noexcept

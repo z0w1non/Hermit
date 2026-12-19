@@ -15,17 +15,91 @@
 #include <boost/make_shared.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <iostream>
+#include <ostream>
+#include <streambuf>
 
 namespace hermit
 {
     namespace log
     {
+        namespace
+        {
+            class FileLogBuffer : public std::streambuf
+            {
+            public:
+                explicit FileLogBuffer(std::shared_ptr<std::ostream> stream) : stream_{ std::move(stream) } {}
+
+            private:
+                void FallBack() noexcept
+                {
+                    if (fallback_) return;
+                    fallback_ = true;
+                    try { std::cerr << "Hermit: warning: file logging is unavailable; continuing with stderr logging.\n"; }
+                    catch (...) {}
+                }
+
+                std::streamsize xsputn(const char* data, std::streamsize size) override
+                {
+                    std::streamsize written{};
+                    if (!fallback_)
+                    {
+                        try { written = stream_->rdbuf()->sputn(data, size); }
+                        catch (...) { FallBack(); }
+                        if (written == size) return written;
+                        FallBack();
+                    }
+                    try { return written + std::cerr.rdbuf()->sputn(data + written, size - written); }
+                    catch (...) { return written; }
+                }
+
+                int_type overflow(int_type character) override
+                {
+                    if (traits_type::eq_int_type(character, traits_type::eof())) return traits_type::not_eof(character);
+                    const char value{ traits_type::to_char_type(character) };
+                    return xsputn(&value, 1) == 1 ? character : traits_type::eof();
+                }
+
+                int sync() override
+                {
+                    if (!fallback_)
+                    {
+                        try { if (stream_->rdbuf()->pubsync() == 0) return 0; }
+                        catch (...) {}
+                        FallBack();
+                    }
+                    try { return std::cerr.rdbuf()->pubsync(); }
+                    catch (...) { return -1; }
+                }
+
+                std::shared_ptr<std::ostream> stream_;
+                bool fallback_{};
+            };
+
+            class FileLogStream : public std::ostream
+            {
+            public:
+                explicit FileLogStream(std::shared_ptr<std::ostream> stream)
+                    : std::ostream{ nullptr }, buffer_{ std::move(stream) } { rdbuf(&buffer_); }
+
+            private:
+                FileLogBuffer buffer_;
+            };
+        }
+
         using TextOstreamBackend = boost::log::sinks::text_ostream_backend;
         using SynchronousSink = boost::log::sinks::synchronous_sink<TextOstreamBackend>;
 #if defined(HERMIT_LOGGING_SOURCE_LOCATION)
+        const char* SourceFileName(const char* file)
+        {
+            const char* name{ file };
+            for (const char* cursor{ file }; *cursor; ++cursor)
+                if (*cursor == '/' || *cursor == '\\') name = cursor + 1;
+            return name;
+        }
+
         LocationScopeGuard::LocationScopeGuard(const char* file, int line, const char* function)
             : core(boost::log::core::get())
-            , file_iterator{ core->add_thread_attribute("File", boost::log::attributes::make_constant(file)).first }
+            , file_iterator{ core->add_thread_attribute("File", boost::log::attributes::make_constant(SourceFileName(file))).first }
             , line_iterator{ core->add_thread_attribute("Line", boost::log::attributes::make_constant(line)).first }
             , function_iterator{ core->add_thread_attribute("Function", boost::log::attributes::make_constant(function)).first }
         {
@@ -48,9 +122,9 @@ namespace hermit
                 << boost::log::expressions::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S") << " "
                 << "[" << boost::log::trivial::severity << "] "
 #if defined(HERMIT_LOGGING_SOURCE_LOCATION)
-                << "[" << boost::log::expressions::attr<std::string>("File")
+                << "[" << boost::log::expressions::attr<const char*>("File")
                 << "(" << boost::log::expressions::attr<int>("Line") << ") "
-                << boost::log::expressions::attr<std::string>("Function") << ")] "
+                << boost::log::expressions::attr<const char*>("Function") << ")] "
 #endif
                 << boost::log::expressions::smessage
             );
@@ -81,7 +155,7 @@ namespace hermit
         boost::shared_ptr<SynchronousSink> CreateFileSink(const std::filesystem::path& log,
             const StreamFactory& factory)
         {
-            const std::shared_ptr<std::ostream> ostream{ CreateStream(log, factory) };
+            const std::shared_ptr<std::ostream> ostream{ std::make_shared<FileLogStream>(CreateStream(log, factory)) };
             const boost::shared_ptr<std::ostream> boost_ostream{ ostream.get(), [keep_alive = std::move(ostream)](std::ostream*) {} };
             return CreateStreamSink(boost_ostream);
         }
@@ -99,6 +173,7 @@ namespace hermit
             const boost::shared_ptr<SynchronousSink> sink{ CreateCoutSink() };
             SetFormatter(sink);
             boost::log::core::get()->add_sink(sink);
+            boost::log::core::get()->set_logging_enabled(true);
         }
 
         void InitLogFile(const std::filesystem::path& log)
@@ -120,6 +195,7 @@ namespace hermit
             const boost::shared_ptr<SynchronousSink> sink{ CreateFileSink(log, factory) };
             SetFormatter(sink);
             boost::log::core::get()->add_sink(sink);
+            boost::log::core::get()->set_logging_enabled(true);
         }
 
         SeverityLevel StringToSeverityLevel(std::string_view log_level)
@@ -144,6 +220,7 @@ namespace hermit
         void InitLog(bool verbose, const std::optional<std::filesystem::path> log_file, const SeverityLevel log_level)
         {
             boost::log::core::get()->remove_all_sinks();
+            boost::log::core::get()->set_logging_enabled(verbose || log_file.has_value());
             const boost::log::trivial::severity_level boost_log_level{ [&log_level]
             {
                 switch (log_level)

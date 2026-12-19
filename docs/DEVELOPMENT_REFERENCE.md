@@ -51,6 +51,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/http_target_internal.hpp` | ComfyUI と backend-api の local HTTP/WebSocket target の共通検証を宣言する。 |
 | `Hermit/token_usage_internal.hpp` / `token_usage.cpp` | backend ごとの token 使用量を欠測とゼロを区別して解析する。Ollama の整数計数と duration の signed 64 bit 境界を検査する。 |
 | `Hermit/stream_buffer_internal.hpp` | SSE/NDJSON の未処理 event buffer に16 MiBの上限を適用し、受信 chunk を分割して行・event の順序を保ちながら消費と改行正規化を行う。 |
+| `Hermit/stream_limit_internal.hpp` | stream event 上限超過を識別し、CLI と DLL の runtime failure に分類する例外型。 |
 | `Hermit/thinking_descriptor_internal.hpp` | Ollama thinking descriptor の値の型・重複・既定値の所属を検証する。 |
 | `Hermit/path_segment_internal.hpp` | 動的 URL 識別子の空値・ドット成分・backslash・制御文字を検証する。URL encoding は各 request の segment builder が担当する。 |
 | `Hermit/image_archive_internal.hpp` | vLLM-Omni 画像 ZIP の中央ディレクトリとローカルヘッダーを照合し、指定形式の画像数を検査する。展開と画像内容の検証は行わない。 |
@@ -261,7 +262,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/cli/command_line_help.cpp` | CLI の static usage guide と dynamic options_description を Nowide stdout へ描画する。 |
 | `Hermit/string_utils.cpp` | 文字列変換・分割・URL 関連の共通処理。 |
 | `Hermit/string_extra.cpp` | 追加の文字列整形・エンコード処理。 |
-| `Hermit/log.cpp` | ログ出力とログレベル制御。console sink は error 未満を stderr に出し、error severity は file sink のみに送る。file sink 初期化失敗時は command-line 層が stderr sink へ切り替える。 |
+| `Hermit/log.cpp` | ログ出力とログレベル制御。console sink は error 未満を stderr に出し、error severity は file sink に送る。file sink 初期化失敗時は command-line 層が stderr sink へ切り替える。書込み・flush 失敗時は file stream が stderr へ切り替える。 |
 | `Hermit/runtime_support.cpp` | 標準入力・日時 context の設定、filename sanitization、language identifier の拡張子変換。 |
 | `Hermit/runtime_output_internal.hpp` | stream 出力の書込み・flush を検査し、失敗を IoException に分類する。stdout の最終 flush は CLI の例外境界で確認する。 |
 | `Hermit/iteration.cpp` | seed 設定、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |

@@ -268,7 +268,13 @@ namespace hermit::public_api
             if (!source || !handler) throw std::invalid_argument{ "WebSocket frame session source and handler are required" };
             WinHttpWebsocketConnection connection{ request };
             std::atomic_bool stop{};
-            std::exception_ptr source_error;
+            std::exception_ptr first_error;
+            std::mutex error_mutex;
+            const auto record_error = [&]
+            {
+                const std::lock_guard lock{ error_mutex };
+                if (!first_error) first_error = std::current_exception();
+            };
             std::mutex callback_mutex;
             std::thread sender{ [&]
             {
@@ -294,14 +300,13 @@ namespace hermit::public_api
                 }
                 catch (...)
                 {
-                    source_error = std::current_exception();
+                    record_error();
                     stop.store(true);
                     // WinHTTP permits send-side shutdown during a receive.
                     connection.ShutdownSend();
                 }
             } };
 
-            std::exception_ptr receive_error;
             try
             {
                 while (!stop.load())
@@ -326,12 +331,11 @@ namespace hermit::public_api
             }
             catch (...)
             {
-                receive_error = std::current_exception();
+                record_error();
             }
             stop.store(true);
             sender.join();
-            if (source_error) std::rethrow_exception(source_error);
-            if (receive_error) std::rethrow_exception(receive_error);
+            if (first_error) std::rethrow_exception(first_error);
             connection.Close();
         };
     }

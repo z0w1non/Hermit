@@ -37,6 +37,8 @@ Doxygen が利用できる環境で repository root から生成先 `build-docs/
 
 `http_status` は取得できた HTTP status、取得できない場合は 0 です。失敗時の data は診断文です。複数呼出しで callback 状態を共有する場合、同期は利用側で行います。
 
+共通 JSON 応答検証で検出した不正な応答や stream event 上限超過は `HERMIT_BACKEND_ERROR` を返します。callback による取消と独立して発生した障害は障害として報告します。
+
 `execute` と callback は呼出し元の thread で同期実行されます。取消は進行中の通信を終了するための要求で、server 側の生成停止を保証しません。status は HTTP status と別に確認してください。
 
 ## C++ wrapper

@@ -12,10 +12,13 @@ namespace hermit::llm::internal
     nlohmann::json ParseStreamJson(const std::string& text)
     {
         try { return hermit::internal::ParseJsonWithUniqueKeys(text); }
+        catch (const nlohmann::json::exception&)
+        {
+            ThrowBackendResponse("Stream event requires valid JSON with unique keys and at most 128 nesting levels");
+        }
         catch (const std::invalid_argument&)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Stream event requires unique JSON keys and at most 128 nesting levels" });
+            ThrowBackendResponse("Stream event requires unique JSON keys and at most 128 nesting levels");
         }
     }
 
@@ -34,13 +37,11 @@ namespace hermit::llm::internal
         try { return hermit::internal::ParseJsonWithUniqueKeys(text); }
         catch (const nlohmann::json::exception&)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Response requires valid JSON with unique keys and at most 128 nesting levels" });
+            ThrowBackendResponse("Response requires valid JSON with unique keys and at most 128 nesting levels");
         }
         catch (const std::invalid_argument&)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Response requires unique JSON keys and at most 128 nesting levels" });
+            ThrowBackendResponse("Response requires unique JSON keys and at most 128 nesting levels");
         }
     }
 }

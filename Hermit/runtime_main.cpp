@@ -34,6 +34,7 @@
 #include "runtime_output_internal.hpp"
 #include "runtime_vllm_omni_video_dispatch.hpp"
 #include "string_utils.hpp"
+#include "stream_limit_internal.hpp"
 
 namespace hermit
 {
@@ -1017,6 +1018,11 @@ namespace hermit
             }() };
             WritePublicError(exit_status == 1 ? "runtime error" : "internal error", PublicErrorMessage(exception));
             return exit_status;
+        }
+        catch (const internal::StreamLimitException&)
+        {
+            WritePublicError("runtime error", "Stream event exceeds the 16 MiB limit.");
+            return 1;
         }
         catch (const std::exception&)
         {

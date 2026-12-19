@@ -280,6 +280,25 @@ TEST(backend_contract, stream_json_rejects_duplicate_fields_and_excessive_nestin
     EXPECT_THROW(hermit::llm::internal::ParseResponseJson(R"({"value":1,"value":2})"), hermit::CommandLineException);
 }
 
+TEST(backend_contract, identifies_malformed_backend_responses)
+{
+    for (const bool stream : { false, true })
+    {
+        try
+        {
+            if (stream) hermit::llm::internal::ParseStreamJson("invalid-json");
+            else hermit::llm::internal::ParseResponseJson("invalid-json");
+            FAIL() << "Invalid response was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            ASSERT_NE(origin, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+        }
+    }
+}
+
 TEST(backend_contract, dedicated_json_options_reject_duplicate_keys_before_transport)
 {
     hermit::Config cfg;

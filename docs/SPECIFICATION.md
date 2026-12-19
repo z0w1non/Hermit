@@ -562,8 +562,8 @@ KoboldCpp の `completions create --http-path` は `/v1/completions` に加え�
 | `--iteration-count` | — | `1` | `generate` の反復回数を指定する。`-1` または1以上を指定する。 |
 | `--variable` | — | なし | マクロ変数を key=value 形式で定義する。 |
 | `--random-seed` | — | なし | `generate` で backend seed を上書きする。`-1` は反復ごとに1..999999からランダムに選び、正数は全反復で固定する。省略時は backend default を使う。 |
-| `--network-connect-timeout` | — | `10` | backend API 接続確立 timeout。1..2147483 を許可し、0、負値、上限超過を拒否する。 |
-| `--network-request-timeout` | — | `300`（vLLM `speech duplex` / `robot-policy session` は省略時600 s） | backend HTTP/TCP request と WebSocket operation の timeout。1..2147483 を許可し、適用単位は transport に従う。TCP は request の送信と応答読取りに期限を適用する。同期 DNS 解決は対象外。 |
+| `--network-connect-timeout` | — | `10` | backend API 接続確立 timeout。1..2147483 を許可し、0、負値、上限超過を拒否する。TCP transport は DNS 解決と接続確立で同じ期限を使う。 |
+| `--network-request-timeout` | — | `300`（vLLM `speech duplex` / `robot-policy session` は省略時600 s） | backend HTTP/TCP request と WebSocket operation の timeout。1..2147483 を許可し、適用単位は transport に従う。TCP は request の送信と応答読取りに期限を適用する。 |
 | `--backend-host` | — | `localhost` | 選択 backend API の host。Ollama hosted API は `https://` scheme も指定できる。Style-Bert-VITS2 generate は専用 host option を使う。 |
 | `--backend-port` | — | command/backend default（schema default `5000`） | backend API の port。明示値は ASCII 数字の1..65535。Style-Bert-VITS2 generate は専用 port option を使う。 |
 | `--api-key` | — | 空 | 対応 operation の認証 credential。多くは Bearer Authorization を使いますが、認証方式と option scope は operation ごとに異なります。各 command の説明を確認してください。 |
@@ -1198,6 +1198,8 @@ loop 前に終了する one-shot API command は原則これらの runtime 値�
 
 `--output-file` を受け付ける operation は、その契約に従って結果をファイルへ保存します。テキスト生成結果は追記し、画像・音声・動画などのバイナリ結果は operation ごとの形式・命名規則で書き込みます。出力先の親ディレクトリは必要に応じて作成します。標準出力には生成テキストのほか、API response や raw bytes を返す operation の結果を出力します。診断ログは標準エラーへ分離します。
 
+ログファイルへの書込みまたは flush が実行中に失敗した場合も警告を一度表示し、以降のログを標準エラーへ送ります。TCP の debug log は process 内の request 連番、処理段階、接続・応答の経過時間を含みます。接続先や本文は含みません。JSON 入力の構文エラーでは byte 位置、行、byte 単位の列を表示します。
+
 `head` / `tail` / `head_and_tail` の token budget は非負整数で指定します。切り詰めは改行で区切った行を単位とし、採用した行の区切り改行は結果に含みません。backend の token count は整数かつ 0 以上で、Hermit の整数範囲内である必要があります。行ごとの計数の合計は、全文を一度に tokenize した結果と一致しない場合があります。
 
 ## URL の識別子
@@ -1213,6 +1215,8 @@ Gradio の upload 応答は入力ファイル数と一致する非空の path st
 vLLM-Omni 画像生成の `response_format: "file"` で `n` が2以上の場合、ZIP のディレクトリ構造と指定画像形式の拡張子を持つ項目数を検査します。画像の展開・復号や CRC 検証は行いません。ZIP64 と分割 ZIP は受理しません。
 
 ## エラーと終了状態
+
+未処理の stream event が16 MiBの上限を超えた場合は runtime error として終了状態 `1` を返します。DLL では backend/runtime failure として返します。
 
 標準出力への書込みまたは flush が失敗した場合は runtime error として終了状態 `1` を返し、
 標準エラーへ診断を出します。stream 中の書込み失敗では受信処理を中断します。

@@ -35,8 +35,16 @@ namespace hermit
         StreamResponse StreamRequest(const Request& request, const StreamHandler& handler);
         template<typename Rep, typename Period> Tcp& expires_after(std::chrono::duration<Rep, Period> timeout)
         {
-            if (timeout <= std::chrono::duration<Rep, Period>::zero()) tcp_stream_.expires_never();
-            else tcp_stream_.expires_after(timeout);
+            if (timeout <= std::chrono::duration<Rep, Period>::zero())
+            {
+                deadline_.reset();
+                tcp_stream_.expires_never();
+            }
+            else
+            {
+                deadline_ = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(timeout);
+                tcp_stream_.expires_at(*deadline_);
+            }
             return *this;
         }
         static Request MakeRequest(boost::beast::http::verb method, std::string_view host, std::string_view target,
@@ -63,7 +71,9 @@ namespace hermit
         boost::beast::error_code error_code_;
         boost::asio::io_context ioc_;
         boost::beast::tcp_stream tcp_stream_{ ioc_ };
+        std::optional<std::chrono::steady_clock::time_point> deadline_;
         bool connected_{};
+        bool log_connection_{ true };
     };
 }
 

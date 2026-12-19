@@ -141,6 +141,8 @@ WebSocket の messages は [{"text":"{\"type\":\"ping\"}"},{"binary_base64":"YQB
 
 `LibraryResult.status` は `HERMIT_OK`、`HERMIT_INVALID_REQUEST`、`HERMIT_BACKEND_ERROR`、`HERMIT_INTERNAL_ERROR`、`HERMIT_CANCELLED` のいずれかです。`http_status` は取得できた HTTP status で、取得できない場合は 0 です。成功時の `data` は backend の応答またはバイナリです。失敗時は機密情報を含まない診断文です。
 
+共通 JSON 応答検証で検出した不正な応答と stream event 上限超過は `HERMIT_BACKEND_ERROR` として報告します。取消と独立した障害は障害状態を確認してください。
+
 `Execute(request, handler)` の handler は chunk を受け取り、続行時に true を返します。false で中断します。chunk は callback 中だけ有効です。callback の C++ 例外は DLL 境界を越えず、呼び出し元で再送出されます。型付き generate/chat/responses で streaming を使う場合は body に `"stream":true` を指定します。汎用 stream には handler が必須です。
 
 ## C ABI

@@ -36,12 +36,14 @@ namespace hermit
     struct HttpReceiveException : RuntimeException {};
     struct HttpStatusException : RuntimeException {};
     struct PngException : RuntimeException {};
+    enum class FailureOrigin { kBackendResponse };
 
     namespace error_info
     {
         using Stacktrace = boost::error_info<struct TagStacktrace, boost::stacktrace::stacktrace>;
         using Description = boost::error_info<struct TagDescription, std::string>;
         using FailureExitStatus = boost::error_info<struct TagFailureExitStatus, int>;
+        using Origin = boost::error_info<struct TagFailureOrigin, FailureOrigin>;
         using NestedException = boost::error_info<struct TagNestedException, boost::exception_ptr>;
         using Path = boost::error_info<struct TagFilePath, std::filesystem::path>;
         using Host = boost::error_info<struct TagHost, std::string>;
@@ -64,6 +66,13 @@ namespace hermit
     {
         constexpr int exit_status{ std::is_base_of_v<RuntimeException, Exception> && !std::is_base_of_v<LogicError, Exception> ? 1 : 70 };
         boost::throw_exception(boost::enable_error_info(e) << error_info::FailureExitStatus{ exit_status }, location);
+    }
+
+    // Keep the existing exception type for callers that catch CommandLineException.
+    [[noreturn]] inline void ThrowBackendResponse(const std::string& message)
+    {
+        ThrowException(CommandLineException{} << error_info::Description{ message }
+            << error_info::Origin{ FailureOrigin::kBackendResponse });
     }
 
     template<typename Exception>

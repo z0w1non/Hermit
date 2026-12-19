@@ -1,5 +1,6 @@
 #include "cli/request_json_input_internal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <filesystem>
@@ -146,6 +147,22 @@ namespace hermit::command_line::detail
             return false;
         }
         if (options.api_json_file.empty() && options.api_options.empty() && !edits) return true;
+        std::size_t error_line{ 1 };
+        std::size_t error_column{ 1 };
+        const auto parse = [&](const std::string& text)
+        {
+            try { return ParseJson(text); }
+            catch (const nlohmann::json::parse_error& error)
+            {
+                const std::size_t offset{ std::min(text.size(), error.byte == 0 ? 0 : error.byte - 1) };
+                for (std::size_t index{}; index < offset; ++index)
+                {
+                    if (text[index] == '\n') { ++error_line; error_column = 1; }
+                    else ++error_column;
+                }
+                throw;
+            }
+        };
         try
         {
             std::string source{ options.api_options };
@@ -157,10 +174,10 @@ namespace hermit::command_line::detail
                 source = ReadJson(file);
             }
             else if (source.empty()) source = "{}";
-            nlohmann::json document = ParseJson(source);
+            nlohmann::json document = parse(source);
             if (!options.api_merge_patch.empty())
             {
-                const auto patch = ParseJson(options.api_merge_patch);
+                const auto patch = parse(options.api_merge_patch);
                 if (!patch.is_object() || !document.is_object()) throw std::invalid_argument{ "Merge patch requires objects" };
                 document.merge_patch(patch);
             }
@@ -173,7 +190,7 @@ namespace hermit::command_line::detail
                 auto& parent{ document.at(pointer.parent_pointer()) };
                 const auto key{ pointer.back() };
                 if (!parent.is_object() && !parent.is_array()) throw std::invalid_argument{ "Invalid JSON parent" };
-                const auto value = ParseJson(assignment.substr(separator + 1));
+                const auto value = parse(assignment.substr(separator + 1));
                 if (parent.is_array()) document.at(pointer) = value;
                 else parent[key] = value;
             }
@@ -182,7 +199,8 @@ namespace hermit::command_line::detail
         }
         catch (const nlohmann::json::parse_error& error)
         {
-            boost::nowide::cerr << "Invalid JSON at byte " << error.byte << ".\n";
+            boost::nowide::cerr << "Invalid JSON at byte " << error.byte << " (line " << error_line
+                << ", byte column " << error_column << ").\n";
         }
         catch (const nlohmann::json::exception& error)
         {

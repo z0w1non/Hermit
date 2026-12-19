@@ -45,7 +45,7 @@ namespace hermit
 }
 
 #if defined(HERMIT_LOGGING_SOURCE_LOCATION)
-#define HERMIT_LOG(lvl) if (Hermit::log::LocationScopeGuard location_scope_guard_{__FILE__, __LINE__, BOOST_CURRENT_FUNCTION}; true) BOOST_LOG_TRIVIAL(lvl)
+#define HERMIT_LOG(lvl) if (hermit::log::LocationScopeGuard location_scope_guard_{__FILE__, __LINE__, BOOST_CURRENT_FUNCTION}; true) BOOST_LOG_TRIVIAL(lvl)
 #else
 #define HERMIT_LOG(lvl) BOOST_LOG_TRIVIAL(lvl)
 #endif
