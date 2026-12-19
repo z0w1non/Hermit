@@ -33,7 +33,25 @@
 
 計画の記録は目的・成果・範囲・完了条件を冒頭に置き、段階表には少なくとも「段階」「成果物」「依存・開始条件」「検証ゲート」「状態」を含めます。現行段階と次の作業を明示し、計画を課題一覧や作業履歴へ複製しません。
 
-## 現行計画: C++ ライブラリの標準的な利用ドキュメントの完成
+## 完了計画: C/C++ SDK サンプルの充実と検証
+
+**目的:** 外部開発者が用途に近い実行可能な例から、Hermit の公開 API を使い始め、backend 固有の入力、結果、失敗処理を理解できる状態にする。
+
+**範囲:** `library/examples`、install package consumer、DLL 利用資料と検証基盤を対象とします。公開 ABI と backend 動作は維持します。Windows x64/MSYS2/GCC で検証し、実 backend やモデルの常設を要求しません。利用者が必要な場合は各例の実 backend 実行条件を明示します。
+
+**完了条件:** 公開 operation/backend 一覧を用途別に分類し、各組合せを実行例または共有例と入力例へ対応付けます。C ABI と C++ の導入、生成・会話・埋め込み・token、stream・取消・WebSocket、音声・画像・動画、管理・汎用 HTTP、認証・障害処理の例を独立 consumer として build し、代表経路を loopback で実行します。全例の使用法・入力・出力・必要な server 条件を利用資料から追跡でき、全 Windows 回帰と資料検査が成功した時点で完了とします。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 利用場面の監査 | 公開 operation/backend と既存例の対応表、代表例の選定 | DLL operation と公開 header | 公開 operation 一覧を索引生成元とし、未分類を検出 | 完了 |
+| 2. 基本と通信 | C ABI の動的読込・解放、C++ 生成・chat・embedding・token、HTTP・認証、stream・WebSocket・取消・例外の例 | 段階1 | install package から C/C++ を独立 build、成功・入力失敗・取消を loopback 実行 | 完了 |
+| 3. メディアと管理 | 音声合成・転写、画像生成・編集、ComfyUI workflow、動画・管理 action の代表例と backend 別入力 | 段階1、2 | 音声 multipart、画像 bytes と出力保存、ComfyUI 状態取得を fixture で検証 | 完了 |
+| 4. 用途の網羅 | operation/backend と管理 action を共有例の入力ファイルと利用索引へ対応付け。版・起動条件と非対応条件を記載 | 段階2、3 | 一覧との機械照合で未分類・生成差分を検出。重複サンプルは共通化 | 完了 |
+| 5. 配布と回帰 | サンプルごとの build/run 手順、入力 fixture、loopback runner、資料導線 | 段階2〜4 | install 後に全例を build、代表例を実行、資料検査と Windows 全 CTest を通過 | 完了 |
+
+Windows x64/MSYS2/GCC で install consumer と全 17 CTest が成功しました。C ABI、生成、chat、埋め込み、token、音声転写、画像 bytes、認証、stream 取消、WebSocket、ComfyUI 状態取得を loopback で確認しました。実 backend でのみ確認できるモデル・版別の動作と非 Windows 実行は未検証です。索引は入力テンプレートであり、全管理 action の live 実行は行いません。サンプルは利用者が指定した接続先・出力先を使用し、秘密値を fixture に含めません。
+
+## 完了計画: C++ ライブラリの標準的な利用ドキュメントの完成
 
 **目的:** 外部の C/C++ 開発者が公開資料だけで導入、API 選択、実装、障害診断、更新を行える状態にする。一般的な C++ SDK が提供する導入ガイド、API リファレンス、操作仕様、実行例、互換性と移行の説明を揃える。
 

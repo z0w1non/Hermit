@@ -1,5 +1,7 @@
 # DLL 操作ガイド
 
+実行可能な C/C++ 例と用途別入力は [SDK 実行サンプル](DLL_EXAMPLES.md) を参照してください。
+
 全 operation と backend の対応は [CPP_LIBRARY.md](CPP_LIBRARY.md) を参照してください。JSON overload は UTF-8 JSON object を受け取ります。以下の例は request の内容です。
 
 ## 認証と HTTP

@@ -15,6 +15,8 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [CPP_LIBRARY.md](CPP_LIBRARY.md) | C++ から共有ライブラリを読み込み、backend を利用するための API 仕様。 |
 | [DLL_API_REFERENCE.md](DLL_API_REFERENCE.md) | C ABI と C++ wrapper の関数、field、所有権、callback の利用契約。 |
 | [DLL_OPERATION_GUIDE.md](DLL_OPERATION_GUIDE.md) | DLL の生成、streaming、メディア、管理操作と障害診断。 |
+| [DLL_EXAMPLES.md](DLL_EXAMPLES.md) | C/C++ 実行例の build、入力集、loopback 検証。 |
+| [DLL_EXAMPLE_INDEX.md](DLL_EXAMPLE_INDEX.md) | operation、backend、管理 action のサンプル索引。 |
 | [DLL_OPERATION_REFERENCE.md](DLL_OPERATION_REFERENCE.md) | DLL operation の backend 対応と入出力の生成リファレンス。 |
 | [DLL_ACTION_REFERENCE.md](DLL_ACTION_REFERENCE.md) | ComfyUI と Stable Diffusion の管理 action 契約。 |
 | [DLL_MODEL_ACTIONS.md](DLL_MODEL_ACTIONS.md) | モデル、LoRA、server 管理の action 入力。 |

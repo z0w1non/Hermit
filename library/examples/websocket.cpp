@@ -6,12 +6,22 @@
 
 int main(int argc, char** argv)
 {
-    if (argc != 2) return 2;
+    if (argc != 4)
+    {
+        std::cerr << "Usage: hermit_websocket_example <dll> <host> <port>\n";
+        return 2;
+    }
     try
     {
         hermit::Library library{ std::filesystem::path{ argv[1] } };
-        const auto result{ library.Execute(
-            R"({"backend":"vllm","operation":"websocket","path":"/v1/realtime","receive_count":1})",
+        hermit::LibraryRequest request;
+        request.backend = "vllm";
+        request.operation = "websocket";
+        request.host = argv[2];
+        request.port = argv[3];
+        request.path = "/v1/realtime";
+        request.receive_count = 1;
+        const auto result{ library.Execute(request,
             [](std::string_view event) { std::cout.write(event.data(), event.size()); return bool(std::cout); }) };
         if (result.status != HERMIT_OK) std::cerr << result.data << '\n';
         return result.status == HERMIT_OK ? 0 : 1;

@@ -21,3 +21,13 @@ run_checked("${cmake}" -S [==[@CMAKE_CURRENT_SOURCE_DIR@/library/examples]==] -B
 run_checked("${cmake}" --build "${consumer}" --config Release)
 run_checked("${consumer}/hermit_consumer@CMAKE_EXECUTABLE_SUFFIX@"
     "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@" --check)
+run_checked("${consumer}/hermit_c_example@CMAKE_EXECUTABLE_SUFFIX@"
+    "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@" --check)
+set(node [==[@HERMIT_NODE_EXECUTABLE@]==])
+if(node AND EXISTS "${node}")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_examples.cjs]==] "${consumer}"
+        "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/library/examples/requests.jsonl]==])
+else()
+    message(STATUS "Node.js unavailable; SDK example loopback checks skipped")
+endif()

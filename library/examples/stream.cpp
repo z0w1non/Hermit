@@ -6,18 +6,29 @@
 
 int main(int argc, char** argv)
 {
-    if (argc < 2 || argc > 3) return 2;
+    if (argc != 4 && argc != 5)
+    {
+        std::cerr << "Usage: hermit_stream_example <dll> <host> <port> [--cancel]\n";
+        return 2;
+    }
+    const bool cancel{ argc == 5 && std::string_view{ argv[4] } == "--cancel" };
+    if (argc == 5 && !cancel) return 2;
     try
     {
         hermit::Library library{ std::filesystem::path{ argv[1] } };
-        const auto result{ library.Execute(
-            R"({"backend":"ollama","operation":"generate","body":{"model":"llama3.2","prompt":"Hello","stream":true}})",
+        hermit::LibraryRequest request;
+        request.backend = "ollama";
+        request.operation = "generate";
+        request.host = argv[2];
+        request.port = argv[3];
+        request.body_json = R"({"model":"llama3.2","prompt":"Hello","stream":true})";
+        const auto result{ library.Execute(request,
             [&](std::string_view bytes)
             {
                 std::cout.write(bytes.data(), bytes.size());
-                return bool(std::cout) && argc != 3;
+                return bool(std::cout) && !cancel;
             }) };
-        if (argc == 3 && result.status == HERMIT_CANCELLED) return 0;
+        if (cancel && result.status == HERMIT_CANCELLED) return 0;
         if (result.status != HERMIT_OK) std::cerr << result.data << '\n';
         return result.status == HERMIT_OK ? 0 : 1;
     }

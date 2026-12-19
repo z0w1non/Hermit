@@ -98,9 +98,14 @@ target_link_libraries(hermit_performance_benchmark PRIVATE hermit_core)
 
 if(HERMIT_BUILD_TESTS)
     enable_language(C)
+    find_program(HERMIT_NODE_EXECUTABLE NAMES node)
     add_library(hermit_abi_example OBJECT library/examples/abi_example.c)
     target_include_directories(hermit_abi_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/library/include")
     enable_testing()
+    if(HERMIT_NODE_EXECUTABLE)
+        add_test(NAME hermit_sdk_example_inventory
+            COMMAND "${HERMIT_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_sdk_examples.cjs" --check)
+    endif()
     find_package(GTest REQUIRED)
 
     if(HERMIT_BUILD_SHARED)

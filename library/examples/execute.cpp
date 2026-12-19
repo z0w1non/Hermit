@@ -1,0 +1,165 @@
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#include <hermit/library.hpp>
+
+namespace
+{
+    std::string JsonString(std::string_view value)
+    {
+        constexpr char hex[]{ "0123456789abcdef" };
+        std::string result{ "\"" };
+        for (unsigned char c : value)
+        {
+            if (c == '"' || c == '\\') { result += '\\'; result += static_cast<char>(c); }
+            else if (c < 0x20) { result += "\\u00"; result += hex[c >> 4]; result += hex[c & 15]; }
+            else result += static_cast<char>(c);
+        }
+        return result + '"';
+    }
+
+    std::string ReadRequest(const std::filesystem::path& path, unsigned long line)
+    {
+        std::ifstream input{ path, std::ios::binary };
+        if (!input) throw std::runtime_error{ "Cannot open request file" };
+        std::string request;
+        for (unsigned long i = 0; i < line; ++i)
+            if (!std::getline(input, request)) throw std::runtime_error{ "Request line not found" };
+        if (!request.empty() && request.back() == '\r') request.pop_back();
+        const auto end{ request.find_last_not_of(" \t\r\n") };
+        if (end == std::string::npos || request[end] != '}' || request[request.find_first_not_of(" \t\r\n")] != '{')
+            throw std::runtime_error{ "Expected a JSON object" };
+        request.erase(end);
+        return request;
+    }
+
+    std::string EncodeFile(const std::filesystem::path& path)
+    {
+        std::ifstream input{ path, std::ios::binary };
+        if (!input) throw std::runtime_error{ "Cannot open input file" };
+        const std::string bytes{ std::istreambuf_iterator<char>{ input }, {} };
+        if (input.bad() || bytes.empty()) throw std::runtime_error{ "Cannot read input file" };
+        constexpr char alphabet[]{ "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" };
+        std::string encoded;
+        for (std::size_t i{}; i < bytes.size(); i += 3)
+        {
+            const auto a{ static_cast<unsigned char>(bytes[i]) };
+            const auto b{ i + 1 < bytes.size() ? static_cast<unsigned char>(bytes[i + 1]) : 0U };
+            const auto c{ i + 2 < bytes.size() ? static_cast<unsigned char>(bytes[i + 2]) : 0U };
+            encoded += alphabet[a >> 2];
+            encoded += alphabet[((a & 3) << 4) | (b >> 4)];
+            encoded += i + 1 < bytes.size() ? alphabet[((b & 15) << 2) | (c >> 6)] : '=';
+            encoded += i + 2 < bytes.size() ? alphabet[c & 63] : '=';
+        }
+        return encoded;
+    }
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 4)
+    {
+        std::cerr << "Usage: hermit_execute <dll> <requests.jsonl> <line> [--host H] [--port P] "
+            "[--key-env NAME] [--file NAME=PATH] [--stream] [--cancel] [--output FILE]\n";
+        return 2;
+    }
+    try
+    {
+        const std::string line_arg{ argv[3] };
+        if (line_arg.empty() || line_arg.find_first_not_of("0123456789") != std::string::npos)
+            throw std::runtime_error{ "Invalid line number" };
+        const auto line{ std::stoul(line_arg) };
+        if (!line) throw std::runtime_error{ "Line numbers start at 1" };
+        auto request{ ReadRequest(argv[2], line) };
+        bool stream{}, cancel{};
+        std::filesystem::path output;
+        for (int i = 4; i < argc; ++i)
+        {
+            const std::string_view option{ argv[i] };
+            if (option == "--stream") { stream = true; continue; }
+            if (option == "--cancel") { stream = cancel = true; continue; }
+            if (++i >= argc) throw std::runtime_error{ "Missing option value" };
+            const std::string value{ argv[i] };
+            if (option == "--output") { output = value; continue; }
+            if (option == "--file")
+            {
+                const auto split{ value.find('=') };
+                if (split == std::string::npos || split == 0 || split + 1 == value.size())
+                    throw std::runtime_error{ "Expected NAME=PATH" };
+                const auto marker{ JsonString("@file:" + value.substr(0, split)) };
+                const auto encoded{ JsonString(EncodeFile(value.substr(split + 1))) };
+                std::size_t pos{};
+                bool found{};
+                while ((pos = request.find(marker, pos)) != std::string::npos)
+                {
+                    request.replace(pos, marker.size(), encoded);
+                    pos += encoded.size();
+                    found = true;
+                }
+                if (!found) throw std::runtime_error{ "File marker not found" };
+                continue;
+            }
+            std::string key;
+            if (option == "--host") key = "host";
+            else if (option == "--port") key = "port";
+            else if (option == "--key-env") key = "api_key";
+            else throw std::runtime_error{ "Unknown option" };
+            std::string setting{ value };
+            if (option == "--key-env")
+            {
+                const char* secret{ std::getenv(value.c_str()) };
+                if (!secret || !*secret) throw std::runtime_error{ "Key environment variable is unset" };
+                setting = secret;
+            }
+            const auto last{ request.find_last_not_of(" \t\r\n") };
+            if (last != std::string::npos && request[last] != '{') request += ',';
+            request += JsonString(key) + ":" + JsonString(setting);
+        }
+        if (request.find("\"@file:") != std::string::npos)
+            throw std::runtime_error{ "Unresolved file marker; supply --file NAME=PATH" };
+        request += '}';
+        std::ofstream file;
+        if (!output.empty())
+        {
+            if (std::filesystem::exists(output)) throw std::runtime_error{ "Output already exists" };
+            file.open(output, std::ios::binary);
+            if (!file) throw std::runtime_error{ "Cannot open output" };
+        }
+#ifdef _WIN32
+        if (output.empty()) _setmode(_fileno(stdout), _O_BINARY);
+#endif
+        std::ostream& destination{ output.empty() ? std::cout : file };
+        hermit::Library library{ std::filesystem::path{ argv[1] } };
+        bool received{};
+        const auto result{ stream ? library.Execute(request, [&](std::string_view chunk)
+            {
+                received = true;
+                destination.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                return bool(destination) && !cancel;
+            }) : library.Execute(request) };
+        if (result.status == HERMIT_OK && !result.data.empty())
+            destination.write(result.data.data(), static_cast<std::streamsize>(result.data.size()));
+        if (!destination) throw std::runtime_error{ "Cannot write output" };
+        if (cancel && result.status == HERMIT_CANCELLED) return 0;
+        if (cancel && !received) throw std::runtime_error{ "No callback received for cancellation" };
+        if (result.status != HERMIT_OK)
+        {
+            std::cerr << "Hermit status " << result.status << ", HTTP " << result.http_status << ": " << result.data << '\n';
+            return 1;
+        }
+        return 0;
+    }
+    catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 2; }
+}
