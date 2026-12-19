@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('build', 'build-library', 'build-replay', 'test', 'test-affected', 'check-cli-option-inventory', 'check-runtime-dispatch', 'test-integration-gates', 'toolchain-info', 'clean')]
+    [ValidateSet('build', 'build-library', 'build-replay', 'benchmark', 'test', 'test-affected', 'check-cli-option-inventory', 'check-runtime-dispatch', 'test-integration-gates', 'toolchain-info', 'clean')]
     [string]$Target = 'build',
     [string[]]$TestTargets = @(),
     [string]$TestFilter = '*',
@@ -27,6 +27,14 @@ if ($Target -eq 'clean') {
     }
 }
 $env:TEST_BUILD_DIR = $BuildDirectory
+if ($Target -eq 'benchmark') {
+    & $cmake -S . -B $BuildDirectory
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $cmake --build $BuildDirectory --config Release --target hermit_performance_benchmark hermit hermit_shared
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & (Join-Path $BuildDirectory 'hermit_performance_benchmark.exe')
+    exit $LASTEXITCODE
+}
 $makeArgs = @($Target)
 if ($Target -eq 'test-affected') {
     if ($TestTargets.Count -eq 0) { throw 'Pass -TestTargets hermit_test_<module> for test-affected.' }

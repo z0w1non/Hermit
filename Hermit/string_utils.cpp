@@ -71,6 +71,8 @@ namespace hermit
 
         std::string JsonEscapeString(std::string_view str)
         {
+            const auto needs_escape = [](unsigned char c) { return c < 0x20 || c == '"' || c == '\\'; };
+            if (std::none_of(str.begin(), str.end(), needs_escape)) return std::string{ str };
             constexpr std::size_t kEscapeOverheadDenominator{ 8 };
             std::string result;
             result.reserve(str.size() + str.size() / kEscapeOverheadDenominator);

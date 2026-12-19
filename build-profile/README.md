@@ -1,4 +1,19 @@
-# Current GCC compile profile（2026-12-11）
+# Build and runtime profiling
+
+## Release 実行性能とサイズ（2026-12-19）
+
+Windows x64/MSYS2 GCC、Release `-O1 -DNDEBUG -pipe`。再現には `.\build.ps1 benchmark` を使用します。JSON escape の旧ループと現行実装を同一 process で比較します。64 KiB × 256回を1組とし、warmup 2組の後に10組の中央値と範囲を表示します。
+
+| 入力 | 旧中央値 | 現行中央値 | 判断 |
+| --- | ---: | ---: | --- |
+| escape 不要の ASCII | 34.71 ms | 17.20 ms | 約50%短縮 |
+| 全文字が引用符 | 64.35 ms | 53.52 ms | この測定では約17%短縮。変動が大きい |
+
+未変更の Release の exe は14,810,463 bytes、DLL は12,733,946 bytes。MinGW Release link の `-s` を適用後は exe 8,555,008 bytes、DLL 7,354,880 bytes。既定で有効とし、デバッグ用には CMake の `HERMIT_STRIP_RELEASE=OFF` を指定できます。公開 DLL alias のロードを回帰で確認します。試験用コピーの `--help` 起動中央値は24.18 ms と23.47 ms で、範囲が重なるため速度改善の根拠にはしません。
+
+section では `.text` と `.rdata` が大きく、strip は symbol table を削減しました。LTO、`-O3`、`-Os` は今回比較測定していないため既定の `-O1` を維持します。通信待ちを含む全体性能と実 backend の効果は未測定です。
+
+## Current GCC compile profile（2026-12-11）
 
 ## Raw artifact の保持
 

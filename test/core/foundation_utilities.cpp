@@ -326,6 +326,15 @@ TEST(string_utils, encoding_and_escaping)
     EXPECT_EQ(hermit::string_utils::UnescapeString("a\\n"), "a\n");
 }
 
+TEST(string_utils, json_escape_preserves_plain_and_binary_input)
+{
+    using hermit::string_utils::JsonEscapeString;
+    EXPECT_EQ(JsonEscapeString(""), "");
+    EXPECT_EQ(JsonEscapeString("plain text"), "plain text");
+    EXPECT_EQ(JsonEscapeString(std::string_view{ "a\0b", 3 }), "a\\u0000b");
+    EXPECT_EQ(JsonEscapeString("\\\\"), "\\\\\\\\");
+}
+
 TEST(string_utils, base64_alphabet_is_ascii_and_padding_is_terminal)
 {
     using hermit::string_utils::IsBase64;
