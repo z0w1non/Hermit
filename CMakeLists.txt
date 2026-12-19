@@ -193,6 +193,16 @@ if(HERMIT_BUILD_TESTS)
         list(APPEND HERMIT_TEST_TARGETS ${test_target})
     endforeach()
 
+    # Each CTest process gets its own writable working and temporary directories.
+    # Tests use fixed filenames within these directories.
+    foreach(test_target IN LISTS HERMIT_TEST_TARGETS)
+        set(test_workspace "${CMAKE_CURRENT_BINARY_DIR}/test-work/${test_target}")
+        file(MAKE_DIRECTORY "${test_workspace}/tmp")
+        set_tests_properties(${test_target} PROPERTIES
+            WORKING_DIRECTORY "${test_workspace}"
+            ENVIRONMENT "TMP=${test_workspace}/tmp;TEMP=${test_workspace}/tmp;TMPDIR=${test_workspace}/tmp")
+    endforeach()
+
     add_custom_target(hermit_tests DEPENDS ${HERMIT_TEST_TARGETS})
     add_dependencies(hermit_tests hermit_abi_example)
 endif()

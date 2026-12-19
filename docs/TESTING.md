@@ -79,6 +79,12 @@ bash ./bootstrap-posix-toolchain.sh toolchain-info
 
 Hermit keeps test files in separate Google Test executables so a local change can rerun only relevant modules. The build target and CTest name are `hermit_test_<module>`, derived from `test_<module>.cpp`. In the current Windows scope, use `.\build.ps1 test` to build and run every module or `test-affected` to select modules. POSIX launcher commands remain reference material only while ISS-040 is on hold.
 
+CTest runs up to four modules concurrently by default, bounded by the build job count. Set `CTEST_JOBS=1` in the process environment for a serial run. Each module uses its own working and temporary directories under `build-network/test-work` in the default build tree. Do not run multiple CTest invocations against the same build tree concurrently.
+
+Use `.\build.ps1 test-package` to build the shared library and run the installed-package consumer test alone. The full `test` target still includes this test. Google Test filters that match no cases fail the selected module. Filters do not apply to the standalone library test executable.
+
+Run `scripts/measure-test-validation.ps1` for separate `build-tests` launcher elapsed time, test launcher elapsed time and CTest wall time. The test launcher performs an incremental build before running CTest. Add `-Serial` for a serial comparison. Run `scripts/report-test-timings.ps1` after CTest to rank modules and successful Google Test cases from the latest CTest log. Parallel module durations overlap. Keep build configuration and cache state comparable when measuring.
+
 When a requested test target is absent from an existing build tree, `test-affected` first reconfigures CMake to discover newly added test files. An unknown target still fails the build.
 
 Loopback runtime tests connect only to `127.0.0.1`; do not redirect them to an external service or network host.
@@ -108,6 +114,8 @@ CLI configuration stream and scoped CLI/INI schema tests live in `test/core/conf
 ## Production area to test module
 
 For changed repository-relative paths, `scripts/suggest-affected-tests.ps1 -Paths <path>,<path>` prints suggested Windows launcher commands. It does not execute them. Unknown paths, absolute paths, and parent-directory traversal recommend the full test suite. Header changes require a full run unless a build directory with complete, current GCC dependency records is supplied. Review the suggestions against the behavior changed, especially for shared code and loopback tests. Run the printed launcher commands with the permissions described above.
+
+Add `-Quick` for preliminary feedback on mapped CLI and LLM production changes. This scoped run does not establish full coverage. Unknown paths still recommend full validation. Run the full suite before completing the change.
 
 For header and C++ source changes, add `-BuildDirectory build-network` to include translation units found in existing GCC dependency files. A dependency of the shared production library, a header with no recorded dependents, missing dependency files, or other recorded project dependencies that are missing or newer than their dependency file recommends full validation. The requested source may be newer than its dependency file. Build the relevant targets first. Timestamp checks cannot detect all changes to include resolution, so the static mapping and behavior review still apply.
 

@@ -2,6 +2,7 @@
 param(
     [Parameter(ParameterSetName = 'Paths', Mandatory)][string[]]$Paths,
     [Parameter(ParameterSetName = 'Paths')][string]$BuildDirectory,
+    [Parameter(ParameterSetName = 'Paths')][switch]$Quick,
     [Parameter(ParameterSetName = 'Test', Mandatory)][switch]$SelfTest
 )
 
@@ -145,6 +146,8 @@ if ($SelfTest) {
     $known = @(& $scriptPath -Paths 'Hermit/cli/command_line.cpp')
     $unknown = @(& $scriptPath -Paths 'Hermit/core.cpp')
     $sharedSource = @(& $scriptPath -Paths 'Hermit/llm_chat_output.cpp')
+    $quickResult = @(& $scriptPath -Paths 'Hermit/cli/command_line.cpp' -Quick)
+    $quickUnknown = @(& $scriptPath -Paths 'Hermit/core.cpp' -Quick)
     $missing = @(& $scriptPath -Paths 'Hermit/removed_backend.hpp' -BuildDirectory 'missing-build')
     $missingDependencies = @(& $scriptPath -Paths 'Hermit/llm_api.hpp' -BuildDirectory 'missing-build')
     $docs = @(& $scriptPath -Paths 'docs/SPECIFICATION.md')
@@ -156,6 +159,7 @@ if ($SelfTest) {
         (Get-DependencyTarget 'build/CMakeFiles/hermit_test_core_runtime.dir/test/a.obj.d') -ne 'hermit_test_core_runtime' -or
         !($known -match 'Full validation') -or !($known -match 'check-runtime-dispatch') -or
         !($unknown -match 'Full validation') -or !($sharedSource -match 'Full validation') -or !($missing -match 'Full validation') -or
+        !($quickResult -match 'test-affected') -or !($quickResult -match 'Scoped feedback') -or !($quickUnknown -match 'Full validation') -or
         !($missingDependencies -match 'Full validation') -or !($traversal -match 'Full validation') -or
         !($hidden -match 'Full validation') -or !($header -match 'Full validation') -or $docs.Count -ne 0 -or
         (ConvertTo-RepositoryPath './test/core/cli.cpp') -ne 'test/core/cli.cpp') { throw 'Test selection self-test failed.' }
@@ -177,7 +181,9 @@ foreach ($path in $Paths) {
     }
     # Production translation units are linked through hermit_core. Their runtime
     # consumers cannot be determined from compiler include dependencies alone.
-    if ($normalized -match '^Hermit/.*\.cpp$') { $full = $true }
+    # Scoped runs provide fast feedback for mapped areas. They never replace full validation.
+    $scopedProduction = $Quick -and ($normalized -match '^Hermit/(cli/|llm|tg|kc)')
+    if ($normalized -match '^Hermit/.*\.cpp$' -and !$scopedProduction) { $full = $true }
     if (!$BuildDirectory -and $normalized -match '\.(hpp|h)$') { $full = $true }
     if ($BuildDirectory -and $normalized -notmatch '^Hermit/.*\.cpp$' -and $normalized -match '\.(hpp|h|cpp)$') {
         try { $dependencies = @(Get-DependentTestTargets $BuildDirectory $normalized) }
@@ -226,6 +232,7 @@ if ($full) {
     'Full validation recommended: .\build.ps1 test'
 } elseif ($targets.Count -gt 0) {
     '.\build.ps1 test-affected -TestTargets ' + (($targets | Sort-Object) -join ',')
+    if ($Quick) { 'Scoped feedback only. Run full validation before completion: .\build.ps1 test' }
 }
 foreach ($gate in $gates | Sort-Object) { '.\build.ps1 ' + $gate }
 foreach ($document in $documents | Sort-Object) { 'Review documentation: ' + $document }

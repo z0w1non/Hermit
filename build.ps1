@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('build', 'build-library', 'build-replay', 'benchmark', 'test', 'test-affected', 'check-cli-option-inventory', 'check-runtime-dispatch', 'test-integration-gates', 'toolchain-info', 'clean')]
+    [ValidateSet('build', 'build-library', 'build-replay', 'build-tests', 'benchmark', 'test', 'test-affected', 'test-package', 'check-cli-option-inventory', 'check-runtime-dispatch', 'test-integration-gates', 'toolchain-info', 'clean')]
     [string]$Target = 'build',
     [string[]]$TestTargets = @(),
     [string]$TestFilter = '*',
@@ -38,6 +38,8 @@ if ($Target -eq 'benchmark') {
 $makeArgs = @($Target)
 if ($Target -eq 'test-affected') {
     if ($TestTargets.Count -eq 0) { throw 'Pass -TestTargets hermit_test_<module> for test-affected.' }
+    if ($TestTargets | Where-Object { $_ -notmatch '^hermit_test_[a-z0-9_]+$' }) { throw 'Invalid test target name.' }
+    if ($TestFilter -ne '*' -and $TestTargets -contains 'hermit_test_library') { throw 'The library test does not support Google Test filters.' }
     $env:TEST_TARGETS = $TestTargets -join ' '
     $env:TEST_FILTER = $TestFilter
 }

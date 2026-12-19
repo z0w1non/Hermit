@@ -1,4 +1,4 @@
-.PHONY: all configure build build-library build-replay ensure-build configure-tests ensure-tests test test-affected test-all check-cli-option-inventory check-runtime-dispatch test-integration-gates clean
+.PHONY: all configure build build-library build-replay ensure-build configure-tests ensure-tests build-tests test test-affected test-package test-all check-cli-option-inventory check-runtime-dispatch test-integration-gates clean
 
 BUILD_DIR ?= build-network
 TEST_BUILD_DIR ?= $(BUILD_DIR)
@@ -26,6 +26,7 @@ override BUILD_JOBS := $(shell requested='$(BUILD_JOBS)'; logical='$(LOGICAL_CPU
 CMAKE_BUILD_SYSTEM_FILE ?= $(if $(findstring Ninja,$(CMAKE_GENERATOR)),build.ninja,Makefile)
 TEST_TARGETS ?=
 TEST_FILTER ?=*
+CTEST_JOBS ?= $(if $(filter 1 2 3,$(BUILD_JOBS)),$(BUILD_JOBS),4)
 empty :=
 space := $(empty) $(empty)
 TEST_TARGET_REGEX = ^($(subst $(space),|,$(strip $(TEST_TARGETS))))$$
@@ -81,9 +82,15 @@ ensure-tests:
 		if test "$$cache_generator" = "$(CMAKE_GENERATOR)" && test "$$cache_build_type" = "$(CMAKE_BUILD_TYPE)" && test "$$cache_release_flags" = "$(CMAKE_RELEASE_FLAGS)" && test "$$cache_launcher" = "$(CMAKE_CXX_COMPILER_LAUNCHER)" && test "$$cache_tests" = ON; then :; else $(MAKE) configure-tests; fi; \
 	else $(MAKE) configure-tests; fi
 
-test: ensure-tests
+build-tests: ensure-tests
 	"$(CMAKE)" --build "$(TEST_BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit_tests --parallel $(BUILD_JOBS)
-	ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure
+
+test: build-tests
+	ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --no-tests=error --parallel $(CTEST_JOBS)
+
+test-package: ensure-tests
+	"$(CMAKE)" --build "$(TEST_BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit_shared --parallel $(BUILD_JOBS)
+	ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --no-tests=error --tests-regex "^hermit_library_package$$"
 
 test-all: test
 
@@ -104,7 +111,7 @@ test-affected: ensure-tests
 		fi; \
 	done
 	"$(CMAKE)" --build "$(TEST_BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target $(TEST_TARGETS) --parallel $(BUILD_JOBS)
-	"$(CMAKE)" -E env GTEST_FILTER="$(TEST_FILTER)" ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --tests-regex "$(TEST_TARGET_REGEX)"
+	"$(CMAKE)" -E env GTEST_FILTER="$(TEST_FILTER)" ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --no-tests=error --parallel $(CTEST_JOBS) --tests-regex "$(TEST_TARGET_REGEX)"
 
 clean:
 	"$(CMAKE)" -E rm -rf "$(BUILD_DIR)" "$(TEST_BUILD_DIR)"

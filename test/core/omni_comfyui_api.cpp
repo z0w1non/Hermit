@@ -2400,6 +2400,8 @@ TEST(ExceptionSafeMain, streams_backend_api_response_chunks_to_cli_output)
             asio::write(stream, http::make_chunk(asio::buffer(first_chunk)));
             asio::write(stream, http::make_chunk(asio::buffer(second_chunk)));
             asio::write(stream, http::make_chunk_last());
+            // Send FIN after the complete response and retain the socket until the client finishes.
+            stream.socket().shutdown(Tcp::socket::shutdown_send);
             if (client_finished_future.wait_for(std::chrono::seconds{ 5 }) != std::future_status::ready)
                 throw std::runtime_error{ "timed out waiting for the HTTP stream client to finish" };
         }
@@ -2463,6 +2465,7 @@ TEST(ExceptionSafeMain, streams_llama_cpp_router_model_events_from_cli)
             response.body() = event;
             response.prepare_payload();
             http::write(stream, response);
+            stream.socket().shutdown(Tcp::socket::shutdown_send);
             if (client_finished_future.wait_for(std::chrono::seconds{ 5 }) != std::future_status::ready)
                 throw std::runtime_error{ "timed out waiting for the HTTP stream client to finish" };
         }
