@@ -33,6 +33,77 @@
 
 計画の記録は目的・成果・範囲・完了条件を冒頭に置き、段階表には少なくとも「段階」「成果物」「依存・開始条件」「検証ゲート」「状態」を含めます。現行段階と次の作業を明示し、計画を課題一覧や作業履歴へ複製しません。
 
+## 現行計画: C++ ライブラリの標準的な利用ドキュメントの完成
+
+**目的:** 外部の C/C++ 開発者が公開資料だけで導入、API 選択、実装、障害診断、更新を行える状態にする。一般的な C++ SDK が提供する導入ガイド、API リファレンス、操作仕様、実行例、互換性と移行の説明を揃える。
+
+**範囲:** C ABI、C++ wrapper、全 backend/operation の Hermit 固有契約、配布と利用例を対象とする。上流が定義する schema は版と公式仕様への参照を明示し、Hermit が変更・検証する項目を完全に記述する。公開 ABI と動作は維持する。
+
+**完了条件:** 下表の検証をすべて通し、公開宣言と全 operation/backend の契約に未記載項目がないことを照合する。代表例の成功・失敗・取消を独立 consumer と loopback で実行し、実 backend が必要な検証は区別して報告する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 現状監査 | SDK 利用資料の不足と全公開 symbol・operation/backend の対応表 | 現行 header、dispatch、資料 | 宣言と実装の双方向照合、欠落一覧 | 完了 |
+| 2. 導入と API | install、CMake、runtime 依存、全型・関数・field・所有権・例外・並行性の説明と Doxygen | 段階1 | HTML 生成、公開 symbol 網羅、独立 C/C++ consumer build | 完了 |
+| 3. 操作契約 | operation/backend、共通 field・既定値、管理 action、出力、失敗・取消と上流契約の参照 | 段階1 | dispatch・公開 field と生成資料、管理 action の照合 | 完了 |
+| 4. 実践ガイド | 初回利用、認証、HTTP、stream、WebSocket、メディア、管理、障害診断の例 | 段階2、3 | サンプルをコンパイルし代表成功・失敗・取消を loopback で実行 | 完了 |
+| 5. 保守と配布 | ABI/API 保証範囲、版変更・廃止・移行方針、生成手順、資料導線と自動整合検査 | 段階2〜4 | install 後の consumer、資料生成・リンク・schema 検査、Windows 全 CTest | 完了 |
+
+現行の [API リファレンス](DLL_API_REFERENCE.md)、[操作リファレンス](DLL_OPERATION_REFERENCE.md)、[利用ガイド](CPP_LIBRARY.md) を基礎とし、説明の重複を避けます。Doxygen と検査 script は開発時に利用し、利用者の DLL 実行に要求しません。
+
+検証結果は Windows x64/MSYS2 の install consumer build・loopback、C ABI/C++/stream/WebSocket 例のコンパイル、DLL の成功・入力失敗・取消・callback 例外の loopback、Doxygen HTML 生成、資料検査と全 16 CTest の成功です。実 backend の版別互換性と非 Windows 実行は未検証です。上流 schema は可変のため参照先と版・起動条件を [backend 契約](DLL_BACKEND_CONTRACTS.md) に示しています。
+
+## 完了計画: DLL 操作リファレンスの詳細化
+
+全公開 operation と parameters の入力・既定値・出力・取消を実装と照合し、利用資料を継続検証できる形にします。
+
+| 段階 | 成果物 | 依存 | 検証 | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 監査 | 134 operation と parameters の対応 | 公開 dispatch | 実装名と対応表の照合 | 完了 |
+| 2. 仕様 | [操作リファレンス](DLL_OPERATION_REFERENCE.md)と利用ガイド | 段階1 | field、既定値、制約と実装の照合 | 完了 |
+| 3. 例と生成 | C/C++、stream、WebSocket の例と Doxygen | 段階2 | HTML 生成と独立 consumer build | 完了 |
+| 4. 維持 | 生成・リンク・JSON・公開名の検査 | 段階2、3 | node tools/check_dll_documentation.cjs --check と Windows 全 CTest | 完了 |
+
+実 backend を必要とする実行は loopback と分けて扱います。
+
+## 完了計画: DLL ドキュメントの改善
+
+**目的:** 外部 C/C++ 開発者が公開契約を資料だけで理解し、導入から操作・障害対応まで進められるようにする。
+
+**範囲:** DLL の C ABI、C++ wrapper、operation、利用例、配布資料を対象とする。公開 ABI と backend の動作は維持する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 監査 | header、dispatch、既存資料の対応と不足を整理 | 現行公開 API | 公開 symbol と既存 operation 一覧を照合 | 完了 |
+| 2. API リファレンス | 公開 header に Doxygen コメント、生成設定、ABI/API 互換性方針を整備 | 段階1 | HTML 生成と公開宣言・所有権・例外の照合 | 完了 |
+| 3. 操作仕様 | operation 別の必須・任意 field、既定値、出力、制約、取消を整理 | 段階1 | 既存の全操作一覧と代表 schema・エラー例を照合 | 完了（代表入力） |
+| 4. 実践ガイド | 認証、streaming、WebSocket、メディア、障害診断、配布の例 | 段階2、3 | C/C++ 例のコンパイルと既存 loopback を確認 | 完了 |
+| 5. 維持と回帰 | 資料導線と同期手順を整備し、例の検証を既存 test に接続 | 段階2〜4 | Windows 全 CTest、独立 consumer、資料リンク・差分確認 | 完了 |
+
+生成資料の扱いと Doxygen の導入条件を記録する。実 backend が必要な動作は未検証範囲を明示する。
+
+公開 header の Doxygen、[API リファレンス](DLL_API_REFERENCE.md)、[操作ガイド](DLL_OPERATION_GUIDE.md)を整備した。HTML 生成と C の例のコンパイル、Windows 全 CTest 16/16 を確認した。実 backend は未検証。
+
+## 完了計画: DLL 公開関数の利用ドキュメント整備
+
+**目的:** DLL 利用者が C ABI と C++ Boost.DLL wrapper の公開関数を、実装を読まずに安全に利用できる資料を整備する。
+
+**範囲:** [abi.h](../library/include/hermit/abi.h)、[library.hpp](../library/include/hermit/library.hpp)、公開 operation、[CPP_LIBRARY.md](CPP_LIBRARY.md) と [consumer 例](../library/examples) を対象とする。既存の公開動作と ABI は維持する。
+
+**完了条件:** 全公開関数と operation の入力・戻り値・失敗・所有権・寿命・callback・適用条件を追跡できる。代表的な利用例が Windows の独立 consumer で確認でき、資料と実装が一致する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 公開面の棚卸し | C ABI の alias/table、execute/release、C++ Library/Request/Result、operation の対応一覧 | 現行 header と dispatch | 宣言・実装・資料の対応漏れを確認 | 完了 |
+| 2. ABI リファレンス | version/size、buffer、UTF-8・binary、解放、例外境界、並行性、load/unload の説明 | 段階1 | 各 field と関数 pointer の契約を実装・test と照合 | 完了 |
+| 3. C++ リファレンス | constructor、Execute overload、全 request/result field、callback と取消・例 | 段階1、2 | 既定値、JSON と構造体の差、失敗例を consumer で確認 | 完了 |
+| 4. 操作ガイド | backend/operation 対応、body・parameters・media、stream/WS、出力形式と制約を用途別に整理 | 段階1、3 | 既存の操作一覧と dispatch、loopback を照合 | 完了（代表操作を実行） |
+| 5. 配布と回帰 | install/find_package、runtime DLL、C ABI/C++ 利用例、資料への導線 | 段階2〜4 | Windows consumer・全 CTest、リンク・表・差分確認 | 完了 |
+
+関数リファレンスと operation 一覧は利用資料に置き、内部 dispatch や開発判断は開発資料に分離する。実 backend が必要な例は loopback 検証との違いを明記する。
+
+公開関数と field を [DLL_API_REFERENCE.md](DLL_API_REFERENCE.md) に整理した。Windows 全 CTest 16/16 が成功し、独立 package consumer と DLL loopback を確認した。実 backend と非 Windows は未検証。
+
 ## 現行計画: 実行速度と実行ファイルサイズの改善
 
 **目的:** CLI と共有 DLL の実行時性能を改善し、配布する hermit.exe のサイズを削減する。公開 API、通信・出力・例外契約と安全性を維持する。

@@ -1,0 +1,36 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const root = path.resolve(__dirname, "..");
+for (const name of ["DLL_API_REFERENCE.md", "DLL_OPERATION_GUIDE.md", "DLL_OPERATION_REFERENCE.md", "CPP_LIBRARY.md",
+    "DLL_QUICKSTART.md", "DLL_COMPATIBILITY.md", "DLL_ACTION_REFERENCE.md", "DLL_BACKEND_CONTRACTS.md", "DLL_MODEL_ACTIONS.md"]) {
+    const text = fs.readFileSync(path.join(root, "docs", name), "utf8");
+    for (const match of text.matchAll(/```json\s*([\s\S]*?)```/g)) JSON.parse(match[1]);
+    const prose = text.replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*/gm, "");
+    let columns = 0;
+    for (const line of prose.split(/\r?\n/)) {
+        if (!line.startsWith("|")) { columns = 0; continue; }
+        const count = line.split(/(?<!\\)\|/).length - 2;
+        if (!columns) columns = count;
+        if (count !== columns) throw new Error(name + ": inconsistent table columns: " + line);
+    }
+    for (const match of prose.matchAll(/\]\(([^)]+)\)/g)) {
+        const target = match[1].split("#")[0];
+        if (target && !/^https?:/.test(target) && !fs.existsSync(path.resolve(root, "docs", target)))
+            throw new Error(name + ": missing " + target);
+    }
+}
+process.argv.push("--check");
+require("./generate_dll_operation_reference.cjs");
+require("./generate_dll_actions.cjs");
+
+const abi = fs.readFileSync(path.join(root, "library/include/hermit/abi.h"), "utf8");
+const cpp = fs.readFileSync(path.join(root, "library/include/hermit/library.hpp"), "utf8");
+const reference = fs.readFileSync(path.join(root, "docs/DLL_API_REFERENCE.md"), "utf8");
+for (const match of abi.matchAll(/\b(HERMIT_[A-Z_]+)\s*=|\b(hermit_(?:result|api|chunk|get_api)_v1)\b/g)) {
+    const symbol = match[1] || match[2];
+    if (!reference.includes(symbol)) throw new Error("Undocumented ABI symbol: " + symbol);
+}
+const request = cpp.split("struct LibraryRequest")[1].split("};\n\n")[0];
+for (const match of request.matchAll(/\b(?:std::string|unsigned int)\s+([a-z_]+)\s*(?:\{|;)/g)) {
+    if (!reference.includes(match[1])) throw new Error("Undocumented request field: " + match[1]);
+}

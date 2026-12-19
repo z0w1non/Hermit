@@ -13,6 +13,14 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | Hermit の利用に必要な command、option、設定、backend、macro、入出力、エラーの完全な現行仕様。 |
 | [CPP_LIBRARY.md](CPP_LIBRARY.md) | C++ から共有ライブラリを読み込み、backend を利用するための API 仕様。 |
+| [DLL_API_REFERENCE.md](DLL_API_REFERENCE.md) | C ABI と C++ wrapper の関数、field、所有権、callback の利用契約。 |
+| [DLL_OPERATION_GUIDE.md](DLL_OPERATION_GUIDE.md) | DLL の生成、streaming、メディア、管理操作と障害診断。 |
+| [DLL_OPERATION_REFERENCE.md](DLL_OPERATION_REFERENCE.md) | DLL operation の backend 対応と入出力の生成リファレンス。 |
+| [DLL_ACTION_REFERENCE.md](DLL_ACTION_REFERENCE.md) | ComfyUI と Stable Diffusion の管理 action 契約。 |
+| [DLL_MODEL_ACTIONS.md](DLL_MODEL_ACTIONS.md) | モデル、LoRA、server 管理の action 入力。 |
+| [DLL_BACKEND_CONTRACTS.md](DLL_BACKEND_CONTRACTS.md) | backend の公式 schema と版・起動条件の参照先。 |
+| [DLL_COMPATIBILITY.md](DLL_COMPATIBILITY.md) | ABI の検査、保証範囲、DLL 更新と移行手順。 |
+| [DLL_QUICKSTART.md](DLL_QUICKSTART.md) | C++ consumer の導入、CMake 設定、最初の呼出し。 |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | build・実行時依存とライセンスの一覧。 |
 | [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 同梱ソースの表示と、外部 runtime 依存を再配布するときに必要な notice。 |
 

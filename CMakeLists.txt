@@ -97,6 +97,9 @@ add_executable(hermit_performance_benchmark EXCLUDE_FROM_ALL tools/performance_b
 target_link_libraries(hermit_performance_benchmark PRIVATE hermit_core)
 
 if(HERMIT_BUILD_TESTS)
+    enable_language(C)
+    add_library(hermit_abi_example OBJECT library/examples/abi_example.c)
+    target_include_directories(hermit_abi_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/library/include")
     enable_testing()
     find_package(GTest REQUIRED)
 
@@ -186,6 +189,7 @@ if(HERMIT_BUILD_TESTS)
     endforeach()
 
     add_custom_target(hermit_tests DEPENDS ${HERMIT_TEST_TARGETS})
+    add_dependencies(hermit_tests hermit_abi_example)
 endif()
 
 

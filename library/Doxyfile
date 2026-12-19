@@ -1,0 +1,9 @@
+PROJECT_NAME           = Hermit
+OUTPUT_DIRECTORY       = build-docs/doxygen
+INPUT                  = library/include/hermit
+RECURSIVE              = YES
+FILE_PATTERNS          = *.h *.hpp
+EXTRACT_ALL            = YES
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+QUIET                  = YES

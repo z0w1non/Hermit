@@ -1,5 +1,16 @@
 # C++ ライブラリ
 
+最初の導入は [DLL クイックスタート](DLL_QUICKSTART.md) を参照してください。
+
+関数、field、所有権、callback の詳細は [DLL API リファレンス](DLL_API_REFERENCE.md) を参照してください。本書は導入と operation の利用を案内します。
+
+用途別の入力例と障害診断は [DLL 操作ガイド](DLL_OPERATION_GUIDE.md) を参照してください。
+
+操作名ごとの入力と結果は [DLL operation リファレンス](DLL_OPERATION_REFERENCE.md) を参照してください。
+
+管理 action の入力は [管理 action リファレンス](DLL_ACTION_REFERENCE.md)、上流の schema は [backend 契約の参照先](DLL_BACKEND_CONTRACTS.md) を参照してください。
+モデル、LoRA と server 管理の入力は [モデルと管理操作](DLL_MODEL_ACTIONS.md) にまとめています。
+
 Hermit は CLI と共通の backend 実装を共有ライブラリとして提供します。C++20 の `hermit/library.hpp` は Boost.DLL で明示したファイルを読み込みます。DLL 境界ではバージョン付き C ABI を使い、C++ 標準ライブラリの型や例外を渡しません。
 
 ## build と利用

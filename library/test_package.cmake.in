@@ -11,12 +11,11 @@ function(run_checked)
 endfunction()
 
 run_checked("${cmake}" --install "${build_dir}" --prefix "${prefix}" --config Release)
-set(prefix_path [==[@CMAKE_PREFIX_PATH@]==])
-list(PREPEND prefix_path "${prefix}")
 run_checked("${cmake}" -S [==[@CMAKE_CURRENT_SOURCE_DIR@/library/examples]==] -B "${consumer}"
     -G [==[@CMAKE_GENERATOR@]==]
     "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@"
-    "-DCMAKE_PREFIX_PATH=${prefix_path}"
+    "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@"
+    "-DCMAKE_PREFIX_PATH=${prefix}"
     "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@"
     "-DBoost_ROOT=@Boost_ROOT@")
 run_checked("${cmake}" --build "${consumer}" --config Release)

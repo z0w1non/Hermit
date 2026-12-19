@@ -33,6 +33,10 @@
 
 ## 技術資料の同期
 
+- DLL 公開 header・operation の変更では `docs/DLL_API_REFERENCE.md`、`docs/DLL_OPERATION_GUIDE.md`、`docs/CPP_LIBRARY.md` と Doxygen コメントを同期します。利用例の変更は Windows test でコンパイルし、生成設定は `library/Doxyfile` を正本とします。
+- DLL operation の変更では `tools/generate_dll_operation_reference.cjs` の契約説明と `docs/CPP_LIBRARY.md` の対応表を更新し、生成後に `node tools/generate_dll_operation_reference.cjs --check` を実行します。
+- DLL 管理 action は `tools/generate_dll_actions.cjs` と `docs/DLL_ACTION_REFERENCE.md` を同期し、`node tools/check_dll_documentation.cjs` で生成物、リンク、表、JSON を検査します。backend の schema 参照と互換性の変更はそれぞれ `docs/DLL_BACKEND_CONTRACTS.md`、`docs/DLL_COMPATIBILITY.md` を更新します。
+
 - 公開 CLI、設定、backend の動作、macro、入出力の変更では `docs/SPECIFICATION.md` を実装に同期し、Hermit の利用に必要な現行情報を同資料内で完結させます。README は利用者が導入して最初の操作へ進むための案内に限定し、短い代表例と次に参照する資料を示します。変更が導入手順・代表的な利用例・利用可能機能の入口へ影響する場合に限り README を更新します。個別 option の全一覧、既定値・値域、併用制約、backend API の wire effect、細かな例外や技術的根拠は README に追記せず、`docs/SPECIFICATION.md`、`docs/CLI_DESIGN.md`、`docs/CLI_OPTION_INVENTORY.md`、`docs/BACKEND_WEB_API_COVERAGE.md` の各正本へ記載して README からリンクします。README は option ごとの仕様同期に使いません。日本語版と英語版は同じ利用目的・情報の粒度に保ちます。利用者向け README/TUTORIAL は操作や適用条件を `docs/SPECIFICATION.md` へ案内し、開発用の option/API inventory を利用資料の参照先にしません。CLI の設計判断は `docs/CLI_DESIGN.md`、登録・binding の一覧は `docs/CLI_OPTION_INVENTORY.md` を更新します。
 - 内部ファイル構成、実装責務、公開 C++ API の構造、header dependency、build target/configuration の変更では `docs/DEVELOPMENT_REFERENCE.md` を更新します。依存関係・復元方法・前提条件の変更では CMake と toolchain bootstrap の package 設定および `docs/DEPENDENCIES.md` を更新し、利用者の導入条件や操作が変わる場合は `docs/SPECIFICATION.md` と README も同期します。
 - build/test 手順や検証方法の変更では [`docs/TESTING.md`](docs/TESTING.md) と関連する `.agents/skills/` を同期します。build profiling は [`build-profile/README.md`](build-profile/README.md) を正本にします。raw artifact は ignored `build-profile-output/` に置き、最新の計測結果を記録した後は最新版を構成する出力だけを残して古い生成 tree/log を可能な限り削除します。計測中の出力と最後に完了した結果は新しい計測が完了・記録されるまで保持し、履歴の根拠は README の条件・結果に残します。

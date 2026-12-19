@@ -16,45 +16,50 @@
 
 namespace hermit
 {
+    /** Result of a synchronous call. data may contain arbitrary bytes. */
     struct LibraryResult
     {
-        int status{};
-        int http_status{};
-        std::string data;
+        int status{};       /**< hermit_status_v1 value. */
+        int http_status{};  /**< HTTP status, or zero when unavailable. */
+        std::string data;   /**< Response bytes or a diagnostic message. */
     };
 
+    /** Structured request. Empty optional strings are omitted from the JSON request. */
     struct LibraryRequest
     {
-        std::string backend;
-        std::string operation;
-        std::string host{ "localhost" };
-        std::string port;
-        std::string model;
-        std::string prompt;
-        std::string method;
-        std::string path;
-        std::string body_json;
-        std::string headers_json;
-        std::string action;
-        std::string content_type;
-        std::string inputs_json;
-        std::string tokens_json;
-        std::string data_base64;
-        std::string filename;
-        std::string parameters_json;
-        std::string media_json;
-        std::string messages_json;
-        unsigned int receive_count{ 1 };
-        std::string api_key;
-        unsigned int connect_timeout{ 10 };
-        unsigned int request_timeout{ 300 };
+        std::string backend; /**< Backend identifier. */
+        std::string operation; /**< Operation identifier. */
+        std::string host{ "localhost" }; /**< Backend host. */
+        std::string port; /**< Decimal port, or empty for the backend default. */
+        std::string model; /**< Model identifier for operations that accept it. */
+        std::string prompt; /**< Text input for operations that accept it. */
+        std::string method; /**< HTTP method for generic requests. */
+        std::string path; /**< Local HTTP target for generic requests. */
+        std::string body_json; /**< JSON request body. */
+        std::string headers_json; /**< JSON object of HTTP headers. */
+        std::string action; /**< Operation-specific action. */
+        std::string content_type; /**< Content-Type for raw requests. */
+        std::string inputs_json; /**< JSON array of embedding inputs. */
+        std::string tokens_json; /**< JSON array of token IDs. */
+        std::string data_base64; /**< Base64-encoded binary input. */
+        std::string filename; /**< Safe basename for transcription input. */
+        std::string parameters_json; /**< JSON object of operation parameters. */
+        std::string media_json; /**< JSON object mapping media names to base64. */
+        std::string messages_json; /**< JSON array of WebSocket frames. */
+        unsigned int receive_count{ 1 }; /**< Number of WebSocket frames to receive. */
+        std::string api_key; /**< Optional backend authentication key. */
+        unsigned int connect_timeout{ 10 }; /**< Connection timeout in seconds. */
+        unsigned int request_timeout{ 300 }; /**< Request timeout in seconds. */
     };
 
+    /** Owns the imported DLL alias for the lifetime of the wrapper. */
     class Library
     {
     public:
+        /** Return false to cancel. The view is valid only during the callback. */
         using ChunkHandler = std::function<bool(std::string_view)>;
 
+        /** Load the specified library and validate its ABI. Throws on load or version failure. */
         explicit Library(const std::filesystem::path& path)
             : get_api_{ boost::dll::import_alias<hermit_get_api_v1>(boost::dll::fs::path{ path.native() }, "hermit_get_api_v1") }
         {
@@ -66,7 +71,7 @@ namespace hermit
         Library(const Library&) = delete;
         Library& operator=(const Library&) = delete;
 
-        // The request is a UTF-8 JSON document. Results may contain arbitrary bytes.
+        /** Execute UTF-8 JSON. Callback exceptions are rethrown after releasing the result. */
         LibraryResult Execute(std::string_view request, const ChunkHandler& handler = {}) const
         {
             struct CallbackState
@@ -91,6 +96,7 @@ namespace hermit
             return { raw.status, raw.http_status, raw.data ? std::string{ raw.data, raw.size } : std::string{} };
         }
 
+        /** Serialize a structured request and execute it synchronously. */
         LibraryResult Execute(const LibraryRequest& request, const ChunkHandler& handler = {}) const
         {
             std::string json{ "{" };
