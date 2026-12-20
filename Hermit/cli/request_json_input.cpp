@@ -1,12 +1,15 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <istream>
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <boost/nowide/iostream.hpp>
@@ -43,6 +46,7 @@ namespace hermit::command_line::detail
         nlohmann::json ParseJson(const std::string& text)
         {
             if (text.size() > kMaxJsonBytes) throw std::length_error{ "JSON input exceeds 16 MiB" };
+            if (text.find('\0') != std::string::npos) throw std::invalid_argument{ "Invalid JSON input" };
             // Preserve integer values within the JSON library's 64-bit integer range.
             for (std::size_t index{}; index < text.size(); ++index)
             {
@@ -122,7 +126,7 @@ namespace hermit::command_line::detail
         for (const auto& [name, value] : options)
         {
             if (value->empty()) continue;
-            try { static_cast<void>(hermit::internal::ParseJsonWithUniqueKeys(*value)); }
+            try { static_cast<void>(ParseJson(*value)); }
             catch (const nlohmann::json::exception&)
             {
                 boost::nowide::cerr << name << " requires valid JSON.\n";
@@ -130,7 +134,12 @@ namespace hermit::command_line::detail
             }
             catch (const std::invalid_argument&)
             {
-                boost::nowide::cerr << name << " requires unique JSON keys and at most 128 nesting levels.\n";
+                boost::nowide::cerr << name << " requires unique JSON keys, at most 128 nesting levels, and integers in range.\n";
+                return false;
+            }
+            catch (const std::length_error&)
+            {
+                boost::nowide::cerr << name << " exceeds the 16 MiB JSON input limit.\n";
                 return false;
             }
         }
@@ -150,8 +159,18 @@ namespace hermit::command_line::detail
         if (options.api_json_file.empty() && options.api_options.empty() && !edits) return true;
         std::size_t error_line{ 1 };
         std::size_t error_column{ 1 };
+        const char* stage{ "input" };
+        std::size_t assignment_index{};
+        const auto write_stage = [&]()
+        {
+            boost::nowide::cerr << " (" << stage;
+            if (assignment_index != 0) boost::nowide::cerr << " " << assignment_index;
+            boost::nowide::cerr << ").\n";
+        };
         const auto parse = [&](const std::string& text)
         {
+            error_line = 1;
+            error_column = 1;
             try { return ParseJson(text); }
             catch (const nlohmann::json::parse_error& error)
             {
@@ -166,24 +185,29 @@ namespace hermit::command_line::detail
         };
         try
         {
-            std::string source{ options.api_options };
-            if (options.api_json_file == "-") source = ReadJson(input);
+            std::string loaded_source;
+            if (options.api_json_file == "-") loaded_source = ReadJson(input);
             else if (!options.api_json_file.empty())
             {
                 boost::nowide::ifstream file{ filesystem::StringToPathByConfig(options.api_json_file, cfg), std::ios::binary };
                 if (!file.is_open()) throw std::runtime_error{ "Unable to open JSON input" };
-                source = ReadJson(file);
+                loaded_source = ReadJson(file);
             }
-            else if (source.empty()) source = "{}";
+            const std::string empty_source{ "{}" };
+            const std::string& source{ !options.api_json_file.empty() ? loaded_source
+                : !options.api_options.empty() ? options.api_options : empty_source };
             nlohmann::json document = parse(source);
             if (!options.api_merge_patch.empty())
             {
+                stage = "merge-patch";
                 const auto patch = parse(options.api_merge_patch);
                 if (!patch.is_object() || !document.is_object()) throw std::invalid_argument{ "Merge patch requires objects" };
                 document.merge_patch(patch);
             }
             for (const auto& assignment : options.api_json_sets)
             {
+                stage = "set";
+                ++assignment_index;
                 const auto separator{ assignment.find('=') };
                 if (separator == std::string::npos || separator == 0) throw std::invalid_argument{ "Invalid JSON assignment" };
                 const nlohmann::json::json_pointer pointer{ assignment.substr(0, separator) };
@@ -191,33 +215,53 @@ namespace hermit::command_line::detail
                 auto& parent{ document.at(pointer.parent_pointer()) };
                 const auto key{ pointer.back() };
                 if (!parent.is_object() && !parent.is_array()) throw std::invalid_argument{ "Invalid JSON parent" };
-                const auto value = parse(assignment.substr(separator + 1));
-                if (parent.is_array()) document.at(pointer) = value;
-                else parent[key] = value;
+                auto value = parse(assignment.substr(separator + 1));
+                if (parent.is_array()) document.at(pointer) = std::move(value);
+                else parent[key] = std::move(value);
             }
-            options.api_options = edits || !options.api_json_file.empty() ? document.dump() : source;
+            if (edits || !options.api_json_file.empty()) options.api_options = document.dump();
             return true;
         }
         catch (const nlohmann::json::parse_error& error)
         {
             boost::nowide::cerr << "Invalid JSON at byte " << error.byte << " (line " << error_line
-                << ", byte column " << error_column << ").\n";
+                << ", byte column " << error_column << ")";
+            write_stage();
         }
         catch (const nlohmann::json::exception& error)
         {
-            boost::nowide::cerr << "Invalid JSON operation (" << error.id << ").\n";
+            boost::nowide::cerr << "Invalid JSON operation " << error.id;
+            write_stage();
         }
         catch (const std::invalid_argument& error)
         {
             boost::nowide::cerr << (std::string_view{ error.what() } == "Duplicate JSON object key"
-                ? "Duplicate JSON object key.\n" : "Invalid JSON assignment or input.\n");
+                ? "Duplicate JSON object key" : "Invalid JSON assignment or input");
+            write_stage();
+        }
+        catch (const std::length_error&)
+        {
+            boost::nowide::cerr << "JSON input exceeds the 16 MiB limit";
+            write_stage();
         }
         catch (const std::bad_alloc&) { throw; }
         catch (const std::exception&)
         {
-            boost::nowide::cerr << "Invalid JSON input, file, or assignment.\n";
+            boost::nowide::cerr << "Invalid JSON input, file, or assignment";
+            write_stage();
         }
         return false;
+    }
+
+    const char* RequestJsonSource(const Config& cfg)
+    {
+        if (!cfg.llm.api_json_file.empty()) return cfg.llm.api_json_file == "-" ? "stdin" : "file";
+        for (const auto& [name, source] : cfg.explicit_option_origins)
+        {
+            if (name == "request-json") return "inline";
+        }
+        if (!cfg.llm.api_merge_patch.empty() || !cfg.llm.api_json_sets.empty()) return "edits";
+        return cfg.llm.api_options.empty() ? "empty" : "inline";
     }
 
     std::string InspectRequestJson(const Config& cfg)
@@ -233,8 +277,7 @@ namespace hermit::command_line::detail
             return schema.dump(2);
         }
         if (mode != "validate" && mode != "preview") throw std::invalid_argument{ "Invalid request-inspect mode" };
-        const char* source{ !cfg.llm.api_json_file.empty() ? (cfg.llm.api_json_file == "-" ? "stdin" : "file")
-            : !cfg.llm.api_options.empty() ? "inline" : "empty" };
+        const char* source{ RequestJsonSource(cfg) };
         if (mode == "validate") return nlohmann::json{ { "valid", true }, { "scope", "json-input" },
             { "source", source } }.dump();
         const char* type{ document.is_object() ? "object" : document.is_array() ? "array"

@@ -1822,6 +1822,45 @@ vLLM test を5 TU、CLI runtime test を3 TU に分割し、分割前後の366�
 
 Windows Release build と全 CTest 17/17 が成功し、GTest 1,541 case を確認した。SDK consumer、export・layout、配布 smoke、依存 DLL、CLI inventory・runtime dispatch、SDK 文書、Markdown 38件、検証 script の自己検査が成功した。配布 report の保存と比較も成功した。Windows hosted CI 自体は未実行である。既定の公開動作と並列設定は維持した。
 
+## 現行計画: JSON オプションの入力と診断の改善
+
+**目的:** JSON オプションの入力経路、編集、検証、診断を整え、機密保護と backend の公開契約を維持する。
+
+**範囲:** inline・file・stdin、専用 JSON option、Merge Patch・Pointer 編集、inspect、typed option と wire の境界、関連 test と資料を対象とする。raw body の透過送信と公開 ABI は維持する。
+
+**完了条件:** 推奨事項を実装・検証し、互換性に影響する候補は根拠付きで採否を記録する。入力境界と機密保護の回帰、Windows Release 全回帰と関連 gate、資料同期を完了する。
+
+| 段階 | 成果物 | 依存 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 入力と契約の監査 | 入力経路、数値・サイズ・深さ・重複キー、専用 option の適用範囲を照合 | なし | 採択済み判断と実装を照合 | 完了 |
+| 2. 検証と編集 | 共通検証、編集の失敗診断と原子性、入力元の追跡を整備 | 1 | 境界・不正入力・機密保護・優先順位の回帰 | 完了 |
+| 3. inspect と wire | 入力確認と wire 確認の範囲、値を含まない診断、typed option 適用を検証 | 2 | オフライン・wire・CLI/INI の回帰 | 完了 |
+| 4. 性能と互換性 | 重複解析・コピー、巨大入力、backend 固有 schema と公開変更候補を評価 | 2、3 | 効果と寿命を確認し、変更しない候補の根拠を記録 | 完了 |
+| 5. 検証と同期 | Windows 全回帰、関連 gate、仕様・開発資料同期 | 2〜4 | 全 CTest、資料・差分検査 | 完了 |
+
+### 推奨事項
+
+入力のサイズ・整数範囲・深さ・重複キーの検証方針を照合し、専用 JSON option と共通入力の差を整理する。解析位置と編集段階を値なしで診断し、失敗時に元入力を保持する。Pointer のエスケープ、配列境界、Merge Patch の削除と置換、編集順序を回帰で確認する。
+
+入力元と編集の由来を区別し、CLI/INI と明示 typed option の優先順位を確認する。inspect の入力検証と wire 検証の範囲を明記し、機密値・任意キーを診断へ流さない。schema/template は観測入力の説明として扱う。
+
+専用 option の型・操作固有制約は既存 adapter に従い、解析の重複と大容量コピーを調査する。実測や寿命の根拠がある局所改善を選び、backend 固有制約の一律適用や raw body の再解釈は見送る。公開契約を変える追加機能は影響を評価して記録する。
+
+### 実施と採否
+
+| 対象 | 判断と根拠 |
+| --- | --- |
+| 入力検証 | 専用 option を共通の16 MiB・64 bit 整数検証へ統一した。生の NUL は末尾入力の見落としを防ぐため拒否し、エスケープした NUL は許可する。重複キーと深さの既存検証を維持する。 |
+| 編集 | 失敗段階と set 番号を診断し、入力値と Pointer は表示しない。編集は一時 document に適用し、成功時だけ反映する。配列境界・キーのエスケープ・削除・順序を回帰で確認する。 |
+| 入力元と inspect | file・stdin・inline・編集のみを区別する。通常 inspect は入力確認、wire は対応操作の request 構築を確認する。schema と template は観測入力を使い、backend の完全な schema を保証しない。 |
+| typed option と backend | 既存 adapter の予約 field、型、競合、明示値の優先を維持する。未知 field を一律拒否すると拡張を失うため、操作別検証を維持する。 |
+| メモリ | inline 入力の全体コピーと set 値の JSON コピーを除いた。専用 option の CLI 検証と adapter 解析は SDK 等の直接利用経路があるため、共有キャッシュの導入は寿命と無効化の複雑さを考慮して見送る。速度・ピークメモリの実測は行っていない。 |
+| 互換性 | raw body は任意 bytes の契約を維持する。backend 共通 schema の強制、wire 本文の表示、全操作への wire 拡張は契約差と機密情報の露出を考慮して見送る。 |
+
+Windows x64/MSYS2/GCC Release の全 CTest 17/17、CLI build、option inventory と runtime dispatch gate が成功した。JSON の境界、編集失敗時の入力保持、入力元、機密を含まない診断を追加回帰で確認した。
+
+**現行段階と次の作業** 全5段階完了。追加の backend 固有検証と性能測定は上記の採否に従い、必要な根拠が得られた際に再評価する。
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

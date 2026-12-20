@@ -11,6 +11,7 @@ namespace hermit
     {
         bool PrepareRequestJson(Config& cfg, std::istream& input);
         bool ValidateDedicatedJsonOptions(const Config& cfg);
+        const char* RequestJsonSource(const Config& cfg);
         std::string InspectRequestJson(const Config& cfg);
     }
 }

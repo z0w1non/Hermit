@@ -1034,7 +1034,9 @@ txt2img 専用 option は txt2img target と high-resolution pass 群、img2img 
 
 OpenAI 互換 completion の stream では `stream` と `stream_options` を確認するため、raw body file を使う場合も JSON の重複キーと128階層を超える入れ子を拒否します。検証に成功した raw body は元の byte 列で送信します。
 
-`--request-merge-patch <JSON>` は object に JSON Merge Patch を適用します。null は該当キーを削除し、配列は全体を置換します。続いて繰り返し指定した `--request-set '/path=<JSON>'` を順に適用します。JSON Pointer の親は存在する必要があります。配列では既存の要素だけを変更できます。最後に操作が対応する明示的な typed option が適用されます。省略した typed option は JSON の値を上書きしません。予約 field と操作固有の競合は各操作の規則に従います。
+`--embedding-options`、`--tokenize-json`、`--model-action-json`、`--ollama-model-info-json` も JSON 入力と同じサイズ、深さ、重複キー、整数範囲の検証を受けます。JSON 内の NUL は `\u0000` としてエスケープしてください。型と必須 field は操作ごとの規則に従います。
+
+`--request-merge-patch <JSON>` は object に JSON Merge Patch を適用します。null は該当キーを削除し、配列は全体を置換します。続いて繰り返し指定した `--request-set '/path=<JSON>'` を順に適用します。JSON Pointer の親は存在する必要があります。配列では既存の要素だけを変更できます。最後に操作が対応する明示的な typed option が適用されます。省略した typed option は JSON の値を上書きしません。予約 field と操作固有の競合は各操作の規則に従います。編集の構文エラーには入力値を含めず、段階と編集番号を表示します。
 
 `--request-inspect validate|preview|schema|template` は操作の引数を解析した後、通信せず結果を stdout に出します。validate は JSON 入力の構文と編集を確認します。preview は値とキー名を表示せず JSON の型、要素数、入力元の種類を示します。schema は入力で観測した object のキーと型から JSON Schema を生成します。template はキーを維持し、値を空文字、0、false、空配列または null に置き換えます。schema と template はキー名を出力するため、機密キーを含む入力では出力の取り扱いに注意してください。通常の入力確認では backend の実行時契約を検証しません。wire は対応操作の typed option 適用後に request を構築します。
 

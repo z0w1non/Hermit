@@ -158,9 +158,7 @@ namespace hermit
                         }
                         if (!origins.contains("model") && !cfg.llm.model.empty()) origins["model"] = "configured";
                         if (!cfg.llm.api_options.empty())
-                            origins["request_body"] = !cfg.llm.api_json_file.empty()
-                                ? (cfg.llm.api_json_file == "-" ? "stdin" : "file")
-                                : origins.contains("request-json") ? "inline" : "edits";
+                            origins["request_body"] = command_line::detail::RequestJsonSource(cfg);
                         summary["explicit_options"] = std::move(origins);
                         if (request.content_type == "application/json" && !request.body.empty())
                         {

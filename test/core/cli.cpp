@@ -448,6 +448,60 @@ TEST(RequestJsonInput, reports_location_without_input_content)
     EXPECT_EQ(console.str().find("secret-sentinel"), std::string::npos);
 }
 
+TEST(RequestJsonInput, validates_dedicated_options_with_the_same_integer_and_size_limits)
+{
+    hermit::Config cfg;
+    cfg.llm.embedding_options = R"({"n":18446744073709551615})";
+    EXPECT_TRUE(hermit::command_line::detail::ValidateDedicatedJsonOptions(cfg));
+    cfg.llm.embedding_options = R"({"n":18446744073709551616})";
+    EXPECT_FALSE(hermit::command_line::detail::ValidateDedicatedJsonOptions(cfg));
+    cfg.llm.embedding_options = R"({"n":-9223372036854775809})";
+    EXPECT_FALSE(hermit::command_line::detail::ValidateDedicatedJsonOptions(cfg));
+    cfg.llm.embedding_options = "{}";
+    cfg.llm.embedding_options.resize(16U * 1024U * 1024U + 1U, ' ');
+    EXPECT_FALSE(hermit::command_line::detail::ValidateDedicatedJsonOptions(cfg));
+}
+
+TEST(RequestJsonInput, distinguishes_edit_only_and_inline_sources)
+{
+    CommandLineArgs edits{ "hermit", "backend-api", "request", "--backend", "ollama", "--http-path", "/test",
+        "--request-set", "/key=1", "--request-inspect", "preview", "--config", "" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(edits.argc(), edits.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(std::string_view{ hermit::command_line::detail::RequestJsonSource(cfg) }, "edits");
+    EXPECT_EQ(nlohmann::json::parse(hermit::command_line::detail::InspectRequestJson(cfg))["source"], "edits");
+
+    CommandLineArgs inline_args{ "hermit", "backend-api", "request", "--backend", "ollama", "--http-path", "/test",
+        "--request-json", "{}", "--request-set", "/key=1", "--request-inspect", "preview", "--config", "" };
+    hermit::Config inline_cfg;
+    ASSERT_EQ(hermit::command_line::Parse(inline_args.argc(), inline_args.argv(), inline_cfg),
+        hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(std::string_view{ hermit::command_line::detail::RequestJsonSource(inline_cfg) }, "inline");
+}
+
+TEST(RequestJsonInput, identifies_failed_edit_without_disclosing_values)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = "{}";
+    cfg.llm.api_json_sets = { "/ok=1", "/private-key=!" };
+    std::istringstream input;
+    const ScopedOstreamRedirect console{ boost::nowide::cerr };
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    EXPECT_NE(console.str().find("set 2"), std::string::npos);
+    EXPECT_EQ(console.str().find("private-key"), std::string::npos);
+    EXPECT_EQ(cfg.llm.api_options, "{}");
+}
+
+TEST(RequestJsonInput, rejects_raw_nul_but_accepts_escaped_nul)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = std::string{ "{}\0trailing", 11 };
+    std::istringstream input;
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    cfg.llm.api_options = R"({"value":"\u0000"})";
+    EXPECT_TRUE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+}
+
 TEST(CommandLine, does_not_log_user_defined_variable_values)
 {
     const std::filesystem::path log_path{ std::filesystem::current_path()
