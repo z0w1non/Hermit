@@ -19,6 +19,34 @@ For a focused benchmark, use `./build.ps1 benchmark -BenchmarkGroup media`,
 `escape`, or `lookup`. The default is `all`. The process measurement script
 accepts the same groups through `-Group`.
 
+## Windows executable footprint
+
+After `.\build.ps1 build` and `.\build.ps1 test`, run
+`.\scripts\report-executable-footprint.ps1 -RequireDistribution -SaveSnapshot`.
+The report reads the generated Unix Makefiles target rules and compares them with
+the files in `build-network`. It reports unbuilt targets, targets excluded from
+the default build, and unregistered executables or DLLs. Review unregistered
+files before removing anything. The script never deletes them.
+
+`-InspectPe` adds PE section sizes and recursively inspects toolchain DLL imports
+with project-local objdump. `-RequireDistribution` also checks the manifest
+artifacts and rejects unresolved imports. Distribution bytes include the CLI,
+SDK DLL and resolved toolchain DLLs once each. Windows system DLLs, licenses,
+archives and installer overhead are excluded. Section sizes are PE virtual sizes
+and need not sum to the on-disk file size. Dynamic loads need separate review.
+
+`-CompareLatest -RequireDistribution` compares target and distribution sizes
+against the most recent saved snapshot in the ignored build directory. Use
+`-Json` for machine-readable output and `-SelfTest` for parser and comparison
+checks. Compare snapshots from the same build configuration and toolchain.
+
+The distribution manifest is `scripts/distribution-manifest.psd1`. The CLI smoke
+stages only the application and its toolchain imports. The SDK is checked by
+`.\build.ps1 test-package` and the full CTest suite. Test and benchmark targets
+remain excluded from the default build. Use `test-affected`, `build-replay`,
+or `benchmark -BenchmarkGroup <group>` for selected development work. Release
+strip remains enabled by default through `HERMIT_STRIP_RELEASE`.
+
 ## Compact validation
 
 Use `.\build.ps1 test-affected -TestTargets hermit_test_core -Compact` for concise

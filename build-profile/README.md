@@ -27,6 +27,26 @@ Windows x64/MSYS2 GCC、Release `-O1 -DNDEBUG -pipe`。再現には `.\build.ps1
 
 section では `.text` と `.rdata` が大きく、strip は symbol table を削減しました。LTO、`-O3`、`-Os` は今回比較測定していないため既定の `-O1` を維持します。通信待ちを含む全体性能と実 backend の効果は未測定です。
 
+## Windows Release 配布容量の棚卸し
+
+Windows x64/MSYS2/GCC Release の既存 `build-network` を使用。
+`scripts/report-executable-footprint.ps1 -RequireDistribution -SaveSnapshot`
+で PE import と section を確認した。Release strip は ON。
+
+| 対象 | 容量 |
+| --- | ---: |
+| CLI | 8,677,376 bytes |
+| SDK DLL | 7,459,840 bytes |
+| CLI・SDK 合計 | 16,137,216 bytes |
+| toolchain DLL を含む配布対象 | 19,019,776 bytes |
+| 登録済み test 15件 | 167,648,747 bytes |
+
+PE 5件の静的 import に未解決はなかった。Windows system DLL、ライセンス、
+archive と installer の容量は含まない。未登録 exe を1件検出し、削除はしていない。
+履歴比較では登録済み19 target と配布容量の差分を確認した。
+今回の変更による binary 容量削減は測定・主張していない。
+再計測の条件と制約は [TESTING.md](../docs/TESTING.md#windows-executable-footprint) を参照する。
+
 ## Current GCC compile profile（2026-12-11）
 
 ## Raw artifact の保持

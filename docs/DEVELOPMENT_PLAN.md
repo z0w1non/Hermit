@@ -1729,6 +1729,35 @@ timeout 一律短縮、無制限並列、全 TU の unity/PCH 強制、実通信
 
 **現行段階と次の作業** 全4段階完了。判断保留事項は個別評価後に採否を決める。
 
+## 現行計画: 実行ファイルの棚卸しと配布サイズ
+
+**目的** 実行ファイル削減の低リスク推奨事項を実施し、配布物・開発生成物の数と容量を追跡する。
+
+**完了条件** 配布一覧、古い生成物の検出、target・section・依存 DLL・サイズ履歴の計測を整備する。既存の除外設定、strip、選択 build、SDK 隔離検証を確認する。Windows Release 全 CTest、SDK consumer、配布 smoke、両 gate と資料検査を完了する。
+
+| 段階 | 成果物 | 依存 | 検証 | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 棚卸し | CMake target と実ファイルを照合し、旧生成物を識別 | なし | 未 build target と旧生成物の区別 | 完了 |
+| 2. 配布一覧 | application・SDK の一覧を明示し、既存 staging と照合 | 1 | 依存 DLL の再帰確認と隔離 smoke | 完了 |
+| 3. サイズ | target・section・DLL の集計と任意の履歴保存・比較 | 1、2 | Windows PE と履歴比較の自己検査 | 完了 |
+| 4. 手順と検証 | strip、選択 build、SDK consumer を確認し資料同期 | 2、3 | Windows Release 全 CTest、両 gate、資料検査 | 完了 |
+
+### 推奨事項
+
+配布物の明示的な一覧、`EXCLUDE_FROM_ALL` の維持、古い exe の検出、配布サイズ集計、PE section 計測、DLL 依存の棚卸し、Release strip の維持を行う。test の必要時 build、benchmark・replay の選択実行、配布 staging の allowlist、SDK consumer の隔離、target 別サイズ履歴を維持・整備する。
+
+### 判断保留・見送り
+
+test exe の統合、static core の DLL 化、CLI と SDK の共有、最適化 flag・section GC・LTO、依存の static/dynamic 切替、backend 別 build は ABI・検出品質・起動・link 時間への影響を隔離評価するまで保留する。公開 API・backend の削除、全 test の省略、UPX の既定化、無条件の依存 DLL・生成物削除は見送る。
+
+### 完了結果
+
+Windows x64/MSYS2/GCC Release の登録済み実行物は19件だった。test 15件と tool 2件は既定 build から除外され、未登録の `hermit_test_discovery_probe.exe` を1件検出した。未登録ファイルは削除していない。Release strip は有効だった。
+
+CLI と SDK は合計16,137,216 bytes、toolchain DLL を含む配布対象は19,019,776 bytesだった。PE 5件に未解決の静的 import はなかった。test の合計は167,648,747 bytesだった。計測履歴の target 比較19件と配布サイズ比較を確認した。容量の追加削減は行っていない。
+
+Release build、全 CTest 17件、SDK package consumer、選択 test、replay build、両整合 gate、隔離配布 smoke、計測自己検査が成功した。サイズと検証範囲の詳細は [`TESTING.md`](TESTING.md) と [`build-profile/README.md`](../build-profile/README.md) を参照する。
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

@@ -10,7 +10,10 @@ if (!$build.StartsWith($project + [IO.Path]::DirectorySeparatorChar, [StringComp
 }
 $bin = Join-Path $project '.tools/msys64/ucrt64/bin'
 $objdump = Join-Path $bin 'objdump.exe'
-$exe = Join-Path $build 'hermit.exe'
+$manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'distribution-manifest.psd1')
+if ($manifest.Application -notmatch '^[A-Za-z0-9_.+-]+\.exe$' -or $manifest.Runtime -ne 'transitive-toolchain')
+{ throw 'Invalid distribution manifest.' }
+$exe = Join-Path $build $manifest.Application
 if (!(Test-Path -LiteralPath $objdump) -or !(Test-Path -LiteralPath $exe)) {
     throw 'Build hermit and install the project-local toolchain first.'
 }
@@ -43,6 +46,10 @@ try {
             }
         }
     }
+    # The application and its recursively resolved toolchain DLLs are the entire smoke stage.
+    $staged = @(Get-ChildItem -LiteralPath $stage -File)
+    if ($staged.Count -ne $seen.Count -or @($staged | Where-Object { !$seen.Contains($_.Name) }).Count)
+    { throw 'Unexpected distribution staging contents.' }
     $runtimeDlls = @(Get-ChildItem -LiteralPath $stage -Filter '*.dll' -File | ForEach-Object { $_.Name })
     if ($runtimeDlls.Count) {
         $notices = @(& (Join-Path $PSScriptRoot 'inspect-windows-runtime-notices.ps1') -DllNames $runtimeDlls)
@@ -56,11 +63,11 @@ try {
     $env:PATH = [Environment]::SystemDirectory + ';' + $env:SystemRoot
     Push-Location $stage
     try {
-        & (Join-Path $stage 'hermit.exe') --help | Out-Null
+        & (Join-Path $stage $manifest.Application) --help | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Isolated help smoke failed.' }
-        & (Join-Path $stage 'hermit.exe') generate --help | Out-Null
+        & (Join-Path $stage $manifest.Application) generate --help | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Isolated command help smoke failed.' }
-        $inspection = & (Join-Path $stage 'hermit.exe') backend-api request --backend ollama --http-path /fixture --request-json '{}' --request-inspect wire
+        $inspection = & (Join-Path $stage $manifest.Application) backend-api request --backend ollama --http-path /fixture --request-json '{}' --request-inspect wire
         if ($LASTEXITCODE -ne 0) { throw 'Isolated request inspection failed.' }
         $wire = ($inspection -join "`n") | ConvertFrom-Json
         if ($null -eq $wire -or $wire.scope -ne 'wire' -or $wire.body_bytes -ne 2 -or $wire.authenticated -or
@@ -68,7 +75,7 @@ try {
             throw 'Isolated request inspection returned an invalid summary.'
         }
         $start = [Diagnostics.ProcessStartInfo]::new()
-        $start.FileName = Join-Path $stage 'hermit.exe'
+        $start.FileName = Join-Path $stage $manifest.Application
         $start.Arguments = 'generate --backend invalid'
         $start.UseShellExecute = $false
         $start.RedirectStandardOutput = $true

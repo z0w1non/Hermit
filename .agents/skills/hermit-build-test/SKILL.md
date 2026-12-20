@@ -17,6 +17,8 @@ metadata:
 
 関連 test と gate の候補は `scripts/plan-validation.ps1 -Phase Edit` で取得できます。実際の変更と照合し、完了時は `-Phase Final` の候補も確認します。大量の出力には launcher の `-Compact` を利用できます。記録の一致は参考情報として扱い、必要な検証を省略しません。詳細は `docs/TESTING.md` を参照します。
 
+Windows 配布物の変更では `scripts/report-executable-footprint.ps1 -RequireDistribution` と `scripts/test-windows-distribution.ps1` を使います。履歴保存と比較の条件は `docs/TESTING.md` に従います。
+
 速度評価には docs/TESTING.md の measure-validation-speed.ps1 と test timing snapshot を使用できます。通常の検証手順と既定設定は維持します。
 
 ## 報告
