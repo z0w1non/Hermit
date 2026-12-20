@@ -2,9 +2,10 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <stdexcept>
-#include <string>
 #include <string_view>
+#include <string>
 #include <utility>
 
 #include <boost/container/flat_map.hpp>
@@ -47,6 +48,7 @@ namespace hermit::llm
             {
                 internal::AddApiHeaders(cfg, request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
@@ -89,6 +91,7 @@ namespace hermit::llm
                 }
                 return static_cast<int>(context_length);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -124,6 +127,7 @@ namespace hermit::llm
                 }
                 return static_cast<int>(max_length);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -143,6 +147,7 @@ namespace hermit::llm
             {
                 internal::AddApiHeaders(cfg, request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });

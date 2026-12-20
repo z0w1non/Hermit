@@ -1,16 +1,16 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
 #include <ios>
 #include <locale>
-#include <map>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
-#include <string>
 #include <string_view>
+#include <string>
 #include <utility>
 
 #include <boost/date_time/posix_time/posix_time.hpp>
@@ -162,16 +162,17 @@ namespace hermit
                     {
                         return static_cast<char>(std::tolower(character));
                     });
-                    static const std::map<std::string, std::string> video_mime_types{
+                    static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> video_mime_types{{
                         { ".avi", "video/x-msvideo" }, { ".m4v", "video/x-m4v" }, { ".mkv", "video/x-matroska" },
                         { ".mov", "video/quicktime" }, { ".mp4", "video/mp4" }, { ".webm", "video/webm" }
-                    };
-                    const auto mime_type{ video_mime_types.find(extension) };
+                    }};
+                    const auto mime_type{ std::find_if(video_mime_types.begin(), video_mime_types.end(),
+                        [&extension](const auto& entry) { return entry.first == extension; }) };
                     if (mime_type == video_mime_types.end())
                     {
                         throw std::invalid_argument{ "vLLM multimodal video input requires a supported video filename extension" };
                     }
-                    video_data.insert(0, "data:" + mime_type->second + ";base64,");
+                    video_data.insert(0, "data:" + std::string{ mime_type->second } + ";base64,");
                     content.push_back({ { "type", "video_url" }, { "video_url", nlohmann::json::object() } });
                     content.back()["video_url"]["url"] = std::move(video_data);
                 }

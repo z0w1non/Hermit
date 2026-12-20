@@ -243,7 +243,7 @@ namespace hermit::llm
                 : "speech operation requires --input-audio" };
 
         const std::filesystem::path audio_path{ filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg) };
-        const std::string audio_data{ filesystem::ReadFileToString(audio_path, std::ios::binary, reader) };
+        std::string audio_data{ filesystem::ReadFileToString(audio_path, std::ios::binary, reader) };
         if (audio_data.empty()) throw std::invalid_argument{ "speech operation requires a non-empty audio file" };
 
         std::string body;
@@ -254,6 +254,7 @@ namespace hermit::llm
         body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"")
             .append(internal::AudioFilename(audio_path)).append("\"\r\nContent-Type: ")
             .append(internal::AudioMimeType(audio_path)).append("\r\n\r\n").append(audio_data).append("\r\n");
+        std::string{}.swap(audio_data);
         if (include_model) internal::AppendAudioField(body, boundary, "model", model);
 
         if (!cfg.llm.api_options.empty())

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include "llm_api.hpp"
 #include "llm_openpi_messagepack_internal.hpp"
 #include "llm_video_types.hpp"
+#include "lru.hpp"
 #include "public_http_api.hpp"
 
 namespace
@@ -184,9 +186,44 @@ namespace
             << " string_allocations=" << stats.count << " peak_string_bytes=" << stats.peak << '\n';
     }
 
+    void MeasureRequestStorage(std::string_view input, bool move)
+    {
+        using TrackedString = std::basic_string<char, std::char_traits<char>, CountingAllocator<char>>;
+        using TrackedJson = nlohmann::basic_json<std::map, std::vector, TrackedString>;
+        AllocationStats stats{};
+        tracked_allocations = &stats;
+        {
+            TrackedJson document = TrackedJson::object();
+            document["requests"] = TrackedJson::array();
+            document["requests"].push_back(TrackedJson::object());
+            document["requests"][0]["data"] = TrackedString{ input.data(), input.size() };
+            auto& source{ document.at("requests").at(0) };
+            TrackedJson request = move ? std::move(source) : source;
+            const auto& value{ request.at("data").get_ref<const TrackedString&>() };
+            if (std::string_view{ value.data(), value.size() } != input) std::abort();
+        }
+        tracked_allocations = nullptr;
+        std::cout << (move ? "request move" : "request copy") << " size=" << input.size()
+            << " string_allocations=" << stats.count << " peak_string_bytes=" << stats.peak << '\n';
+    }
+
     void MeasureMediaPayloads(std::size_t size, const std::string& label)
     {
         const std::string payload(size, 'x');
+        for (const bool move : { false, true })
+        {
+            MeasurePayload(label + (move ? " request move" : " request copy"), [&]
+            {
+                nlohmann::json document = nlohmann::json::object();
+                document["requests"] = nlohmann::json::array();
+                document["requests"].push_back(nlohmann::json::object({ { "data", payload } }));
+                auto& source{ document.at("requests").at(0) };
+                nlohmann::json request = move ? std::move(source) : source;
+                const auto& data{ request.at("data").get_ref<const std::string&>() };
+                if (data != payload) std::abort();
+                return data.size();
+            });
+        }
         const std::string encoded{ hermit::string_utils::Base64Encode(payload) };
         MeasurePayload(label + " openpi base64 reference", [&]
         {
@@ -260,6 +297,8 @@ int main()
         MeasureStringStorage(payload, true);
         MeasureJsonStorage(payload, false);
         MeasureJsonStorage(payload, true);
+        MeasureRequestStorage(payload, false);
+        MeasureRequestStorage(payload, true);
         MeasurePayload(label + " json initializer", [&]
         {
             std::string value{ payload };
@@ -318,6 +357,39 @@ int main()
     const auto field_sum{ MeasureLookup("field tree", field_queries, [&fields](const auto& key) { return fields.contains(key); }) };
     const auto flat_field_sum{ MeasureLookup("field flat", field_queries, [&flat_fields](const auto& key) { return flat_fields.contains(key); }) };
     if (field_sum != flat_field_sum) return 1;
+    const std::array<std::string_view, 6> fixed_fields{
+        "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
+    const auto fixed_sum{ MeasureLookup("field array", field_queries, [&fixed_fields](const auto& key)
+    {
+        return std::find(fixed_fields.begin(), fixed_fields.end(), std::string_view{ key }) != fixed_fields.end();
+    }) };
+    if (field_sum != fixed_sum) return 1;
+    const nlohmann::json fields_json = nlohmann::json::object({ { "model", "m" }, { "max_res", 32 } });
+    const auto contains_sum{ MeasureLookup("json contains and at", field_queries, [&fields_json](const auto& key)
+    {
+        return fields_json.contains(key) && fields_json.at(key).is_string();
+    }) };
+    const auto find_sum{ MeasureLookup("json find", field_queries, [&fields_json](const auto& key)
+    {
+        const auto field{ fields_json.find(key) };
+        return field != fields_json.end() && field->is_string();
+    }) };
+    if (contains_sum != find_sum) return 1;
+    for (const std::size_t count : { 100U, 1200U })
+    {
+        std::vector<std::string> keys;
+        for (std::size_t index{}; index < count; ++index) keys.push_back("key-" + std::to_string(index));
+        MeasurePayload("lru cycle " + std::to_string(count), [&]
+        {
+            std::size_t calls{};
+            hermit::LruCache<1000> cache{ [&calls](std::string_view) { ++calls; return 1; } };
+            std::size_t sum{};
+            for (int pass{}; pass < 2; ++pass)
+                for (const auto& key : keys) sum += cache.GetTokens(key);
+            if (sum != 2U * count || calls != (count <= 1000U ? count : 2U * count)) std::abort();
+            return sum;
+        });
+    }
     using Key = std::string_view;
     allocation_count = 0;
     {

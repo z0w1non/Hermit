@@ -1,9 +1,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <new>
 #include <stdexcept>
-#include <string>
 #include <string_view>
+#include <string>
 #include <utility>
 
 #include <boost/url.hpp>
@@ -67,6 +68,7 @@ namespace hermit
             {
                 internal::AddApiHeaders(cfg, request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
@@ -146,6 +148,7 @@ namespace hermit
             {
                 internal::AddApiHeaders(cfg, request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
@@ -179,6 +182,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             {
                 internal::AddApiHeaders(cfg, request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });
@@ -232,6 +236,7 @@ if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/ap
             {
                 internal::AddApiHeaders(cfg, request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid HTTP request headers" });

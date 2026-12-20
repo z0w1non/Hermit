@@ -24,6 +24,20 @@ namespace hermit
     {
         namespace
         {
+            public_api::HttpRequestData MakeVllmTaskRequest(const Config& cfg, std::string_view target,
+                const nlohmann::json& body)
+            {
+                public_api::HttpTransportOptions options;
+                options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+                options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+                if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+                auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                    target, body.dump(), std::move(options)) };
+                request.content_type = "application/json";
+                internal::AddApiHeaders(cfg, request);
+                return request;
+            }
+
             void ApplyModelOverride(const Config& cfg, nlohmann::json& body)
             {
                 if (body.is_object() && !cfg.llm.model.empty()) body["model"] = cfg.llm.model;
@@ -61,14 +75,7 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM batch chat does not support streaming, tools, or beam search and requires n=1" });
             }
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/v1/chat/completions/batch", body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, "/v1/chat/completions/batch", body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -101,24 +108,22 @@ namespace hermit
             {
                 return value.is_string() || value.is_object() || value.is_array();
             };
-            if (!body.is_object() || !body.contains("query") || !is_rerank_input(body.at("query"))
-                || !body.contains("documents") || !is_rerank_input(body.at("documents"))
-                || (body.contains("model") && !body.at("model").is_string())
-                || (body.contains("top_n") && (!body.at("top_n").is_number_integer() || body.at("top_n") < 0))
-                || (body.contains("return_documents") && !body.at("return_documents").is_boolean()))
+            const auto valid_field = [&body](std::string_view name, bool required, const auto& predicate)
+            {
+                const auto field{ body.find(name) };
+                return field == body.end() ? !required : predicate(*field);
+            };
+            if (!body.is_object() || !valid_field("query", true, is_rerank_input)
+                || !valid_field("documents", true, is_rerank_input)
+                || !valid_field("model", false, [](const auto& value) { return value.is_string(); })
+                || !valid_field("top_n", false, [](const auto& value) { return value.is_number_integer() && value >= 0; })
+                || !valid_field("return_documents", false, [](const auto& value) { return value.is_boolean(); }))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM rerank requires query and documents; model must be a string, top_n a non-negative integer, and return_documents a boolean" });
             }
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, target, body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -154,14 +159,7 @@ namespace hermit
                     "vLLM pooling requires input; model and task, when specified, must be strings" });
             }
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/pooling", body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, "/pooling", body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -194,14 +192,7 @@ namespace hermit
                     "vLLM classify requires string or array input; model/user must be strings and truncate_prompt_tokens must be an integer >= -1" });
             }
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/classify", body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, "/classify", body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -255,14 +246,7 @@ namespace hermit
             const std::size_t score_count{ body.at("queries").is_array() && body.at("documents").is_array()
                 ? (std::min)(query_count, document_count) : (std::max)(query_count, document_count) };
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, target, body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, target, body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -303,14 +287,7 @@ namespace hermit
                     "vLLM generative scoring requires query, non-empty string items, and non-empty non-negative label_token_ids" });
             }
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/generative_scoring", body.dump(), std::move(options)) };
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, "/generative_scoring", body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -348,15 +325,7 @@ namespace hermit
                     "vLLM token generation requires non-negative token_ids, a sampling_params object, a supported output_mode, and stream=false" });
             }
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/inference/v1/generate", body.dump(), std::move(options)) };
-            request.method = public_api::HttpMethod::kPost;
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, "/inference/v1/generate", body) };
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
@@ -526,15 +495,7 @@ namespace hermit
                 return handler(chunk);
             } };
 
-            public_api::HttpTransportOptions options;
-            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
-            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, "/inference/v1/generate", body.dump(), std::move(options)) };
-            request.method = public_api::HttpMethod::kPost;
-            request.content_type = "application/json";
-            internal::AddApiHeaders(cfg, request);
+            auto request{ MakeVllmTaskRequest(cfg, "/inference/v1/generate", body) };
             const public_api::HttpStreamResponseData response{ stream_executor(request, validating_handler) };
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (response.stopped_by_handler) return {};

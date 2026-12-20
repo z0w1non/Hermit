@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -26,6 +27,46 @@ namespace hermit::public_api
 {
     namespace
     {
+        constexpr boost::beast::http::verb ToBeastMethod(HttpMethod method) noexcept
+        {
+            using Verb = boost::beast::http::verb;
+            switch (method)
+            {
+            case HttpMethod::kGet: return Verb::get;
+            case HttpMethod::kPost: return Verb::post;
+            case HttpMethod::kPut: return Verb::put;
+            case HttpMethod::kPatch: return Verb::patch;
+            case HttpMethod::kDelete: return Verb::delete_;
+            case HttpMethod::kHead: return Verb::head;
+            case HttpMethod::kOptions: return Verb::options;
+            }
+            return Verb::post;
+        }
+
+        constexpr HttpMethod FromBeastMethod(boost::beast::http::verb method) noexcept
+        {
+            using Verb = boost::beast::http::verb;
+            switch (method)
+            {
+            case Verb::get: return HttpMethod::kGet;
+            case Verb::put: return HttpMethod::kPut;
+            case Verb::patch: return HttpMethod::kPatch;
+            case Verb::delete_: return HttpMethod::kDelete;
+            case Verb::head: return HttpMethod::kHead;
+            case Verb::options: return HttpMethod::kOptions;
+            default: return HttpMethod::kPost;
+            }
+        }
+
+        static_assert([]
+        {
+            constexpr std::array methods{ HttpMethod::kGet, HttpMethod::kPost, HttpMethod::kPut,
+                HttpMethod::kPatch, HttpMethod::kDelete, HttpMethod::kHead, HttpMethod::kOptions };
+            for (const auto method : methods)
+                if (FromBeastMethod(ToBeastMethod(method)) != method) return false;
+            return true;
+        }());
+
         std::optional<std::uint64_t> GetRetryAfterSeconds(const HttpResponseData& response)
         {
             std::optional<std::uint64_t> result;
@@ -90,13 +131,7 @@ namespace hermit::public_api
 
         Tcp::Request MakeTcpRequest(const HttpRequestData& data)
         {
-            const auto method{ data.method == HttpMethod::kGet ? boost::beast::http::verb::get
-                : data.method == HttpMethod::kPut ? boost::beast::http::verb::put
-                : data.method == HttpMethod::kPatch ? boost::beast::http::verb::patch
-                : data.method == HttpMethod::kDelete ? boost::beast::http::verb::delete_
-                : data.method == HttpMethod::kHead ? boost::beast::http::verb::head
-                : data.method == HttpMethod::kOptions ? boost::beast::http::verb::options
-                : boost::beast::http::verb::post };
+            const auto method{ ToBeastMethod(data.method) };
             Tcp::Request request{ method, data.target, 11 };
             request.set(boost::beast::http::field::host, data.host);
             request.set(boost::beast::http::field::user_agent, BOOST_BEAST_VERSION_STRING);
@@ -325,12 +360,7 @@ namespace hermit::public_api
             data.target = request.target();
             data.body = request.body();
             const auto method{ request.method() };
-            data.method = method == boost::beast::http::verb::get ? HttpMethod::kGet
-                : method == boost::beast::http::verb::put ? HttpMethod::kPut
-                : method == boost::beast::http::verb::patch ? HttpMethod::kPatch
-                : method == boost::beast::http::verb::delete_ ? HttpMethod::kDelete
-                : method == boost::beast::http::verb::head ? HttpMethod::kHead
-                : method == boost::beast::http::verb::options ? HttpMethod::kOptions : HttpMethod::kPost;
+            data.method = FromBeastMethod(method);
             data.content_type = std::string{ request[boost::beast::http::field::content_type] };
             for (const auto& field : request)
             {

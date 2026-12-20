@@ -1,6 +1,5 @@
-#include "command_line_stable_diffusion_api_internal.hpp"
-
 #include <exception>
+#include <new>
 #include <stdexcept>
 #include <string>
 
@@ -9,6 +8,8 @@
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+
+#include "command_line_stable_diffusion_api_internal.hpp"
 
 namespace hermit::command_line::internal
 {
@@ -101,6 +102,7 @@ namespace hermit::command_line::internal
                     throw std::invalid_argument{ "stable-diffusion-api gradio-call files must be a JSON object mapping data indexes to paths" };
                 }
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
@@ -131,6 +133,7 @@ namespace hermit::command_line::internal
                     throw std::invalid_argument{ "stable-diffusion-api gradio files must be a JSON object mapping input indexes to paths" };
                 }
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
@@ -195,6 +198,7 @@ namespace hermit::command_line::internal
                     throw std::invalid_argument{ "stable-diffusion-api gradio-reset requires session_hash and non-negative fn_index" };
                 }
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";
@@ -228,6 +232,7 @@ namespace hermit::command_line::internal
                     }
                 }
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 boost::nowide::cerr << "Invalid Stable Diffusion API option values.\n";

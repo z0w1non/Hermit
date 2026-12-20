@@ -1,14 +1,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <set>
 #include <stdexcept>
-#include <new>
-#include <string>
 #include <string_view>
+#include <string>
 #include <utility>
 #include <vector>
-
 
 #include "nlohmann/json.hpp"
 
@@ -339,6 +338,70 @@ namespace hermit::llm
         }
 
 
+        struct OpenPiRequest
+        {
+            std::string endpoint;
+            std::size_t expected_sample_count{};
+            std::vector<std::uint8_t> message;
+        };
+        std::vector<OpenPiRequest> PrepareOpenPiRequests(const Config& cfg)
+        {
+            nlohmann::json request_document;
+            try
+            {
+                request_document = llm::internal::ParseGenerationJson(cfg.llm.api_options);
+            }
+            catch (const nlohmann::json::parse_error&)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request JSON is invalid" });
+            }
+            if (!request_document.is_object() || !request_document.contains("requests") || !request_document.at("requests").is_array()
+                || request_document.at("requests").empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "OpenPI request JSON must contain a non-empty requests array" });
+
+            std::vector<OpenPiRequest> requests;
+            requests.reserve(request_document.at("requests").size());
+            for (nlohmann::json& source_request : request_document.at("requests"))
+            {
+                if (!source_request.is_object())
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request entries must be objects" });
+                nlohmann::json request = std::move(source_request);
+                std::string endpoint{ "infer" };
+                if (request.contains("endpoint"))
+                {
+                    if (!request.at("endpoint").is_string())
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request endpoint must be a string" });
+                    endpoint = request.at("endpoint").get<std::string>();
+                }
+                if (endpoint != "infer" && endpoint != "reset")
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request endpoint must be infer or reset" });
+                std::size_t expected_sample_count{};
+                try
+                {
+                    if (endpoint == "infer") expected_sample_count = GetOpenPiRequestedSampleCount(request);
+                }
+                catch (const std::bad_alloc&) { throw; }
+                catch (const std::exception&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request sample count is invalid" });
+                }
+                request["endpoint"] = endpoint;
+                try
+                {
+                    requests.push_back({ endpoint, expected_sample_count, internal::EncodeOpenPiMessage(PrepareOpenPiValue(std::move(request))) });
+                }
+                catch (const std::bad_alloc&) { throw; }
+                catch (const std::exception&)
+                {
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request contains an invalid value" });
+                }
+            }
+
+
+            return requests;
+        }
+
     }
 
     void RunVllmOmniOpenPiSession(const Config& cfg, const public_api::WebsocketFrameSessionExecutor& executor,
@@ -348,63 +411,7 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni OpenPI session requires backend vllm, request JSON, a file reader, and a binary WebSocket session executor" });
 
-        nlohmann::json request_document;
-        try
-        {
-            request_document = llm::internal::ParseGenerationJson(cfg.llm.api_options);
-        }
-        catch (const nlohmann::json::parse_error&)
-        {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request JSON is invalid" });
-        }
-        if (!request_document.is_object() || !request_document.contains("requests") || !request_document.at("requests").is_array()
-            || request_document.at("requests").empty())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "OpenPI request JSON must contain a non-empty requests array" });
-
-        struct Request
-        {
-            std::string endpoint;
-            std::size_t expected_sample_count{};
-            std::vector<std::uint8_t> message;
-        };
-        std::vector<Request> requests;
-        requests.reserve(request_document.at("requests").size());
-        for (const nlohmann::json& source_request : request_document.at("requests"))
-        {
-            if (!source_request.is_object())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request entries must be objects" });
-            nlohmann::json request = source_request;
-            std::string endpoint{ "infer" };
-            if (request.contains("endpoint"))
-            {
-                if (!request.at("endpoint").is_string())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request endpoint must be a string" });
-                endpoint = request.at("endpoint").get<std::string>();
-            }
-            if (endpoint != "infer" && endpoint != "reset")
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request endpoint must be infer or reset" });
-            std::size_t expected_sample_count{};
-            try
-            {
-                if (endpoint == "infer") expected_sample_count = GetOpenPiRequestedSampleCount(request);
-            }
-            catch (const std::bad_alloc&) { throw; }
-            catch (const std::exception&)
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request sample count is invalid" });
-            }
-            request["endpoint"] = endpoint;
-            try
-            {
-                requests.push_back({ endpoint, expected_sample_count, internal::EncodeOpenPiMessage(PrepareOpenPiValue(std::move(request))) });
-            }
-            catch (const std::bad_alloc&) { throw; }
-            catch (const std::exception&)
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request contains an invalid value" });
-            }
-        }
+        auto requests{ PrepareOpenPiRequests(cfg) };
 
         Config request_config{};
         request_config.timeout_connect = cfg.timeout_connect;
@@ -432,8 +439,9 @@ namespace hermit::llm
         {
             if (!handshake_received || awaiting_response) return public_api::WebsocketMessageSourceResult::kWait;
             if (next_request == requests.size()) return public_api::WebsocketMessageSourceResult::kDone;
-            const Request& item{ requests[next_request++] };
+            OpenPiRequest& item{ requests[next_request++] };
             message.data.assign(reinterpret_cast<const char*>(item.message.data()), item.message.size());
+            std::vector<std::uint8_t>{}.swap(item.message);
             message.binary = true;
             awaiting_response = true;
             return public_api::WebsocketMessageSourceResult::kMessage;
@@ -482,7 +490,7 @@ namespace hermit::llm
             }
             else
             {
-                const Request& completed_request{ requests.at(next_response) };
+                const OpenPiRequest& completed_request{ requests.at(next_response) };
                 if (completed_request.endpoint == "reset"
                     && (!response.contains("status") || !response.at("status").is_string()
                         || response.at("status") != "reset successful"))

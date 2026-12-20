@@ -1,11 +1,10 @@
-#include "cli/request_json_input_internal.hpp"
-
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <istream>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -17,6 +16,8 @@
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "json_object_keys_internal.hpp"
+
+#include "cli/request_json_input_internal.hpp"
 
 namespace hermit::command_line::detail
 {
@@ -211,6 +212,7 @@ namespace hermit::command_line::detail
             boost::nowide::cerr << (std::string_view{ error.what() } == "Duplicate JSON object key"
                 ? "Duplicate JSON object key.\n" : "Invalid JSON assignment or input.\n");
         }
+        catch (const std::bad_alloc&) { throw; }
         catch (const std::exception&)
         {
             boost::nowide::cerr << "Invalid JSON input, file, or assignment.\n";

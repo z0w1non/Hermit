@@ -12,6 +12,37 @@
 #include "media_config.hpp"
 #include "llm_video_contract_internal.hpp"
 #include "llm_openpi_messagepack_internal.hpp"
+#include "backend_operation_contract.hpp"
+#include "backend_failure_internal.hpp"
+#include "string_utils.hpp"
+
+static_assert(hermit::llm::internal::FindTokenContract("vllm") != nullptr);
+static_assert(hermit::llm::internal::FindModelActionContract("ollama", "delete")->effect
+    == hermit::llm::internal::OperationEffect::kDelete);
+static_assert(hermit::internal::ClassifyFailure(503, false, true, true).retry
+    == hermit::internal::RetryAdvice::kNever);
+
+TEST(openpi_messagepack, validates_binary_and_nesting_boundaries)
+{
+    using namespace hermit::llm::internal;
+    for (std::size_t size{}; size <= 256U; ++size)
+    {
+        SCOPED_TRACE(size);
+        std::string bytes(size, '\0');
+        for (std::size_t index{}; index < size; ++index) bytes[index] = static_cast<char>(index);
+        const auto encoded{ hermit::string_utils::Base64Encode(bytes) };
+        const auto decoded{ DecodeOpenPiBase64(encoded, size) };
+        EXPECT_EQ(std::string(decoded.begin(), decoded.end()), bytes);
+    }
+    std::string nested(256U, static_cast<char>(0x91));
+    nested.push_back(static_cast<char>(0xc0));
+    EXPECT_NO_THROW(static_cast<void>(DecodeOpenPiMessage(nested)));
+    nested.insert(nested.begin(), static_cast<char>(0x91));
+    EXPECT_THROW(static_cast<void>(DecodeOpenPiMessage(nested)), std::invalid_argument);
+    for (const std::string malformed : { std::string{ "\xc4", 1 }, std::string{ "\x81\x01\xc0", 3 },
+        std::string{ "\xc1", 1 } })
+        EXPECT_THROW(static_cast<void>(DecodeOpenPiMessage(malformed)), std::invalid_argument);
+}
 
 TEST(openpi_messagepack, normalizes_binary_keys_after_unchanged_values)
 {

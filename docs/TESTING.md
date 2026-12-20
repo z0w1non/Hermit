@@ -5,7 +5,9 @@ run `.\\scripts\\measure-media-benchmark.ps1 -Runs 3` to sample the benchmark pr
 peak working set and report the media and JSON timings. Keep the build configuration
 and workload identical for comparisons. The process peak includes all benchmark
 cases and fixture storage. Video multipart lengths may vary with the generated UUID.
-The benchmark's counting allocator covers string storage only.
+The benchmark also compares fixed-field lookup, JSON lookup, request ownership,
+and LRU cycles. Lookup and ownership comparisons verify matching checksums or
+payloads. The counting allocator covers string storage only.
 
 The `measure-stream-test-memory.ps1` script also accepts `stream-cancel`,
 `stream-failure`, `video`, and `openpi` scenarios. Build the test targets first.

@@ -808,6 +808,13 @@ TEST(public_api, tcp_stream_and_regular_requests_share_wire_fields)
             });
             send(data);
             EXPECT_EQ(regular.method(), expected);
+            const auto reverse = MakeTcpExecutor([&](const auto& request)
+            {
+                EXPECT_EQ(request.method, method);
+                EXPECT_EQ(request.body, data.body);
+                return HttpResponseData{ 200 };
+            });
+            EXPECT_EQ(reverse(data.host, data.port, regular).result_int(), 200);
             EXPECT_EQ(regular.target(), data.target);
             EXPECT_EQ(regular.body(), data.body);
             EXPECT_EQ(regular[boost::beast::http::field::authorization], "Bearer fixture");

@@ -1605,6 +1605,47 @@ stream、Base64、画像 batch・multipart、取消・失敗、動画、OpenPI �
 **現行段階と次の作業:** 全6段階完了。先行する3計画を含め、全段階の実装・採否記録と検証を完了した。
 
 
+## 現行計画: 実装の追加改善
+
+**目的** 直前の提案を責務、計算量、所有権、障害処理、通信、型、build、検証の観点から評価し、公開契約を維持できる改善を実施する。
+
+**範囲** `Hermit/`、SDK、既存の benchmark・test・検証 script と所管資料を対象とする。既決の [USER_DECISIONS.md](USER_DECISIONS.md) を適用する。要求本文、CLI/API/ABI、wire format、取消と失敗時の意味、locale、既定値を維持する。非 Windows の実測は ISS-040 に従い保留する。
+
+**完了条件** 各段階の候補を実装または根拠付きで見送る。性能を理由に採用する変更は同条件の Windows Release 比較で確認する。全 CTest、SDK install consumer、CLI inventory・runtime dispatch gate、資料検査を完了する。
+
+| 段階 | 成果物と評価範囲 | 依存 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 契約と境界 | 固定契約の ID・route 重複、enum switch、JSON・Base64・MessagePack の境界、stream 分割・UTF-8、SDK callback、資源の並列利用を監査する。既存回帰に不足するケースを補う | 先行計画完了 | 固定 seed、既存 filter、異常系と秘密情報非出力 | 完了 |
+| 2. 責務と重複 | runtime dispatch、CLI binding、動画 bodies、Gradio、model、vLLM task、音声 multipart、HTTP method/header、OpenPI session の重複を照合し、等価な内部処理を局所整理する | 1 | 評価順、JSON shape、wire bytes、dispatch gate | 完了 |
+| 3. 型と依存 | 固定表、検索、数値変換、所有権、accessor、enum、header 単独利用、重い include と大規模 TU を調査する。SDK header、警告、差分 build を確認する | 2 | 型・ABI 互換、同一 build tree の差分計測 | 完了 |
+| 4. 性能と保持量 | CLI・契約検索、LRU、URL・MIME、JSON、動画・音声・画像・SDK・OpenPI のコピーと stream 保持容量を比較する。benchmark の checksum と条件を揃える | 2、3 | 小・大入力、反復、時間、process peak と計測範囲を記録 | 完了 |
+| 5. 障害と通信 | catch・機密保護・logging fallback、再試行、WebSocket 同時失敗・取消・timeout、TCP 再利用、WinHTTP chunk と複数 session を監査・回帰する | 1〜4 | loopback、callback 例外、送信済み状態、ISS-042 の制約を維持 | 完了 |
+| 6. 最終検証 | affected-test と timing script、依存情報、資料を照合し、採否を記録する | 1〜5 | Windows Release 全 CTest、SDK consumer、両 gate、差分・リンク・表検査 | 完了 |
+
+### 採否の条件
+
+固定表の配列化・二分探索、JSON 検索の統合、移動・参照への変更は比較型、寿命、失敗順序を確認する。大規模 TU は compile と差分 build の利益を測ってから分割する。重複が backend 固有契約を表す場合は維持する。
+
+HTTP streaming 送信、JSON SAX、広範な PMR、WebSocket thread モデル、cache 退避規則、公開 API・ABI、backend option の意味と既定値の変更は独立した契約評価を要するため本計画で自動採用しない。信頼済み WSS と実 backend は利用可能な検証環境が必要で、未検証を成功扱いしない。
+
+### 完了結果
+
+固定契約の token・model action・送信済み failure 分類を compile 時に確認した。OpenPI の Base64 は 0〜256 bytes の全長、MessagePack は深さの境界と不正・切断入力を追加検証した。既存の stream 分割・UTF-8・SDK callback・並列 isolation の回帰を維持した。
+
+vLLM task の共通 JSON request 構築を局所化し、rerank の field 検索を統合した。動画 bodies の field 検証を分離し、固定 field と動画 MIME を小さな配列で検索する。HTTP method 変換を一箇所にまとめ、全 method の往復を compile 時と adapter test で確認した。OpenPI の要求準備を session から分離し、所有する JSON と送信用に取り出した MessagePack 領域の重複保持を削減した。音声 multipart の構築後は元の音声領域を解放する。
+
+runtime dispatch は既存の handler 分離と gate の対応を維持した。CLI binding は既に機能別に分かれ、共通化は Boost の通知・既定値・適用範囲の評価順を広げるため見送った。Gradio・model・backend 固有の request は wire 条件が異なる箇所を維持した。大規模 TU の分割、全 header の単独 compile、全 target の警告強制は利益を確認できず見送った。既存 SDK install consumer と固定契約の検査を利用した。
+
+Windows Release の比較では、6 field の tree 検索が 0.7445 ms、配列が 0.2640 ms、JSON の contains と at が 0.8459 ms、find が 0.6054 ms だった。checksum は一致した。LRU は容量内 100 keys と退避を伴う 1200 keys の反復で結果と callback 回数を確認した。退避規則、CLI 検索の構造、locale の文字分類、公開 API・ABI は維持した。
+
+4 MiB の要求 JSON の合成比較では copy が 10.9185 ms、move が 6.1814 ms で checksum が一致した。文字列領域の割当は 2 回から 1 回、peak は 8,388,610 bytes から 4,194,305 bytes になった。時間は 4 回実行した round の中央値であり、allocator は文字列領域だけを計測する。媒体 benchmark 全体の process peak は 3 回で 42,029,056、42,061,824、41,529,344 bytes だった。実 backend の処理時間や音声・OpenPI session 全体の peak は未測定である。単一 TU の差分 build は 6.155 秒、無変更は 3.778 秒だった。変更前の build 比較は実施していない。
+
+対象の広い catch で bad_alloc を再送出し、既存の予期しない例外分類へ伝える。既存の logging fallback、送信済み request の再試行禁止、WebSocket の callback 例外・送信側失敗、stream 取消と並列 isolation の回帰を確認した。WebSocket thread・HTTP streaming・PMR・SAX は取消、寿命、wire 契約への影響が広いため見送った。信頼済み WSS と実 backend は環境が必要で、ISS-042 の保留を維持する。
+
+Windows Release 全 CTest 17/17、SDK install consumer、CLI inventory と runtime dispatch gate、timing・affected-test・backend replay script の自己検査が成功した。資料の直接 include 一覧を同期した。非 Windows は ISS-040 に従い未検証である。
+
+**現行段階と次の作業** 全6段階完了。未検証の環境と独立した契約変更は既存の保留方針に従う。
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

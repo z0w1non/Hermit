@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -355,19 +356,16 @@ namespace hermit::llm
             bool return_vertices{};
         };
 
-        VideoBodiesOptions BuildVideoBodiesOptions(const Config& cfg, const filesystem::FileReader& reader)
+        void ValidateVideoBodiesFields(const nlohmann::json& fields)
         {
-            VideoBodiesOptions options;
-            options.fields = cfg.llm.api_options.empty()
-                ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
-            static const std::set<std::string> allowed_fields{
+            static constexpr std::array<std::string_view, 5> allowed_fields{
                 "frames", "intrinsics", "use_masks", "return_vertices", "model" };
-            if (!options.fields.is_object())
+            if (!fields.is_object())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video bodies request options must be a JSON object" });
-            for (const auto& [name, value] : options.fields.items())
+            for (const auto& [name, value] : fields.items())
             {
-                if (!allowed_fields.contains(name))
+                if (std::find(allowed_fields.begin(), allowed_fields.end(), std::string_view{ name }) == allowed_fields.end())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni video bodies has an unsupported request field: " + name });
                 if (name == "use_masks" && !value.is_boolean())
@@ -380,6 +378,14 @@ namespace hermit::llm
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni video bodies model must be a non-empty string" });
             }
+        }
+
+        VideoBodiesOptions BuildVideoBodiesOptions(const Config& cfg, const filesystem::FileReader& reader)
+        {
+            VideoBodiesOptions options;
+            options.fields = cfg.llm.api_options.empty()
+                ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
+            ValidateVideoBodiesFields(options.fields);
             if (cfg.vllm_omni_video.frames_file.empty())
             {
                 if (!options.fields.contains("frames"))
