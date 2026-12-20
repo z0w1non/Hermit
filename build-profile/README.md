@@ -47,6 +47,37 @@ archive と installer の容量は含まない。未登録 exe を1件検出し�
 今回の変更による binary 容量削減は測定・主張していない。
 再計測の条件と制約は [TESTING.md](../docs/TESTING.md#windows-executable-footprint) を参照する。
 
+## Release 配布サイズの隔離評価
+
+Windows x64/MSYS2 GCC 16.2.0、strip 有効、基準 `-O1 -DNDEBUG -pipe`。
+各 variant は `build-footprint-*` の独立 tree で project launcher から build した。
+配布総量は CLI、SDK、再帰的な toolchain DLL の実ファイルサイズを含む。
+Windows system DLL、archive、notice は含まない。
+
+| 設定 | CLI・SDK bytes | 配布 bytes | 検証 |
+| --- | ---: | ---: | --- |
+| 基準 | 16,137,216 | 19,019,776 | 全 CTest・smoke 成功 |
+| section GC | 16,146,944 | 19,029,504 | SDK consumer 成功 |
+| Boost shared | 14,813,696 | 19,932,326 | SDK consumer・smoke 成功 |
+| GCC runtime static | 18,981,888 | 19,055,229 | SDK consumer・smoke 成功 |
+| `-O2` | 17,702,400 | 20,584,960 | SDK consumer 成功 |
+| `-Os` | 計測不可 | 計測不可 | `std::string` の未定義参照で link 失敗 |
+| `-flto` | 計測不可 | 計測不可 | `lto1` の partition 内部エラーで link 失敗 |
+
+GC は `CXXFLAGS=-ffunction-sections -fdata-sections`、
+`LDFLAGS=-Wl,--gc-sections` を初回 configure に指定した。
+LTO は compile と link に `-flto`、GCC runtime static は link に
+`-static-libgcc -static-libstdc++` を指定した。Boost shared は
+隔離 toolchain file で `Boost_USE_STATIC_LIBS=OFF` を指定した。
+最適化 level は `CMAKE_RELEASE_FLAGS` で切り替えた。
+
+基準と `-O2` の合成 benchmark を各1回実行した。JSON escape の
+現行実装は plain が9.34 msから7.44 ms、escaped が54.70 msから33.13 msに
+変化した。large request move は3.74 msから4.16 msだった。
+各値は benchmark 内の中央値で、単一の実行比較から実運用の速度差は判断できない。
+build 時間は ccache の状態が異なるため比較していない。
+採否は [開発計画](../docs/DEVELOPMENT_PLAN.md#評価後の判断) に記録した。
+
 ## Current GCC compile profile（2026-12-11）
 
 ## Raw artifact の保持

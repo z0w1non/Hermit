@@ -1746,9 +1746,23 @@ timeout 一律短縮、無制限並列、全 TU の unity/PCH 強制、実通信
 
 配布物の明示的な一覧、`EXCLUDE_FROM_ALL` の維持、古い exe の検出、配布サイズ集計、PE section 計測、DLL 依存の棚卸し、Release strip の維持を行う。test の必要時 build、benchmark・replay の選択実行、配布 staging の allowlist、SDK consumer の隔離、target 別サイズ履歴を維持・整備する。
 
-### 判断保留・見送り
+### 評価後の判断
 
-test exe の統合、static core の DLL 化、CLI と SDK の共有、最適化 flag・section GC・LTO、依存の static/dynamic 切替、backend 別 build は ABI・検出品質・起動・link 時間への影響を隔離評価するまで保留する。公開 API・backend の削除、全 test の省略、UPX の既定化、無条件の依存 DLL・生成物削除は見送る。
+| 対象 | 判断 | 根拠と影響 |
+| --- | --- | --- |
+| test exe の統合 | 見送り | 15件の選択 build と CTest の独立性を維持する。統合すると変更範囲ごとの link と失敗の切り分けが広がる。削減容量は未測定。 |
+| static core の DLL 化、CLI と SDK の実装共有 | 見送り | 内部 C++ symbol の公開、起動時依存、配布構成と ABI の管理が増える。現行の C ABI と独立起動を維持する。共有 core の試作は未実施。 |
+| section GC | 見送り | function/data section と `--gc-sections` で配布総量が9,728 bytes増え、SDK consumer は成功した。 |
+| LTO | 見送り | `-flto` の CLI・SDK link が GCC 16.2.0 の `lto1` 内部エラーで失敗した。 |
+| `-Os` | 見送り | CLI・SDK link で `std::string` の未定義参照が発生した。 |
+| `-O2`、`-O3` | `-O1` を維持 | `-O2` は配布総量が1,565,184 bytes増えた。合成 benchmark の改善と悪化が混在した。`-O3` は未測定で、サイズ削減の根拠がないため採用しない。 |
+| Boost の static/dynamic 切替 | static を維持 | shared は CLI・SDK 単体を縮小したが、依存 DLL 込みで912,550 bytes増えた。SDK consumer と隔離 smoke は成功した。 |
+| GCC runtime の静的化 | 見送り | 配布総量が35,453 bytes増え、CLI・SDK の重複容量も増加した。SDK consumer と smoke は成功した。 |
+| backend 別 build | 見送り | runtime dispatch が全 backend を参照するため、単純な link 除外では成立しない。構成別の公開機能・test・配布契約が増える。 |
+| 公開 API・backend の削除、全 test の省略 | 見送り | 公開機能と回帰検出を維持する。 |
+| UPX の既定化、無条件の依存 DLL・生成物削除 | 見送り | 起動・配布検査と必要な依存の可用性を損なう可能性がある。未登録物は棚卸しで確認する。 |
+
+隔離 build の条件と配布容量は [`build-profile/README.md`](../build-profile/README.md) に記録した。既定の CMake 設定と公開動作は変更していない。
 
 ### 完了結果
 
@@ -1757,6 +1771,8 @@ Windows x64/MSYS2/GCC Release の登録済み実行物は19件だった。test 1
 CLI と SDK は合計16,137,216 bytes、toolchain DLL を含む配布対象は19,019,776 bytesだった。PE 5件に未解決の静的 import はなかった。test の合計は167,648,747 bytesだった。計測履歴の target 比較19件と配布サイズ比較を確認した。容量の追加削減は行っていない。
 
 Release build、全 CTest 17件、SDK package consumer、選択 test、replay build、両整合 gate、隔離配布 smoke、計測自己検査が成功した。サイズと検証範囲の詳細は [`TESTING.md`](TESTING.md) と [`build-profile/README.md`](../build-profile/README.md) を参照する。
+
+保留事項の隔離評価と採否を上表で確定した。現行設定で Release build、全 CTest 17件、SDK consumer、配布 smoke、両 gate と資料検査を再実行し、すべて成功した。失敗した LTO と `-Os` の build は評価結果として記録し、既定設定へ反映していない。
 
 ## 更新ルール
 
