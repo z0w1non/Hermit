@@ -9,6 +9,8 @@
 - 変更完了前に差分全体をレビューし、依頼との一致、設計と責務、不要な複雑さ、回帰、必要な資料同期を確認します。検証は要件とリスクに応じて選び、実施結果と未実施項目を区別して報告します。実行していない検証を成功扱いしません。
 - toolchain や権限のため検証できない場合は、事実と影響を記録し、独立して進められる静的レビューや資料整合を続けます。過去に承認経由でのみ成功した操作は、次回から必要権限を最初の実行に含めます。作業の再開方法は環境と platform の実行判断に従います。
 
+- 対象 path の差分と検索結果から調査し、巨大な資料は必要な節を取得します。通常検索では build tree・生成物・vendored source を除外します。全文が必要なレビューは維持し、再開時は現行段階、差分、検証結果、残作業を短く確認します。
+- 大量の build/test 出力には `-Compact` を使えます。失敗時は必要な診断を取得し、出力を抑えて原因を見失わないようにします。検証記録の一致は参考情報で、必要な検証を省略する根拠にしません。
 ## 実装上の制約
 
 - C++ の命名・初期化・include・Windows API・JSON 規則は [`docs/CODE_STYLE.md`](docs/CODE_STYLE.md) に従います。公開 command/backend/option の意味、名前、適用範囲は [`docs/CLI_DESIGN.md`](docs/CLI_DESIGN.md) に従います。
@@ -46,6 +48,9 @@
 - 方針、対象範囲、実装・資料・検証手順に関するエージェント規範を変更した場合は、本 `AGENTS.md` も同じ変更で同期します。
 
 ## Build と test
+
+- 関連 test の候補は `scripts/plan-validation.ps1 -Phase Edit` で取得できます。実際の変更と照合し、必要な gate を実行します。完了時は `-Phase Final` も参照します。
+
 
 - 現在の開発・検証対象は Windows x64/MSYS2/GCC です。非 Windows 環境の用意と実測は無期限保留とし、再開指示まで POSIX toolchain を導入せず、未検証の build/runtime を対応済みと扱いません。状態は [`docs/DEVELOPMENT_PLAN.md`](docs/DEVELOPMENT_PLAN.md) と [`docs/ISSUES.md`](docs/ISSUES.md) を参照します。
 - `CMakeLists.txt` が build configuration の正本です。Make/CMake/CTest/compiler は project launcher 経由で起動します。launcher が invocation ごとに toolchain を選ぶため、session 開始時の `toolchain-info` は不要です。toolchain の導入・更新後または path/version の診断時だけ実行します。target 選択と復旧手順は [`docs/TESTING.md`](docs/TESTING.md) を参照します。

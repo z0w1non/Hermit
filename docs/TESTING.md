@@ -1,5 +1,35 @@
 # Selective test execution
 
+For a focused benchmark, use `./build.ps1 benchmark -BenchmarkGroup media`,
+`escape`, or `lookup`. The default is `all`. The process measurement script
+accepts the same groups through `-Group`.
+
+## Compact validation
+
+Use `.\build.ps1 test-affected -TestTargets hermit_test_core -Compact` for concise
+feedback. The launcher still runs the requested targets and preserves the exit code.
+Use `-Compact` with `build`, `test`, or the two check targets as needed. Omit it
+when detailed diagnostics are required. Compact output omits arbitrary log text.
+
+Run `./scripts/plan-validation.ps1 -Phase Edit` to suggest commands from the
+working tree, or use `-Paths` for explicit paths. `-Phase Final` recommends full
+validation for code and tooling changes. Review suggestions against the actual
+behavior and required gates. The script never executes the suggested commands.
+
+Add `-Record` to compact validation to store a summary in the ignored build
+directory. `./scripts/check-validation-record.ps1 -Target test` checks for a
+matching successful record. Records are advisory. Runtime state, ignored inputs,
+and external services may change independently. Requested tests always run.
+Use `-Measure` with compact validation to compare captured and summary character
+counts. These counts do not measure Codex tokens or quota consumption.
+
+Run the self-tests for changed validation scripts with `-SelfTest` on
+`scripts/invoke-compact-validation.ps1`, `scripts/check-validation-record.ps1`,
+`scripts/plan-validation.ps1`, and `scripts/check-markdown.ps1`.
+Use `./scripts/check-markdown.ps1 -Paths docs/TESTING.md` for local links and
+table columns in changed documents. Anchor validity and external links still
+require separate review.
+
 Run `.\\build.ps1 benchmark` to build and run the Release benchmark. After building,
 run `.\\scripts\\measure-media-benchmark.ps1 -Runs 3` to sample the benchmark process
 peak working set and report the media and JSON timings. Keep the build configuration

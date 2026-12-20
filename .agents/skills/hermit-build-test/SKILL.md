@@ -15,6 +15,8 @@ metadata:
 4. 検証対象に応じて `.\build.ps1 build`、`.\build.ps1 test-affected -TestTargets <module> [-TestFilter <pattern>]`、`.\build.ps1 test`、`.\build.ps1 check-cli-option-inventory`、`.\build.ps1 check-runtime-dispatch` を選びます。target の用途、filter、toolchain bootstrap、runtime PATH、失敗時の扱いは `TESTING.md` を参照します。
 5. chat に紐づく console/PTY session で実行し、終了状態と最終出力を確認します。実行しなかった検証を成功扱いせず、未実施・失敗・成功を分けて報告します。
 
+関連 test と gate の候補は `scripts/plan-validation.ps1 -Phase Edit` で取得できます。実際の変更と照合し、完了時は `-Phase Final` の候補も確認します。大量の出力には launcher の `-Compact` を利用できます。記録の一致は参考情報として扱い、必要な検証を省略しません。詳細は `docs/TESTING.md` を参照します。
+
 ## 報告
 
 使用した launcher target、選択した test module/filter、generator/compiler、依存復元の有無、build/test の終了状態、未実施項目と blocker を報告します。詳細な復旧手順と toolchain 条件は `docs/TESTING.md` を正本とし、本 skill へ複製しません。

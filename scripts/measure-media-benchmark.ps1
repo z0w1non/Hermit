@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$BuildDirectory = 'build-network',
-    [ValidateRange(1, 10)][int]$Runs = 3
+    [ValidateRange(1, 10)][int]$Runs = 3,
+    [ValidateSet('all', 'media', 'escape', 'lookup')][string]$Group = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,7 +15,7 @@ $executable = Join-Path $build 'hermit_performance_benchmark.exe'
 if (!(Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Build the benchmark first.' }
 $msys = Join-Path $repo '.tools/msys64'
 for ($run = 1; $run -le $Runs; ++$run) {
-    $start = [Diagnostics.ProcessStartInfo]::new($executable)
+    $start = [Diagnostics.ProcessStartInfo]::new($executable, $Group)
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
@@ -36,10 +37,10 @@ for ($run = 1; $run -le $Runs; ++$run) {
         $timer.Stop()
         $output = $stdout.GetAwaiter().GetResult()
         $errors = $stderr.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0 -or $errors -or $output -notmatch 'large video bodies multipart') {
+        if ($process.ExitCode -ne 0 -or $errors -or ($Group -in @('all', 'media') -and $output -notmatch 'large video bodies multipart') -or !$output) {
             throw 'Benchmark failed.'
         }
         "Run=$run elapsed_seconds=$($timer.Elapsed.TotalSeconds.ToString('F3', [Globalization.CultureInfo]::InvariantCulture)) peak_working_set_bytes=$peak"
-        $output -split '\r?\n' | Where-Object { $_ -match '^(small|large) (openpi|video bodies|parse)' }
+        $output -split '\r?\n' | Where-Object { $_ -match '^(small|large) (openpi|video bodies|parse)' -or ($Group -in @('escape', 'lookup') -and $_ -match 'median_ms=') }
     } finally { $process.Dispose() }
 }

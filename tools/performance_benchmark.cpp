@@ -282,148 +282,159 @@ namespace
     }
 }
 
-int main()
+int main(int argc, char** argv)
 {
-    for (const std::size_t size : { 64U, 4U * 1024U * 1024U })
+    const std::string_view group{ argc == 1 ? "all" : argv[1] };
+    if (argc > 2 || (group != "all" && group != "media" && group != "escape" && group != "lookup")) return 2;
+    if (group == "all" || group == "media")
     {
-        const std::string json = "{\"data\":\"" + std::string(size, 'x') + "\"}";
-        const std::string_view view{ json };
-        const std::string label{ size == 64 ? "small" : "large" };
-        MeasureMediaPayloads(size, label);
-        MeasurePayload(label + " parse copy", [&] { return hermit::internal::ParseJsonWithUniqueKeys(std::string{ view }).at("data").get_ref<const std::string&>().size(); });
-        MeasurePayload(label + " parse view", [&] { return hermit::internal::ParseJsonWithUniqueKeys(view).at("data").get_ref<const std::string&>().size(); });
-        const std::string payload(size, 'x');
-        MeasureStringStorage(payload, false);
-        MeasureStringStorage(payload, true);
-        MeasureJsonStorage(payload, false);
-        MeasureJsonStorage(payload, true);
-        MeasureRequestStorage(payload, false);
-        MeasureRequestStorage(payload, true);
-        MeasurePayload(label + " json initializer", [&]
+        for (const std::size_t size : { 64U, 4U * 1024U * 1024U })
         {
-            std::string value{ payload };
-            const nlohmann::json output = nlohmann::json::object({ { "data", value } });
-            return output.at("data").get_ref<const std::string&>().size();
-        });
-        MeasurePayload(label + " json move", [&]
-        {
-            std::string value{ payload };
-            nlohmann::json output = nlohmann::json::object();
-            output["data"] = std::move(value);
-            return output.at("data").get_ref<const std::string&>().size();
-        });
-    }
-    for (const std::string input : { std::string(65536, 'a'), std::string(65536, '"'), std::string(65536, '\x01') })
-    {
-        if (ReferenceEscape(input) != hermit::string_utils::JsonEscapeString(input)) return 1;
-        for (bool optimized : { false, true })
-        {
-            std::vector<double> times;
-            std::size_t checksum{};
-            for (int round = 0; round < 12; ++round)
+            const std::string json = "{\"data\":\"" + std::string(size, 'x') + "\"}";
+            const std::string_view view{ json };
+            const std::string label{ size == 64 ? "small" : "large" };
+            MeasureMediaPayloads(size, label);
+            MeasurePayload(label + " parse copy", [&] { return hermit::internal::ParseJsonWithUniqueKeys(std::string{ view }).at("data").get_ref<const std::string&>().size(); });
+            MeasurePayload(label + " parse view", [&] { return hermit::internal::ParseJsonWithUniqueKeys(view).at("data").get_ref<const std::string&>().size(); });
+            const std::string payload(size, 'x');
+            MeasureStringStorage(payload, false);
+            MeasureStringStorage(payload, true);
+            MeasureJsonStorage(payload, false);
+            MeasureJsonStorage(payload, true);
+            MeasureRequestStorage(payload, false);
+            MeasureRequestStorage(payload, true);
+            MeasurePayload(label + " json initializer", [&]
             {
-                const auto start = std::chrono::steady_clock::now();
-                for (int i = 0; i < 256; ++i)
-                    checksum += (optimized ? hermit::string_utils::JsonEscapeString(input) : ReferenceEscape(input)).size();
-                const auto end = std::chrono::steady_clock::now();
-                if (round >= 2) times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+                std::string value{ payload };
+                const nlohmann::json output = nlohmann::json::object({ { "data", value } });
+                return output.at("data").get_ref<const std::string&>().size();
+            });
+            MeasurePayload(label + " json move", [&]
+            {
+                std::string value{ payload };
+                nlohmann::json output = nlohmann::json::object();
+                output["data"] = std::move(value);
+                return output.at("data").get_ref<const std::string&>().size();
+            });
+        }
+    }
+    if (group == "all" || group == "escape")
+    {
+        for (const std::string input : { std::string(65536, 'a'), std::string(65536, '"'), std::string(65536, '\x01') })
+        {
+            if (ReferenceEscape(input) != hermit::string_utils::JsonEscapeString(input)) return 1;
+            for (bool optimized : { false, true })
+            {
+                std::vector<double> times;
+                std::size_t checksum{};
+                for (int round = 0; round < 12; ++round)
+                {
+                    const auto start = std::chrono::steady_clock::now();
+                    for (int i = 0; i < 256; ++i)
+                        checksum += (optimized ? hermit::string_utils::JsonEscapeString(input) : ReferenceEscape(input)).size();
+                    const auto end = std::chrono::steady_clock::now();
+                    if (round >= 2) times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+                }
+                std::sort(times.begin(), times.end());
+                std::cout << (input.front() == 'a' ? "plain" : input.front() == '"' ? "escaped" : "control")
+                    << (optimized ? " current " : " baseline ")
+                    << "median_ms=" << (times[4] + times[5]) / 2 << " range=" << times.front() << ".." << times.back()
+                    << " checksum=" << checksum << '\n';
             }
-            std::sort(times.begin(), times.end());
-            std::cout << (input.front() == 'a' ? "plain" : input.front() == '"' ? "escaped" : "control")
-                << (optimized ? " current " : " baseline ")
-                << "median_ms=" << (times[4] + times[5]) / 2 << " range=" << times.front() << ".." << times.back()
-                << " checksum=" << checksum << '\n';
         }
     }
-    const std::vector<std::string> queries{ "info", "model", "max-context-length", "soft-prompt", "version", "missing" };
-    const std::map<std::string, std::string> tree{
-        { "info", "/api/extra/version" }, { "model", "/api/v1/model" },
-        { "max-length", "/api/v1/config/max_length" }, { "max-context-length", "/api/v1/config/max_context_length" },
-        { "soft-prompt", "/api/v1/config/soft_prompt" }, { "soft-prompts-list", "/api/v1/config/soft_prompts_list" },
-        { "version", "/api/v1/info/version" }, { "true-max-context-length", "/api/extra/true_max_context_length" },
-        { "performance", "/api/extra/perf" }, { "preloadstory", "/api/extra/preloadstory" } };
-    const boost::container::flat_map<std::string_view, std::string_view> flat{
-        { "info", "/api/extra/version" }, { "model", "/api/v1/model" },
-        { "max-length", "/api/v1/config/max_length" }, { "max-context-length", "/api/v1/config/max_context_length" },
-        { "soft-prompt", "/api/v1/config/soft_prompt" }, { "soft-prompts-list", "/api/v1/config/soft_prompts_list" },
-        { "version", "/api/v1/info/version" }, { "true-max-context-length", "/api/extra/true_max_context_length" },
-        { "performance", "/api/extra/perf" }, { "preloadstory", "/api/extra/preloadstory" } };
-    const auto tree_sum{ MeasureLookup("route tree", queries, [&tree](const auto& key) { return tree.contains(key); }) };
-    const auto flat_sum{ MeasureLookup("route flat", queries, [&flat](const auto& key) { return flat.contains(key); }) };
-    if (tree_sum != flat_sum) return 1;
-    const std::set<std::string> fields{ "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
-    const boost::container::flat_set<std::string_view> flat_fields{ "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
-    const std::vector<std::string> field_queries{ "input_size", "max_res", "frame_stride", "model", "missing" };
-    const auto field_sum{ MeasureLookup("field tree", field_queries, [&fields](const auto& key) { return fields.contains(key); }) };
-    const auto flat_field_sum{ MeasureLookup("field flat", field_queries, [&flat_fields](const auto& key) { return flat_fields.contains(key); }) };
-    if (field_sum != flat_field_sum) return 1;
-    const std::array<std::string_view, 6> fixed_fields{
-        "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
-    const auto fixed_sum{ MeasureLookup("field array", field_queries, [&fixed_fields](const auto& key)
+    if (group == "all" || group == "lookup")
     {
-        return std::find(fixed_fields.begin(), fixed_fields.end(), std::string_view{ key }) != fixed_fields.end();
-    }) };
-    if (field_sum != fixed_sum) return 1;
-    const nlohmann::json fields_json = nlohmann::json::object({ { "model", "m" }, { "max_res", 32 } });
-    const auto contains_sum{ MeasureLookup("json contains and at", field_queries, [&fields_json](const auto& key)
-    {
-        return fields_json.contains(key) && fields_json.at(key).is_string();
-    }) };
-    const auto find_sum{ MeasureLookup("json find", field_queries, [&fields_json](const auto& key)
-    {
-        const auto field{ fields_json.find(key) };
-        return field != fields_json.end() && field->is_string();
-    }) };
-    if (contains_sum != find_sum) return 1;
-    for (const std::size_t count : { 100U, 1200U })
-    {
-        std::vector<std::string> keys;
-        for (std::size_t index{}; index < count; ++index) keys.push_back("key-" + std::to_string(index));
-        MeasurePayload("lru cycle " + std::to_string(count), [&]
+        const std::vector<std::string> queries{ "info", "model", "max-context-length", "soft-prompt", "version", "missing" };
+        const std::map<std::string, std::string> tree{
+            { "info", "/api/extra/version" }, { "model", "/api/v1/model" },
+            { "max-length", "/api/v1/config/max_length" }, { "max-context-length", "/api/v1/config/max_context_length" },
+            { "soft-prompt", "/api/v1/config/soft_prompt" }, { "soft-prompts-list", "/api/v1/config/soft_prompts_list" },
+            { "version", "/api/v1/info/version" }, { "true-max-context-length", "/api/extra/true_max_context_length" },
+            { "performance", "/api/extra/perf" }, { "preloadstory", "/api/extra/preloadstory" } };
+        const boost::container::flat_map<std::string_view, std::string_view> flat{
+            { "info", "/api/extra/version" }, { "model", "/api/v1/model" },
+            { "max-length", "/api/v1/config/max_length" }, { "max-context-length", "/api/v1/config/max_context_length" },
+            { "soft-prompt", "/api/v1/config/soft_prompt" }, { "soft-prompts-list", "/api/v1/config/soft_prompts_list" },
+            { "version", "/api/v1/info/version" }, { "true-max-context-length", "/api/extra/true_max_context_length" },
+            { "performance", "/api/extra/perf" }, { "preloadstory", "/api/extra/preloadstory" } };
+        const auto tree_sum{ MeasureLookup("route tree", queries, [&tree](const auto& key) { return tree.contains(key); }) };
+        const auto flat_sum{ MeasureLookup("route flat", queries, [&flat](const auto& key) { return flat.contains(key); }) };
+        if (tree_sum != flat_sum) return 1;
+        const std::set<std::string> fields{ "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
+        const boost::container::flat_set<std::string_view> flat_fields{ "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
+        const std::vector<std::string> field_queries{ "input_size", "max_res", "frame_stride", "model", "missing" };
+        const auto field_sum{ MeasureLookup("field tree", field_queries, [&fields](const auto& key) { return fields.contains(key); }) };
+        const auto flat_field_sum{ MeasureLookup("field flat", field_queries, [&flat_fields](const auto& key) { return flat_fields.contains(key); }) };
+        if (field_sum != flat_field_sum) return 1;
+        const std::array<std::string_view, 6> fixed_fields{
+            "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
+        const auto fixed_sum{ MeasureLookup("field array", field_queries, [&fixed_fields](const auto& key)
         {
-            std::size_t calls{};
-            hermit::LruCache<1000> cache{ [&calls](std::string_view) { ++calls; return 1; } };
-            std::size_t sum{};
-            for (int pass{}; pass < 2; ++pass)
-                for (const auto& key : keys) sum += cache.GetTokens(key);
-            if (sum != 2U * count || calls != (count <= 1000U ? count : 2U * count)) std::abort();
-            return sum;
-        });
-    }
-    using Key = std::string_view;
-    allocation_count = 0;
-    {
-        const std::map<Key, Key, std::less<Key>, CountingAllocator<std::pair<const Key, Key>>> measured(tree.begin(), tree.end());
-        std::cout << "route tree allocations=" << allocation_count << " size=" << measured.size() << '\n';
-    }
-    allocation_count = 0;
-    {
-        const boost::container::flat_map<Key, Key, std::less<Key>, CountingAllocator<std::pair<Key, Key>>> measured(flat.begin(), flat.end());
-        std::cout << "route flat allocations=" << allocation_count << " size=" << measured.size() << '\n';
-    }
-    allocation_count = 0;
-    {
-        const std::set<Key, std::less<Key>, CountingAllocator<Key>> measured(fields.begin(), fields.end());
-        std::cout << "field tree allocations=" << allocation_count << " size=" << measured.size() << '\n';
-    }
-    allocation_count = 0;
-    {
-        const boost::container::flat_set<Key, std::less<Key>, CountingAllocator<Key>> measured(flat_fields.begin(), flat_fields.end());
-        std::cout << "field flat allocations=" << allocation_count << " size=" << measured.size() << '\n';
-    }
-    for (int count : { 8, 100 })
-    {
-        std::vector<std::string> cli, ini;
-        for (int i = 0; i < count; ++i)
+            return std::find(fixed_fields.begin(), fixed_fields.end(), std::string_view{ key }) != fixed_fields.end();
+        }) };
+        if (field_sum != fixed_sum) return 1;
+        const nlohmann::json fields_json = nlohmann::json::object({ { "model", "m" }, { "max_res", 32 } });
+        const auto contains_sum{ MeasureLookup("json contains and at", field_queries, [&fields_json](const auto& key)
         {
-            cli.push_back("option-" + std::to_string(i));
-            ini.push_back("option-" + std::to_string(i + count / 2));
+            return fields_json.contains(key) && fields_json.at(key).is_string();
+        }) };
+        const auto find_sum{ MeasureLookup("json find", field_queries, [&fields_json](const auto& key)
+        {
+            const auto field{ fields_json.find(key) };
+            return field != fields_json.end() && field->is_string();
+        }) };
+        if (contains_sum != find_sum) return 1;
+        for (const std::size_t count : { 100U, 1200U })
+        {
+            std::vector<std::string> keys;
+            for (std::size_t index{}; index < count; ++index) keys.push_back("key-" + std::to_string(index));
+            MeasurePayload("lru cycle " + std::to_string(count), [&]
+            {
+                std::size_t calls{};
+                hermit::LruCache<1000> cache{ [&calls](std::string_view) { ++calls; return 1; } };
+                std::size_t sum{};
+                for (int pass{}; pass < 2; ++pass)
+                    for (const auto& key : keys) sum += cache.GetTokens(key);
+                if (sum != 2U * count || calls != (count <= 1000U ? count : 2U * count)) std::abort();
+                return sum;
+            });
         }
-        if (OriginCount(cli, ini, false) != OriginCount(cli, ini, true)) return 1;
-        const std::vector<std::string> rounds{ "run" };
-        MeasureLookup("origins linear " + std::to_string(count), rounds,
-            [&](const auto&) { return OriginCount(cli, ini, false); });
-        MeasureLookup("origins indexed " + std::to_string(count), rounds,
-            [&](const auto&) { return OriginCount(cli, ini, true); });
+        using Key = std::string_view;
+        allocation_count = 0;
+        {
+            const std::map<Key, Key, std::less<Key>, CountingAllocator<std::pair<const Key, Key>>> measured(tree.begin(), tree.end());
+            std::cout << "route tree allocations=" << allocation_count << " size=" << measured.size() << '\n';
+        }
+        allocation_count = 0;
+        {
+            const boost::container::flat_map<Key, Key, std::less<Key>, CountingAllocator<std::pair<Key, Key>>> measured(flat.begin(), flat.end());
+            std::cout << "route flat allocations=" << allocation_count << " size=" << measured.size() << '\n';
+        }
+        allocation_count = 0;
+        {
+            const std::set<Key, std::less<Key>, CountingAllocator<Key>> measured(fields.begin(), fields.end());
+            std::cout << "field tree allocations=" << allocation_count << " size=" << measured.size() << '\n';
+        }
+        allocation_count = 0;
+        {
+            const boost::container::flat_set<Key, std::less<Key>, CountingAllocator<Key>> measured(flat_fields.begin(), flat_fields.end());
+            std::cout << "field flat allocations=" << allocation_count << " size=" << measured.size() << '\n';
+        }
+        for (int count : { 8, 100 })
+        {
+            std::vector<std::string> cli, ini;
+            for (int i = 0; i < count; ++i)
+            {
+                cli.push_back("option-" + std::to_string(i));
+                ini.push_back("option-" + std::to_string(i + count / 2));
+            }
+            if (OriginCount(cli, ini, false) != OriginCount(cli, ini, true)) return 1;
+            const std::vector<std::string> rounds{ "run" };
+            MeasureLookup("origins linear " + std::to_string(count), rounds,
+                [&](const auto&) { return OriginCount(cli, ini, false); });
+            MeasureLookup("origins indexed " + std::to_string(count), rounds,
+                [&](const auto&) { return OriginCount(cli, ini, true); });
+        }
     }
 }

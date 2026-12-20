@@ -5,12 +5,28 @@ param(
     [string]$Target = 'build',
     [string[]]$TestTargets = @(),
     [string]$TestFilter = '*',
-    [string]$BuildDirectory = 'build-network'
+    [string]$BuildDirectory = 'build-network',
+    [switch]$Compact,
+    [switch]$Record,
+    [switch]$Measure,
+    [ValidateSet('all', 'media', 'escape', 'lookup')]
+    [string]$BenchmarkGroup = 'all'
 )
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('BenchmarkGroup') -and $Target -ne 'benchmark') { throw 'BenchmarkGroup requires benchmark.' }
+if ($Compact)
+{
+    if ($Target -in @('clean', 'toolchain-info', 'benchmark')) { throw 'Compact mode is unavailable for this target.' }
+    $arguments = @{ Target = $Target; TestTargets = $TestTargets; TestFilter = $TestFilter; BuildDirectory = $BuildDirectory }
+    if ($Record) { $arguments.Record = $true }
+    if ($Measure) { $arguments.Measure = $true }
+    & (Join-Path $PSScriptRoot 'scripts/invoke-compact-validation.ps1') @arguments
+    exit $LASTEXITCODE
+}
+if ($Record -or $Measure) { throw 'Record and Measure require Compact.' }
 $repoRoot = (Resolve-Path $PSScriptRoot).Path
 $msysRoot = Join-Path $repoRoot '.tools\msys64'
-& (Join-Path $PSScriptRoot 'bootstrap-toolchain.ps1') | Out-Host
+& (Join-Path $PSScriptRoot 'bootstrap-toolchain.ps1')
 $cmake = Join-Path $msysRoot 'ucrt64\bin\cmake.exe'
 $make = (Join-Path $msysRoot 'usr\bin\make.exe').Replace([char]92, [char]47)
 $compiler = (Join-Path $msysRoot 'ucrt64\bin\g++.exe').Replace([char]92, [char]47)
@@ -32,7 +48,7 @@ if ($Target -eq 'benchmark') {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $cmake --build $BuildDirectory --config Release --target hermit_performance_benchmark hermit hermit_shared
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & (Join-Path $BuildDirectory 'hermit_performance_benchmark.exe')
+    & (Join-Path $BuildDirectory 'hermit_performance_benchmark.exe') $BenchmarkGroup
     exit $LASTEXITCODE
 }
 $makeArgs = @($Target)

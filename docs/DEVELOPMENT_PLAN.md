@@ -1646,6 +1646,43 @@ Windows Release 全 CTest 17/17、SDK install consumer、CLI inventory と runti
 
 **現行段階と次の作業** 全6段階完了。未検証の環境と独立した契約変更は既存の保留方針に従う。
 
+## 現行計画: Codex 利用量と検証効率
+
+**目的** Codex に渡す出力と重複調査を減らし、必要な検証の品質と開発速度を維持する。
+
+**完了条件** 候補を実装または理由付きで見送る。Windows Release で要約の成功・失敗・終了コード、関連 test 選択、全 CTest、SDK consumer、両 gate を確認する。出力削減と時間を測定し、実際の Codex 利用枠への効果は取得できる範囲で区別する。
+
+| 段階 | 成果物と候補 | 依存 | 検証 | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 出力 | build/test 要約、失敗分類、限定再実行、機密情報を含まない記録 | なし | 成功・失敗の合成入力、終了コード | 完了 |
+| 2. 選択 | 既存の関連 test 選択、複数 module、gate、全体への昇格理由を連携 | 1 | 未知・共有変更・古い依存情報の安全側選択 | 完了 |
+| 3. 再利用 | 検証記録と入力 fingerprint、重複実行の検出、build/cache の評価 | 1、2 | 変更・構成差・失敗時の失効 | 完了 |
+| 4. 作業文脈 | 差分と対象節の取得、検索上限、資料の役割、短い再開記録を規範へ反映 | 1 | 必須資料・最終レビューの維持 | 完了 |
+| 5. 実行効率 | 並列、fixture、分割、benchmark/replay 選択、bootstrap、PCH 等を評価 | 2、3 | 既存契約と測定可能な利益 | 完了 |
+| 6. 最終検証 | 要約出力量と時間の比較、全体 gate、資料と最終レビュー | 1〜5 | Windows Release 全 CTest、SDK consumer、両 gate、資料検査 | 完了 |
+
+### 候補の評価範囲
+
+出力と失敗抽出、関連 test 選択、段階的検証、重複 build/test 検出、実行記録、差分・部分読取、生成物除外、検索上限、文脈と履歴の再利用、報告の簡潔化を扱う。build cache、構成判定、並列数、遅い test、fixture、TU、SDK、gate、benchmark、replay、bootstrap を評価する。
+
+実行計画表示、失敗分類、ログ保護、結果比較、script 自己検査、資料検査、依存グラフ、PCH、unity build、incremental link、開発構成、profiling、利用量測定も評価する。全体検証の既存条件を維持し、記録のみで実行済みと判定しない。
+
+### 完了結果と採否
+
+- build.ps1 の Compact は成功時の出力を集約し、失敗時は test 名・位置・分類と詳細取得方法を返す。任意のログ本文は保持しない。既存 launcher の限定 target/filter と詳細出力を維持し、複数 module を一括指定する。
+- plan-validation.ps1 は既存の関連 test 選択を利用し、編集時の候補、最終の全体検証、gate、資料検査を表示する。未知の変更は全体検証へ昇格する。変更文書の表と local link は check-markdown.ps1 で検査する。
+- Record と check-validation-record.ps1 は入力・構成・toolchain の fingerprint と成功・失敗を照合する。変更中や取得不能の記録は一致しない。外部状態や ignored 入力は網羅できないため、自動 skip は採用しない。重複 build/test の判断材料として使い、要求された検証は実行する。
+- AGENTS.md と build/test skill に差分・対象節・検索上限、短い再開情報と報告、既存資料の責務、compact 出力と検証選択を反映した。生成物と vendored source は通常検索の対象から外し、必要な調査では参照する。独立した履歴・検索 cache は更新漏れを防ぐ仕組みの維持費が大きいため見送った。
+- benchmark は media・escape・lookup を選択可能にした。SDK consumer と gate は既存の選択と全体 CTest を維持した。replay は既存の比較 script を使用する。scenario 単位の捕捉変更は比較対象の一致確認が必要なため見送った。
+- compiler cache は既存の自動検出を維持した。計測時の累積統計は cacheable 14,168 件、hit 2,420 件だった。今回の変更だけの hit 率は未測定である。並列数・構成再利用は既存設定を維持し、bootstrap の検査省略は package 更新の検出を弱めるため見送った。
+- fixture 共有、test TU 分割、PCH、unity build、incremental link、別開発構成は個別の利益を実証できず、隔離・再 build・診断への影響があるため見送った。遅い test の調査には既存 timing script を使用する。巨大 fixture の削減や並列順序の変更は境界・競合検出を維持する計測が必要である。profiling は必要時に既存 script を使う。
+- 検証の構造化記録、失敗分類、計画表示、script 自己検査を追加した。依存情報の完全性を前提にした既存選択を維持し、可視化専用の依存グラフは追加しない。Codex の実利用枠と不具合見逃し率は取得できず、文字数を代理指標とする。
+
+Windows Release の全 test 出力は 3,392 文字から 76 文字に要約された。要約行自体と計測表示は比較の対象外である。compact は 32.6 秒、通常出力は 29.09 秒だった。各1回の計測で実行時間には変動があり、速度向上は確認できない。関連2 module の出力は 1,246 文字から 61 文字だった。token 数や Codex 利用枠への削減率は未測定である。
+
+Windows Release 全 CTest 17/17、SDK install consumer、CLI inventory・runtime dispatch gate が成功した。関連 test、失敗 target の終了コード、記録照合、script 自己検査、3 benchmark 群を確認した。非 Windows は ISS-040 に従い未検証である。
+
+**現行段階と次の作業** 全6段階完了。利用量と検出品質の長期比較は実測情報が得られた場合に再評価する。
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。
