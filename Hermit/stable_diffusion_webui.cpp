@@ -360,7 +360,7 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = hermit::internal::ParseJsonWithUniqueKeys(response.body);
-            const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
+            const std::string& base64_image_data{ response_json.at("images").at(0).get_ref<const std::string&>() };
             if (base64_image_data.empty()) hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
             return string_utils::Base64Decode(base64_image_data);
         }

@@ -51,7 +51,7 @@ namespace hermit::llm
             {
                 return static_cast<char>(std::tolower(character));
             });
-            if (std::find(std::begin(kReservedHeaders), std::end(kReservedHeaders), normalized_name) != std::end(kReservedHeaders))
+            if (std::ranges::find(kReservedHeaders, normalized_name) != std::end(kReservedHeaders))
             {
                 throw std::invalid_argument{ "backend-api handshake contains a reserved WebSocket header" };
             }
@@ -91,7 +91,7 @@ namespace hermit::llm
             {
                 return static_cast<char>(std::tolower(character));
             });
-            if (std::find(std::begin(kReservedHeaders), std::end(kReservedHeaders), normalized_name) != std::end(kReservedHeaders))
+            if (std::ranges::find(kReservedHeaders, normalized_name) != std::end(kReservedHeaders))
                 throw std::invalid_argument{ "backend-api websocket contains a reserved WebSocket header" };
         }
         std::vector<public_api::WebsocketMessage> outgoing_messages;

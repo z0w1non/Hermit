@@ -159,7 +159,7 @@ namespace hermit::llm::internal
         while (!content_type.empty() && (content_type.back() == ' ' || content_type.back() == '\t'))
             content_type.remove_suffix(1);
         constexpr std::string_view expected{ "text/event-stream" };
-        return content_type.size() == expected.size() && std::equal(content_type.begin(), content_type.end(), expected.begin(),
+        return std::ranges::equal(content_type, expected,
             [](unsigned char actual, unsigned char wanted)
             {
                 return (actual >= 'A' && actual <= 'Z' ? actual + ('a' - 'A') : actual) == wanted;
@@ -182,7 +182,7 @@ namespace hermit::llm::internal
             if (index != slash && !token_character(static_cast<unsigned char>(content_type[index]))) return false;
         const auto equals_ascii = [](std::string_view value, std::string_view expected)
         {
-            return value.size() == expected.size() && std::equal(value.begin(), value.end(), expected.begin(),
+            return std::ranges::equal(value, expected,
                 [](unsigned char actual, unsigned char wanted) { return (actual >= 'A' && actual <= 'Z' ? actual + ('a' - 'A') : actual) == wanted; });
         };
         const std::string_view subtype{ content_type.substr(slash + 1) };

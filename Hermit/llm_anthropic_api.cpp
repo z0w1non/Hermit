@@ -112,7 +112,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Ollama Anthropic Messages response contains an invalid content block" });
                     }
-                    const std::string type{ block.at("type").get<std::string>() };
+                    const std::string& type{ block.at("type").get_ref<const std::string&>() };
                     if ((type == "text" && (!block.contains("text") || !block.at("text").is_string()))
                         || (type == "thinking" && (!block.contains("thinking") || !block.at("thinking").is_string()))
                         || (type == "tool_use" && (!block.contains("id") || !block.at("id").is_string()
@@ -147,7 +147,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Text Generation Web UI Anthropic Messages response contains an invalid content block" });
                     }
-                    const std::string type{ block.at("type").get<std::string>() };
+                    const std::string& type{ block.at("type").get_ref<const std::string&>() };
                     if ((type == "text" && (!block.contains("text") || !block.at("text").is_string()))
                         || (type == "thinking" && (!block.contains("thinking") || !block.at("thinking").is_string()))
                         || (type == "tool_use" && (!block.contains("id") || !block.at("id").is_string()
@@ -208,7 +208,7 @@ namespace hermit
                 if (!value.is_object() || !value.contains("type") || !value.at("type").is_string())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Text Generation Web UI Anthropic stream data must contain an event type" });
-                const std::string type{ value.at("type").get<std::string>() };
+                const std::string& type{ value.at("type").get_ref<const std::string&>() };
                 if (!event_name.empty() && event_name != type)
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "Text Generation Web UI Anthropic SSE event name and JSON type must match" });
@@ -277,7 +277,7 @@ namespace hermit
                     if (!block.contains("type") || !block.at("type").is_string())
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Text Generation Web UI Anthropic content block requires a type" });
-                    const std::string block_type{ block.at("type").get<std::string>() };
+                    const std::string& block_type{ block.at("type").get_ref<const std::string&>() };
                     if ((block_type == "text" && (!block.contains("text") || !block.at("text").is_string()))
                         || (block_type == "thinking" && (!block.contains("thinking") || !block.at("thinking").is_string()))
                         || (block_type == "tool_use" && (!block.contains("id") || !block.at("id").is_string()
@@ -299,7 +299,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Text Generation Web UI Anthropic content_block_delta is out of order or malformed" });
                     const nlohmann::json& delta{ value.at("delta") };
-                    const std::string delta_type{ delta.at("type").get<std::string>() };
+                    const std::string& delta_type{ delta.at("type").get_ref<const std::string&>() };
                     if ((delta_type == "text_delta" && (state.open_content_block_type != "text"
                             || !delta.contains("text") || !delta.at("text").is_string()))
                         || (delta_type == "thinking_delta" && (state.open_content_block_type != "thinking"

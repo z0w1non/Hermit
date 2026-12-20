@@ -1,3 +1,4 @@
+#include "scoped_temp_directory.hpp"
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -297,7 +298,8 @@ TEST(llm, attaches_audio_and_video_files_to_multimodal_chat_messages)
     cfg.llm.backend_name = "llama-cpp";
     cfg.tg.openai_compatible = true;
     cfg.llm.backend = &cfg.tg;
-    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-chat-history.json").string();
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    cfg.llm.chat_file = (temporary_directory.path() / "hermit-missing-chat-history.json").string();
     cfg.llm.output_file = "multimodal-chat-output.txt";
     cfg.llm.audio_file = "audio.pcm";
     cfg.llm.video_file = "clip.mp4";
@@ -336,13 +338,9 @@ TEST(llm, attaches_audio_and_video_files_to_multimodal_chat_messages)
 
 TEST(llm, rejects_invalid_chat_history_before_sending_or_writing)
 {
-    const auto root{ std::filesystem::current_path() / std::filesystem::path{ hermit::llm::GenerateChatFilename() } };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / std::filesystem::path{ hermit::llm::GenerateChatFilename() } };
     ASSERT_TRUE(std::filesystem::create_directory(root));
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
     const auto history{ root / "history.json" };
     hermit::Config cfg;
     cfg.llm.backend_name = "vllm";
@@ -382,7 +380,8 @@ TEST(llm, maps_multimodal_files_to_vllm_chat_content_contract)
     cfg.llm.backend_name = "vllm";
     cfg.tg.openai_compatible = true;
     cfg.llm.backend = &cfg.tg;
-    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-vllm-chat-history.json").string();
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    cfg.llm.chat_file = (temporary_directory.path() / "hermit-missing-vllm-chat-history.json").string();
     cfg.llm.output_file = "vllm-multimodal-chat-output.txt";
     cfg.llm.image_file = "image.png";
     cfg.llm.audio_file = "audio.wav";
@@ -429,7 +428,8 @@ TEST(llm, maps_audio_file_to_koboldcpp_openai_chat_content_contract)
     hermit::Config cfg;
     cfg.llm.backend_name = "koboldcpp";
     cfg.llm.backend = &cfg.kc;
-    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-koboldcpp-audio-chat-history.json").string();
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    cfg.llm.chat_file = (temporary_directory.path() / "hermit-missing-koboldcpp-audio-chat-history.json").string();
     cfg.llm.output_file = "koboldcpp-audio-chat-output.txt";
     cfg.llm.audio_file = "audio.wav";
     const hermit::filesystem::FileWriter writer{ [](const std::filesystem::path&, const char*, std::size_t, std::ios_base::openmode) {} };
@@ -461,7 +461,8 @@ TEST(llm, maps_audio_file_to_ollama_openai_chat_content_contract)
     cfg.tg.common.model = "audio-model";
     cfg.llm.backend = &cfg.tg;
     cfg.llm.chat_completions_target = "/v1/chat/completions";
-    cfg.llm.chat_file = (std::filesystem::temp_directory_path() / "hermit-missing-ollama-audio-chat-history.json").string();
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    cfg.llm.chat_file = (temporary_directory.path() / "hermit-missing-ollama-audio-chat-history.json").string();
     cfg.llm.output_file = "ollama-audio-chat-output.txt";
     cfg.llm.audio_file = "audio.wav";
     const hermit::filesystem::FileWriter writer{ [](const std::filesystem::path&, const char*, std::size_t, std::ios_base::openmode) {} };

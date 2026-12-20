@@ -114,7 +114,7 @@ namespace hermit
                         {
                             try
                             {
-                                records.push_back(hermit::internal::ParseJsonWithUniqueKeys(std::string{ line }));
+                                records.push_back(hermit::internal::ParseJsonWithUniqueKeys(line));
                             }
                             catch (const std::invalid_argument&)
                             {

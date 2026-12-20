@@ -99,18 +99,34 @@ namespace hermit
 
         LocationScopeGuard::LocationScopeGuard(const char* file, int line, const char* function)
             : core(boost::log::core::get())
-            , file_iterator{ core->add_thread_attribute("File", boost::log::attributes::make_constant(SourceFileName(file))).first }
-            , line_iterator{ core->add_thread_attribute("Line", boost::log::attributes::make_constant(line)).first }
-            , function_iterator{ core->add_thread_attribute("Function", boost::log::attributes::make_constant(function)).first }
         {
+            try
+            {
+                auto file_result{ core->add_thread_attribute("File", boost::log::attributes::make_constant(SourceFileName(file))) };
+                file_iterator = file_result.first;
+                file_added = file_result.second;
+                auto line_result{ core->add_thread_attribute("Line", boost::log::attributes::make_constant(line)) };
+                line_iterator = line_result.first;
+                line_added = line_result.second;
+                auto function_result{ core->add_thread_attribute("Function", boost::log::attributes::make_constant(function)) };
+                function_iterator = function_result.first;
+                function_added = function_result.second;
+            }
+            catch (...)
+            {
+                RemoveAttributes();
+                throw;
+            }
         }
 
-        LocationScopeGuard::~LocationScopeGuard()
+        void LocationScopeGuard::RemoveAttributes() noexcept
         {
-            core->remove_thread_attribute(file_iterator);
-            core->remove_thread_attribute(line_iterator);
-            core->remove_thread_attribute(function_iterator);
+            try { if (function_added) core->remove_thread_attribute(function_iterator); } catch (...) {}
+            try { if (line_added) core->remove_thread_attribute(line_iterator); } catch (...) {}
+            try { if (file_added) core->remove_thread_attribute(file_iterator); } catch (...) {}
         }
+
+        LocationScopeGuard::~LocationScopeGuard() noexcept { RemoveAttributes(); }
 #endif
 
         template<typename Sink>

@@ -17,7 +17,7 @@ namespace hermit::internal
     using FailureInfo = boost::error_info<struct TagBackendFailure, FailureClassification>;
     using RetryAfterSeconds = boost::error_info<struct TagRetryAfterSeconds, std::uint64_t>;
 
-    constexpr FailureClassification ClassifyFailure(int status, bool transport_failure, bool request_sent, bool idempotent)
+    constexpr FailureClassification ClassifyFailure(int status, bool transport_failure, bool request_sent, bool idempotent) noexcept
     {
         const auto retry = !request_sent && idempotent ? RetryAdvice::kOnlyIfIdempotentAndUnsent : RetryAdvice::kNever;
         if (transport_failure) return { FailureKind::kTransport, retry };

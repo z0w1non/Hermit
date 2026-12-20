@@ -58,7 +58,7 @@ namespace hermit
             Tcp::EnsureSuccess(response);
             HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
             const nlohmann::json response_json = nlohmann::json::parse(response.body());
-            const std::string base64_image_data{ response_json.at("images").at(0).get<std::string>() };
+            const std::string& base64_image_data{ response_json.at("images").at(0).get_ref<const std::string&>() };
             if (base64_image_data.empty())
             {
                 hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });

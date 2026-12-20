@@ -47,7 +47,7 @@ namespace hermit::llm
             {
                 image_data = string_utils::Base64Decode(response_json.at("data").front().at("b64_json").get_ref<const std::string&>());
             }
-            catch (const std::exception&)
+            catch (const std::invalid_argument&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "KoboldCpp image response must contain valid base64 PNG data" });
@@ -87,7 +87,7 @@ namespace hermit::llm
             {
                 image_data = string_utils::Base64Decode(response_json.at("images").front().get_ref<const std::string&>());
             }
-            catch (const std::exception&)
+            catch (const std::invalid_argument&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "KoboldCpp A1111 image response must contain valid base64 PNG data" });
@@ -108,7 +108,7 @@ namespace hermit::llm
             {
                 image_data = string_utils::Base64Decode(encoded_image);
             }
-            catch (const std::exception&)
+            catch (const std::invalid_argument&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "KoboldCpp image upscale response must contain valid base64 image data" });

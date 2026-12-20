@@ -290,7 +290,7 @@ namespace hermit::llm
 
         if (result.contains("success") && !result.at("success").get<bool>())
             hermit::ThrowException(RuntimeException{} << error_info::Description{
-                result.value("error", "KoboldCpp server feature operation failed") });
+                "KoboldCpp server feature operation failed" });
         return response.body;
     }
 }

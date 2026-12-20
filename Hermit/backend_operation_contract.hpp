@@ -33,14 +33,14 @@ namespace hermit::llm::internal
         EmbeddingContract{ "ollama", "/v1/embeddings", "input", Capability::kSupported, true, {} }
     };
 
-    constexpr const EmbeddingContract* FindEmbeddingContract(std::string_view backend, std::string_view target)
+    [[nodiscard]] constexpr const EmbeddingContract* FindEmbeddingContract(std::string_view backend, std::string_view target) noexcept
     {
         for (const auto& contract : kEmbeddingContracts)
             if (contract.backend == backend && contract.target == target) return &contract;
         return nullptr;
     }
 
-    constexpr bool ValidEmbeddingContracts()
+    constexpr bool ValidEmbeddingContracts() noexcept
     {
         for (std::size_t index{}; index < kEmbeddingContracts.size(); ++index)
         {
@@ -69,14 +69,14 @@ namespace hermit::llm::internal
         TokenContract{ "vllm", "/tokenize", "/detokenize", "prompt", "tokens", true, true }
     };
 
-    constexpr const TokenContract* FindTokenContract(std::string_view backend)
+    constexpr const TokenContract* FindTokenContract(std::string_view backend) noexcept
     {
         for (const auto& contract : kTokenContracts)
             if (contract.backend == backend) return &contract;
         return nullptr;
     }
 
-    constexpr bool ValidTokenContracts()
+    constexpr bool ValidTokenContracts() noexcept
     {
         for (std::size_t index{}; index < kTokenContracts.size(); ++index)
         {
@@ -117,14 +117,14 @@ namespace hermit::llm::internal
         ModelActionContract{ "lm-studio", "download-status", "/api/v1/models/download", OperationEffect::kRead }
     };
 
-    constexpr const ModelActionContract* FindModelActionContract(std::string_view backend, std::string_view action)
+    constexpr const ModelActionContract* FindModelActionContract(std::string_view backend, std::string_view action) noexcept
     {
         for (const auto& contract : kModelActionContracts)
             if (contract.backend == backend && contract.action == action) return &contract;
         return nullptr;
     }
 
-    constexpr bool ValidModelActionContracts()
+    constexpr bool ValidModelActionContracts() noexcept
     {
         for (std::size_t index{}; index < kModelActionContracts.size(); ++index)
         {

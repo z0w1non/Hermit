@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -18,6 +20,24 @@
 
 namespace hermit::llm::internal
 {
+    bool IsSafeVideoFieldName(std::string_view field)
+    {
+        return !field.empty() && std::all_of(field.begin(), field.end(), [](unsigned char character)
+        {
+            return std::isalnum(character) || character == '_' || character == '-' || character == '.'
+                || character == '[' || character == ']';
+        });
+    }
+
+    std::string VideoFilename(const std::filesystem::path& path)
+    {
+        std::string filename{ path.filename().string() };
+        for (char& character : filename)
+            if (!(std::isalnum(static_cast<unsigned char>(character)) || character == '.' || character == '-'
+                || character == '_')) character = '_';
+        if (filename.empty() || filename == "." || filename == "..") return "upload.bin";
+        return filename;
+    }
     std::string DecodeVideoMedia(const nlohmann::json& value, std::string_view operation,
         std::string_view label, bool npz_archive)
     {

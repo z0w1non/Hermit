@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <stdexcept>
 #include <string>
@@ -41,7 +42,7 @@ namespace hermit
                     if (character == '\\' || character == '"') escaped_filename += '\\';
                     escaped_filename += character;
                 }
-                static const std::vector<std::string> allowed_fields{ "name", "tags", "user_metadata", "hash", "mime_type", "preview_id" };
+                static constexpr auto allowed_fields{ std::to_array<std::string_view>({ "name", "tags", "user_metadata", "hash", "mime_type", "preview_id" }) };
                 std::vector<std::string> normalized_tags;
                 std::unordered_set<std::string> seen_tags;
                 const auto contains_control = [](std::string_view value)
@@ -51,7 +52,7 @@ namespace hermit
                 };
                 for (const auto& [key, value] : fields.items())
                 {
-                    if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                    if (std::ranges::find(allowed_fields, key) == allowed_fields.end())
                         throw std::invalid_argument{ "Unsupported ComfyUI asset field: " + key };
                     if (key == "tags")
                     {
@@ -118,7 +119,8 @@ namespace hermit
                     if (!fields.contains(key)) continue;
                     const auto& value{ fields.at(key) };
                     if (key == "tags") for (const std::string& tag : normalized_tags) add_part(key, tag);
-                    else add_part(key, value.is_string() ? value.get<std::string>() : value.dump());
+                    else if (value.is_string()) add_part(key, value.get_ref<const std::string&>());
+                    else add_part(key, value.dump());
                 }
                 body += "--"; body += boundary; body += "--\r\n";
                 return body;

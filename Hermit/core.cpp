@@ -64,17 +64,17 @@ namespace hermit
 
     void Context::erase(std::string_view key)
     {
-        variable_map.erase(std::string{ key });
+        if (const auto iterator{ variable_map.find(key) }; iterator != variable_map.end())
+            variable_map.erase(iterator);
     }
 
     const Value* Context::get(std::string_view key) const
     {
-        const std::string key_string{ key };
         const Context* current{ this };
 
         while (current != nullptr)
         {
-            const Context::VariableMap::const_iterator map_iterator{ current->variable_map.find(key_string) };
+            const Context::VariableMap::const_iterator map_iterator{ current->variable_map.find(key) };
             if (map_iterator != current->variable_map.end())
             {
                 return &map_iterator->second;

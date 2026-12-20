@@ -201,8 +201,8 @@ namespace hermit
         {
             if (!executor || !reader) throw std::invalid_argument{ "ComfyUI upload executor and file reader are required" };
             if (!cfg.cu.api_user_id.empty() && !detail::IsSafeComfyUserId(cfg.cu.api_user_id))
-                throw CommandLineException{} << error_info::Description{
-                    "--comfyui-user-id must contain only letters, digits, hyphens, and underscores" };
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "--comfyui-user-id must contain only letters, digits, hyphens, and underscores" });
             const std::string image_data{ filesystem::ReadBinaryFileToString(image_path, cfg, reader) };
             const std::string filename{ std::filesystem::path{ image_path }.filename().string() };
             const std::string boundary{ GenerateBoundary() };

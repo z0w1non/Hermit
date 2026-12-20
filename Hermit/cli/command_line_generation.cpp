@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include <exception>
+#include <new>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -452,6 +453,10 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
                 if (cfg.text_generation.presence_penalty) cfg.kc.common.presence_penalty = *cfg.text_generation.presence_penalty;
 
             }
+        }
+        catch (const std::bad_alloc&)
+        {
+            throw;
         }
         catch (const std::exception&)
         {

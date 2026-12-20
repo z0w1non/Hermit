@@ -135,7 +135,7 @@ namespace hermit::llm
             {
                 image_data = string_utils::Base64Decode(image.at("b64_json").get_ref<const std::string&>());
             }
-            catch (const std::exception&)
+            catch (const std::invalid_argument&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni image JSON response b64_json must be valid base64" });

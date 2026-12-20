@@ -1,4 +1,5 @@
 #include "filesystem.hpp"
+#include "file_read_limit_internal.hpp"
 #include "config.hpp"
 #include "builtin.hpp"
 #include "string_utils.hpp"
@@ -8,9 +9,35 @@
 #include <boost/nowide/fstream.hpp>
 #include <boost/range/algorithm.hpp>
 #include <iterator>
+#include <array>
 
 namespace hermit
 {
+    std::optional<std::string> filesystem::internal::ReadBinaryFileLimited(const std::filesystem::path& path,
+        std::size_t limit)
+    {
+        if (!std::filesystem::exists(path) || !std::filesystem::is_regular_file(path))
+            hermit::ThrowException(FileOpenException{} << error_info::Path{ path });
+        boost::nowide::ifstream input{ path, std::ios::binary };
+        if (!input.is_open()) hermit::ThrowException(FileOpenException{} << error_info::Path{ path });
+
+        std::error_code error;
+        const auto size{ std::filesystem::file_size(path, error) };
+        if (!error && size > limit) return std::nullopt;
+        std::string result;
+        if (!error) result.reserve(static_cast<std::size_t>(size));
+        std::array<char, 64U * 1024U> buffer;
+        while (input)
+        {
+            input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+            const auto count{ static_cast<std::size_t>(input.gcount()) };
+            if (count > limit - result.size()) return std::nullopt;
+            result.append(buffer.data(), count);
+        }
+        if (input.bad()) throw std::ios_base::failure{ "Could not read file" };
+        return result;
+    }
+
     namespace filesystem
     {
         void CreateParentDirectories(const std::filesystem::path& path)

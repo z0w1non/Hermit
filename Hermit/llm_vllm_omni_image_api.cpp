@@ -258,7 +258,7 @@ namespace hermit::llm
                     "vLLM-Omni image edit response entries require non-empty b64_json" });
             std::string bytes;
             try { bytes = string_utils::Base64Decode(image.at("b64_json").get_ref<const std::string&>()); }
-            catch (...) { hermit::ThrowException(CommandLineException{} << error_info::Description{
+            catch (const std::invalid_argument&) { hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni image edit response b64_json must be valid base64" }); }
             const std::string_view view{ bytes };
             const bool valid{ output_format == "png" ? view.starts_with(std::string_view{ "\x89PNG\r\n\x1a\n", 8 })

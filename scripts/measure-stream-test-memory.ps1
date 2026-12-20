@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$BuildDirectory = 'build-network',
-    [ValidateSet('stream-buffer','base64-payload','image-batch','image-multipart')][string]$Scenario = 'stream-buffer'
+    [ValidateSet('stream-buffer','stream-cancel','stream-failure','base64-payload','image-batch','image-multipart','video','openpi')][string]$Scenario = 'stream-buffer'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,9 +12,13 @@ if (!$build.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringCompari
 }
 $test = switch ($Scenario) {
     'stream-buffer' { @{ Executable = 'hermit_test_core_runtime.exe'; Filter = 'backend_contract.pending_stream_buffer_is_bounded' } }
+    'stream-cancel' { @{ Executable = 'hermit_test_core_runtime.exe'; Filter = 'backend_contract.responses_stream_cancellation_does_not_require_a_terminal_event' } }
+    'stream-failure' { @{ Executable = 'hermit_test_core_runtime.exe'; Filter = 'backend_contract.stream_transport_failure_propagates_after_partial_data' } }
     'base64-payload' { @{ Executable = 'hermit_test_core.exe'; Filter = 'string_utils.base64_round_trips_representative_binary_payload' } }
     'image-batch' { @{ Executable = 'hermit_test_llm_backend.exe'; Filter = 'llm_backend_parameters.koboldcpp_batch_preserves_large_binary_images' } }
     'image-multipart' { @{ Executable = 'hermit_test_llm_backend.exe'; Filter = 'llm_backend_parameters.koboldcpp_multipart_preserves_large_binary_inputs' } }
+    'video' { @{ Executable = 'hermit_test_llm_backend.exe'; Filter = 'llm_backend_parameters.estimates_vllm_omni_video_bodies_and_decodes_vertices' } }
+    'openpi' { @{ Executable = 'hermit_test_llm_backend.exe'; Filter = 'llm_backend_parameters.runs_vllm_omni_openpi_binary_policy_session' } }
 }
 $executable = Join-Path $build $test.Executable
 if (!(Test-Path -LiteralPath $executable)) { throw 'Build the runtime test target first.' }

@@ -1800,9 +1800,19 @@ TEST(llm_backend_parameters, shuts_down_local_koboldcpp_server)
     const hermit::public_api::HttpExecutor failed_shutdown_executor{ [](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.target, "/api/extra/shutdown");
-        return hermit::public_api::HttpResponseData{ 200, R"({"success":false})", "application/json" };
+        return hermit::public_api::HttpResponseData{ 200, R"({"success":false,"error":"secret-sentinel"})", "application/json" };
     } };
-    EXPECT_THROW(hermit::llm::ManageKcServerFeature(cfg, failed_shutdown_executor), hermit::RuntimeException);
+    try
+    {
+        hermit::llm::ManageKcServerFeature(cfg, failed_shutdown_executor);
+        FAIL() << "Expected a server feature failure";
+    }
+    catch (const hermit::RuntimeException& error)
+    {
+        const auto* description{ boost::get_error_info<hermit::error_info::Description>(error) };
+        ASSERT_NE(description, nullptr);
+        EXPECT_EQ(*description, "KoboldCpp server feature operation failed");
+    }
 }
 
 TEST(llm_backend_parameters, forwards_koboldcpp_legacy_request_and_a1111_catalog_routes)

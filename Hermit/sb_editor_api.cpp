@@ -301,7 +301,7 @@ namespace hermit::llm
             const Json body = Json::parse(response.body);
             const int expected_status{ create ? 201 : 200 };
             if (response.status_code != expected_status || !body.is_object() || !body.contains("uuid")
-                || !body.at("uuid").is_string() || !IsCanonicalUuid(body.at("uuid").get<std::string>()))
+                || !body.at("uuid").is_string() || !IsCanonicalUuid(body.at("uuid").get_ref<const std::string&>()))
             {
                 throw std::invalid_argument{ "Style-Bert-VITS2 Editor user dictionary response requires status "
                     + std::to_string(expected_status) + " and a canonical UUID string" };

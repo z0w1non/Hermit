@@ -1,3 +1,4 @@
+#include "scoped_temp_directory.hpp"
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -8,6 +9,41 @@
 #include "filesystem.hpp"
 #include "config.hpp"
 #include "errors.hpp"
+#include "file_read_limit_internal.hpp"
+
+TEST(filesystem, reads_binary_with_an_inclusive_limit)
+{
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto file{ temporary_directory.path() / "input.bin" };
+    const std::string bytes{ "a\0b", 3 };
+    hermit::filesystem::WriteFileContents(file, bytes.data(), bytes.size(), std::ios::binary);
+    const auto exact{ hermit::filesystem::internal::ReadBinaryFileLimited(file, bytes.size()) };
+    ASSERT_TRUE(exact.has_value());
+    EXPECT_EQ(*exact, bytes);
+    EXPECT_FALSE(hermit::filesystem::internal::ReadBinaryFileLimited(file, bytes.size() - 1U).has_value());
+    EXPECT_THROW(static_cast<void>(hermit::filesystem::internal::ReadBinaryFileLimited(temporary_directory.path() / "missing", 0)),
+        hermit::FileOpenException);
+    hermit::filesystem::WriteFileContents(file, "", 0, std::ios::binary);
+    const auto empty{ hermit::filesystem::internal::ReadBinaryFileLimited(file, 0) };
+    ASSERT_TRUE(empty.has_value());
+    EXPECT_TRUE(empty->empty());
+}
+
+TEST(filesystem, owns_distinct_temporary_directories)
+{
+    const hermit::test::ScopedTempDirectory first{};
+    const auto first_path{ first.path() };
+    std::filesystem::path second_path;
+    {
+        const hermit::test::ScopedTempDirectory second{};
+        second_path = second.path();
+        EXPECT_NE(first_path, second_path);
+        EXPECT_TRUE(std::filesystem::is_directory(first_path));
+        EXPECT_TRUE(std::filesystem::is_directory(second_path));
+    }
+    EXPECT_FALSE(std::filesystem::exists(second_path));
+    EXPECT_TRUE(std::filesystem::is_directory(first_path));
+}
 
 TEST(filesystem, pure_path_helpers)
 {
@@ -34,7 +70,8 @@ TEST(filesystem, resolves_config_path_macros_and_preserves_absolute_paths)
     EXPECT_EQ(hermit::filesystem::StringToPathByConfig("{{input_directory}}/request", cfg),
         std::filesystem::path{ "workspace/data/prompts/request" });
 
-    const std::filesystem::path absolute_path{ std::filesystem::temp_directory_path() / "hermit-absolute-input.txt" };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto absolute_path{ temporary_directory.path() / "input.txt" };
     EXPECT_EQ(hermit::filesystem::StringToPathByConfig(absolute_path.string(), cfg), absolute_path);
 }
 
@@ -46,8 +83,8 @@ TEST(filesystem, rejects_unknown_image_extension)
 TEST(filesystem, reads_and_writes_text_and_binary_files_with_parent_creation)
 {
     hermit::Config cfg;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_filesystem_io_test" };
-    std::filesystem::remove_all(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     cfg.base_path = base_path.string();
 
     hermit::filesystem::WriteFile(cfg, "text content", "nested/text");
@@ -56,7 +93,6 @@ TEST(filesystem, reads_and_writes_text_and_binary_files_with_parent_creation)
     const std::string binary_content{ "a\0b", 3 };
     hermit::filesystem::WriteFile(cfg, binary_content, "nested/data.bin", std::ios::binary);
     EXPECT_EQ(hermit::filesystem::ReadBinaryFileToString("nested/data.bin", cfg), binary_content);
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(filesystem, injects_reader_after_path_resolution_and_extension_completion)
@@ -115,24 +151,21 @@ TEST(filesystem, forwards_binary_storage_to_writer_without_copying)
 TEST(filesystem, rejects_missing_files_and_prefers_prompt_text_over_file)
 {
     hermit::Config cfg;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_filesystem_prompt_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     cfg.base_path = base_path.string();
     hermit::filesystem::WriteFile(cfg, "file prompt", "prompt.txt");
 
     EXPECT_EQ(hermit::filesystem::PromptFromStringOrFilePath("inline prompt", "missing.txt", cfg), "inline prompt");
     EXPECT_EQ(hermit::filesystem::PromptFromStringOrFilePath("", "prompt", cfg), "file prompt");
     EXPECT_THROW(hermit::filesystem::ReadTextFileToString("missing", cfg), std::exception);
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(filesystem, propagates_parent_directory_creation_failure)
 {
     hermit::Config cfg;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_filesystem_write_failure_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path.parent_path());
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto base_path{ temporary_directory.path() / "not-directory" };
     {
         std::ofstream file{ base_path };
         ASSERT_TRUE(file.is_open());
@@ -141,7 +174,6 @@ TEST(filesystem, propagates_parent_directory_creation_failure)
     cfg.base_path = base_path.string();
 
     EXPECT_THROW(hermit::filesystem::WriteFile(cfg, "content", "child/file.txt"), std::filesystem::filesystem_error);
-    std::filesystem::remove(base_path);
 }
 
 TEST(filesystem, injects_writer_after_path_resolution_and_extension_completion)
@@ -196,28 +228,24 @@ TEST(filesystem, propagates_injected_writer_failure)
 
 TEST(filesystem, file_contents_rejects_directory_and_preserves_binary_bytes)
 {
-    const auto root = std::filesystem::temp_directory_path() / "hermit-file-contents-test";
-    std::filesystem::remove_all(root);
-    std::filesystem::create_directories(root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& root = temporary_directory.path();
     const std::string bytes{ "a\0b", 3 };
     const auto file = root / "output.bin";
     EXPECT_THROW(hermit::filesystem::WriteFileContents(root, bytes.data(), bytes.size(), std::ios::binary),
         hermit::FileOpenException);
     hermit::filesystem::WriteFileContents(file, bytes.data(), bytes.size(), std::ios::binary);
     EXPECT_EQ(hermit::filesystem::ReadFileToString(file, std::ios::binary), bytes);
-    std::filesystem::remove_all(root);
 }
 
 TEST(filesystem, reads_image_bytes_and_encodes_base64)
 {
     hermit::Config cfg;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_filesystem_image_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     cfg.base_path = base_path.string();
     const std::string image_content{ "png\0data", 8 };
     hermit::filesystem::WriteFile(cfg, image_content, "image.png", std::ios::binary);
 
     EXPECT_EQ(hermit::filesystem::ImagePathToBase64EncodedString("image.png", cfg), "cG5nAGRhdGE=");
-    std::filesystem::remove_all(base_path);
 }

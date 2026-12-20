@@ -33,7 +33,7 @@ namespace hermit::public_api
             for (const auto& [name, value] : response.headers)
             {
                 constexpr std::string_view header{ "retry-after" };
-                if (name.size() != header.size() || !std::equal(name.begin(), name.end(), header.begin(),
+                if (!std::ranges::equal(name, header,
                     [](unsigned char left, unsigned char right) { return std::tolower(left) == right; })) continue;
                 if (seen) return std::nullopt;
                 seen = true;
@@ -206,7 +206,7 @@ namespace hermit::public_api
             if ((normalized_name == "authorization" && request.options.authorization)
                 || existing_names.contains(normalized_name))
                 throw std::invalid_argument{ "HTTP headers contain a conflicting field" };
-            const std::string header_value{ value.get<std::string>() };
+            const std::string& header_value{ value.get_ref<const std::string&>() };
             if (std::any_of(header_value.begin(), header_value.end(), [](unsigned char character)
                 { return (character < 0x20 && character != '\t') || character == 0x7f; }))
             {
@@ -214,7 +214,7 @@ namespace hermit::public_api
             }
             validated.emplace(name, header_value);
         }
-        request.headers.insert(validated.begin(), validated.end());
+        request.headers.merge(validated);
     }
 
     void AddHttpHeaders(std::string_view headers_json, Tcp::Request& request)

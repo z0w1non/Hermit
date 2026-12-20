@@ -3,10 +3,12 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <new>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
 
 #include "nlohmann/json.hpp"
 
@@ -100,18 +102,20 @@ namespace hermit::llm
                     throw std::invalid_argument{ "OpenPI ndarray data size does not match its shape and dtype" };
                 if (!string_utils::IsBase64(encoded_data, 0U))
                     throw std::invalid_argument{ "OpenPI ndarray data_base64 is invalid" };
-                std::string data{};
-                if (!encoded_data.empty()) data = string_utils::Base64Decode(encoded_data);
-                if (string_utils::Base64Encode(data) != encoded_data)
+                auto bytes{ internal::DecodeOpenPiBase64(encoded_data, expected_size) };
+                // Only the last quartet can contain unused, nonzero padding bits.
+                const std::size_t tail_size{ bytes.size() % 3U == 0U ? 3U : bytes.size() % 3U };
+                const std::string_view tail{ bytes.empty() ? std::string_view{}
+                    : std::string_view{ reinterpret_cast<const char*>(bytes.data() + bytes.size() - tail_size), tail_size } };
+                if (!encoded_data.empty() && string_utils::Base64Encode(tail) != std::string_view{ encoded_data }.substr(encoded_data.size() - 4U))
                     throw std::invalid_argument{ "OpenPI ndarray data_base64 is not canonical" };
-                if (data.size() != expected_size)
+                if (bytes.size() != expected_size)
                     throw std::invalid_argument{ "OpenPI ndarray data size does not match its shape and dtype" };
-                std::vector<std::uint8_t> bytes;
-                bytes.reserve(data.size());
-                for (const unsigned char character : data) bytes.push_back(character);
-                nlohmann::json result = nlohmann::json::object({
-                    { "__ndarray__", true }, { "data", nlohmann::json::binary(std::move(bytes)) },
-                    { "dtype", value.at("dtype") }, { "shape", value.at("shape") } });
+                nlohmann::json result = nlohmann::json::object();
+                result["__ndarray__"] = true;
+                result["data"] = nlohmann::json::binary(std::move(bytes));
+                result["dtype"] = value.at("dtype");
+                result["shape"] = value.at("shape");
                 return result;
             }
             if (value.contains("__npgeneric__") && value.at("__npgeneric__") == true)
@@ -150,9 +154,9 @@ namespace hermit::llm
                     throw std::invalid_argument{ "OpenPI response ndarray data size does not match its shape and dtype" };
                 const std::string_view data_view{ data.empty() ? std::string_view{}
                                                                 : std::string_view{ reinterpret_cast<const char*>(data.data()), data.size() } };
-                const std::string data_base64{ string_utils::Base64Encode(data_view) };
+                std::string data_base64{ string_utils::Base64Encode(data_view) };
                 value.erase("data");
-                value["data_base64"] = data_base64;
+                value["data_base64"] = std::move(data_base64);
                 return value;
             }
             for (auto& [key, item] : value.items())
@@ -169,6 +173,7 @@ namespace hermit::llm
             {
                 return DecodeOpenPiValue(std::move(value));
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -384,6 +389,7 @@ namespace hermit::llm
             {
                 if (endpoint == "infer") expected_sample_count = GetOpenPiRequestedSampleCount(request);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request sample count is invalid" });
@@ -393,6 +399,7 @@ namespace hermit::llm
             {
                 requests.push_back({ endpoint, expected_sample_count, internal::EncodeOpenPiMessage(PrepareOpenPiValue(std::move(request))) });
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI request contains an invalid value" });
@@ -409,6 +416,7 @@ namespace hermit::llm
         {
             request = internal::BuildApiRequestData(request_config, reader, "GET", "/v1/realtime/robot/openpi");
         }
+        catch (const std::bad_alloc&) { throw; }
         catch (const std::exception&)
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unable to build OpenPI WebSocket request" });
@@ -441,6 +449,7 @@ namespace hermit::llm
             {
                 response = internal::DecodeOpenPiMessage(message.data);
             }
+            catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -461,6 +470,7 @@ namespace hermit::llm
                 {
                     ValidateOpenPiPolicyConfig(response);
                 }
+                catch (const std::bad_alloc&) { throw; }
                 catch (const std::exception&)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -489,6 +499,7 @@ namespace hermit::llm
                     {
                         throw;
                     }
+                    catch (const std::bad_alloc&) { throw; }
                     catch (const std::exception&)
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{

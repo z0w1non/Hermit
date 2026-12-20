@@ -278,7 +278,7 @@ namespace hermit::llm
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, target, request_body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, target, std::move(request_body), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             internal::AddApiHeaders(cfg, request);

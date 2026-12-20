@@ -69,7 +69,7 @@ namespace hermit
                 boost::algorithm::trim_if(hash, is_space);
                 std::transform(hash.begin(), hash.end(), hash.begin(), [](unsigned char character)
                     { return static_cast<char>(std::tolower(character)); });
-                if (hash.size() != 71 || hash.compare(0, 7, "blake3:") != 0
+                if (hash.size() != 71 || !hash.starts_with("blake3:")
                     || !std::all_of(hash.begin() + 7, hash.end(), [](unsigned char character)
                         { return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'); }))
                     throw std::invalid_argument{ "ComfyUI asset hash must be blake3 followed by 64 hexadecimal digits" };

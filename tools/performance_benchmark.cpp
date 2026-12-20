@@ -1,6 +1,9 @@
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -15,6 +18,22 @@
 #include <boost/container/flat_set.hpp>
 
 #include "string_utils.hpp"
+#include "json_object_keys_internal.hpp"
+#include "config.hpp"
+#include "filesystem.hpp"
+#include "llm_api.hpp"
+#include "llm_openpi_messagepack_internal.hpp"
+#include "llm_video_types.hpp"
+#include "public_http_api.hpp"
+
+namespace
+{
+    struct AllocationStats
+    {
+        std::size_t count{}, live{}, peak{};
+    };
+    thread_local AllocationStats* tracked_allocations{};
+}
 
 namespace
 {
@@ -29,9 +48,20 @@ namespace
         T* allocate(std::size_t count)
         {
             ++allocation_count;
-            return std::allocator<T>{}.allocate(count);
+            T* result{ std::allocator<T>{}.allocate(count) };
+            if (tracked_allocations)
+            {
+                ++tracked_allocations->count;
+                tracked_allocations->live += count * sizeof(T);
+                tracked_allocations->peak = std::max(tracked_allocations->peak, tracked_allocations->live);
+            }
+            return result;
         }
-        void deallocate(T* pointer, std::size_t count) { std::allocator<T>{}.deallocate(pointer, count); }
+        void deallocate(T* pointer, std::size_t count)
+        {
+            if (tracked_allocations) tracked_allocations->live -= count * sizeof(T);
+            std::allocator<T>{}.deallocate(pointer, count);
+        }
         template<typename U> bool operator==(const CountingAllocator<U>&) const { return true; }
     };
 
@@ -97,10 +127,153 @@ namespace
         }
         return origins.size();
     }
+
+    template<typename Operation>
+    void MeasurePayload(std::string_view label, Operation operation)
+    {
+        std::vector<double> times;
+        std::size_t checksum{};
+        checksum += operation();
+        for (int round = 0; round < 7; ++round)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            for (int iteration = 0; iteration < 4; ++iteration) checksum += operation();
+            const auto end = std::chrono::steady_clock::now();
+            if (round >= 2) times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        std::sort(times.begin(), times.end());
+        std::cout << label << " median_ms=" << times[2]
+            << " checksum=" << checksum << '\n';
+    }
+
+    void MeasureStringStorage(std::string_view input, bool move)
+    {
+        AllocationStats stats{};
+        tracked_allocations = &stats;
+        {
+            using TrackedString = std::basic_string<char, std::char_traits<char>, CountingAllocator<char>>;
+            TrackedString source{ input.data(), input.size() };
+            TrackedString destination = move ? std::move(source) : source;
+            if (std::string_view{ destination.data(), destination.size() } != input) std::abort();
+        }
+        tracked_allocations = nullptr;
+        std::cout << (move ? "string move" : "string copy") << " size=" << input.size()
+            << " allocations=" << stats.count << " peak_payload_bytes=" << stats.peak << '\n';
+    }
+
+    void MeasureJsonStorage(std::string_view input, bool move)
+    {
+        using TrackedString = std::basic_string<char, std::char_traits<char>, CountingAllocator<char>>;
+        using TrackedJson = nlohmann::basic_json<std::map, std::vector, TrackedString>;
+        AllocationStats stats{};
+        tracked_allocations = &stats;
+        {
+            TrackedString source{ input.data(), input.size() };
+            TrackedJson output;
+            if (move)
+            {
+                output = TrackedJson::object();
+                output["data"] = std::move(source);
+            }
+            else output = TrackedJson::object({ { "data", source } });
+            const auto& value{ output.at("data").get_ref<const TrackedString&>() };
+            if (std::string_view{ value.data(), value.size() } != input) std::abort();
+        }
+        tracked_allocations = nullptr;
+        std::cout << (move ? "json move" : "json initializer") << " size=" << input.size()
+            << " string_allocations=" << stats.count << " peak_string_bytes=" << stats.peak << '\n';
+    }
+
+    void MeasureMediaPayloads(std::size_t size, const std::string& label)
+    {
+        const std::string payload(size, 'x');
+        const std::string encoded{ hermit::string_utils::Base64Encode(payload) };
+        MeasurePayload(label + " openpi base64 reference", [&]
+        {
+            const std::string decoded{ hermit::string_utils::Base64Decode(encoded) };
+            if (hermit::string_utils::Base64Encode(decoded) != encoded) std::abort();
+            const std::vector<std::uint8_t> bytes(decoded.begin(), decoded.end());
+            if (bytes.size() != size || std::string_view{ reinterpret_cast<const char*>(bytes.data()), bytes.size() } != payload)
+                std::abort();
+            return bytes.size();
+        });
+        MeasurePayload(label + " openpi base64 direct", [&]
+        {
+            const auto bytes{ hermit::llm::internal::DecodeOpenPiBase64(encoded, size) };
+            const std::size_t tail_size{ bytes.size() % 3U == 0U ? 3U : bytes.size() % 3U };
+            const std::string_view tail{ reinterpret_cast<const char*>(bytes.data() + bytes.size() - tail_size), tail_size };
+            if (hermit::string_utils::Base64Encode(tail) != std::string_view{ encoded }.substr(encoded.size() - 4U))
+                std::abort();
+            if (bytes.size() != size || std::string_view{ reinterpret_cast<const char*>(bytes.data()), bytes.size() } != payload)
+                std::abort();
+            return bytes.size();
+        });
+        nlohmann::json binary = nlohmann::json::binary(
+            std::vector<std::uint8_t>(payload.begin(), payload.end()));
+        const auto packed{ hermit::llm::internal::EncodeOpenPiMessage(binary) };
+        const std::string_view message{ reinterpret_cast<const char*>(packed.data()), packed.size() };
+        MeasurePayload(label + " openpi encode", [&]
+        {
+            return hermit::llm::internal::EncodeOpenPiMessage(binary).size();
+        });
+        MeasurePayload(label + " openpi decode", [&]
+        {
+            const auto decoded = hermit::llm::internal::DecodeOpenPiMessage(message);
+            if (decoded.get_binary().size() != size) std::abort();
+            return decoded.get_binary().size();
+        });
+
+        hermit::Config cfg;
+        cfg.llm.video_file = "video.mp4";
+        cfg.llm.api_options = R"({"frames":[{"frame_index":0,"instances":[{"id":7,"box":[1,2,8,9]}]}]})";
+        const hermit::filesystem::FileReader reader{ [&](const auto&, auto) { return payload; } };
+        struct RequestCaptured {};
+        std::size_t request_size{};
+        const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+            -> hermit::public_api::HttpResponseData
+        {
+            if (request.body.find(payload) == std::string::npos) std::abort();
+            request_size = request.body.size();
+            throw RequestCaptured{};
+        } };
+        MeasurePayload(label + " video bodies multipart", [&]
+        {
+            try { static_cast<void>(hermit::llm::EstimateVllmOmniVideoBodies(cfg, executor, reader)); }
+            catch (const RequestCaptured&) { return request_size; }
+            std::abort();
+        });
+    }
 }
 
 int main()
 {
+    for (const std::size_t size : { 64U, 4U * 1024U * 1024U })
+    {
+        const std::string json = "{\"data\":\"" + std::string(size, 'x') + "\"}";
+        const std::string_view view{ json };
+        const std::string label{ size == 64 ? "small" : "large" };
+        MeasureMediaPayloads(size, label);
+        MeasurePayload(label + " parse copy", [&] { return hermit::internal::ParseJsonWithUniqueKeys(std::string{ view }).at("data").get_ref<const std::string&>().size(); });
+        MeasurePayload(label + " parse view", [&] { return hermit::internal::ParseJsonWithUniqueKeys(view).at("data").get_ref<const std::string&>().size(); });
+        const std::string payload(size, 'x');
+        MeasureStringStorage(payload, false);
+        MeasureStringStorage(payload, true);
+        MeasureJsonStorage(payload, false);
+        MeasureJsonStorage(payload, true);
+        MeasurePayload(label + " json initializer", [&]
+        {
+            std::string value{ payload };
+            const nlohmann::json output = nlohmann::json::object({ { "data", value } });
+            return output.at("data").get_ref<const std::string&>().size();
+        });
+        MeasurePayload(label + " json move", [&]
+        {
+            std::string value{ payload };
+            nlohmann::json output = nlohmann::json::object();
+            output["data"] = std::move(value);
+            return output.at("data").get_ref<const std::string&>().size();
+        });
+    }
     for (const std::string input : { std::string(65536, 'a'), std::string(65536, '"'), std::string(65536, '\x01') })
     {
         if (ReferenceEscape(input) != hermit::string_utils::JsonEscapeString(input)) return 1;

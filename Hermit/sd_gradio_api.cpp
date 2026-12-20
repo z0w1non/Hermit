@@ -127,7 +127,7 @@ namespace hermit::sd
         if (!queue_iterator->get<bool>()) return false;
         const auto version_iterator{ config.find("version") };
         if (version_iterator == config.end() || !version_iterator->is_string()) return false;
-        const std::string version{ version_iterator->get<std::string>() };
+        const std::string& version{ version_iterator->get_ref<const std::string&>() };
         const std::size_t separator{ version.find('.') };
         if (separator == std::string::npos) return false;
         int major{};
@@ -464,7 +464,7 @@ namespace hermit::sd
                 std::string component_serializer{};
                 if (component_iterator->contains("serializer") && component_iterator->at("serializer").is_string())
                     component_serializer = component_iterator->at("serializer").get<std::string>();
-                const std::string serializer_kind{ get_serializer_kind(component_iterator->at("type").get<std::string>(), component_serializer) };
+                const std::string serializer_kind{ get_serializer_kind(component_iterator->at("type").get_ref<const std::string&>(), component_serializer) };
                 nlohmann::json& value{ output_data.at(output_index) };
                 if (serializer_kind == "image") value = save_data_uri(output_index, {}, value, {});
                 else if (serializer_kind == "file" || serializer_kind == "upload")
@@ -543,7 +543,7 @@ namespace hermit::sd
                 {
                     throw std::invalid_argument{ "stable-diffusion-api gradio file input index must identify a configured component" };
                 }
-                const std::string component_type{ component_iterator->at("type").get<std::string>() };
+                const std::string& component_type{ component_iterator->at("type").get_ref<const std::string&>() };
                 std::string component_serializer{};
                 if (component_iterator->contains("serializer"))
                 {

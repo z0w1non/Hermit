@@ -1,3 +1,4 @@
+#include "scoped_temp_directory.hpp"
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include <filesystem>
@@ -2041,9 +2042,8 @@ TEST(sd, rejects_invalid_generic_api_request_metadata_without_sending)
 TEST(sd, builds_img2img_request_with_init_images_and_masks)
 {
     hermit::Config cfg;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_sd_img2img_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     cfg.base_path = base_path.string();
     const std::string image{ "image" };
     const std::string second_image{ "second" };
@@ -2063,16 +2063,14 @@ TEST(sd, builds_img2img_request_with_init_images_and_masks)
     EXPECT_EQ(scalar_blur_request.at("mask_blur"), 5);
     EXPECT_FALSE(scalar_blur_request.contains("mask_blur_x"));
     EXPECT_FALSE(scalar_blur_request.contains("mask_blur_y"));
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(sd, omits_unconfigured_img2img_mask)
 {
     hermit::Config cfg;
     cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kImg2img;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_sd_img2img_empty_mask_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     cfg.base_path = base_path.string();
     hermit::filesystem::WriteFile(cfg, "image", "init.png", std::ios::binary);
     cfg.stable_diffusion.img2img.init_images = { "init.png" };
@@ -2098,7 +2096,6 @@ TEST(sd, omits_unconfigured_img2img_mask)
         return hermit::public_api::HttpResponseData{ 200, R"({"images":["bW9ja19pbWFnZQ=="]})" };
     } };
     EXPECT_EQ(hermit::sd::SendRequest(cfg, "prompt", "negative", executor, reader), "mock_image");
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(sd, img2img_seed_resize_uses_common_values_unless_overridden)
@@ -2127,9 +2124,8 @@ TEST(sd, img2img_seed_resize_uses_common_values_unless_overridden)
 TEST(sd, rejects_missing_img2img_input_files)
 {
     hermit::Config cfg;
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_sd_img2img_missing_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     cfg.base_path = base_path.string();
     cfg.stable_diffusion.img2img.init_images = { "missing.png" };
     cfg.stable_diffusion.img2img.mask = "missing-mask.png";
@@ -2141,5 +2137,4 @@ TEST(sd, rejects_missing_img2img_input_files)
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
     cfg.stable_diffusion.img2img.mask = "missing-mask.png";
     EXPECT_THROW(hermit::sd::MakeImg2ImgRequest(cfg, "prompt", "negative"), std::exception);
-    std::filesystem::remove_all(base_path);
 }

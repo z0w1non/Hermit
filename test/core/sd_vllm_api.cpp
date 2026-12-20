@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -56,13 +57,8 @@
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-stable-diffusion-img2img-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-stable-diffusion-img2img-test" };
     std::filesystem::create_directories(output_root / "inputs");
     for (const auto& [name, bytes] : std::vector<std::pair<std::string, std::string>>{
         { "source.png", "source-image" }, { "mask.png", "mask-image" } })
@@ -131,9 +127,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_img2img_files_and_options_to_cli_r
 
 TEST(ExceptionSafeMain, maps_koboldcpp_openai_image_generation_routes_to_cli_requests)
 {
-    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-image-generation-alias-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-image-generation-alias-test" };
     struct TestCase
     {
         std::string option_path;
@@ -186,9 +181,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_openai_image_generation_routes_to_cli_req
 
 TEST(ExceptionSafeMain, maps_koboldcpp_a1111_image_generation_route_to_cli_request)
 {
-    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-a1111-image-generation-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-a1111-image-generation-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -218,9 +212,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_a1111_image_generation_route_to_cli_reque
 
 TEST(ExceptionSafeMain, saves_single_koboldcpp_generated_image_with_png_extension)
 {
-    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-image-output-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-image-output-test" };
     const std::string body{ R"({"created":1,"data":[{"b64_json":"iVBORw0KGgo="}]})" };
     LoopbackHttpServer server{ [&body](const LoopbackHttpServer::Request& request)
     {
@@ -245,9 +238,8 @@ TEST(ExceptionSafeMain, saves_single_koboldcpp_generated_image_with_png_extensio
 
 TEST(ExceptionSafeMain, saves_single_vllm_generated_image_with_format_extension)
 {
-    const auto root = std::filesystem::current_path() / "runtime-vllm-single-image-output-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-single-image-output-test" };
     const std::string body{ R"({"created":1,"data":[{"b64_json":"/9j/4A=="}]})" };
     LoopbackHttpServer server{ [&body](const LoopbackHttpServer::Request& request)
     {
@@ -272,9 +264,8 @@ TEST(ExceptionSafeMain, saves_single_vllm_generated_image_with_format_extension)
 
 TEST(ExceptionSafeMain, saves_koboldcpp_edited_image_after_multipart_upload)
 {
-    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-image-edit-output-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-image-edit-output-test" };
     std::filesystem::create_directories(root);
     { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
     const std::string body{ R"({"created":1,"data":[{"b64_json":"iVBORw0KGgo="}]})" };
@@ -309,9 +300,8 @@ TEST(ExceptionSafeMain, saves_koboldcpp_edited_image_after_multipart_upload)
 
 TEST(ExceptionSafeMain, maps_koboldcpp_openai_image_edit_alias_to_cli_request)
 {
-    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-image-edit-alias-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-image-edit-alias-test" };
     std::filesystem::create_directories(root);
     { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
@@ -343,9 +333,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_openai_image_edit_alias_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_koboldcpp_a1111_image_edit_route_to_cli_request)
 {
-    const auto root = std::filesystem::current_path() / "runtime-koboldcpp-a1111-image-edit-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-a1111-image-edit-test" };
     std::filesystem::create_directories(root);
     { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
@@ -381,9 +370,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_a1111_image_edit_route_to_cli_request)
 
 TEST(ExceptionSafeMain, saves_vllm_edited_image_with_mime_extension)
 {
-    const auto root = std::filesystem::current_path() / "runtime-vllm-image-edit-output-test";
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-image-edit-output-test" };
     std::filesystem::create_directories(root);
     { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
     const std::string body{ R"({"created":1,"data":[{"b64_json":"iVBORw0KGgo="}]})" };
@@ -412,13 +400,8 @@ TEST(ExceptionSafeMain, saves_vllm_edited_image_with_mime_extension)
 
 TEST(ExceptionSafeMain, streams_vllm_omni_image_edit_to_cli_and_saves_image)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-image-edit-stream-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-omni-image-edit-stream-test" };
     std::filesystem::create_directories(root);
     { std::ofstream image{ root / "source.png", std::ios::binary }; image << "source-image"; }
     { std::ofstream mask{ root / "mask.png", std::ios::binary }; mask << "mask-image"; }
@@ -462,13 +445,8 @@ TEST(ExceptionSafeMain, streams_vllm_omni_image_edit_to_cli_and_saves_image)
 
 TEST(ExceptionSafeMain, maps_vllm_omni_image_segmentation_to_cli_request)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-image-segmentation-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-omni-image-segmentation-test" };
     std::filesystem::create_directories(root / "inputs");
     {
         std::ofstream image{ root / "inputs" / "input.png", std::ios::binary };
@@ -2706,13 +2684,8 @@ TEST(ExceptionSafeMain, maps_vllm_pause_sleep_and_cache_release_options_to_queri
 
 TEST(ExceptionSafeMain, applies_vllm_video_content_output_extension_rules)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-video-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-video-output-test" };
 
     std::string mp4_bytes(12U, 'x');
     mp4_bytes.replace(4U, 4U, "ftyp");
@@ -2761,13 +2734,8 @@ TEST(ExceptionSafeMain, applies_vllm_video_content_output_extension_rules)
 
 TEST(ExceptionSafeMain, saves_vllm_video_lidar_content_as_npz)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-video-lidar-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-video-lidar-output-test" };
     const std::string npz_bytes{ "PK\x03\x04NPZ", 7 };
     LoopbackHttpServer server{ [&npz_bytes](const LoopbackHttpServer::Request& request)
     {
@@ -2860,13 +2828,8 @@ TEST(ExceptionSafeMain, maps_vllm_video_list_authentication_to_cli_request)
 
 TEST(ExceptionSafeMain, saves_vllm_sync_video_output_to_mp4_file)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-video-sync-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-video-sync-output-test" };
 
     std::string mp4_bytes(12U, 'x');
     mp4_bytes.replace(4U, 4U, "ftyp");
@@ -2903,13 +2866,8 @@ TEST(ExceptionSafeMain, saves_vllm_sync_video_output_to_mp4_file)
 
 TEST(ExceptionSafeMain, saves_vllm_video_depth_and_npz_outputs)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-video-depth-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-video-depth-output-test" };
     std::filesystem::create_directories(output_root);
     std::string input_video(12U, 'v');
     input_video.replace(4U, 4U, "ftyp");
@@ -2957,13 +2915,8 @@ TEST(ExceptionSafeMain, saves_vllm_video_depth_and_npz_outputs)
 
 TEST(ExceptionSafeMain, saves_vllm_video_body_vertices_output)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-video-bodies-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-video-bodies-output-test" };
     std::filesystem::create_directories(output_root);
     std::string input_video(12U, 'v');
     input_video.replace(4U, 4U, "ftyp");

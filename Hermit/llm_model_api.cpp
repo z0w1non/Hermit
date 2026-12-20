@@ -643,7 +643,7 @@ namespace hermit
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio download-status options require only a non-empty job_id field" });
                 }
-                const std::string job_id{ body.at("job_id").get<std::string>() };
+                const std::string& job_id{ body.at("job_id").get_ref<const std::string&>() };
                 if (!hermit::internal::IsSafeIdentifierSegment(job_id))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -677,10 +677,10 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
-            const std::string expected_instance_id{ cfg.llm.model_action == "unload"
-                ? body.at("instance_id").get<std::string>() : std::string{} };
-            const std::string expected_job_id{ cfg.llm.model_action == "download-status"
-                ? body.at("job_id").get<std::string>() : std::string{} };
+            const std::string_view expected_instance_id{ cfg.llm.model_action == "unload"
+                ? std::string_view{ body.at("instance_id").get_ref<const std::string&>() } : std::string_view{} };
+            const std::string_view expected_job_id{ cfg.llm.model_action == "download-status"
+                ? std::string_view{ body.at("job_id").get_ref<const std::string&>() } : std::string_view{} };
             if (!IsLmStudioModelManagementResponse(response_json, cfg.llm.model_action, expected_instance_id, expected_job_id))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

@@ -43,7 +43,7 @@ namespace
 
     struct CallbackCancelled {};
 
-    hermit_result_v1 Result(std::string_view data, int status, int http_status = 0)
+    hermit_result_v1 Result(std::string_view data, int status, int http_status = 0) noexcept
     {
         hermit_result_v1 result{ nullptr, data.size(), status, http_status };
         if (!data.empty())
@@ -125,7 +125,7 @@ namespace
         else cfg.llm.models_target = "/v1/models";
         const auto operation{ input.at("operation").get<std::string>() };
         if (operation == "router-models" && backend == "llama-cpp")
-            cfg.llm.models_target = input.value("parameters", Json::object()).value("reload", false) ? "/models?reload=1" : "/models";
+            cfg.llm.models_target = input.contains("parameters") && input.at("parameters").value("reload", false) ? "/models?reload=1" : "/models";
         if (operation == "router-model-events" && backend == "llama-cpp")
         {
             if (input.contains("method") && cfg.llm.api_method != "GET")
@@ -177,10 +177,10 @@ namespace
         try
         {
             if (!data || !size || size > 128ULL * 1024 * 1024) return Result("Invalid request.", 1);
-            const Json input = internal::ParseJsonWithUniqueKeys(std::string{ data, size });
+            const Json input = internal::ParseJsonWithUniqueKeys(std::string_view{ data, size });
             Config cfg{};
             Configure(input, cfg);
-            const std::string operation{ input.at("operation").get<std::string>() };
+            const std::string& operation{ input.at("operation").get_ref<const std::string&>() };
             if (operation == "generate" || operation == "responses")
             {
                 Json body = cfg.llm.api_options.empty() ? Json::object()
@@ -201,7 +201,7 @@ namespace
             if (has_data && operation != "request" && operation != "stream" && operation != "transcribe" && operation != "create-blob"
                 && !(operation == "tts" && cfg.llm.backend_name == "llama-cpp"))
                 throw std::invalid_argument{ "data" };
-            const std::string binary{ has_data ? string_utils::Base64Decode(input.at("data_base64").get<std::string>()) : "" };
+            const std::string binary{ has_data ? string_utils::Base64Decode(input.at("data_base64").get_ref<const std::string&>()) : "" };
             if (has_data && binary.empty()) throw std::invalid_argument{ "data" };
             if (has_data && operation != "transcribe")
                 cfg.llm.api_body_file = cfg.stable_diffusion.api_body_file = cfg.cu.api_body_file = "input.bin";
@@ -231,12 +231,13 @@ namespace
                         || !std::all_of(name.begin(), name.end(), [](unsigned char c)
                             { return std::isalnum(c) || c == '.' || c == '-' || c == '_'; }))
                         throw std::invalid_argument{ "media name" };
-                    auto bytes{ string_utils::Base64Decode(encoded.get<std::string>()) };
+                    auto bytes{ string_utils::Base64Decode(encoded.get_ref<const std::string&>()) };
                     if (bytes.empty()) throw std::invalid_argument{ "media data" };
                     media.emplace(name, std::move(bytes));
                 }
             }
-            const Json parameters = input.value("parameters", Json::object());
+            const Json empty_parameters = Json::object();
+            const Json& parameters{ input.contains("parameters") ? input.at("parameters") : empty_parameters };
             if (!parameters.is_object()) throw std::invalid_argument{ "parameters" };
             const std::vector<std::string> parameter_names{ "image", "mask", "audio", "video", "images", "uploads",
                 "video_id", "variant", "voice", "consent", "reference_text", "description", "sample_rate",
@@ -264,7 +265,7 @@ namespace
             const auto media_name = [&](const char* field) -> std::string
             {
                 if (!parameters.contains(field)) return {};
-                const auto name{ parameters.at(field).get<std::string>() };
+                const auto& name{ parameters.at(field).get_ref<const std::string&>() };
                 if (!media.contains(name)) throw std::invalid_argument{ "missing media" };
                 return name;
             };
@@ -546,7 +547,9 @@ namespace
                         const filesystem::FileWriter writer{ [&](const std::filesystem::path&, const char* bytes,
                             std::size_t size, std::ios_base::openmode)
                         {
-                            const auto encoded = Json{ {"video_chunk_base64", string_utils::Base64Encode({ bytes, size })} }.dump();
+                            Json event = Json::object();
+                            event["video_chunk_base64"] = string_utils::Base64Encode({ bytes, size });
+                            const auto encoded = event.dump();
                             if (!handler(encoded)) throw CallbackCancelled{};
                         } };
                         llm::StreamVllmOmniVideoOutput(cfg, websocket, no_files, writer, handler);
@@ -568,7 +571,8 @@ namespace
                 Json files = Json::array();
                 cu::SendRequest(cfg, cfg.cu.api_options, executor, [&](std::string_view name, std::string_view bytes)
                 {
-                    files.push_back({ {"name", name}, {"data_base64", string_utils::Base64Encode(bytes)} });
+                    files.push_back({ {"name", name} });
+                    files.back()["data_base64"] = string_utils::Base64Encode(bytes);
                 });
                 return Result(files.dump(), HERMIT_OK, last_status);
             }
@@ -590,7 +594,9 @@ namespace
                 } };
                 const public_api::BinaryStorage storage{ [&](std::string_view name, std::string_view bytes)
                 {
-                    const auto event = Json{ {"name", name}, {"data_base64", string_utils::Base64Encode(bytes)} }.dump();
+                    Json payload{ {"name", name} };
+                    payload["data_base64"] = string_utils::Base64Encode(bytes);
+                    const auto event = payload.dump();
                     if (!handler(event)) throw CallbackCancelled{};
                 } };
                 sd::CallGradioApi(cfg, executor, public_api::MakeWebsocketSessionExecutor(), stream,
@@ -692,7 +698,7 @@ namespace
                 for (const auto& message : messages)
                 {
                     if (message.contains("binary_base64"))
-                        frames.push_back(string_utils::Base64Decode(message.at("binary_base64").get<std::string>()));
+                        frames.push_back(string_utils::Base64Decode(message.at("binary_base64").get_ref<const std::string&>()));
                     else if (!frames.empty()) throw std::invalid_argument{ "text must precede binary frames" };
                 }
                 const filesystem::FileReader frame_reader{ [&](const std::filesystem::path& path, std::ios_base::openmode)
@@ -703,9 +709,10 @@ namespace
                 } };
                 const auto receive = [&](const public_api::WebsocketMessage& message)
                 {
-                    const std::string envelope{ (message.binary
-                        ? Json{ {"binary_base64", string_utils::Base64Encode(message.data)} }
-                        : Json{ {"text", message.data} }).dump() };
+                    Json payload = Json::object();
+                    if (message.binary) payload["binary_base64"] = string_utils::Base64Encode(message.data);
+                    else payload["text"] = message.data;
+                    const std::string envelope{ payload.dump() };
                     cancelled = chunk(user, envelope.data(), envelope.size()) == 0;
                     return !cancelled;
                 };
@@ -798,7 +805,10 @@ namespace
                 const auto responses{ llm::CreateVllmOmniImageGeneration(cfg, executor) };
                 Json images = Json::array();
                 for (const auto& response : responses)
-                    images.push_back({ { "content_type", response.content_type }, { "data_base64", string_utils::Base64Encode(response.body) } });
+                {
+                    images.push_back({ { "content_type", response.content_type } });
+                    images.back()["data_base64"] = string_utils::Base64Encode(response.body);
+                }
                 return Result(images.dump(), HERMIT_OK, last_status);
             }
             else if (operation == "embeddings")

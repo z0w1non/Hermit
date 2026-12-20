@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cstddef>
@@ -51,7 +52,7 @@ namespace hermit
                 if (!message.is_object() || !message.contains("role") || !message.at("role").is_string())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM Cohere chat messages must be objects with string roles" });
-                const std::string role{ message.at("role").get<std::string>() };
+                const std::string& role{ message.at("role").get_ref<const std::string&>() };
                 std::string lower_role{ role };
                 std::transform(lower_role.begin(), lower_role.end(), lower_role.begin(), [](unsigned char character)
                 {
@@ -87,14 +88,14 @@ namespace hermit
                 }
                 if (data.empty()) return;
                 const nlohmann::json value = internal::ParseStreamJson(data);
-                static const std::vector<std::string_view> event_types{
+                static constexpr auto event_types{ std::to_array<std::string_view>({
                     "message-start", "content-start", "content-delta", "content-end", "tool-plan-delta",
-                    "tool-call-start", "tool-call-delta", "tool-call-end", "citation-start", "citation-end", "debug", "message-end" };
+                    "tool-call-start", "tool-call-delta", "tool-call-end", "citation-start", "citation-end", "debug", "message-end" }) };
                 if (!value.is_object() || !value.contains("type") || !value.at("type").is_string()
-                    || std::find(event_types.begin(), event_types.end(), value.at("type").get_ref<const std::string&>()) == event_types.end())
+                    || std::ranges::find(event_types, value.at("type").get_ref<const std::string&>()) == event_types.end())
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM Cohere chat stream contains an unsupported event type or malformed event" });
-                const std::string type{ value.at("type").get<std::string>() };
+                const std::string& type{ value.at("type").get_ref<const std::string&>() };
                 if (type == "message-start")
                 {
                     if (saw_start || saw_end || !value.contains("id") || !value.at("id").is_string()
@@ -151,7 +152,7 @@ namespace hermit
             const auto has_invalid_message = [](const nlohmann::json& message)
             {
                 if (!message.is_object() || !message.contains("role") || !message.at("role").is_string()) return true;
-                const std::string role{ message.at("role").get<std::string>() };
+                const std::string& role{ message.at("role").get_ref<const std::string&>() };
                 std::string lower_role{ role };
                 std::transform(lower_role.begin(), lower_role.end(), lower_role.begin(), [](unsigned char character)
                 {
@@ -245,14 +246,16 @@ namespace hermit
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const std::size_t input_count{ body.at(has_texts ? "texts" : has_images ? "images" : "inputs").size() };
-            const nlohmann::json requested_types = body.value("embedding_types", nlohmann::json::array({ "float" }));
+            const nlohmann::json default_types = nlohmann::json::array({ "float" });
+            const nlohmann::json& requested_types{ body.contains("embedding_types") ? body.at("embedding_types") : default_types };
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || !response_json.contains("embeddings") || !response_json.at("embeddings").is_object()
                 || !response_json.contains("meta") || !response_json.at("meta").is_object()
                 || std::any_of(requested_types.begin(), requested_types.end(), [&response_json, input_count](const nlohmann::json& type)
                     {
-                        if (!response_json.at("embeddings").contains(type.get<std::string>())) return true;
-                        const nlohmann::json& vectors{ response_json.at("embeddings").at(type.get<std::string>()) };
+                        const auto& type_name{ type.get_ref<const std::string&>() };
+                        if (!response_json.at("embeddings").contains(type_name)) return true;
+                        const nlohmann::json& vectors{ response_json.at("embeddings").at(type_name) };
                         if (!vectors.is_array() || vectors.size() != input_count) return true;
                         const bool is_base64{ type == "base64" };
                         const bool requires_integer_values{ type == "binary" || type == "ubinary" };

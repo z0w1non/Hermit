@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -257,14 +258,9 @@ TEST(ParseCommandLine, configures_llama_cpp_tokenize_and_detokenize)
             negative_token_id_cfg), hermit::command_line::ParseResult::kProgramOptionsError) << backend;
     }
 
-    const std::filesystem::path config_root{ std::filesystem::current_path() / "runtime-token-ids-negative-config-test" };
-    std::filesystem::remove_all(config_root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto config_root{ temporary_directory.path() / "runtime-token-ids-negative-config-test" };
     std::filesystem::create_directories(config_root);
-    struct ConfigCleanup
-    {
-        std::filesystem::path path;
-        ~ConfigCleanup() { std::filesystem::remove_all(path); }
-    } config_cleanup{ config_root };
     {
         std::ofstream config_file{ config_root / "settings.ini" };
         ASSERT_TRUE(config_file.is_open());

@@ -1,3 +1,4 @@
+#include "scoped_temp_directory.hpp"
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -67,9 +68,8 @@ TEST(builtin, propagates_text_file_reader_failure)
 
 TEST(builtin, file_macro_default_reader_complements_extension_and_base_path)
 {
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_builtin_file_macro_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     const std::filesystem::path input_path{ base_path / "input.txt" };
     {
         std::ofstream output{ input_path };
@@ -85,7 +85,6 @@ TEST(builtin, file_macro_default_reader_complements_extension_and_base_path)
 
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::File(args)), "default file content");
 
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(builtin, generate_macro_injects_completion_requests)
@@ -460,7 +459,8 @@ TEST(builtin, returns_platform_root_for_absolute_paths)
 {
     hermit::Config cfg;
     hermit::Context ctx;
-    const std::filesystem::path absolute_path{ std::filesystem::temp_directory_path() / "macro.txt" };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto absolute_path{ temporary_directory.path() / "macro.txt" };
     const std::vector<hermit::Value> arguments{ absolute_path.string() };
     const hermit::builtin::MacroArgument args{ arguments, cfg, ctx };
     EXPECT_EQ(hermit::ValueToString(hermit::builtin::Root(args)), absolute_path.root_path().string());

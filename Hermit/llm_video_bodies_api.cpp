@@ -41,25 +41,6 @@ namespace hermit::llm
             return value.is_number() && std::isfinite(value.get<double>());
         }
 
-        bool IsSafeVideoFieldName(std::string_view field)
-        {
-            return !field.empty() && std::all_of(field.begin(), field.end(), [](unsigned char character)
-            {
-                return std::isalnum(character) || character == '_' || character == '-' || character == '.'
-                    || character == '[' || character == ']';
-            });
-        }
-
-        std::string VideoFilename(const std::filesystem::path& path)
-        {
-            std::string filename{ path.filename().string() };
-            for (char& character : filename)
-                if (!(std::isalnum(static_cast<unsigned char>(character)) || character == '.' || character == '-'
-                    || character == '_')) character = '_';
-            if (filename.empty() || filename == "." || filename == "..") return "upload.bin";
-            return filename;
-        }
-
         std::string VideoUploadContentType(const std::filesystem::path& path, std::string_view field)
         {
             if (field == "frames" || field == "intrinsics" || field == "video_noise_mask"
@@ -84,7 +65,7 @@ namespace hermit::llm
 
         void AppendVideoField(std::string& body, std::string_view boundary, std::string_view name, std::string_view value)
         {
-            if (!IsSafeVideoFieldName(name))
+            if (!internal::IsSafeVideoFieldName(name))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video multipart field names contain unsupported characters" });
             body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"")
@@ -94,8 +75,12 @@ namespace hermit::llm
         void AppendVideoFile(std::string& body, std::string_view boundary, std::string_view field,
             const std::filesystem::path& path, std::string_view contents)
         {
+            constexpr std::size_t kPartOverhead{ 4096U };
+            if (body.empty() && contents.size() >= 64U * 1024U && contents.size() <= body.max_size() - body.size()
+                && kPartOverhead <= body.max_size() - body.size() - contents.size())
+                body.reserve(body.size() + contents.size() + kPartOverhead);
             body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"")
-                .append(field).append("\"; filename=\"").append(VideoFilename(path))
+                .append(field).append("\"; filename=\"").append(internal::VideoFilename(path))
                 .append("\"\r\nContent-Type: ").append(VideoUploadContentType(path, field)).append("\r\n\r\n")
                 .append(contents).append("\r\n");
         }
@@ -457,15 +442,15 @@ namespace hermit::llm
                 "vLLM-Omni video bodies requires --input-video" });
         VideoBodiesOptions options{ BuildVideoBodiesOptions(cfg, reader) };
         const std::filesystem::path video_path{ filesystem::StringToPathByConfig(cfg.llm.video_file, cfg) };
-        const std::string video_data{ filesystem::ReadFileToString(video_path, std::ios::binary, reader) };
-        constexpr std::size_t kMaximumVideoBytes{ 512U * 1024U * 1024U };
-        if (video_data.empty() || video_data.size() > kMaximumVideoBytes)
+        std::string video_data{ filesystem::ReadFileToString(video_path, std::ios::binary, reader) };
+        if (video_data.empty() || video_data.size() > internal::kMaximumVideoBytes)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video bodies input must be non-empty and no larger than 512 MiB" });
 
         const std::string boundary{ "HermitBoundary" + GenerateUuidV4() };
         std::string multipart_body;
         AppendVideoFile(multipart_body, boundary, "video", video_path, video_data);
+        std::string{}.swap(video_data);
         for (const auto& [name, value] : options.fields.items())
         {
             if (name == "frames" || name == "intrinsics" || value.is_null()) continue;

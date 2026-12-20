@@ -37,25 +37,6 @@ namespace hermit::llm
                 || field == "audio_noise_mask";
         }
 
-        bool IsSafeVideoFieldName(std::string_view field)
-        {
-            return !field.empty() && std::all_of(field.begin(), field.end(), [](unsigned char character)
-            {
-                return std::isalnum(character) || character == '_' || character == '-' || character == '.'
-                    || character == '[' || character == ']';
-            });
-        }
-
-        std::string VideoFilename(const std::filesystem::path& path)
-        {
-            std::string filename{ path.filename().string() };
-            for (char& character : filename)
-                if (!(std::isalnum(static_cast<unsigned char>(character)) || character == '.' || character == '-'
-                    || character == '_')) character = '_';
-            if (filename.empty() || filename == "." || filename == "..") return "upload.bin";
-            return filename;
-        }
-
         std::string VideoUploadContentType(const std::filesystem::path& path, std::string_view field)
         {
             if (field == "frames" || field == "intrinsics") return "application/json";
@@ -81,7 +62,7 @@ namespace hermit::llm
         void AppendVideoField(std::string& body, std::string_view boundary, std::string_view name,
             std::string_view value)
         {
-            if (!IsSafeVideoFieldName(name))
+            if (!internal::IsSafeVideoFieldName(name))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni video multipart field names contain unsupported characters" });
             body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"")
@@ -97,7 +78,7 @@ namespace hermit::llm
                 && kPartOverhead <= body.max_size() - body.size() - contents.size())
                 body.reserve(body.size() + contents.size() + kPartOverhead);
             body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"")
-                .append(field).append("\"; filename=\"").append(VideoFilename(path))
+                .append(field).append("\"; filename=\"").append(internal::VideoFilename(path))
                 .append("\"\r\nContent-Type: ").append(VideoUploadContentType(path, field)).append("\r\n\r\n")
                 .append(contents).append("\r\n");
         }
@@ -315,15 +296,15 @@ namespace hermit::llm
         nlohmann::json fields = internal::BuildVideoSegmentationOptions(cfg);
         const bool mask_video_requested{ fields.value("mask_video", false) };
         const std::filesystem::path video_path{ filesystem::StringToPathByConfig(cfg.llm.video_file, cfg) };
-        const std::string video_data{ filesystem::ReadFileToString(video_path, std::ios::binary, reader) };
-        constexpr std::size_t kMaximumVideoBytes{ 512U * 1024U * 1024U };
-        if (video_data.empty() || video_data.size() > kMaximumVideoBytes)
+        std::string video_data{ filesystem::ReadFileToString(video_path, std::ios::binary, reader) };
+        if (video_data.empty() || video_data.size() > internal::kMaximumVideoBytes)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni segmentation video must be non-empty and no larger than 512 MiB" });
 
         const std::string boundary{ "HermitBoundary" + GenerateUuidV4() };
         std::string multipart_body;
         AppendVideoFile(multipart_body, boundary, "video", video_path, video_data);
+        std::string{}.swap(video_data);
         for (const auto& [name, value] : fields.items())
         {
             if (value.is_null()) continue;
@@ -357,15 +338,15 @@ namespace hermit::llm
         nlohmann::json fields = internal::BuildVideoDepthOptions(cfg);
         const bool depth_requested{ fields.value("return_depth", false) };
         const std::filesystem::path video_path{ filesystem::StringToPathByConfig(cfg.llm.video_file, cfg) };
-        const std::string video_data{ filesystem::ReadFileToString(video_path, std::ios::binary, reader) };
-        constexpr std::size_t kMaximumVideoBytes{ 512U * 1024U * 1024U };
-        if (video_data.empty() || video_data.size() > kMaximumVideoBytes)
+        std::string video_data{ filesystem::ReadFileToString(video_path, std::ios::binary, reader) };
+        if (video_data.empty() || video_data.size() > internal::kMaximumVideoBytes)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video depth input must be non-empty and no larger than 512 MiB" });
 
         const std::string boundary{ "HermitBoundary" + GenerateUuidV4() };
         std::string multipart_body;
         AppendVideoFile(multipart_body, boundary, "video", video_path, video_data);
+        std::string{}.swap(video_data);
         for (const auto& [name, value] : fields.items())
         {
             if (value.is_null()) continue;

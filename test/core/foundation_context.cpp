@@ -63,3 +63,28 @@ TEST(Context, erases_only_values_owned_by_current_scope)
     ASSERT_NE(child.get("name"), nullptr);
     EXPECT_EQ(hermit::ValueToString(*child.get("name")), "base");
 }
+
+TEST(Context, lookup_and_erase_preserve_string_view_boundaries)
+{
+    const std::string framed{ "x\0yx", 4 };
+    const std::string_view key{ framed.data() + 1, 2 };
+    hermit::Context base;
+    base.set(key, 17);
+    hermit::Context child{ base.MakePushed() };
+    child.set(key, 23);
+    child.set({}, 31);
+
+    ASSERT_NE(child.get(key), nullptr);
+    EXPECT_EQ(hermit::GetOrThrow<int>(*child.get(key)), 23);
+    child.erase(key);
+    ASSERT_NE(child.get(key), nullptr);
+    EXPECT_EQ(hermit::GetOrThrow<int>(*child.get(key)), 17);
+    child.erase(key);
+    EXPECT_EQ(child.get(std::string_view{ framed.data() + 1, 1 }), nullptr);
+    ASSERT_NE(child.get({}), nullptr);
+    child.erase({});
+    EXPECT_EQ(child.get({}), nullptr);
+    child.set(key, 42);
+    ASSERT_NE(child.get(key), nullptr);
+    EXPECT_EQ(hermit::GetOrThrow<int>(*child.get(key)), 42);
+}

@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <chrono>
@@ -298,8 +299,8 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_sd)
         return response;
     } };
 
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path()
-        / ("hermit_legacy_runtime_sd_" + hermit::llm::GenerateUuidV4()) };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     hermit::Config cfg;
     cfg.command_mode = hermit::CommandMode::kSd;
     cfg.base_path = base_path.string();
@@ -334,7 +335,6 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_sd)
     EXPECT_TRUE(server_error.empty()) << server_error;
     EXPECT_EQ(received_target, "/txt2img");
     EXPECT_EQ(hermit::filesystem::ReadFileToString(base_path / "result.png", std::ios::binary), "old-output");
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_sb)
@@ -349,8 +349,8 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_sb)
         return response;
     } };
 
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path()
-        / ("hermit_legacy_runtime_sb_" + hermit::llm::GenerateUuidV4()) };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     hermit::Config cfg;
     cfg.command_mode = hermit::CommandMode::kSb;
     cfg.base_path = base_path.string();
@@ -374,7 +374,6 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_sb)
     EXPECT_TRUE(server_error.empty()) << server_error;
     EXPECT_THAT(received_target, testing::HasSubstr("/voice?text=loopback+speech"));
     EXPECT_EQ(hermit::filesystem::ReadFileToString(base_path / "result.wav", std::ios::binary), "RIFF0000WAVE-speech-bytes");
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_comfyui)
@@ -399,8 +398,8 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_comfyui)
         return response;
     } };
 
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path()
-        / ("hermit_legacy_runtime_cu_" + hermit::llm::GenerateUuidV4()) };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     hermit::Config cfg;
     cfg.command_mode = hermit::CommandMode::kCu;
     cfg.base_path = base_path.string();
@@ -427,7 +426,6 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_comfyui)
     EXPECT_EQ(received_targets[1], "/history/prompt-1");
     EXPECT_THAT(received_targets[2], testing::StartsWith("/?filename=generated.png"));
     EXPECT_EQ(hermit::filesystem::ReadFileToString(base_path / "images/generated.png", std::ios::binary), "image-bytes");
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(runtime, generate_and_output_injects_sb_http_and_binary_writer)

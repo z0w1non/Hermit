@@ -111,7 +111,8 @@ namespace hermit::llm
             }
         }
 
-        nlohmann::json body{ { input_key, std::move(input) } };
+        nlohmann::json body = nlohmann::json::object();
+        body[input_key] = std::move(input);
         if (!cfg.llm.embedding_token_ids.empty()) body[input_key] = std::move(token_id_input);
         if (!cfg.llm.model.empty() && cfg.llm.backend_name != "text-generation-webui") body["model"] = cfg.llm.model;
         if (!llama_cpp_native_embedding && !ollama_compatible_embeddings && !ollama_legacy_embeddings

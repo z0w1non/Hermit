@@ -173,8 +173,10 @@ namespace hermit::library_internal
         {
             nlohmann::json result = nlohmann::json::array();
             for (const auto& response : responses)
-                result.push_back({ { "content_type", response.content_type },
-                    { "data_base64", string_utils::Base64Encode(response.body) } });
+            {
+                result.push_back({ { "content_type", response.content_type } });
+                result.back()["data_base64"] = string_utils::Base64Encode(response.body);
+            }
             return public_api::HttpResponseData{ 200, result.dump(), "application/json", false, {} };
         };
         if (backend == "vllm")
@@ -186,15 +188,19 @@ namespace hermit::library_internal
             if (operation == "video-depth")
             {
                 const auto result{ llm::EstimateVllmOmniVideoDepth(cfg, executor, reader) };
-                return json(nlohmann::json{ {"metadata", result.metadata},
-                    {"video_base64", string_utils::Base64Encode(result.video_data)},
-                    {"depth_base64", string_utils::Base64Encode(result.depth_data)} }.dump());
+                nlohmann::json output = nlohmann::json::object();
+                output["metadata"] = result.metadata;
+                output["video_base64"] = string_utils::Base64Encode(result.video_data);
+                output["depth_base64"] = string_utils::Base64Encode(result.depth_data);
+                return json(output.dump());
             }
             if (operation == "video-bodies")
             {
                 const auto result{ llm::EstimateVllmOmniVideoBodies(cfg, executor, reader) };
-                return json(nlohmann::json{ {"metadata", result.metadata},
-                    {"vertices_base64", string_utils::Base64Encode(result.vertices_data)} }.dump());
+                nlohmann::json output = nlohmann::json::object();
+                output["metadata"] = result.metadata;
+                output["vertices_base64"] = string_utils::Base64Encode(result.vertices_data);
+                return json(output.dump());
             }
             if (operation == "image-segment") return json(llm::SegmentVllmOmniImage(cfg, executor, reader));
             if (operation == "image-edit")

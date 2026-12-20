@@ -1,5 +1,17 @@
 # Selective test execution
 
+Run `.\\build.ps1 benchmark` to build and run the Release benchmark. After building,
+run `.\\scripts\\measure-media-benchmark.ps1 -Runs 3` to sample the benchmark process
+peak working set and report the media and JSON timings. Keep the build configuration
+and workload identical for comparisons. The process peak includes all benchmark
+cases and fixture storage. Video multipart lengths may vary with the generated UUID.
+The benchmark's counting allocator covers string storage only.
+
+The `measure-stream-test-memory.ps1` script also accepts `stream-cancel`,
+`stream-failure`, `video`, and `openpi` scenarios. Build the test targets first.
+Short tests can finish between samples. Use `report-test-timings.ps1 -SelfTest`
+to check the timing parser with synthetic logs.
+
 The `hermit_test_library` module loads the actual shared library with Boost.DLL and exercises it against a local loopback server. The full CTest suite also runs `hermit_library_package`, which installs the package and builds an independent consumer. Both require the project toolchain and workspace write access.
 
 Run `.\build.ps1 test-integration-gates` to verify the CLI inventory and HTTP dispatch

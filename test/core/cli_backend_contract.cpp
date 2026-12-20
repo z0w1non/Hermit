@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -13,13 +14,9 @@
 
 TEST(ParseCommandLine, preserves_generation_option_presence_across_cli_ini_and_wire)
 {
-    const auto root{ std::filesystem::current_path() / "runtime-option-presence-contract-test" };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-option-presence-contract-test" };
     std::filesystem::create_directories(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
     {
         std::ofstream ini{ root / "settings.ini" };
         ASSERT_TRUE(ini.is_open());

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <stdexcept>
@@ -197,19 +198,19 @@ namespace hermit
                 boost::urls::url url{};
                 const bool legacy{ cfg.cu.api_action == "userdata-list" };
                 url.set_path(legacy ? "/userdata" : "/v2/userdata");
-                const std::vector<std::string> allowed_fields{ "dir", "recurse", "full_info", "split", "path" };
+                constexpr auto allowed_fields{ std::to_array<std::string_view>({ "dir", "recurse", "full_info", "split", "path" }) };
                 UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items())
                 {
                     const bool is_path{ legacy ? key == "dir" : key == "path" };
                     if ((legacy ? key == "path" : key != "path")
-                        || std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
+                        || std::ranges::find(allowed_fields, key) == allowed_fields.end()
                         || (is_path ? !value.is_string() : (!value.is_string() && !value.is_boolean())))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui userdata listing requires string dir/path and string or boolean recurse/full_info/split fields" });
                     }
-                    if (value.is_string()) params(key, value.get<std::string>());
+                    if (value.is_string()) params(key, std::string_view{ value.get_ref<const std::string&>() });
                     else params(key, value.get<bool>());
                 }
                 if (legacy && (!body.contains("dir") || body.at("dir").get_ref<const std::string&>().empty()))
@@ -218,7 +219,7 @@ namespace hermit
                         "comfyui userdata-list requires --comfyui-api-options dir" });
                 }
                 if (body.contains(legacy ? "dir" : "path")
-                    && !detail::IsSafeUserdataPath(body.at(legacy ? "dir" : "path").get<std::string>(), !legacy))
+                    && !detail::IsSafeUserdataPath(body.at(legacy ? "dir" : "path").get_ref<const std::string&>(), !legacy))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "ComfyUI userdata paths must be relative slash-separated paths without traversal" });
@@ -241,10 +242,10 @@ namespace hermit
                         "comfyui userdata-move requires a safe relative --comfyui-userdata-destination" });
                 }
                 const bool query_supported{ cfg.cu.api_action == "userdata-put" || move };
-                const std::vector<std::string> allowed_fields{ "full_info", "overwrite" };
+                constexpr auto allowed_fields{ std::to_array<std::string_view>({ "full_info", "overwrite" }) };
                 for (const auto& [key, value] : body.items())
                 {
-                    if (!query_supported || std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
+                    if (!query_supported || std::ranges::find(allowed_fields, key) == allowed_fields.end()
                         || (!value.is_string() && !value.is_boolean()))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -263,7 +264,7 @@ namespace hermit
                 UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items())
                 {
-                    if (value.is_string()) params(key, value.get<std::string>());
+                    if (value.is_string()) params(key, std::string_view{ value.get_ref<const std::string&>() });
                     else params(key, value.get<bool>());
                 }
                 target = url.encoded_target();
@@ -285,19 +286,19 @@ namespace hermit
             }
             else if (cfg.cu.api_action == "jobs")
             {
-                static const std::vector<std::string> allowed_fields{ "status", "workflow_id", "sort_by", "sort_order", "limit", "offset" };
+                static constexpr auto allowed_fields{ std::to_array<std::string_view>({ "status", "workflow_id", "sort_by", "sort_order", "limit", "offset" }) };
                 boost::urls::url url{};
                 url.set_path("/api/jobs");
                 UrlParamsSetter params{ url };
                 for (const auto& [key, value] : body.items())
                 {
-                    if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
+                    if (std::ranges::find(allowed_fields, key) == allowed_fields.end()
                         || ((key == "limit" || key == "offset") ? !value.is_number_integer() : !value.is_string()))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui jobs accepts status/workflow_id/sort_by/sort_order strings and integer limit/offset fields" });
                     }
-                    if (value.is_string()) params(key, value.get<std::string>());
+                    if (value.is_string()) params(key, std::string_view{ value.get_ref<const std::string&>() });
                     else params(key, value.get<std::int64_t>());
                 }
                 method = public_api::HttpMethod::kGet;
@@ -343,7 +344,7 @@ namespace hermit
             else if (cfg.cu.api_action == "view" || cfg.cu.api_action == "view-metadata")
             {
                 const bool metadata{ cfg.cu.api_action == "view-metadata" };
-                const std::vector<std::string> allowed_fields{ "filename", "type", "subfolder", "preview", "channel" };
+                constexpr auto allowed_fields{ std::to_array<std::string_view>({ "filename", "type", "subfolder", "preview", "channel" }) };
                 if (!body.contains("filename") || !body.at("filename").is_string()
                     || body.at("filename").get_ref<const std::string&>().empty())
                 {
@@ -374,7 +375,7 @@ namespace hermit
                     url.segments().push_back("view");
                     for (const auto& [key, value] : body.items())
                     {
-                        if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end()
+                        if (std::ranges::find(allowed_fields, key) == allowed_fields.end()
                             || !value.is_string())
                         {
                             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -383,7 +384,7 @@ namespace hermit
                     }
                 }
                 UrlParamsSetter params{ url };
-                for (const auto& [key, value] : body.items()) params(key, value.get<std::string>());
+                for (const auto& [key, value] : body.items()) params(key, std::string_view{ value.get_ref<const std::string&>() });
                 method = public_api::HttpMethod::kGet;
                 target = url.encoded_target();
             }
@@ -406,7 +407,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui upload-mask requires --comfyui-api-options original_ref.filename" });
                     }
-                    const std::string original_filename{ body.at("original_ref").at("filename").get<std::string>() };
+                    const std::string& original_filename{ body.at("original_ref").at("filename").get_ref<const std::string&>() };
                     if (original_filename.find("..") != std::string::npos
                         || original_filename.find('/') != std::string::npos
                         || original_filename.find('\\') != std::string::npos)
@@ -416,10 +417,10 @@ namespace hermit
                     }
                     if (body.contains("original_ref") && body.at("original_ref").contains("subfolder")
                         && (!body.at("original_ref").at("subfolder").is_string()
-                            || body.at("original_ref").at("subfolder").get<std::string>().find("..") != std::string::npos
-                            || body.at("original_ref").at("subfolder").get<std::string>().find('\\') != std::string::npos
+                            || body.at("original_ref").at("subfolder").get_ref<const std::string&>().find("..") != std::string::npos
+                            || body.at("original_ref").at("subfolder").get_ref<const std::string&>().find('\\') != std::string::npos
                             || (!body.at("original_ref").at("subfolder").get_ref<const std::string&>().empty()
-                                && body.at("original_ref").at("subfolder").get<std::string>().front() == '/')))
+                                && body.at("original_ref").at("subfolder").get_ref<const std::string&>().front() == '/')))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui upload-mask original_ref.subfolder must not contain path traversal" });

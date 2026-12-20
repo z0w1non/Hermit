@@ -29,7 +29,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/command_line.hpp` | CLI 解析 API と `ParseResult` の軽量宣言。Boost.Program_options/Describe は実装境界へ限定。 |
 | `Hermit/cli/command_line_api_options_internal.hpp` | model option の適用と画像 command の設定を担う CLI 内部 helper 宣言。 |
 | `Hermit/cli/request_json_input_internal.hpp` / `request_json_input.cpp` | JSON 入力の読み込み、重複キー・数値の検証、Merge Patch と JSON Pointer の適用、オフライン概要・schema・template の生成。操作固有の検証と wire 変換は adapter が担当する。 |
-| `Hermit/json_object_keys_internal.hpp` / `json_object_keys_internal.cpp` | JSON の object 内重複キーと入れ子深さを検査する。 |
+| `Hermit/json_object_keys_internal.hpp` / `json_object_keys_internal.cpp` | 入力範囲を同期解析し、JSON の object 内重複キーと入れ子深さを検査する。 |
 | `Hermit/model_action_json_internal.hpp` / `model_action_json_internal.cpp` | model 操作 JSON の重複検査と option 診断を担当する。 |
 | `Hermit/cli/command_line_backend_api_internal.hpp` | 汎用 backend API command の設定 helper 宣言。 |
 | `Hermit/cli/command_line_backend_management_internal.hpp` | backend 管理 command の設定 helper 宣言。 |
@@ -169,8 +169,9 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/llm_image_multipart_internal.hpp` | KoboldCpp image multipart の field/file serialization helper 宣言。 |
 | `Hermit/llm_image_catalog_api.cpp` | KoboldCpp A1111-compatible image option と upscaler/latent mode/model/LoRA/sampler/scheduler catalog の request/response 検証。 |
 | `Hermit/llm_video_api.cpp` | vLLM-Omni video の async/sync generation、job list/status/delete、MP4 content、multipart upload、response decode。segmentation/depth 契約は `llm_video_contract_internal.cpp` に分離。 |
+| `Hermit/file_read_limit_internal.hpp` | 動画入力の上限付き binary file reader 宣言。 |
 | `Hermit/llm_video_contract_internal.cpp` | vLLM-Omni video segmentation/depth option と response 契約の検証。 |
-| `Hermit/llm_video_contract_internal.hpp` | nlohmann JSON を使う内部 contract 宣言。video API implementation だけが include する。 |
+| `Hermit/llm_video_contract_internal.hpp` | 動画 API の内部契約と multipart 検証の宣言。 |
 | `Hermit/llm_video_bodies_api.cpp` | vLLM-Omni video bodies 推定、frame/intrinsics request 検証、body/keypoint/camera/rig response 検証、vertex NPZ decode、bodies multipart upload。 |
 | `Hermit/llm_websocket_api.cpp` | 汎用 backend-api WebSocket の handshake、frame、session forwarding。 |
 | `Hermit/llm_realtime_transcription_api.cpp` | llama.cpp/vLLM Realtime transcription の session 設定、PCM16 分割、event 順序、出力検証。 |
@@ -472,7 +473,8 @@ cu_manage_validation.cpp: <algorithm> <cctype> <stdexcept> <string> <string_view
 cu_output.cpp: <algorithm> <chrono> <filesystem> <ios> <string> <vector> boost/url.hpp errors.hpp filesystem.hpp config.hpp cu_output_api.hpp cu_websocket_api.hpp http.hpp public_http_adapter.hpp runtime.hpp tcp.hpp
 cu_websocket.cpp: <algorithm> <cctype> <chrono> <iterator> <stdexcept> <string> <string_view> <vector> boost/nowide/iostream.hpp boost/url.hpp nlohmann/json.hpp config.hpp cu_websocket_api.hpp filesystem.hpp http.hpp public_http_api.hpp public_websocket_adapter.hpp string_utils.hpp
 cu.cpp: <algorithm> <chrono> <cctype> <cstdint> <filesystem> <iomanip> <ios> <random> <sstream> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp errors.hpp cu_manage_validation_internal.hpp filesystem.hpp cu_upload_api.hpp http.hpp log.hpp public_http_adapter.hpp string_utils.hpp tcp.hpp
-filesystem.cpp: filesystem.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp <iterator>
+file_read_limit_internal.hpp: <cstddef> <filesystem> <optional> <string>
+filesystem.cpp: filesystem.hpp file_read_limit_internal.hpp config.hpp builtin.hpp string_utils.hpp errors.hpp log.hpp runtime.hpp boost/nowide/fstream.hpp boost/range/algorithm.hpp <iterator> <array>
 iteration.cpp: <chrono> <iostream> <random> <filesystem> <stdexcept> <string> <string_view> <vector> boost/nowide/args.hpp builtin.hpp config.hpp filesystem.hpp cu_generation_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_tcp_api.hpp llm_tcp_api.hpp log.hpp lru.hpp public_http_adapter.hpp runtime.hpp text_backend_catalog.hpp
 llm_anthropic_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_audio_transcription_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_audio_internal.hpp llm_api.hpp llm_http_api_internal.hpp stream_buffer_internal.hpp token_usage_internal.hpp public_http_api.hpp string_utils.hpp
@@ -504,8 +506,8 @@ llm_ollama_native_conversation_api.cpp: <algorithm> <cctype> <chrono> <cstddef> 
 llm_omni_speech_stream_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <iterator> <mutex> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_openai_model_api.cpp: <algorithm> <chrono> <string> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_openai_responses_api.cpp: <chrono> <cstdint> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
-llm_openpi_api.cpp: <cstddef> <cstdint> <limits> <set> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_openpi_messagepack_internal.hpp string_utils.hpp
-llm_openpi_messagepack_internal.cpp: <cstddef> <cstdint> <stdexcept> <string_view> <vector> boost/endian/conversion.hpp nlohmann/json.hpp llm_openpi_messagepack_internal.hpp
+llm_openpi_api.cpp: <cstddef> <cstdint> <limits> <set> <stdexcept> <new> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp generation_json_internal.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_openpi_messagepack_internal.hpp string_utils.hpp
+llm_openpi_messagepack_internal.cpp: <cstddef> <cstdint> <stdexcept> <string_view> <vector> boost/endian/conversion.hpp boost/archive/iterators/binary_from_base64.hpp boost/archive/iterators/transform_width.hpp nlohmann/json.hpp llm_openpi_messagepack_internal.hpp
 llm_realtime_transcription_api.cpp: <algorithm> <cstddef> <filesystem> <ios> <stdexcept> <string> <string_view> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_render_api.cpp: <algorithm> <chrono> <cstddef> <string> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_server_internal.cpp: <stdexcept> config.hpp errors.hpp llm_server_internal.hpp public_http_api.hpp
@@ -516,9 +518,9 @@ llm_task_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <string> <st
 llm_text_processing.cpp: <string> <string_view> llm_api.hpp log.hpp
 llm_tg_api.cpp: <algorithm> <chrono> <cmath> <cstddef> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_token_api.cpp: <algorithm> <chrono> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp json_object_keys_internal.hpp backend_operation_contract.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
-llm_video_api.cpp: <algorithm> <cctype> <chrono> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> <vector> boost/url/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_contract_internal.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
-llm_video_bodies_api.cpp: <algorithm> <cctype> <chrono> <cmath> <cstdint> <filesystem> <ios> <limits> <map> <set> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
-llm_video_contract_internal.cpp: <algorithm> <cmath> <cstdint> <limits> <set> <string> <string_view> <vector> boost/container/flat_set.hpp nlohmann/json.hpp config.hpp errors.hpp llm_video_contract_internal.hpp string_utils.hpp
+llm_video_api.cpp: <algorithm> <cctype> <chrono> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> <vector> boost/url/url.hpp nlohmann/json.hpp config.hpp generation_json_internal.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_contract_internal.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp path_segment_internal.hpp string_utils.hpp
+llm_video_bodies_api.cpp: <algorithm> <cctype> <chrono> <cmath> <cstdint> <filesystem> <ios> <limits> <map> <set> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp generation_json_internal.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_types.hpp llm_video_contract_internal.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
+llm_video_contract_internal.cpp: <algorithm> <cctype> <filesystem> <cmath> <cstdint> <limits> <set> <string> <string_view> <vector> boost/container/flat_set.hpp nlohmann/json.hpp config.hpp generation_json_internal.hpp errors.hpp llm_video_contract_internal.hpp string_utils.hpp
 llm_video_stream_api.cpp: <algorithm> <chrono> <cmath> <cstdint> <filesystem> <ios> <limits> <optional> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_vllm_cohere_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_vllm_omni_image_api.cpp: <algorithm> <chrono> <cctype> <cmath> <cstdint> <filesystem> <ios> <limits> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_image_multipart_internal.hpp public_http_api.hpp string_utils.hpp
@@ -543,7 +545,7 @@ runtime_kc_image_dispatch.cpp: <filesystem> <ios> <string> <string_view> <vector
 runtime_llm_image_dispatch.cpp: <filesystem> <ios> <string> <string_view> <vector> boost/nowide/iostream.hpp config.hpp filesystem.hpp llm_api.hpp runtime_llm_image_dispatch.hpp
 runtime_main.cpp: <exception> <iostream> <stdexcept> boost/exception/diagnostic_information.hpp boost/nowide/iostream.hpp builtin.hpp command_line.hpp config.hpp filesystem.hpp cu_generation_api.hpp cu_runtime_api.hpp cu_websocket_api.hpp sb_runtime_api.hpp sd_runtime_api.hpp sd_gradio_api.hpp sd_tcp_api.hpp llm_tcp_api.hpp log.hpp lru.hpp public_http_adapter.hpp public_websocket_adapter.hpp runtime.hpp runtime_kc_image_dispatch.hpp runtime_llm_image_dispatch.hpp runtime_vllm_omni_video_dispatch.hpp string_utils.hpp
 runtime_support.cpp: <algorithm> <regex> <string> <string_view> boost/algorithm/string.hpp builtin.hpp runtime.hpp value.hpp
-runtime_vllm_omni_video_dispatch.cpp: <filesystem> <ios> <stdexcept> <string> <string_view> <vector> boost/nowide/fstream.hpp boost/nowide/iostream.hpp config.hpp filesystem.hpp llm_api.hpp llm_video_types.hpp public_websocket_adapter.hpp runtime_vllm_omni_video_dispatch.hpp
+runtime_vllm_omni_video_dispatch.cpp: <filesystem> <ios> <stdexcept> <string> <string_view> <utility> <vector> boost/nowide/fstream.hpp boost/nowide/iostream.hpp config.hpp filesystem.hpp file_read_limit_internal.hpp llm_api.hpp llm_video_contract_internal.hpp llm_video_types.hpp public_websocket_adapter.hpp runtime_vllm_omni_video_dispatch.hpp runtime_output_internal.hpp
 sb_editor_api.cpp: <array> <cmath> <stdexcept> <string> <string_view> nlohmann/json.hpp config.hpp llm_http_api_internal.hpp public_http_api.hpp
 sb.cpp: <algorithm> <cctype> <chrono> <cstdint> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp filesystem.hpp config.hpp sb_api.hpp http.hpp public_http_adapter.hpp tcp.hpp
 sd_api_request.cpp: <algorithm> <cctype> <chrono> <filesystem> <map> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp filesystem.hpp public_http_api.hpp sd_api_request_internal.hpp

@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -370,13 +371,9 @@ TEST(CommandLineAfterParse, falls_back_to_stderr_when_log_file_cannot_be_opened)
     {
         ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
     } reset_log;
-    const std::filesystem::path log_path{ std::filesystem::current_path() / "logging-fallback-test.txt" };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto log_path{ temporary_directory.path() / "logging-fallback-test.txt" };
     std::filesystem::create_directory(log_path);
-    struct RemoveLogDirectory
-    {
-        std::filesystem::path path;
-        ~RemoveLogDirectory() { std::filesystem::remove_all(path); }
-    } remove_log_directory{ log_path };
     hermit::Config cfg;
     cfg.verbose = false;
     cfg.log_file = log_path.string();
@@ -687,14 +684,9 @@ TEST(ParseCommandLine, applies_explicit_logging_level)
 
 TEST(ParseCommandLine, loads_scoped_config_under_path_base_and_preserves_cli_precedence)
 {
-    const std::filesystem::path config_root{ std::filesystem::current_path() / "runtime-cli-config-precedence-test" };
-    std::filesystem::remove_all(config_root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto config_root{ temporary_directory.path() / "runtime-cli-config-precedence-test" };
     std::filesystem::create_directories(config_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ config_root };
     {
         std::ofstream config_file{ config_root / "settings.ini" };
         ASSERT_TRUE(config_file.is_open());
@@ -722,14 +714,9 @@ TEST(ParseCommandLine, loads_scoped_config_under_path_base_and_preserves_cli_pre
 
 TEST(ParseCommandLine, validates_backend_port_as_ascii_decimal_for_cli_and_ini)
 {
-    const std::filesystem::path config_root{ std::filesystem::current_path() / "runtime-backend-port-validation-test" };
-    std::filesystem::remove_all(config_root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto config_root{ temporary_directory.path() / "runtime-backend-port-validation-test" };
     std::filesystem::create_directories(config_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ config_root };
 
     for (const std::string& port : { "1", "65535" })
     {

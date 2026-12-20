@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -201,9 +202,8 @@ TEST(ExceptionSafeMain, streams_koboldcpp_native_generation_request_to_cli)
 
 TEST(ExceptionSafeMain, saves_ollama_shared_generation_to_output_file)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-ollama-shared-generation-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-ollama-shared-generation-output-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -247,9 +247,8 @@ TEST(ExceptionSafeMain, saves_ollama_shared_generation_to_output_file)
 
 TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-ollama-native-seed-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-ollama-native-seed-test" };
     std::size_t token_count_requests{};
     std::size_t generation_requests{};
     LoopbackHttpServer server{ [&token_count_requests, &generation_requests](const LoopbackHttpServer::Request& request)
@@ -332,13 +331,8 @@ TEST(ExceptionSafeMain, maps_ollama_native_generation_seed_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-native-options-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-textgen-native-options-test" };
     std::size_t token_count_requests{};
     std::size_t generation_requests{};
     LoopbackHttpServer server{ [&token_count_requests, &generation_requests](const LoopbackHttpServer::Request& request)
@@ -451,13 +445,8 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_native_options_to_cli_request
 
 TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-stream-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-textgen-stream-test" };
     std::filesystem::create_directories(output_root);
     std::size_t token_count_requests{};
     std::size_t stream_requests{};
@@ -512,13 +501,8 @@ TEST(ExceptionSafeMain, streams_text_generation_webui_completions_from_cli)
 
 TEST(ExceptionSafeMain, maps_text_generation_webui_chat_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-chat-options-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-textgen-chat-options-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -619,14 +603,9 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_image_to_chat_requests_for_all_te
     for (const std::string& backend : backends)
     {
         const std::string chat_target{ backend == "ollama" ? "/v1/chat/completions" : "/custom/chat-completions" };
-        const std::filesystem::path output_root{ std::filesystem::current_path() / ("runtime-shared-image-" + backend + "-test") };
-        std::filesystem::remove_all(output_root);
+        const hermit::test::ScopedTempDirectory temporary_directory{};
+        const auto output_root{ temporary_directory.path() / ("runtime-shared-image-" + backend + "-test") };
         std::filesystem::create_directories(output_root);
-        struct Cleanup
-        {
-            std::filesystem::path path;
-            ~Cleanup() { std::filesystem::remove_all(path); }
-        } cleanup{ output_root };
         {
             std::ofstream image{ output_root / "input.png", std::ios::binary };
             ASSERT_TRUE(image.is_open());
@@ -694,14 +673,9 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_audio_to_chat_requests_for_suppor
     const std::vector<std::string> backends{ "koboldcpp", "llama-cpp", "ollama", "vllm" };
     for (const std::string& backend : backends)
     {
-        const std::filesystem::path output_root{ std::filesystem::current_path() / ("runtime-shared-audio-" + backend + "-test") };
-        std::filesystem::remove_all(output_root);
+        const hermit::test::ScopedTempDirectory temporary_directory{};
+        const auto output_root{ temporary_directory.path() / ("runtime-shared-audio-" + backend + "-test") };
         std::filesystem::create_directories(output_root);
-        struct Cleanup
-        {
-            std::filesystem::path path;
-            ~Cleanup() { std::filesystem::remove_all(path); }
-        } cleanup{ output_root };
         {
             std::ofstream audio{ output_root / "input.wav", std::ios::binary };
             ASSERT_TRUE(audio.is_open());
@@ -749,14 +723,9 @@ TEST(ExceptionSafeMain, maps_shared_multimodal_video_to_chat_requests_for_suppor
     const std::vector<std::string> backends{ "llama-cpp", "vllm" };
     for (const std::string& backend : backends)
     {
-        const std::filesystem::path output_root{ std::filesystem::current_path() / ("runtime-shared-video-" + backend + "-test") };
-        std::filesystem::remove_all(output_root);
+        const hermit::test::ScopedTempDirectory temporary_directory{};
+        const auto output_root{ temporary_directory.path() / ("runtime-shared-video-" + backend + "-test") };
         std::filesystem::create_directories(output_root);
-        struct Cleanup
-        {
-            std::filesystem::path path;
-            ~Cleanup() { std::filesystem::remove_all(path); }
-        } cleanup{ output_root };
         {
             std::ofstream video{ output_root / "input.mp4", std::ios::binary };
             ASSERT_TRUE(video.is_open());
@@ -805,14 +774,9 @@ TEST(ExceptionSafeMain, combines_supported_chat_media_in_backend_wire_formats)
 {
     for (const std::string backend : { "llama-cpp", "vllm", "koboldcpp", "ollama" })
     {
-        const auto root = std::filesystem::current_path() / ("runtime-combined-media-" + backend + "-test");
-        std::filesystem::remove_all(root);
+        const hermit::test::ScopedTempDirectory temporary_directory{};
+        const auto root{ temporary_directory.path() / ("runtime-combined-media-" + backend + "-test") };
         std::filesystem::create_directories(root);
-        struct Cleanup
-        {
-            std::filesystem::path path;
-            ~Cleanup() { std::filesystem::remove_all(path); }
-        } cleanup{ root };
         const std::string audio_name{ backend == "vllm" ? "audio.WAV" : "audio.wav" };
         const std::string video_name{ backend == "vllm" ? "video.WEBM" : "video.mp4" };
         for (const auto& name : { std::string{ "image.png" }, audio_name, video_name })
@@ -938,13 +902,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_model_info_actions_to_cli_requests)
 
 TEST(ExceptionSafeMain, maps_koboldcpp_native_generation_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-native-options-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-native-options-test" };
     std::size_t token_count_requests{};
     std::size_t generation_requests{};
     LoopbackHttpServer server{ [&token_count_requests, &generation_requests](const LoopbackHttpServer::Request& request)
@@ -1040,13 +999,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_native_generation_options_to_cli_request)
 
 TEST(ExceptionSafeMain, discovers_koboldcpp_context_length_before_generation_when_unspecified)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-context-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-context-test" };
     std::size_t token_count_requests{};
     bool discovered_context{};
     LoopbackHttpServer server{ [&token_count_requests, &discovered_context](const LoopbackHttpServer::Request& request)
@@ -1091,13 +1045,8 @@ TEST(ExceptionSafeMain, discovers_koboldcpp_context_length_before_generation_whe
 
 TEST(ExceptionSafeMain, maps_koboldcpp_chat_images_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-chat-images-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-chat-images-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -1193,13 +1142,8 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_image_generation_to_cli_reque
 
 TEST(ExceptionSafeMain, saves_vllm_generated_images_with_numbered_format_extensions)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-image-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-image-output-test" };
 
     const std::string response_body{ R"({"created":1701234567,"data":[{"b64_json":"/9j/4A=="},{"b64_json":"/9j/4A=="}]})" };
     std::size_t request_count{};
@@ -1239,13 +1183,8 @@ TEST(ExceptionSafeMain, saves_vllm_generated_images_with_numbered_format_extensi
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-stable-diffusion-options-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-stable-diffusion-options-test" };
     std::filesystem::create_directories(output_root / "inputs");
     {
         std::ofstream prompt{ output_root / "inputs" / "prompt.txt" };
@@ -1346,9 +1285,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_adetailer_options_to_cli_request)
 {
-    const auto output_root = std::filesystem::current_path() / "runtime-stable-diffusion-adetailer-test";
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-stable-diffusion-adetailer-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         const nlohmann::json body = nlohmann::json::parse(request.body());
@@ -1383,9 +1321,8 @@ TEST(ExceptionSafeMain, rejects_conflicting_stable_diffusion_script_options)
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_abg_remover_to_cli_request)
 {
-    const auto output_root = std::filesystem::current_path() / "runtime-stable-diffusion-abg-remover-test";
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-stable-diffusion-abg-remover-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         const nlohmann::json body = nlohmann::json::parse(request.body());
@@ -1410,9 +1347,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_abg_remover_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
 {
-    const auto output_root = std::filesystem::current_path() / "runtime-style-bert-vits2-generation-test";
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-style-bert-vits2-generation-test" };
     std::filesystem::create_directories(output_root / "inputs");
     {
         std::ofstream prompt{ output_root / "inputs" / "voice.txt" };
@@ -1479,9 +1415,8 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
 
 TEST(ExceptionSafeMain, prefers_style_bert_vits2_inline_text_over_text_file)
 {
-    const auto output_root = std::filesystem::current_path() / "runtime-style-bert-vits2-inline-text-test";
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-style-bert-vits2-inline-text-test" };
     const std::string wav{ "RIFFxxxxWAVE" };
     LoopbackHttpServer server{ [&wav](const LoopbackHttpServer::Request& request)
     {
@@ -1815,13 +1750,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_gradio_invocation_to_cli_requests)
 
 TEST(ExceptionSafeMain, uploads_stable_diffusion_gradio_file_input_through_cli)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-gradio-upload-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-gradio-upload-test" };
     std::filesystem::create_directories(output_root / "inputs");
     {
         std::ofstream input{ output_root / "inputs" / "input.png", std::ios::binary };
@@ -2074,13 +2004,8 @@ TEST(gradio_contract, rejects_invalid_local_paths_before_reading_or_uploading)
 
 TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_files_to_cli_upload_and_output)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-modern-gradio-files-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-modern-gradio-files-test" };
     std::filesystem::create_directories(output_root / "inputs");
     {
         const std::string bytes{ "INPUTPNG" };
@@ -2148,13 +2073,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_files_to_cli_upload_
 
 TEST(ExceptionSafeMain, saves_stable_diffusion_gradio_streamed_file_from_cli)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-modern-gradio-stream-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-modern-gradio-stream-test" };
     std::filesystem::create_directories(output_root);
     std::size_t request_count{};
     const std::string streamed_bytes{ "\x00\x01audio\xff", 8 };
@@ -2674,13 +2594,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_websocket_options_to_cli_frames)
     namespace beast = boost::beast;
     namespace websocket = boost::beast::websocket;
     using Tcp = asio::ip::tcp;
-    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-stable-diffusion-websocket-test" };
-    std::filesystem::remove_all(input_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ input_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto input_root{ temporary_directory.path() / "runtime-stable-diffusion-websocket-test" };
     std::filesystem::create_directories(input_root / "inputs");
     {
         std::ofstream binary{ input_root / "inputs" / "frame.bin", std::ios::binary };
@@ -2952,13 +2867,8 @@ TEST(ExceptionSafeMain, lists_vllm_omni_voices_from_cli)
 
 TEST(ExceptionSafeMain, maps_vllm_omni_voice_upload_options_to_cli_requests)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-omni-voice-upload-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-omni-voice-upload-test" };
     std::filesystem::create_directories(output_root / "inputs");
     {
         std::ofstream audio{ output_root / "inputs" / "sample.wav", std::ios::binary };
@@ -3034,13 +2944,8 @@ TEST(ExceptionSafeMain, maps_vllm_omni_voice_delete_name_to_cli_requests)
 
 TEST(ExceptionSafeMain, maps_vllm_omni_video_upload_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-omni-video-upload-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-omni-video-upload-test" };
     std::filesystem::create_directories(output_root / "inputs");
     for (const auto& [filename, contents] : std::vector<std::pair<std::string, std::string>>{
         { "still.png", "STILL-IMAGE" }, { "guide.mp4", "GUIDE-VIDEO" } })
@@ -3082,13 +2987,8 @@ TEST(ExceptionSafeMain, maps_vllm_omni_video_upload_options_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_vllm_omni_video_segmentation_to_cli_request)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-video-segmentation-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-omni-video-segmentation-test" };
     std::filesystem::create_directories(root / "inputs");
     {
         std::ofstream video{ root / "inputs" / "walk.mp4", std::ios::binary };
@@ -3137,13 +3037,8 @@ TEST(ExceptionSafeMain, maps_vllm_omni_video_segmentation_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_vllm_omni_video_depth_to_cli_request_and_output_files)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-video-depth-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-omni-video-depth-test" };
     std::filesystem::create_directories(root / "inputs");
     {
         std::ofstream video{ root / "inputs" / "walk.mp4", std::ios::binary };
@@ -3213,13 +3108,8 @@ TEST(ExceptionSafeMain, maps_vllm_omni_video_depth_to_cli_request_and_output_fil
 
 TEST(ExceptionSafeMain, maps_vllm_omni_video_bodies_to_cli_request_and_vertices_file)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-omni-video-bodies-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-omni-video-bodies-test" };
     std::filesystem::create_directories(root / "inputs");
     const std::string video_data{ "VIDEO-INPUT-DATA" };
     const std::string frames_data{ R"([{"frame_index":0,"instances":[{"id":7,"box":[1,2,8,9]}]}])" };

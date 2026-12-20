@@ -67,8 +67,9 @@ namespace hermit::llm
                 if (audio_offset < audio_data.size())
                 {
                     const std::size_t length{ std::min(kChunkSize, audio_data.size() - audio_offset) };
-                    message = nlohmann::json{ { "type", "input_audio_buffer.append" },
-                        { "audio", string_utils::Base64Encode(std::string_view{ audio_data }.substr(audio_offset, length)) } }.dump();
+                    nlohmann::json payload{ { "type", "input_audio_buffer.append" } };
+                    payload["audio"] = string_utils::Base64Encode(std::string_view{ audio_data }.substr(audio_offset, length));
+                    message = payload.dump();
                     audio_offset += length;
                     return public_api::WebsocketMessageSourceResult::kMessage;
                 }
@@ -184,8 +185,9 @@ namespace hermit::llm
                 if (audio_offset < audio_data.size())
                 {
                     const std::size_t length{ std::min(kChunkSize, audio_data.size() - audio_offset) };
-                    message = nlohmann::json{ { "type", "input_audio_buffer.append" },
-                        { "audio", string_utils::Base64Encode(std::string_view{ audio_data }.substr(audio_offset, length)) } }.dump();
+                    nlohmann::json payload{ { "type", "input_audio_buffer.append" } };
+                    payload["audio"] = string_utils::Base64Encode(std::string_view{ audio_data }.substr(audio_offset, length));
+                    message = payload.dump();
                     audio_offset += length;
                     return public_api::WebsocketMessageSourceResult::kMessage;
                 }

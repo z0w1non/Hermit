@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -9,12 +10,35 @@
 #include "filesystem.hpp"
 #include "log.hpp"
 #include "media_config.hpp"
+#include "llm_video_contract_internal.hpp"
+#include "llm_openpi_messagepack_internal.hpp"
+
+TEST(openpi_messagepack, normalizes_binary_keys_after_unchanged_values)
+{
+    using hermit::llm::internal::DecodeOpenPiMessage;
+    const std::string message{ "\x83\xa1" "a\x01\xc4\x01" "b\x02\xc4\x01" "c\x03", 12 };
+    const auto decoded = DecodeOpenPiMessage(message);
+    EXPECT_EQ(decoded, (nlohmann::json::object({ { "a", 1 }, { "b", 2 }, { "c", 3 } })));
+    EXPECT_THROW(DecodeOpenPiMessage(std::string_view{ message }.substr(0, message.size() - 1U)),
+        std::invalid_argument);
+}
+
+TEST(video_multipart, validates_field_names_and_filenames)
+{
+    using namespace hermit::llm::internal;
+    EXPECT_TRUE(IsSafeVideoFieldName("frames[0].value-name_1"));
+    for (const std::string_view field : { "", "a b", "a\r\nb", "a\"b", "a/b" })
+        EXPECT_FALSE(IsSafeVideoFieldName(field));
+    EXPECT_EQ(VideoFilename("dir/a b.mp4"), "a_b.mp4");
+    EXPECT_EQ(VideoFilename("."), "upload.bin");
+    EXPECT_EQ(VideoFilename(".."), "upload.bin");
+    EXPECT_EQ(VideoFilename({}), "upload.bin");
+}
 
 TEST(media_config, loads_image_data_and_maps_log_severity)
 {
-    const std::filesystem::path base_path{ std::filesystem::temp_directory_path() / "hermit_media_config_test" };
-    std::filesystem::remove_all(base_path);
-    std::filesystem::create_directories(base_path);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto& base_path = temporary_directory.path();
     const std::string image_data{ "image-bytes" };
     {
         std::ofstream image_file{ base_path / "sample.png", std::ios::binary };
@@ -34,7 +58,6 @@ TEST(media_config, loads_image_data_and_maps_log_severity)
     EXPECT_EQ(hermit::log::StringToSeverityLevel("error"), hermit::log::SeverityLevel::kError);
     EXPECT_EQ(hermit::log::StringToSeverityLevel("fatal"), hermit::log::SeverityLevel::kFatal);
     EXPECT_THROW(hermit::log::StringToSeverityLevel("unknown"), hermit::LogicError);
-    std::filesystem::remove_all(base_path);
 }
 
 TEST(media_config, loads_images_through_injected_reader)

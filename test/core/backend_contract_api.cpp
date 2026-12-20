@@ -245,6 +245,11 @@ TEST(backend_contract, unique_json_keys_are_scoped_to_each_object)
     EXPECT_THROW(ParseJsonWithUniqueKeys(R"({"a":1,"\u0061":2})"), std::invalid_argument);
     EXPECT_THROW(ParseJsonWithUniqueKeys(R"({"a":[{"x":1,"x":2}]})"), std::invalid_argument);
     EXPECT_THROW(ParseJsonWithUniqueKeys(std::string(130, '[') + "0" + std::string(130, ']')), std::invalid_argument);
+    const std::string framed{ R"(prefix{"a":1}suffix)" };
+    const std::string_view slice{ framed.data() + 6, 7 };
+    EXPECT_EQ(ParseJsonWithUniqueKeys(slice).at("a"), 1);
+    EXPECT_EQ(hermit::internal::ParseOrderedJsonWithUniqueKeys(slice).at("a"), 1);
+    EXPECT_THROW(ParseJsonWithUniqueKeys(std::string_view{}), nlohmann::json::parse_error);
 }
 
 TEST(backend_contract, openai_compatible_responses_reject_duplicate_keys_without_retry)

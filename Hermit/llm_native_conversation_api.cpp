@@ -113,7 +113,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "LM Studio native chat output items require a string type" });
                     }
-                    const std::string type{ item.at("type").get<std::string>() };
+                    const std::string& type{ item.at("type").get_ref<const std::string&>() };
                     if ((type == "message" || type == "reasoning")
                         && (!item.contains("content") || !item.at("content").is_string()))
                     {

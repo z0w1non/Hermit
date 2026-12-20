@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -80,13 +81,8 @@ TEST(ExceptionSafeMain, help_short)
 
 TEST(ExceptionSafeMain, configures_log_sinks_and_severity_from_cli)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-cli-log-file-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-cli-log-file-test" };
     struct ResetLog
     {
         ~ResetLog() { hermit::log::InitLog(false, std::nullopt, hermit::log::SeverityLevel::kInfo); }
@@ -141,13 +137,8 @@ TEST(ExceptionSafeMain, configures_log_sinks_and_severity_from_cli)
 
 TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-text-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-text-output-test" };
     std::size_t request_count{};
     LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
     {
@@ -199,13 +190,8 @@ TEST(ExceptionSafeMain, saves_vllm_generated_text_to_output_file)
 
 TEST(ExceptionSafeMain, maps_lmstudio_shared_generation_options_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-lmstudio-generation-options-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-lmstudio-generation-options-test" };
     std::size_t request_count{};
     LoopbackHttpServer server{ [&request_count](const LoopbackHttpServer::Request& request)
     {
@@ -291,9 +277,8 @@ TEST(ExceptionSafeMain, maps_lmstudio_native_chat_options_to_cli_request)
 
 TEST(ExceptionSafeMain, saves_llama_cpp_shared_generation_to_output_file)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-llama-cpp-shared-generation-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-llama-cpp-shared-generation-output-test" };
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -2096,13 +2081,8 @@ TEST(ExceptionSafeMain, maps_realtime_transcription_options_to_cli_websocket_ses
     namespace beast = boost::beast;
     namespace websocket = boost::beast::websocket;
     using Tcp = asio::ip::tcp;
-    const std::filesystem::path input_root{ std::filesystem::current_path() / "runtime-realtime-transcription-cli-test" };
-    std::filesystem::remove_all(input_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ input_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto input_root{ temporary_directory.path() / "runtime-realtime-transcription-cli-test" };
     std::filesystem::create_directories(input_root / "inputs");
     {
         const std::string pcm{ "\x01\x02\x03\x04", 4 };
@@ -2287,14 +2267,9 @@ TEST(ExceptionSafeMain, maps_ollama_account_disconnect_option_to_cli_request)
 TEST(ExceptionSafeMain, maps_ollama_blob_options_to_cli_requests)
 {
     const std::string digest{ "sha256:" + std::string(64, 'a') };
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-ollama-blobs-cli-test" };
-    std::filesystem::remove_all(output_root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-ollama-blobs-cli-test" };
     std::filesystem::create_directories(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
     {
         std::ofstream payload{ output_root / "payload.bin", std::ios::binary };
         ASSERT_TRUE(payload.is_open());
@@ -3018,13 +2993,8 @@ TEST(ExceptionSafeMain, maps_textgen_root_options_request_to_cli)
 
 TEST(ExceptionSafeMain, maps_text_generation_webui_audio_transcription_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-textgen-audio-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-textgen-audio-test" };
     std::filesystem::create_directories(output_root);
     const std::string audio_data{ "RIFF\0WAVE", 9 };
     {

@@ -84,7 +84,7 @@ namespace hermit::sd::internal
             {
                 const auto path_iterator{ value.find("path") };
                 if (path_iterator != value.end() && path_iterator->is_string()
-                    && value.find("url") == value.end())
+                    && !value.contains("url"))
                 {
                     const std::string& path_text{ path_iterator->get_ref<const std::string&>() };
                     if (path_text.find("://") == std::string::npos)
@@ -149,7 +149,7 @@ namespace hermit::sd::internal
                 if (value.is_object())
                 {
                     const auto path_iterator{ value.find("path") };
-                    if (path_iterator != value.end() && path_iterator->is_string() && value.find("url") == value.end())
+                    if (path_iterator != value.end() && path_iterator->is_string() && !value.contains("url"))
                     {
                         const std::string& path_text{ path_iterator->get_ref<const std::string&>() };
                         if (path_text.find("://") == std::string::npos)
@@ -180,7 +180,7 @@ namespace hermit::sd::internal
         if (!submission.is_object() || !submission.contains("event_id") || !submission.at("event_id").is_string()
             || submission.at("event_id").get_ref<const std::string&>().empty())
             throw std::invalid_argument{ "Gradio call response must contain a non-empty event_id" };
-        const std::string event_id{ submission.at("event_id").get<std::string>() };
+        const std::string& event_id{ submission.at("event_id").get_ref<const std::string&>() };
         if (!hermit::internal::IsSafeIdentifierSegment(event_id))
             throw std::invalid_argument{ "Gradio call response contains an unsafe event_id" };
         boost::urls::url event_segment;

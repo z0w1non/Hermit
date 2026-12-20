@@ -42,7 +42,7 @@ namespace hermit
                     {
                         return static_cast<char>(std::tolower(character));
                     });
-                    if (std::find(std::begin(kReservedHeaders), std::end(kReservedHeaders), normalized_name) != std::end(kReservedHeaders))
+                    if (std::ranges::find(kReservedHeaders, normalized_name) != std::end(kReservedHeaders))
                         throw std::invalid_argument{ "comfyui websocket contains a reserved handshake header" };
                 }
             }

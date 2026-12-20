@@ -1,3 +1,4 @@
+#include "../scoped_temp_directory.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -392,9 +393,8 @@ TEST(ExceptionSafeMain, maps_comfyui_asset_seed_options_and_lifecycle_to_loopbac
 
 TEST(ExceptionSafeMain, maps_comfyui_standalone_image_and_mask_upload_options_to_loopback)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-comfyui-standalone-upload-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-comfyui-standalone-upload-test" };
     std::filesystem::create_directories(output_root / "inputs");
     const std::string image_bytes{ "PNG\0upload-image", 16 };
     {
@@ -458,14 +458,9 @@ TEST(ExceptionSafeMain, maps_comfyui_standalone_image_and_mask_upload_options_to
 
 TEST(ExceptionSafeMain, maps_comfyui_asset_upload_and_hash_creation_to_loopback)
 {
-    const std::filesystem::path temp_directory{ std::filesystem::current_path() / "runtime-comfyui-asset-cli-upload-test" };
-    std::filesystem::remove_all(temp_directory);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto temp_directory{ temporary_directory.path() / "runtime-comfyui-asset-cli-upload-test" };
     std::filesystem::create_directories(temp_directory / "inputs");
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
-    } cleanup{ temp_directory };
     const std::filesystem::path upload_path{ temp_directory / "inputs" / "asset-upload-cli-test.bin" };
     const std::string binary{ "\0\x01\xFF" "asset-data", 13 };
     {
@@ -799,13 +794,8 @@ TEST(ExceptionSafeMain, maps_comfyui_asset_mutation_options_to_loopback_requests
 
 TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-comfyui-cli-generation-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-comfyui-cli-generation-test" };
     std::filesystem::create_directories(output_root / "inputs");
     const std::string reference_image_bytes{ "PNG\0source-image", 16 };
     {
@@ -875,9 +865,8 @@ TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
 
 TEST(ExceptionSafeMain, maps_comfyui_inline_prompt_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-comfyui-inline-prompt-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-comfyui-inline-prompt-test" };
     const std::string image_bytes{ "PNG\0inline-image", 15 };
     std::vector<std::string> request_targets;
     LoopbackHttpServer server{ [&request_targets, &image_bytes](const LoopbackHttpServer::Request& request)
@@ -926,9 +915,8 @@ TEST(ExceptionSafeMain, maps_comfyui_inline_prompt_to_cli_request)
 
 TEST(ExceptionSafeMain, saves_koboldcpp_speech_with_mime_extension)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-speech-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-speech-output-test" };
     const std::string audio{ "MP3\0voice", 9 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
@@ -970,9 +958,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_speech_route_aliases_to_cli_requests)
         { "/tts_to_audio", R"({"text":"Hello","speaker_wav":"speaker.wav","language":"en"})",
             "audio/wav", ".wav", false }
     };
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-koboldcpp-speech-route-alias-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-speech-route-alias-test" };
     std::size_t request_index{};
     const std::string audio{ "speech\0bytes", 12 };
     LoopbackHttpServer server{ [&cases, &request_index, &audio](const LoopbackHttpServer::Request& request)
@@ -1036,9 +1023,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_transcription_routes_and_inputs_to_cli_re
             R"({"audio_data":"data:audio/wav;base64,UklGRg==","language":"ja","langcode":"ja","prompt":"names","suppress_non_speech":true})",
             false }
     };
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-koboldcpp-transcription-routes-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-transcription-routes-test" };
     std::filesystem::create_directories(root);
     const std::string audio{ "RIFF\0WAVE\x01\x02", 12 };
     { std::ofstream input{ root / "speech.wav", std::ios::binary }; input.write(audio.data(), static_cast<std::streamsize>(audio.size())); }
@@ -1200,9 +1186,8 @@ TEST(ExceptionSafeMain, maps_koboldcpp_xtts_settings_and_legacy_voice_routes_to_
 
 TEST(ExceptionSafeMain, saves_llama_cpp_speech_with_mime_extension)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-llama-speech-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-llama-speech-output-test" };
     const std::string audio{ "WAVE\0speech", 11 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
@@ -1227,9 +1212,8 @@ TEST(ExceptionSafeMain, saves_llama_cpp_speech_with_mime_extension)
 
 TEST(ExceptionSafeMain, maps_llama_cpp_speech_route_alias_to_cli_request)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-llama-speech-alias-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-llama-speech-alias-output-test" };
     const std::string audio{ "alias-wave\0data", 15 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
@@ -1259,9 +1243,8 @@ TEST(ExceptionSafeMain, maps_llama_cpp_speech_route_alias_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_llama_cpp_native_tts_to_cli_request)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-llama-native-tts-route-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-llama-native-tts-route-test" };
     std::filesystem::create_directories(root / "inputs");
     const std::string multipart_body{ "--HermitBoundary\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nHello from native TTS\r\n--HermitBoundary--\r\n" };
     {
@@ -1299,9 +1282,8 @@ TEST(ExceptionSafeMain, maps_llama_cpp_native_tts_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_llama_cpp_transcription_route_aliases_to_cli_requests)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-llama-transcription-route-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-llama-transcription-route-test" };
     std::filesystem::create_directories(root / "inputs");
     std::string multipart_body{ "--HermitBoundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\nWAVE" };
     multipart_body.push_back('\0');
@@ -1352,9 +1334,8 @@ TEST(ExceptionSafeMain, maps_llama_cpp_transcription_route_aliases_to_cli_reques
 
 TEST(ExceptionSafeMain, saves_koboldcpp_music_with_mime_extension)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-music-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-music-output-test" };
     std::filesystem::create_directories(output_root / "inputs");
     {
         std::ofstream plan{ output_root / "inputs" / "music-plan.json" };
@@ -1387,13 +1368,8 @@ TEST(ExceptionSafeMain, saves_koboldcpp_music_with_mime_extension)
 
 TEST(ExceptionSafeMain, maps_ollama_audio_transcription_to_cli_multipart_and_sse)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-ollama-audio-transcription-cli-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-ollama-audio-transcription-cli-test" };
     std::filesystem::create_directories(root / "inputs");
     const std::string audio_bytes{ "RIFF\0WAVE\x01\x02audio", 16 };
     {
@@ -1464,13 +1440,8 @@ TEST(ExceptionSafeMain, maps_ollama_audio_transcription_to_cli_multipart_and_sse
 
 TEST(ExceptionSafeMain, maps_ollama_audio_translation_to_cli_multipart_and_sse)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-ollama-audio-translation-cli-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-ollama-audio-translation-cli-test" };
     std::filesystem::create_directories(root / "inputs");
     const std::string audio_bytes{ "RIFF\0WAVE\x01\x02audio", 16 };
     {
@@ -1542,13 +1513,8 @@ TEST(ExceptionSafeMain, maps_ollama_audio_translation_to_cli_multipart_and_sse)
 
 TEST(ExceptionSafeMain, maps_vllm_audio_transcription_and_translation_to_cli_requests)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-vllm-audio-transcription-cli-test" };
-    std::filesystem::remove_all(root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-audio-transcription-cli-test" };
     std::filesystem::create_directories(root / "inputs");
     const std::string audio_bytes{ "RIFF\0WAVE\x01\x02" "audio", 16 };
     {
@@ -1641,13 +1607,8 @@ TEST(ExceptionSafeMain, maps_vllm_audio_transcription_and_translation_to_cli_req
 
 TEST(ExceptionSafeMain, saves_vllm_speech_batch_with_numbered_media_extensions)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-speech-batch-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-speech-batch-output-test" };
     const std::string wav_bytes{ "WAV\0one", 7 };
     const std::string mp3_bytes{ "MP3\0two", 7 };
     const nlohmann::json usage{ { "input_tokens", 2 }, { "output_tokens", 3 }, { "total_tokens", 5 },
@@ -1695,13 +1656,8 @@ TEST(ExceptionSafeMain, saves_vllm_speech_batch_with_numbered_media_extensions)
 
 TEST(ExceptionSafeMain, preserves_successful_vllm_speech_batch_outputs_when_item_fails)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-speech-batch-partial-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-speech-batch-partial-output-test" };
     const std::string audio{ "WAV\0one", 7 };
     const nlohmann::json usage{ { "input_tokens", 2 }, { "output_tokens", 3 }, { "total_tokens", 5 },
         { "input_token_details", { { "text_tokens", 2 }, { "audio_tokens", 0 } } } };
@@ -1744,14 +1700,9 @@ TEST(ExceptionSafeMain, preserves_successful_vllm_speech_batch_outputs_when_item
 
 TEST(ExceptionSafeMain, stops_vllm_speech_batch_writes_after_output_failure)
 {
-    const auto root = std::filesystem::current_path() / "runtime-vllm-speech-batch-write-failure-test";
-    std::filesystem::remove_all(root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-vllm-speech-batch-write-failure-test" };
     std::filesystem::create_directories(root / "batch-0002.wav");
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ root };
     const nlohmann::json usage{ { "input_tokens", 1 }, { "output_tokens", 1 }, { "total_tokens", 2 },
         { "input_token_details", { { "text_tokens", 1 }, { "audio_tokens", 0 } } } };
     nlohmann::json results = nlohmann::json::array();
@@ -1793,13 +1744,8 @@ TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)
     namespace beast = boost::beast;
     namespace websocket = boost::beast::websocket;
     using Tcp = asio::ip::tcp;
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-vllm-speech-stream-output-test" };
-    std::filesystem::remove_all(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-vllm-speech-stream-output-test" };
     asio::io_context server_context;
     Tcp::acceptor acceptor{ server_context, { asio::ip::make_address("127.0.0.1"), 0 } };
     acceptor.non_blocking(true);
@@ -1907,14 +1853,9 @@ TEST(ExceptionSafeMain, saves_vllm_speech_stream_as_numbered_wav_segments)
 
 TEST(ExceptionSafeMain, replaces_koboldcpp_upscale_output_suffix_with_image_format)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-upscale-output-test" };
-    std::filesystem::remove_all(output_root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-upscale-output-test" };
     std::filesystem::create_directories(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
 
     {
         std::ofstream input{ output_root / "input.png", std::ios::binary };
@@ -1956,10 +1897,9 @@ TEST(ExceptionSafeMain, replaces_koboldcpp_upscale_output_suffix_with_image_form
 
 TEST(ExceptionSafeMain, maps_koboldcpp_upscale_alias_to_cli_request)
 {
-    const std::filesystem::path root{ std::filesystem::current_path() / "runtime-koboldcpp-upscale-alias-test" };
-    std::filesystem::remove_all(root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto root{ temporary_directory.path() / "runtime-koboldcpp-upscale-alias-test" };
     std::filesystem::create_directories(root);
-    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove_all(path); } } cleanup{ root };
     { std::ofstream input{ root / "source.png", std::ios::binary }; input << "source-image"; }
     LoopbackHttpServer server{ [](const LoopbackHttpServer::Request& request)
     {
@@ -1992,14 +1932,9 @@ TEST(ExceptionSafeMain, maps_koboldcpp_upscale_alias_to_cli_request)
 
 TEST(ExceptionSafeMain, replaces_koboldcpp_upscale_batch_output_suffixes_by_image_format)
 {
-    const std::filesystem::path output_root{ std::filesystem::current_path() / "runtime-koboldcpp-upscale-batch-output-test" };
-    std::filesystem::remove_all(output_root);
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto output_root{ temporary_directory.path() / "runtime-koboldcpp-upscale-batch-output-test" };
     std::filesystem::create_directories(output_root);
-    struct Cleanup
-    {
-        std::filesystem::path path;
-        ~Cleanup() { std::filesystem::remove_all(path); }
-    } cleanup{ output_root };
 
     {
         std::ofstream first{ output_root / "first.png", std::ios::binary };

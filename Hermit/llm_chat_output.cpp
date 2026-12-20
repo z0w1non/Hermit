@@ -114,19 +114,20 @@ namespace hermit
             if (!cfg.llm.image_file.empty())
             {
                 const ImageInfo image_info{ ImageInfo::FromFile(cfg.llm.image_file, cfg, file_reader) };
-                const std::string image_url{ filesystem::Base64ImageToUrl(image_info.base64_image, image_info.mime_type) };
+                std::string image_url{ filesystem::Base64ImageToUrl(image_info.base64_image, image_info.mime_type) };
                 content.push_back
                 (
                     {
                         { "type", "image_url" },
-                        { "image_url", { { "url", image_url } } }
+                        { "image_url", { { "url", "" } } }
                     }
                 );
+                content.back()["image_url"]["url"] = std::move(image_url);
             }
 
             if (!cfg.llm.audio_file.empty())
             {
-                const std::string audio_data{ string_utils::Base64Encode(
+                std::string audio_data{ string_utils::Base64Encode(
                     filesystem::ReadBinaryFileToString(cfg.llm.audio_file, cfg, file_reader)) };
                 if (cfg.llm.backend_name == "vllm")
                 {
@@ -141,17 +142,18 @@ namespace hermit
                         throw std::invalid_argument{ "vLLM multimodal audio input requires a filename extension so its format can be sent" };
                     }
                     content.push_back({ { "type", "input_audio" },
-                        { "input_audio", { { "data", audio_data }, { "format", audio_format } } } });
+                        { "input_audio", { { "format", audio_format } } } });
                 }
                 else
                 {
-                    content.push_back({ { "type", "input_audio" }, { "input_audio", { { "data", audio_data } } } });
+                    content.push_back({ { "type", "input_audio" }, { "input_audio", nlohmann::json::object() } });
                 }
+                content.back()["input_audio"]["data"] = std::move(audio_data);
             }
 
             if (!cfg.llm.video_file.empty())
             {
-                const std::string video_data{ string_utils::Base64Encode(
+                std::string video_data{ string_utils::Base64Encode(
                     filesystem::ReadBinaryFileToString(cfg.llm.video_file, cfg, file_reader)) };
                 if (cfg.llm.backend_name == "vllm")
                 {
@@ -169,22 +171,20 @@ namespace hermit
                     {
                         throw std::invalid_argument{ "vLLM multimodal video input requires a supported video filename extension" };
                     }
-                    const std::string video_url{ "data:" + mime_type->second + ";base64," + video_data };
-                    content.push_back({ { "type", "video_url" }, { "video_url", { { "url", video_url } } } });
+                    video_data.insert(0, "data:" + mime_type->second + ";base64,");
+                    content.push_back({ { "type", "video_url" }, { "video_url", nlohmann::json::object() } });
+                    content.back()["video_url"]["url"] = std::move(video_data);
                 }
                 else
                 {
-                    content.push_back({ { "type", "input_video" }, { "input_video", { { "data", video_data } } } });
+                    content.push_back({ { "type", "input_video" }, { "input_video", nlohmann::json::object() } });
+                    content.back()["input_video"]["data"] = std::move(video_data);
                 }
             }
 
-            messages.push_back
-            (
-                {
-                    { "role", "user" },
-                    { "content", std::move(content) }
-                }
-            );
+            nlohmann::json user_message{ { "role", "user" } };
+            user_message["content"] = std::move(content);
+            messages.push_back(std::move(user_message));
 
             const std::string chat_filename{ cfg.llm.chat_file.empty() ? GenerateChatFilename() : cfg.llm.chat_file };
 

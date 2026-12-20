@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <ios>
@@ -46,10 +47,10 @@ namespace hermit
                 }
                 else if (cfg.cu.api_action == "asset-create-from-hash")
                 {
-                    static const std::vector<std::string> allowed_fields{ "hash", "name", "tags", "user_metadata", "mime_type", "preview_id" };
+                    static constexpr auto allowed_fields{ std::to_array<std::string_view>({ "hash", "name", "tags", "user_metadata", "mime_type", "preview_id" }) };
                     for (const auto& [key, value] : body.items())
                     {
-                        if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                        if (std::ranges::find(allowed_fields, key) == allowed_fields.end())
                             throw std::invalid_argument{ "Unsupported ComfyUI create-from-hash option: " + key };
                         if (key == "hash")
                         {
@@ -95,7 +96,7 @@ namespace hermit
                         : cfg.cu.api_action == "asset-prune" ? "/api/assets/prune" : "/api/assets/seed");
                     if (cfg.cu.api_action == "asset-seed")
                     {
-                        static const std::vector<std::string> allowed_roots{ "input", "models", "output" };
+                        static constexpr auto allowed_roots{ std::to_array<std::string_view>({ "input", "models", "output" }) };
                         for (auto iterator = body.begin(); iterator != body.end();)
                         {
                             if (iterator.key() == "wait")
@@ -112,8 +113,8 @@ namespace hermit
                                 for (const auto& root : iterator.value())
                                 {
                                     if (!root.is_string()) throw std::invalid_argument{ "ComfyUI asset seed roots must be strings" };
-                                    const std::string value{ root.get<std::string>() };
-                                    if (std::find(allowed_roots.begin(), allowed_roots.end(), value) == allowed_roots.end()
+                                    const std::string& value{ root.get_ref<const std::string&>() };
+                                    if (std::ranges::find(allowed_roots, value) == allowed_roots.end()
                                         || std::find(roots.begin(), roots.end(), value) != roots.end())
                                         throw std::invalid_argument{ "ComfyUI asset seed roots must be unique input, models, or output names" };
                                     roots.push_back(value);
@@ -132,10 +133,10 @@ namespace hermit
                 }
                 else if (cfg.cu.api_action == "asset-export")
                 {
-                    static const std::vector<std::string> allowed_fields{ "job_ids", "asset_ids", "naming_strategy", "job_asset_name_filters", "include_previews" };
+                    static constexpr auto allowed_fields{ std::to_array<std::string_view>({ "job_ids", "asset_ids", "naming_strategy", "job_asset_name_filters", "include_previews" }) };
                     for (const auto& [key, value] : body.items())
                     {
-                        if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                        if (std::ranges::find(allowed_fields, key) == allowed_fields.end())
                             throw std::invalid_argument{ "Unsupported ComfyUI asset export option: " + key };
                         if ((key == "job_ids" || key == "asset_ids") && (!value.is_array()
                             || std::any_of(value.begin(), value.end(), [](const auto& item) { return !item.is_string(); })))
@@ -240,11 +241,11 @@ namespace hermit
                     }
                     else if (cfg.cu.api_action == "asset-update")
                     {
-                        static const std::vector<std::string> allowed_fields{ "name", "user_metadata", "preview_id" };
+                        static constexpr auto allowed_fields{ std::to_array<std::string_view>({ "name", "user_metadata", "preview_id" }) };
                         bool has_update{};
                         for (const auto& [key, value] : body.items())
                         {
-                            if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                            if (std::ranges::find(allowed_fields, key) == allowed_fields.end())
                                 throw std::invalid_argument{ "Unsupported ComfyUI asset update option: " + key };
                             if (key == "user_metadata")
                             {
@@ -335,12 +336,12 @@ namespace hermit
                 }
                 else if (cfg.cu.api_action == "asset-tags")
                 {
-                    static const std::vector<std::string> allowed_fields{ "prefix", "limit", "offset", "order", "include_zero" };
+                    static constexpr auto allowed_fields{ std::to_array<std::string_view>({ "prefix", "limit", "offset", "order", "include_zero" }) };
                     boost::urls::url url{};
                     url.set_path("/api/tags");
                     for (const auto& [key, value] : body.items())
                     {
-                        if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                        if (std::ranges::find(allowed_fields, key) == allowed_fields.end())
                             throw std::invalid_argument{ "Unsupported ComfyUI asset tags option: " + key };
                         if (key == "prefix")
                         {
@@ -375,8 +376,8 @@ namespace hermit
                 }
                 else if (cfg.cu.api_action == "asset-tags-refine")
                 {
-                    static const std::vector<std::string> allowed_fields{
-                        "include_tags", "exclude_tags", "tags_all", "tags_any", "tags_none", "name_contains", "limit" };
+                    static constexpr auto allowed_fields{ std::to_array<std::string_view>({
+                        "include_tags", "exclude_tags", "tags_all", "tags_any", "tags_none", "name_contains", "limit" }) };
                     boost::urls::url url{};
                     url.set_path("/api/assets/tags/refine");
                     const auto append_tag_values = [&url](const std::string& key, const nlohmann::json& value)
@@ -407,7 +408,7 @@ namespace hermit
                     };
                     for (const auto& [key, value] : body.items())
                     {
-                        if (std::find(allowed_fields.begin(), allowed_fields.end(), key) == allowed_fields.end())
+                        if (std::ranges::find(allowed_fields, key) == allowed_fields.end())
                             throw std::invalid_argument{ "Unsupported ComfyUI asset tag refinement option: " + key };
                         if (key == "include_tags" || key == "exclude_tags" || key == "tags_all" || key == "tags_any" || key == "tags_none")
                             append_tag_values(key, value);

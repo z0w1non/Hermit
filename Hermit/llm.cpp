@@ -133,7 +133,7 @@ namespace hermit
                                 "Ollama generation stream contains an empty line or data after its terminal record" });
                         }
                         nlohmann::json record;
-                        try { record = hermit::internal::ParseJsonWithUniqueKeys(std::string{ line }); }
+                        try { record = hermit::internal::ParseJsonWithUniqueKeys(line); }
                         catch (const std::invalid_argument&)
                         {
                             hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -157,7 +157,7 @@ namespace hermit
                                     "Ollama chat stream returned an invalid assistant message" });
                             }
                             if (record.at("message").contains("content"))
-                                generated += record.at("message").at("content").get<std::string>();
+                                generated += record.at("message").at("content").get_ref<const std::string&>();
                         }
                         else
                         {
@@ -166,7 +166,7 @@ namespace hermit
                                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                                     "Ollama generate stream returned an invalid response fragment" });
                             }
-                            generated += record.at("response").get<std::string>();
+                            generated += record.at("response").get_ref<const std::string&>();
                         }
                         saw_record = true;
                         saw_done = record.at("done").get<bool>();
@@ -187,8 +187,15 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama generation stream requires application/x-ndjson and a complete terminal record" });
             }
-            if (is_chat) return nlohmann::json{ { "message", { { "role", "assistant" }, { "content", std::move(generated) } } } };
-            return nlohmann::json{ { "response", std::move(generated) } };
+            if (is_chat)
+            {
+                nlohmann::json result{ { "message", { { "role", "assistant" } } } };
+                result["message"]["content"] = std::move(generated);
+                return result;
+            }
+            nlohmann::json result = nlohmann::json::object();
+            result["response"] = std::move(generated);
+            return result;
         }
 
         static bool IsTextGenerationWebUiStream(const Config& cfg)
@@ -258,10 +265,10 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            const std::string body{ AddOllamaOpenAiOptions(cfg,
+            std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, std::move(body), std::move(options)) };
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
@@ -285,10 +292,10 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            const std::string body{ AddOllamaOpenAiOptions(cfg,
+            std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForCompletions(prompt, max_tokens), false).dump() };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.completions_target, std::move(body), std::move(options)) };
             request.method = public_api::HttpMethod::kPost;
             request.content_type = "application/json";
             internal::AddApiHeaders(cfg, request);
@@ -363,10 +370,10 @@ namespace hermit
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
             if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
-            const std::string body{ AddOllamaOpenAiOptions(cfg,
+            std::string body{ AddOllamaOpenAiOptions(cfg,
                 params.GetRequestForChatCompletions(messages), true).dump() };
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
-                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.chat_completions_target, body, std::move(options)) };
+                cfg.backend_connection.host, cfg.backend_connection.port, cfg.llm.chat_completions_target, std::move(body), std::move(options)) };
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);

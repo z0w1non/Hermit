@@ -10,7 +10,7 @@ namespace hermit
     {
         namespace detail
         {
-            bool IsSafeUserdataPath(std::string_view, bool allow_empty = false);
+            [[nodiscard]] bool IsSafeUserdataPath(std::string_view, bool allow_empty = false);
             bool IsSafeComfyUserId(std::string_view);
             bool IsCanonicalComfyUuid(std::string_view);
             bool IsSafeComfyExportName(std::string_view);

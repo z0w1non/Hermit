@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <boost/nowide/fstream.hpp>
@@ -10,7 +11,9 @@
 
 #include "config.hpp"
 #include "filesystem.hpp"
+#include "file_read_limit_internal.hpp"
 #include "llm_api.hpp"
+#include "llm_video_contract_internal.hpp"
 #include "llm_video_types.hpp"
 #include "public_websocket_adapter.hpp"
 #include "runtime_vllm_omni_video_dispatch.hpp"
@@ -18,24 +21,34 @@
 
 namespace hermit::runtime_internal
 {
+    namespace
+    {
+        filesystem::FileReader MakeVideoFileReader(const Config& cfg)
+        {
+            return [&cfg](const std::filesystem::path& path, std::ios_base::openmode mode)
+            {
+                if (path == filesystem::StringToPathByConfig(cfg.llm.video_file, cfg))
+                {
+                    auto data{ filesystem::internal::ReadBinaryFileLimited(path, llm::internal::kMaximumVideoBytes) };
+                    return data ? std::move(*data) : std::string{};
+                }
+                return filesystem::ReadFileToString(path, mode);
+            };
+        }
+    }
+
     bool DispatchVllmOmniVideoCommand(const Config& cfg, const public_api::HttpExecutor& executor)
     {
         if (cfg.command_mode == CommandMode::kSegmentVllmOmniVideo)
         {
-            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
-            {
-                return filesystem::ReadFileToString(path, mode);
-            } };
+            const filesystem::FileReader reader{ MakeVideoFileReader(cfg) };
             const std::string response{ llm::SegmentVllmOmniVideo(cfg, executor, reader) };
             boost::nowide::cout << response << '\n' << std::flush;
             return true;
         }
         if (cfg.command_mode == CommandMode::kEstimateVllmOmniVideoDepth)
         {
-            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
-            {
-                return filesystem::ReadFileToString(path, mode);
-            } };
+            const filesystem::FileReader reader{ MakeVideoFileReader(cfg) };
             llm::VllmOmniVideoDepthResult result{ llm::EstimateVllmOmniVideoDepth(cfg, executor, reader) };
             const std::string video_path{ filesystem::ComplementExtension(cfg.llm.output_file, ".mp4") };
             filesystem::WriteFile(cfg, result.video_data, video_path, std::ios::binary);
@@ -51,10 +64,7 @@ namespace hermit::runtime_internal
         }
         if (cfg.command_mode == CommandMode::kEstimateVllmOmniVideoBodies)
         {
-            const filesystem::FileReader reader{ [](const std::filesystem::path& path, std::ios_base::openmode mode)
-            {
-                return filesystem::ReadFileToString(path, mode);
-            } };
+            const filesystem::FileReader reader{ MakeVideoFileReader(cfg) };
             llm::VllmOmniVideoBodiesResult result{ llm::EstimateVllmOmniVideoBodies(cfg, executor, reader) };
             if (!result.vertices_data.empty())
             {

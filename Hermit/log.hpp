@@ -27,11 +27,15 @@ namespace hermit
         struct LocationScopeGuard
         {
             LocationScopeGuard(const char* file, int line, const char* function);
-            ~LocationScopeGuard();
+            ~LocationScopeGuard() noexcept;
+            LocationScopeGuard(const LocationScopeGuard&) = delete;
+            LocationScopeGuard& operator=(const LocationScopeGuard&) = delete;
 
         private:
             boost::log::core_ptr core;
             boost::log::attribute_set::iterator file_iterator, line_iterator, function_iterator;
+            bool file_added{}, line_added{}, function_added{};
+            void RemoveAttributes() noexcept;
         };
 #endif
 

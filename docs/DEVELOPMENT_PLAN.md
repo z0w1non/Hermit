@@ -1385,6 +1385,226 @@ Windows x64/MSYS2/GCC の `.\build.ps1 test` は全17 CTest 成功。install con
 
 **現行段階:** 全段階完了。隣接する URL、JSON、stream、固定表と依存関係を再走査し、追加候補は上記の互換性・計測結果により見送った。
 
+## 現行計画: コピー・ムーブ・参照の最適化
+
+**目的:** 画像・音声・動画・JSON・通信の処理で不要な所有バッファの複製を減らし、読み取り専用データの参照と所有権移動を適切に使う。公開動作、例外順序、通信内容、出力、ABI を維持する。
+
+**範囲:** `Hermit/`、`library/`、SDK 例、関連 test と benchmark を対象にする。production header と実装の呼び出し元も再走査する。採択済みの [USER_DECISIONS.md](USER_DECISIONS.md) を適用し、既存の backend 拡張計画の順序と要求本文を維持する。
+
+**完了条件:** 下記候補を実装または根拠付きで見送り、隣接する責務を再走査する。採用箇所の寿命・境界・出力を検証し、大容量経路は同条件の時間と割当を比較する。Windows x64/MSYS2/GCC の全 CTest、SDK install consumer、必要な gate、資料・差分検査を完了する。非 Windows は保留方針に従う。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 基準確認 | 所有元・寿命・呼出方向と候補の採否条件を確認 | なし | 現行 test、公開契約、baseline 計測方法を確認 | 完了 |
+| 2. 大容量データ | 画像・音声・動画・SDK の参照取得と不要な複製を削減 | 1 | byte 一致、空・不正入力、媒体境界、SDK loopback | 完了 |
+| 3. JSON 所有権 | JSON 構築・更新・引数渡し・parser 入力のコピーを整理 | 1、2 | shape、キー順、重複キー、例外、元データ寿命を検証 | 完了 |
+| 4. 通信と stream | request/response body、chunk、callback の所有権を確認 | 1、3 | loopback、取消、分割 chunk、失敗時の順序と寿命 | 完了 |
+| 5. 全体再走査 | 参照、値渡し、const、ループ、view の残候補を評価 | 2〜4 | 公開 API・ABI、参照無効化、差分 build と性能比較 | 完了 |
+| 6. 最終検証 | 採否の根拠、資料同期、残候補の再確認 | 2〜5 | Windows 全 CTest、SDK consumer、inventory/dispatch gate、資料検査 | 完了 |
+
+### 大容量データと SDK の候補
+
+| 対象 | 具体的な作業 | 確認事項 |
+| --- | --- | --- |
+| `sd_tcp_api.cpp`、`stable_diffusion_webui.cpp` | 応答 images の Base64 を `get_ref` で decode に渡す | JSON 所有元が decode 完了まで生存すること。空・不正 Base64 を回帰 |
+| `library/hermit_library.cpp` | data_base64、media、WebSocket binary の文字列コピーを除去 | 型検査・例外分類を維持し、decode の入力を const 参照にする |
+| `llm_chat_output.cpp` | audio/video/image URL の JSON initializer 内のコピーを調べ、消費専用値は要素への move 代入で構築 | initializer list の const 要素による深いコピーを計測。元の JSON shape を保持 |
+| `llm.cpp` | multimodal の audio/video Base64 と生成済み stream text の JSON 構築を調べる | 参照元を再利用しない場合のみ移動。部分 stream と chat の shape を維持 |
+| `llm_koboldcpp_image_api.cpp`、`llm_vllm_omni_image_api.cpp` | 画像 list、multipart、JSON payload の中間所有文字列を追跡 | 再利用する画像と消費できる一時値を区別。順序・binary 内容を比較 |
+| `llm_video_api.cpp`、`llm_video_contract_internal.cpp` | 動画 decode、検証、multipart のバッファ寿命とコピーを追跡 | 検証に必要な所有バッファは保持。サイズ上限と ZIP/MP4 検査を維持 |
+| `llm_realtime_transcription_api.cpp`、`llm_audio_transcription_api.cpp` | 音声 chunk の view を活用し、multipart field の string 分岐で一時コピーを削減 | callback 後に view を保存しない。境界、取消、field 順序を検証 |
+| `llm_openpi_api.cpp` | data_base64 の JSON 代入を move 化し、binary/文字列間の重複バッファを調べる | 再符号化による canonical 検査を維持。JSON initializer のコピーを確認 |
+| `library/hermit_library.cpp` | parameters と media_name の値コピーを精査し、read-only JSON と文字列を参照化 | Config に保存する値は所有を維持。入力 JSON の変更と無効化を避ける |
+
+### JSON と文字列の候補
+
+| 対象 | 具体的な作業 | 確認事項 |
+| --- | --- | --- |
+| `cu_manage_api.cpp` | original_ref の filename/subfolder と userdata path の反復取得を参照化 | 型検査と path traversal 判定の評価順を保持 |
+| `llm_anthropic_api.cpp`、`llm_vllm_cohere_api.cpp` | type、role、delta の判定用文字列を const 参照化 | JSON を変更する箇所では参照を取り直す |
+| `sd_gradio_api.cpp`、`sd_gradio_api_call.cpp` | component_type、event_id の読み取りを参照化 | 所有 JSON の寿命と callback への持ち出しを確認 |
+| `public_http_adapter.cpp` | header 値の検証は参照を使い、保存先へのコピーを必要な一回に限定 | 検証失敗時に既存 request を部分更新しない |
+| `json_object_keys_internal.cpp` | parser callback のキー取得を参照化できるか調査 | set が保持するキーには所有が必要。重複検出と深さ制限を維持 |
+| `json_object_keys_internal.hpp/.cpp`、SDK、NDJSON 呼び出し元 | 入力 iterator 範囲または `string_view` の内部 parser を検討し、全入力・行のコピーを削減 | 同じ callback、UTF-8、NUL、末尾入力、重複キーの挙動を確認。公開 ABI は変更しない |
+| `string_extra.cpp` | content を配列へ置換する前に必要なら文字列を move し、JSON 要素へ直接代入 | 移動元を上書きする前に所有を確保。空文字列時の shape を保持 |
+| `llm_embedding_api.cpp`、`llm.cpp` | `std::move` を含む initializer list を調べ、必要なら JSON 要素への move 代入へ変更 | 構築結果と例外順序を維持。小さな値の一律変更は避ける |
+| `llm_audio_transcription_api.cpp` | string field と dump 結果の分岐を分け、string の一時コピーを除去 | `AppendAudioField` が呼び出し中だけ参照することを確認 |
+| `cu_asset_api.cpp` | 固定 key ループの文字列生成を調べ、可能なら string_view を使用 | JSON key API が要求する所有型・変換コストを確認 |
+| `library/hermit_library.cpp`、`llm_model_api.cpp` | 分岐判定用の operation/job_id を参照化 | Config への保存、戻り値、別スコープでの利用には所有を維持 |
+
+### 通信・寿命・全体の候補
+
+| 対象 | 具体的な作業 | 確認事項 |
+| --- | --- | --- |
+| `llm.cpp`、`llm_kc_admin_api.cpp` | 最終使用後の body を値受け HTTP factory へ move | 後続の参照・ログ・再試行で body を使わないこと |
+| `public_http_adapter.cpp`、`public_types.hpp` | response body、headers、options の移動と予約容量を確認 | const executor 契約や公開型を維持。複数利用する値を消費しない |
+| `llm_http_stream_api.cpp`、`stream_buffer_internal.hpp` | frame/chunk view の有効期間と buffer erase/reallocation を確認 | callback が view を保持しないこと。分割、CRLF、取消を回帰 |
+| `llm_ollama_model_api.cpp` | NDJSON 行を parser の範囲入力で直接処理できるか評価 | 行の所有元を保持し、行番号と末尾処理を維持 |
+| `sd_gradio_api_call.cpp`、`sd_gradio_api.cpp` | URL・path・MIME の substring を所有文字列と view に分類 | 一時 `std::string`、path.string()、変更される buffer から view を返さない |
+| `llm_vllm_omni_speech_api.cpp`、`llm_vllm_task_api.cpp` | SSE 行と payload の view が buffer 更新を跨がないか確認 | callback 保存・非同期境界では所有コピーを保持 |
+| `filesystem.cpp`、`string_utils.cpp` | 入出力の一時バッファと substring を追跡 | OS/API に所有・終端文字列が必要な箇所は維持 |
+| `library/include/hermit/library.hpp` | DLL callback と戻り値の data 所有・解放境界を監査 | ABI、callback 同期契約、DLL の allocator を維持。view の返却は導入しない |
+| `Hermit/` と `library/` の全 production source | 値渡し引数、range-for の値コピー、const 値への move、返却時の不要な move を再走査 | 小さな値、NRVO、共有される所有物は個別判断。機械的な一括置換を避ける |
+| 同領域の JSON 操作 | `value()`、`get()`、initializer list、配列追加の深いコピーを再走査 | 型変換、既定値、例外、alias、iterator 無効化を維持 |
+| 同領域の view と callback | 戻り view、lambda capture、コンテナ再配置、非同期利用を監査 | dangling を導入しない。所有が必要な境界では string を保持 |
+
+### 検証と採否
+
+大容量候補は同じ入力と Release 設定で時間、割当回数、ピークメモリを比較する。代表的な小入力と大入力を分け、測定環境と条件を記録する。測定器自体の影響と未測定項目を明記する。
+
+既存の Windows launcher を使用し、変更範囲の回帰後に全 test と SDK consumer を実行する。JSON の不正型・重複キー・深さ・UTF-8・埋め込み NUL、空入力、境界サイズ、例外分類、stdout/stderr、CLI/INI 優先順位を確認する。必要な場合は lifetime を検出できる検証を追加する。
+
+公開型や callback の寿命を変える案、効果を確認できない案は現状を維持し、理由を本節へ記録する。内部依存の変更は [DEVELOPMENT_REFERENCE.md](DEVELOPMENT_REFERENCE.md) と同期する。独立した欠陥は [ISSUES.md](ISSUES.md) へ記録する。
+
+### 完了結果
+
+全6段階を完了した。JSON parser は同期的な入力範囲を受け取り、SDK 入力全体と NDJSON 行の一時文字列を削減した。媒体 decode、HTTP header、backend の判定では所有 JSON の文字列を参照し、最終使用する request body と JSON の媒体データは移動した。音声 chunk は元バッファの範囲を使い、符号化結果を JSON へ直接代入した。公開 DLL の型、解放方法、callback 契約は維持した。
+
+所有が必要な Config、map/set のキー、戻り値、非同期境界のデータ、OS に渡す終端文字列は保持した。stream buffer の更新を跨ぐ view と公開 API から返す view は採用しなかった。固定キーの変換や小さな値、NRVO 対象の戻り値は一律に変更せず、寿命と変換コストを確認した。媒体の canonical 検証と再利用するバッファは維持した。
+
+Windows x64/MSYS2/GCC Release の benchmark では、4 MiB JSON の入力コピーと view の解析が各10.5381 ms、6.8318 ms だった。4回実行の中央値で、warmup 2組の後に5組を比較した。JSON の文字列値コピーと移動は各7.6459 ms、2.8419 ms だった。計測用文字列 allocator の割当は2回から1回、ピークの文字列領域は8,388,610 bytes から4,194,305 bytes へ減った。64 bytes 入力でも2回から1回だった。allocator は文字列領域のみを計測し、JSON ノードやプロセス全体のメモリは含まない。実 backend の応答時間は未測定である。
+
+Windows 全 CTest は17/17成功し、SDK install consumer、`check-cli-option-inventory`、`check-runtime-dispatch` も成功した。空入力と非終端部分範囲の parser 回帰を追加した。差分 build は no-op 3.39 s、parser TU の再コンパイルと exe/DLL の再リンクが5.59 s だった。launcher を含む単発の経過時間で、変更前との build 速度比較は行っていない。非 Windows は保留方針に従い未検証である。
+
+**現行段階と次の作業:** 全6段階完了。残候補は上記の所有権・寿命上の理由により見送りとし、追加作業は必要な根拠が得られた際に判断する。
+
+## 現行計画: 低リスクの C++20 近代化
+
+**目的:** 既存の C++20 機能を内部実装へ局所的に適用し、一時割当と重複記述を減らす。ユーザーが承認した低リスク候補を対象にする。
+
+**範囲:** `Context` の検索、固定表、内部の範囲アルゴリズム、検証関数と局所宣言を対象とする。公開 API・ABI、CLI、wire format、例外分類と評価順、既定値を維持する。採択済みの [USER_DECISIONS.md](USER_DECISIONS.md) を適用し、完了済み計画の順序と要求本文を維持する。
+
+**完了条件:** 下表の候補を適用または根拠付きで見送る。変更範囲の回帰、Windows 全 CTest、SDK consumer、必要な gate と資料検査を完了する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 透過検索 | `core.cpp` の `Context::get` は既存の透過 hash で `string_view` を直接検索する。 `erase` は検索後に iterator を削除し、所有キーの生成を省く。保存時のキー所有は維持する | なし | 親 context の探索順、空・存在しないキー、埋め込み NUL、削除と再設定を回帰 | 完了 |
+| 2. 固定表 | `cu_asset_api.cpp`、`cu_manage_api.cpp`、`cu_manage_asset_api.cpp` の固定許可 field・root と `llm_vllm_cohere_api.cpp` の event_types を `constexpr std::array<std::string_view, N>` にできる箇所で置換する | 1 | 許可・拒否 field、比較、順序、view の静的寿命を確認。変換で挙動が変わる表は維持 | 完了 |
+| 3. 範囲と検証 | `cu_manage_api.cpp`、`cu_asset_api.cpp`、`cu_manage_asset_api.cpp` の検索・判定を `std::ranges::find`、`any_of`、`all_of` の候補とする。`cu_websocket.cpp`、`llm_websocket_api.cpp`、`llm_omni_speech_stream_api.cpp` の固定 header 検索と `llm_http_request.cpp`、`public_http_adapter.cpp` の比較には `ranges::find`、`ranges::equal` を検討する | 2 | 比較型、長さ、短絡評価、例外順序を維持。可読性の利益がない置換は見送る | 完了 |
+| 4. 局所宣言と検証 | `FindEmbeddingContract`、`IsSafeUserdataPath` を起点に内部検索・検証関数の `[[nodiscard]]` を監査する。`cu_manage_validation.cpp` の prefix 判定を `starts_with`、`sd_gradio_api_call.cpp` の JSON キー検索を `contains` の候補とする | 3 | 呼び出し元の意図的な結果破棄、JSON 型と prefix の境界を確認。警告・失敗時動作を維持 | 完了 |
+| 5. 宣言の整理 | 固定表の型推論と `std::to_array`、同期処理内の `string_view`、if 初期化文、構造化束縛、局所 `const`・`constexpr` を同領域で調査し、寿命と参照・値の区別が明確な箇所だけ適用する | 2〜4 | 一時値の寿命、暗黙変換、move、コピー、変更可能性を確認。宣言変更だけの利益がない箇所は維持 | 完了 |
+| 6. 最終検証 | 採否の根拠と必要な内部構成資料を同期する | 1〜5 | `.\build.ps1 test`、SDK consumer、`check-cli-option-inventory`、`check-runtime-dispatch`、`git diff --check` と資料リンク・表検査 | 完了 |
+
+### 採用範囲の制限
+
+検索用 view は呼び出し中だけ使い、保存するキーは所有する。C++20 の `unordered_map` は透過検索後に iterator で削除する。公開 header の型変更、非同期 callback の寿命変更、WebSocket のスレッド・取消方式の変更、`boost::variant` の移行、C++23 への要件引き上げは本計画の対象外とする。バイナリ範囲の `span` 化も既存の境界検査や型変換に影響するため、独立した評価まで保留する。
+
+### 完了結果
+
+Context の検索と削除に透過検索を使用し、親 scope、空キー、埋め込み NUL、部分範囲、削除と再設定を回帰確認した。ComfyUI の固定許可表と Cohere の event 表を静的配列にし、対象の検索・HTTP 比較を ranges へ移した。内部契約検索と userdata path 検証に nodiscard を付け、prefix と JSON キー判定を整理した。
+
+局所宣言では固定表の型推論、同期処理の view、条件初期化と構造化束縛を適用箇所で確認した。既存の短絡評価・所有権を変える置換と、可読性の利益がない一括置換は見送った。公開型と非同期処理は変更していない。
+
+Windows x64/MSYS2/GCC Release の全 CTest は17/17成功。SDK install consumer、CLI inventory と runtime dispatch gate も成功した。非 Windows は保留方針に従い未検証である。
+
+**現行段階と次の作業:** 全6段階完了。次は例外管理と noexcept の改善を開始する。
+
+## 現行計画: 例外管理と noexcept の改善
+
+**目的:** 例外分類、機密保護、資源解放と C ABI 境界を監査し、非送出性を確認できる内部関数へ `noexcept` を適用する。
+
+**範囲:** CLI/runtime、SDK/DLL、HTTP/WebSocket、stream、logging、内部の例外生成・RAII を対象とする。採択済みの [USER_DECISIONS.md](USER_DECISIONS.md) の UDEC-032/036 を適用する。先行する C++20 近代化計画の順序、公開 ABI、CLI・wire format・取消契約、要求本文を維持する。
+
+**完了条件:** 下表の候補を実装または根拠付きで見送る。例外・取消・解放の異常系と機密保護を回帰で確認し、Windows 全 CTest、SDK consumer、必要な gate と資料検査を完了する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 境界監査 | `runtime_main.cpp` の `PublicErrorMessage` と catch 節、`cu.cpp` の直接 throw、`errors.hpp` の例外生成・nested 情報を調査する。CLI、DLL、backend、callback の分類とメタデータを確認する | 先行する C++20 近代化計画 | UDEC-036 の終了状態0・1・2・70、stderr 一度、入力値・例外本文の非記録を照合。漏えい・誤分類は再現の有無を区別 | 完了 |
+| 2. 分類と伝播 | 直接 throw と広い catch を調べ、想定した JSON・Base64・CLI 変換失敗だけを再分類する。元例外は必要に応じて `throw;` または nested 情報で保持する。内部の `bad_alloc`、logic error、backend 起因、取消の区別と CLI/DLL の共有可能な分類を整理する | 1 | 例外型・origin・終了状態と境界固有の戻り値を維持。任意の `what()`・Description・path・HTTP body を公開診断や log に流さず、未分類例外は内部障害へ分類 | 完了 |
+| 3. 非送出性 | `Result`、`ClassifyFailure`、固定契約の検索・検証、単純な値 accessor・enum 比較を監査する。解放関数、move、template は実装と member の条件を確認し、保証できる箇所だけ `noexcept` または条件付き指定を適用する | 1、2 | `RunCommand`、`ExceptionSafeMain`、DLL `Execute` の catch 内と結果生成も確認。型特性の `static_assert` と override・公開署名の互換性を検証 | 完了 |
+| 4. RAII と取消 | `Tcp::Close`、WinHTTP/curl 解放、`LocationScopeGuard` の部分初期化と destructor、move 後の状態を監査する。Windows WebSocket の sender join、最初の例外保持、SDK/curl callback の例外退避と解放後の再送出、logging fallback を確認する | 1〜3 | 解放時の二重処理・追加例外、callback の false と例外、送受信同時失敗を検証。blocking I/O と取消契約を維持し、thread 方式の変更は必要性を確認 | 完了 |
+| 5. 異常系回帰 | CLI/DLL の入力不正・backend 不正応答・内部障害、stream 分割中の取消・切断・例外、資源取得途中の失敗、logging 無効・file 初期化失敗を検証する。割当失敗は安全に模擬できる内部境界で検討する | 2〜4 | stdout/stderr 分離、秘密情報を含む例外の非出力、診断回数、SDK callback 例外の解放後再送出、終了状態を確認 | 完了 |
+| 6. 最終検証 | 採否の根拠と内部構成・検証資料を同期する | 1〜5 | `.\build.ps1 test` の全 CTest と SDK consumer、`check-cli-option-inventory`、`check-runtime-dispatch`、`git diff --check` と資料リンク・表検査 | 完了 |
+
+### 適用条件
+
+文字列・JSON・コンテナの生成変更、ファイル・通信・logging、利用者 callback、mutex 取得、変換・例外情報構築には一律に `noexcept` を追加しない。公開 virtual 関数と DLL ABI の署名は維持する。失敗通知が必要な終了処理は明示的な終了関数で扱い、destructor は巻き戻し中に例外を送出しない。C callback は例外を境界外へ出さず、既存契約に従って呼び出し元へ戻す。
+
+### 完了結果
+
+直接 throw を既存の例外生成経由に統一し、KoboldCpp の server feature 失敗で server の error 本文を診断へ渡さないよう変更した。sentinel を含む応答で回帰確認した。画像 Base64 の捕捉を入力例外へ限定し、CLI・OpenPI・音声の割当失敗を再送出する。純粋な契約検索・分類と DLL 結果生成に `noexcept` を適用した。
+
+Windows 全 CTest は17/17成功し、両 gate も成功した。logging 属性の部分初期化時に取得済み属性だけを解放し、既存属性を保持するよう修正した。source-location 有効の Windows build と再度の全17 CTest が成功した。SDK callback 例外と取消の既存回帰を確認した。
+
+**現行段階と次の作業:** 全6段階完了。資源解放・取消と既存異常系回帰を確認し、公開 ABI と thread 方式を維持した。
+
+## 現行計画: 保守性と検証の低リスク改善
+
+**目的:** テスト資源の分離、等価な内部処理の重複削減、静的検査と開発時の再現性を改善する。
+
+**範囲:** production の局所 helper、test、既存の build・検証 script と関連資料を対象とする。先行する C++20 近代化と例外管理の計画順序を維持し、既に扱った候補は重複実装しない。公開 API・ABI、backend の仕様・既定値、wire format、locale 規則、要求本文を維持する。
+
+**完了条件:** 下表の候補を実施または根拠付きで見送る。変更範囲の回帰、差分 build、Windows 全 CTest、SDK consumer、必要な gate と資料検査を完了する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. テスト資源 | 固定一時 path を使う test を調べ、作成成功した一意なディレクトリだけを所有・解放する。環境変数・作業ディレクトリ・乱数状態の変更と loopback fixture の setup/teardown を整理する | 先行する例外管理計画 | 並列実行、途中失敗、既存 path が存在する場合を検証。所有外の path を削除せず、変更した状態を復元する | 完了 |
+| 2. 内部重複 | 動画 API の `IsSafeVideoFieldName`、`VideoFilename` など、同一と確認できた処理を局所共通化する。HTTP header・Content-Type・小文字変換・固定値・JSON 型判定は規則が一致する場合に限り整理する | 1 | 許可文字、locale、空白、大小文字、欠損・不正型、失敗順序と backend 固有の差を回帰で確認する | 完了 |
+| 3. 局所品質 | 直接 include、未使用変数、初期化、整数幅・符号の変換、定数の単位、条件式、内部 accessor と命名・コメントを整理する。長い関数は同一 TU 内の純粋な検証に限定して分割する | 2 | 条件付き compile、Windows 専用コード、template、短絡評価、既存の JSON 初期化規則を確認。変更に伴う差分 build を検証 | 完了 |
+| 4. 境界回帰 | 固定 seed とケース番号で再現可能な文字列・JSON 試験を補完する。stream の分割・CRLF・UTF-8・終端、binary の空・切断・上限、Base64、HTTP header・Content-Type、URL、数値境界、CLI/INI を既存 test と照合する | 1〜3 | 不足ケースのみ追加。既存 test 名・filter を保ち、parameterization は互換性を確認できる fixture に限定。診断に機密値を含めない | 完了 |
+| 5. 検証ツール | 内部 header 単独 compile、enum switch と固定契約の `static_assert`、既存警告の差分を検討する。affected-test の古い依存情報、timing ログの空・失敗・locale、launcher 終了コード、CMake target/test、生成資料・SDK inventory・Markdown 検査を補完する | 3、4 | 既存の既定動作を維持。compile database の静的検査は任意とし、benchmark の条件・checksum・測定範囲と Windows 配布 DLL を確認。新たな必須依存を加えない | 完了 |
+| 6. 最終検証 | 採否と根拠を記録し、内部構成・test 手順・関連資料を同期する | 1〜5 | Windows の `.\build.ps1 test`、SDK consumer、`check-cli-option-inventory`、`check-runtime-dispatch`、`git diff --check`、資料リンク・表検査 | 完了 |
+
+### 適用条件
+
+共有 fixture と parameterization は test 名・filter・通信順序を維持できる範囲に限定する。固定契約の検証は既存契約に基づき、未定義の制約を追加しない。未使用 include の削除は条件付き compile と header 単独利用を確認する。
+
+公開 API・ABI、backend の既定値、locale の文字分類、一括 formatter、新規依存、全 target の `-Werror`、非同期・所有権モデルの刷新、大規模な未計測の分割は対象外とする。
+
+### 完了結果
+
+システム一時領域の固定 path を削除していた filesystem、builtin、画像、media テストを、作成成功した一意なディレクトリの RAII 管理へ移した。二つの同時所有と片方の解放を回帰確認した。CTest のモジュール別作業領域と既存の注入環境を維持し、既存の loopback fixture の通信順序は変更していない。
+
+動画 multipart の field と filename の検証を共通化した。許可文字、空名、改行、引用符、path 区切りと filename fallback を回帰確認した。Content-Type の backend 固有差、locale を使う文字分類、JSON の型検査順序は維持した。局所 include と関数の依存を確認し、利益のない関数分割と一括命名変更は見送った。
+
+既存の全 byte 分割、CRLF の組合せ、UTF-8、Base64、数値・CLI/INI 境界の回帰を確認した。timing parser に空入力と失敗を含む合成ログの自己検査を追加した。affected-test の古い依存情報の拒否と自己検査を確認した。内部固定契約の既存 static_assert を維持した。全 header の単独 compile と compile database の必須化は build 構成を広げるため見送った。
+
+Windows Release の差分 build、全 CTest 17/17、SDK consumer、両 gate、script 自己検査が成功した。
+
+**現行段階と次の作業:** 全6段階完了。次はメモリ使用量と割当の計測基準を取得する。
+
+
+
+## 現行計画: メモリ使用量と割当の改善
+
+**目的:** 画像・音声・動画、JSON、通信と stream のピーク使用量・割当・保持容量を測定し、既存契約を維持できる大容量経路の重複を減らす。
+
+**範囲:** `Hermit/`、SDK、既存メモリ計測 script と benchmark を対象とする。先行する保守性・検証計画の後に実施する。既存の入力上限、公開 API・ABI、CLI、wire format、取消・例外分類と採択済みの [USER_DECISIONS.md](USER_DECISIONS.md) を維持する。
+
+**完了条件:** 候補ごとに変更前後を同条件で比較し、利益と互換性を確認した変更を採用する。実施しない候補は理由を記録する。Windows 全 CTest、SDK consumer、必要な gate と資料検査を完了する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 計測基準 | `scripts/measure-stream-test-memory.ps1` と既存 benchmark を基に、stream、Base64、画像 batch・multipart、SDK JSON、動画、OpenPI を小・大入力と反復処理で比較する。成功・取消・失敗後の保持量も調べる | 先行する保守性・検証計画 | Windows Release の条件・checksum・時間・peak working set を記録。割当回数・領域別ピークは安全な局所計測で区別し、fixture と process 全体の影響、未測定項目を明記 | 完了 |
+| 2. サイズと容量 | `llm_video_api.cpp` 等の読込後の 512 MiB 検査を確認し、`filesystem.cpp` の上限付き読込を検討する。multipart、Base64、JSON の容量計算と `reserve` の過不足・加算乗算 overflow を監査する | 1 | 既存上限の直前・一致・超過、読込中の増大、空入力、注入 reader、失敗順序を確認。事前ファイルサイズだけに依存せず、公開上限は変更しない | 完了 |
+| 3. 大容量の寿命 | `tcp.cpp` と HTTP adapter の request body 複製、動画・画像・音声 multipart の元データと構築先、SDK の JSON・Base64・binary、OpenPI の MessagePack 正規化と変換を追跡する。不要な中間領域と JSON の保持期間を削減する | 1、2 | byte 一致、形・順序・canonical 検査、所有元の寿命、取消と失敗を回帰。HTTP body の所有権や注入 executor の契約を維持 | 完了 |
+| 4. stream と通信 | `stream_buffer_internal.hpp` の使用量・容量・先頭削除量と SSE の単一・複数 data 行を測る。必要ならカーソル・長寿命 buffer の容量解放を評価する。WinHTTP/TCP の応答蓄積と即時転送を比較する | 1〜3 | CRLF・UTF-8・分割・終端・上限・取消を回帰。view の寿命を守り、頻繁な `shrink_to_fit` や再割当を避ける | 完了 |
+| 5. 段階処理の評価 | 画像 batch の順次処理、音声 chunk の段階的読込、動画 multipart 構築、HTTP streaming 送信、逐次 decode、JSON SAX、`std::pmr`、byte 単位の LRU 制限を個別評価する。固定表と cache の保持 byte も確認する | 1〜4 | 現行 reader・callback・順序・再試行・cache 契約への影響と実測利益を記録。公開動作や上限を変える案は判断を分離し、承認なしに導入しない | 完了 |
+| 6. 最終検証 | 採否・計測条件・結果を記録し、内部構成と test 手順を同期する | 1〜5 | `.\build.ps1 test` の全 CTest、SDK consumer、`check-cli-option-inventory`、`check-runtime-dispatch`、`git diff --check` と資料リンク・表検査 | 完了 |
+
+### 適用条件
+
+容量予約はサイズが確定し overflow を検査できる箇所に限定する。単発の working set は割当回数を示さない。計測用 allocator の対象領域を明示し、プロセス全体のピークと区別する。実 backend が未測定の場合は結果に明記する。
+
+逐次処理は既存の注入 reader と同期 callback で同等性を確認できる経路から検討する。公開 API・既定の上限・出力順序・失敗時の部分出力を変える変更は本計画で自動採用しない。
+
+### 完了結果
+
+Windows x64/MSYS2/GCC Release で同一 benchmark を変更前後に各3回実行した。64 bytes と 4 MiB の合成入力を用い、各操作4回を1組として2組の warmup 後に5組の中央値を出した。プロセス全体の peak working set の中央値は 40,620,032 bytes から 36,380,672 bytes になった。benchmark 自身の入力、他の測定、ランタイムも含む。文字列 allocator の割当回数と peak は文字列領域だけを対象とする。
+
+4 MiB の3回の実行中央値では、OpenPI MessagePack decode が 17.2394 ms から 10.9233 ms、動画 bodies multipart が 15.8102 ms から 10.0245 ms だった。動画は注入 reader と executor を使い、構築した body に元の bytes が存在することを確認する。UUID によって body 長と checksum が数 bytes 変動する。OpenPI の encode と SDK と共通の JSON parser も計測した。実 backend、SDK 全体の JSON 処理時間、個別処理終了後の allocator 保持量は測定していない。
+
+実ファイルの動画読込は既存の 512 MiB 上限を適用し、事前サイズと逐次読込の両方を確認する。注入 reader の呼出順と上限検査は維持した。動画 multipart は容量を安全に予約し、構築後に元の動画領域を解放する。 OpenPI Base64 の旧処理を再現した比較と直接 decode の比較では、4 MiB の中央値が 278.858 ms から 121.584 ms になった。両方式で復号内容を照合した。OpenPI はバイナリ map key が存在する場合だけ MessagePack 正規化領域を作成する。ndarray は直接 binary 領域へ decode し、末尾 quartet で canonical padding を確認する。
+
+stream、Base64、画像 batch・multipart、取消・失敗、動画、OpenPI の既存テストを測定した。単発の peak working set はプロセス全体の値であり、短いテストでは sampling の精度に制約がある。stream は既存の上限・cursor・消費時の削除を維持した。TCP の const request と注入 executor は所有権を移せず、WinHTTP は既存 body を直接送信するため、共有境界の変更は見送った。
+
+画像 batch の逐次送信と音声 chunk の逐次読込、動画・HTTP の streaming 送信は失敗時の部分出力、再試行、callback または reader 契約に影響するため見送った。JSON SAX と PMR は既存の DOM 契約と allocator の寿命を変える範囲が広く、利益を実証できず見送った。固定表と LRU の byte 制限は既存の個数・退避契約を維持した。頻繁な容量縮小も再割当を増やすため見送った。
+
+上限一致・超過・空・欠損ファイル、途中の binary map key と切断、OpenPI canonical 入力の既存回帰を確認した。Windows 全 CTest 17/17、SDK consumer、両 gate が成功した。非 Windows は保留方針に従い未検証である。
+
+**現行段階と次の作業:** 全6段階完了。先行する3計画を含め、全段階の実装・採否記録と検証を完了した。
+
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

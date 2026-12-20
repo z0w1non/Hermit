@@ -124,9 +124,13 @@ namespace
         nlohmann::json& content{ (*user_message)["content"] };
         if (content.is_string())
         {
-            const std::string text{ content.get<std::string>() };
+            std::string text{ std::move(content.get_ref<std::string&>()) };
             content = nlohmann::json::array();
-            if (!text.empty()) content.push_back({ { "type", "text" }, { "text", text } });
+            if (!text.empty())
+            {
+                content.push_back({ { "type", "text" } });
+                content.back()["text"] = std::move(text);
+            }
         }
         if (!content.is_array()) throw std::invalid_argument("KoboldCpp user message content must be a string or array to attach images.");
         for (const std::string& image : images)

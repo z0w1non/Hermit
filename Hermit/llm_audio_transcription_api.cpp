@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <ios>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -112,6 +113,7 @@ namespace hermit::llm
         nlohmann::json event;
         try { event = internal::ParseStreamJson(data); }
         catch (const CommandLineException&) { throw; }
+        catch (const std::bad_alloc&) { throw; }
         catch (const std::exception&)
         {
             if (strict)
@@ -273,13 +275,15 @@ namespace hermit::llm
                     {
                         if (!item.is_string())
                             throw std::invalid_argument{ "timestamp_granularities must contain strings" };
-                        internal::AppendAudioField(body, boundary, effective_name, item.get<std::string>());
+                        internal::AppendAudioField(body, boundary, effective_name, item.get_ref<const std::string&>());
                     }
                 }
                 else
                 {
-                    const std::string field_value{ value.is_string() ? value.get<std::string>() : value.dump() };
-                    internal::AppendAudioField(body, boundary, effective_name, field_value);
+                    if (value.is_string())
+                        internal::AppendAudioField(body, boundary, effective_name, value.get_ref<const std::string&>());
+                    else
+                        internal::AppendAudioField(body, boundary, effective_name, value.dump());
                 }
             }
         }
