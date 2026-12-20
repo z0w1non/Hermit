@@ -1,0 +1,4 @@
+{"case_id":"greeting","variant":"baseline","status":"ok","output":"hello","metrics":{"client_duration_ms":20}}
+{"case_id":"record","variant":"baseline","status":"ok","output":{"answer":1}}
+{"case_id":"greeting","variant":"candidate","status":"ok","output":"hello","metrics":{"client_duration_ms":15}}
+{"case_id":"record","variant":"candidate","status":"ok","output":{"answer":2}}

@@ -689,7 +689,7 @@ vLLM の `chat-completions create` で JSON に両 token limit field を指定�
 | `--request-json-file` | — | `--request-json` と同じ操作で JSON ファイルまたは `-` による標準入力を指定する。 |
 | `--request-merge-patch` | — | JSON object に Merge Patch を適用する。 |
 | `--request-set` | — | JSON Pointer と JSON 値を `/path=<JSON>` で指定する。繰り返し指定できる。 |
-| `--request-inspect` | — | `validate`、`preview`、`schema`、`template`、`wire` で通信せず入力を確認する。wire は embeddings create と backend-api request/stream に対応する。 |
+| `--request-inspect` | — | `validate`、`preview`、`schema`、`template`、`wire` で通信せず入力を確認する。wire は embeddings create、対応 backend の tokenize encode/decode、models 管理、backend-api request/stream に対応する。tokenize と models 管理では wire のみを受け付ける。 |
 | `--llama-cpp-conversation-id` | `""` | llama.cpp native completion stream の再接続 ID。`stream:true` の開始時に `X-Conversation-Id` として送信する。`stream-session resume\|cancel` では `conv_id` query に使う。lookup は `--request-json` の `conversation_ids` を使う。control character と non-streaming completion との併用は拒否する。ID は session capability として秘匿する。信頼できない利用者が同じ server を共有する場合は server 側認証と利用者間の session 分離を構成する。client-side restriction は upstream semantics を変えるため設けない。 |
 | `--llama-cpp-stream-offset` | `0` | `stream-session resume` の `from` query に送る `uint64_t` SSE byte offset。範囲外・保持済み buffer より古い位置の可否は server が判断する。 |
 | `--llama-cpp-slot-id` | `-1` | llama.cpp `slot-cache save\|restore\|erase` の対象 slot ID。0以上を指定する。slot の存在と実際の上限は接続先 server が判断する。 |
@@ -1039,6 +1039,8 @@ OpenAI 互換 completion の stream では `stream` と `stream_options` を確�
 `--request-merge-patch <JSON>` は object に JSON Merge Patch を適用します。null は該当キーを削除し、配列は全体を置換します。続いて繰り返し指定した `--request-set '/path=<JSON>'` を順に適用します。JSON Pointer の親は存在する必要があります。配列では既存の要素だけを変更できます。最後に操作が対応する明示的な typed option が適用されます。省略した typed option は JSON の値を上書きしません。予約 field と操作固有の競合は各操作の規則に従います。編集の構文エラーには入力値を含めず、段階と編集番号を表示します。
 
 `--request-inspect validate|preview|schema|template` は操作の引数を解析した後、通信せず結果を stdout に出します。validate は JSON 入力の構文と編集を確認します。preview は値とキー名を表示せず JSON の型、要素数、入力元の種類を示します。schema は入力で観測した object のキーと型から JSON Schema を生成します。template はキーを維持し、値を空文字、0、false、空配列または null に置き換えます。schema と template はキー名を出力するため、機密キーを含む入力では出力の取り扱いに注意してください。通常の入力確認では backend の実行時契約を検証しません。wire は対応操作の typed option 適用後に request を構築します。
+
+wire は request 本文や header の値を表示せず、サイズ、認証の有無、固定 option の由来を示します。embeddings、tokenize encode/decode、backend-api request/stream、models 管理の対応操作で JSON object を構築した場合、`known_field_types` に既知の固定 field の型だけを含めます。models 管理は Ollama の create/copy/delete/pull/push、LM Studio の load/unload/download/download-status、llama.cpp の load/unload に対応します。inspect は管理要求を送信しません。省略された field の server 側既定値は推定しません。
 
 llama.cpp の tokenize 応答は `with_pieces` に応じて整数 ID または `id` と `piece` を持つ object の配列を検証します。piece は文字列または 0〜255 の byte 配列です。detokenize は文字列 `content` を要求します。
 

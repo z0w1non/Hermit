@@ -967,6 +967,7 @@ TEST(cu, history_polling_stops_on_completion_failure_and_limit)
         const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
         {
             ++calls;
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
             EXPECT_EQ(request.target, "/history/prompt-1");
             EXPECT_EQ(request.options.request_timeout, std::chrono::milliseconds{ 1000 });
             EXPECT_GT(request.options.connect_timeout.count(), 0);
@@ -997,6 +998,36 @@ TEST(cu, history_polling_stops_on_completion_failure_and_limit)
     run(R"({"prompt-1":{},"prompt-1":{"outputs":{"node":{"images":[{"filename":"a.png","type":"output"}]}}}})");
     EXPECT_EQ(calls, 1);
     run("[]");
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(cu, history_polling_rejects_unsafe_ids_before_any_io)
+{
+    hermit::Config cfg;
+    int calls{};
+    const hermit::public_api::HttpExecutor executor{ [&](const auto&)
+    {
+        ++calls;
+        return hermit::public_api::HttpResponseData{};
+    } };
+    const hermit::cu::WaitFunction wait{ [&](auto) { ++calls; } };
+    for (const std::string_view id : { "", "..", "a/../b", "a\\b", "a\nb" })
+        EXPECT_THROW(hermit::cu::ReceiveGeneratedFileInfo(cfg, id, executor, wait), std::invalid_argument);
+    EXPECT_EQ(calls, 0);
+}
+
+TEST(cu, history_polling_stops_on_permission_failure)
+{
+    hermit::Config cfg;
+    int calls{};
+    const hermit::cu::WaitFunction wait{ [](auto) {} };
+    const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+    {
+        ++calls;
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        return hermit::public_api::HttpResponseData{ 403, "", "application/json" };
+    } };
+    EXPECT_ANY_THROW(hermit::cu::ReceiveGeneratedFileInfo(cfg, "prompt-1", executor, wait));
     EXPECT_EQ(calls, 1);
 }
 

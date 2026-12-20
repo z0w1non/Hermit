@@ -831,6 +831,11 @@ namespace hermit
             if (!all_options && request_json_command) options_description.add(request_json_options).add(request_inspect_options);
             if (!all_options && command == "embeddings" && action == "create")
                 options_description.add(request_inspect_options);
+            if (!all_options && command == "models"
+                && ((backend == "ollama" && (action == "create" || action == "copy" || action == "delete" || action == "pull" || action == "push"))
+                    || (backend == "lm-studio" && (action == "load" || action == "unload" || action == "download" || action == "download-status"))
+                    || (backend == "llama-cpp" && (action == "load" || action == "unload"))))
+                options_description.add(request_inspect_options);
             if (all_options || command == "generate") options_description.add(iteration_options);
             const bool completions_create_command{
                 (command == "completions" || command == "chat-completions") && action == "create" };
@@ -1186,13 +1191,13 @@ namespace hermit
                 if (command == "tokenize" && action == "encode"
                     && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
                 {
-                    options_description.add(tokenize_target_options).add(tokenize_json_options);
+                    options_description.add(tokenize_target_options).add(tokenize_json_options).add(request_inspect_options);
                 }
                 if (command == "tokenize" && action == "decode"
                     && (backend == "text-generation-webui" || backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
                 {
                     options_description.add(token_ids_options);
-                    if (backend != "text-generation-webui") options_description.add(detokenize_target_options);
+                    if (backend != "text-generation-webui") options_description.add(detokenize_target_options).add(request_inspect_options);
                 }
                 if (command == "embeddings" && action == "create" && embedding_backend)
                 {

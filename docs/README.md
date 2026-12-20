@@ -11,6 +11,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [../README.md](../README.md) | 利用者向けの導入、最初の操作、代表的な command 例と資料への案内。option reference や API 契約は掲載しません。 |
 | [README/en/README.md](README/en/README.md) | 英語版の導入と基本的な使い方。日本語版と用途・情報の粒度を同期します。 |
 | [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
+| [GENERATION_EVALUATION.md](GENERATION_EVALUATION.md) | 保存済み生成結果の比較と非同期生成の追跡手順。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | Hermit の利用に必要な command、option、設定、backend、macro、入出力、エラーの完全な現行仕様。 |
 | [CPP_LIBRARY.md](CPP_LIBRARY.md) | C++ から共有ライブラリを読み込み、backend を利用するための API 仕様。 |
 | [DLL_API_REFERENCE.md](DLL_API_REFERENCE.md) | C ABI と C++ wrapper の関数、field、所有権、callback の利用契約。 |

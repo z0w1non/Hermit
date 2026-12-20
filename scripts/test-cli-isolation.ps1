@@ -55,6 +55,51 @@ try {
     if ($disabled.Status -ne 0 -or $disabled.Error.Length -ne 0 -or !($disabled.Output | ConvertFrom-Json).valid) {
         throw 'Explicit configuration disable failed.'
     }
+    $wire = Invoke-IsolatedCommand 'embeddings create --config "" --backend ollama --model fixture-model --prompt fixture-prompt --request-inspect wire'
+    if ($wire.Status -ne 0 -or $wire.Error.Length -ne 0) { throw 'Wire inspection failed.' }
+    $wireSummary = $wire.Output | ConvertFrom-Json
+    if ($wireSummary.known_field_types.model -ne 'string' -or $wireSummary.known_field_types.input -ne 'string' -or
+        $wire.Output.Contains('fixture-model') -or $wire.Output.Contains('fixture-prompt')) {
+        throw 'Wire field summary or redaction failed.'
+    }
+    $apiWire = Invoke-IsolatedCommand 'backend-api request --config "" --backend ollama --http-path /fixture --request-json "{\"messages\":[],\"temperature\":0.5,\"private\":\"secret\"}" --request-inspect wire'
+    if ($apiWire.Status -ne 0 -or $apiWire.Error.Length -ne 0) { throw 'API wire inspection failed.' }
+    $apiSummary = $apiWire.Output | ConvertFrom-Json
+    if ($apiSummary.known_field_types.messages -ne 'array' -or $apiSummary.known_field_types.temperature -ne 'number' -or
+        $apiWire.Output.Contains('private') -or $apiWire.Output.Contains('secret')) {
+        throw 'API wire field summary or redaction failed.'
+    }
+    $tokenWire = Invoke-IsolatedCommand 'tokenize encode --config "" --backend llama-cpp --prompt fixture-token-secret --request-inspect wire'
+    if ($tokenWire.Status -ne 0 -or $tokenWire.Error.Length -ne 0) { throw 'Tokenizer wire inspection failed.' }
+    $tokenSummary = $tokenWire.Output | ConvertFrom-Json
+    if ($tokenSummary.known_field_types.content -ne 'string' -or $tokenSummary.explicit_options.prompt -ne 'cli' -or
+        $tokenWire.Output.Contains('fixture-token-secret')) {
+        throw 'Tokenizer wire field summary or redaction failed.'
+    }
+    $decodeWire = Invoke-IsolatedCommand 'tokenize decode --config "" --backend llama-cpp --token-ids 123 --request-inspect wire'
+    if ($decodeWire.Status -ne 0 -or $decodeWire.Error.Length -ne 0) { throw 'Detokenizer wire inspection failed.' }
+    $decodeSummary = $decodeWire.Output | ConvertFrom-Json
+    if ($decodeSummary.known_field_types.tokens -ne 'array' -or $decodeSummary.explicit_options.'token-ids' -ne 'cli' -or
+        $decodeWire.Output.Contains('123')) {
+        throw 'Detokenizer wire field summary or redaction failed.'
+    }
+    $modelWire = Invoke-IsolatedCommand 'models delete --config "" --backend ollama --model-action-json "{\"model\":\"fixture-secret\"}" --request-inspect wire'
+    if ($modelWire.Status -ne 0 -or $modelWire.Error.Length -ne 0) { throw 'Model action wire inspection failed.' }
+    $modelSummary = $modelWire.Output | ConvertFrom-Json
+    if ($modelSummary.known_field_types.model -ne 'string' -or $modelSummary.explicit_options.'model-action-json' -ne 'cli' -or
+        $modelWire.Output.Contains('fixture-secret')) {
+        throw 'Model action wire field summary or redaction failed.'
+    }
+    $studioWire = Invoke-IsolatedCommand 'models load --config "" --backend lm-studio --model-action-json "{\"model\":\"fixture-secret\"}" --request-inspect wire'
+    if ($studioWire.Status -ne 0 -or $studioWire.Error.Length -ne 0 -or
+        ($studioWire.Output | ConvertFrom-Json).known_field_types.model -ne 'string' -or $studioWire.Output.Contains('fixture-secret')) {
+        throw 'Studio wire field summary or redaction failed.'
+    }
+    $routerWire = Invoke-IsolatedCommand 'models unload --config "" --backend llama-cpp --model fixture-secret --request-inspect wire'
+    if ($routerWire.Status -ne 0 -or $routerWire.Error.Length -ne 0 -or
+        ($routerWire.Output | ConvertFrom-Json).known_field_types.model -ne 'string' -or $routerWire.Output.Contains('fixture-secret')) {
+        throw 'Router wire field summary or redaction failed.'
+    }
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $exe
     $start.Arguments = 'backend-api request --config "" --backend ollama --http-path /fixture --request-inspect validate --request-json-file -'

@@ -1,0 +1,7 @@
+{
+  "variants": ["baseline", "candidate"],
+  "cases": [
+    { "id": "greeting", "input": "Say hello", "expect": { "type": "string", "contains": "hello" } },
+    { "id": "record", "input": "Return an answer object", "expect": { "type": "object", "required": ["answer"] } }
+  ]
+}

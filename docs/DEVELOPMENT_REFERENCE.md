@@ -271,7 +271,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/runtime_support.cpp` | 標準入力・日時 context の設定、filename sanitization、language identifier の拡張子変換。 |
 | `Hermit/runtime_output_internal.hpp` | stream 出力の書込み・flush を検査し、失敗を IoException に分類する。stdout の最終 flush は CLI の例外境界で確認する。 |
 | `Hermit/iteration.cpp` | seed 設定、generation/output、generation iteration を担当する。CLI command dispatch は `runtime_main.cpp` へ分離する。 |
-| `Hermit/runtime_main.cpp` | CLI parse、backend handler 選択、HTTP/WebSocket executor の構成と error boundary。parse 中の変換失敗を usage status 2、parse 内部 logic error と予期しない例外を70、runtime error を1に分類する。例外は安全な固定説明で stderr へ一度表示し、任意の `what()` や server/user-provided body は表示・記録しない。CLI parser は識別用の unknown-option 名だけを例外表示の限定例外として出力する。image/video handler 本体は delegated TU に委譲する。 |
+| `Hermit/runtime_main.cpp` | CLI parse、backend handler 選択、HTTP/WebSocket executor の構成、wire inspect の固定 field 型要約と error boundary。parse 中の変換失敗を usage status 2、parse 内部 logic error と予期しない例外を70、runtime error を1に分類する。例外は安全な固定説明で stderr へ一度表示し、任意の `what()` や server/user-provided body は表示・記録しない。CLI parser は識別用の unknown-option 名だけを例外表示の限定例外として出力する。image/video handler 本体は delegated TU に委譲する。 |
 | `Hermit/runtime_kc_image_dispatch.cpp` | KoboldCpp image upscale/batch、interrogation、progress/result/options、sampler/upscaler/model/scheduler 一覧の dispatch。image output filename も処理する。 |
 | `Hermit/runtime_llm_image_dispatch.cpp` | KoboldCpp/vLLM-Omni image generation/edit/segmentation の dispatch と生成画像の保存。 |
 | `Hermit/runtime_vllm_omni_video_dispatch.cpp` | vLLM-Omni video command dispatch、streaming output、depth/body result と video file の保存。video result 型と Nowide file stream 実装を runtime coordinator から分離する。 |
@@ -334,6 +334,7 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `scripts/measure-backend-dependencies.ps1` | GCC の生成済み依存ファイルから header ごとの production 翻訳単位数を集計する。 |
 | `scripts/compare-backend-registration.ps1` | 指定 revision と現行の登録箇所を仮想追加用の anchor で比較する。実ファイルは変更しない。 |
 | `scripts/minimize-contract-json.ps1` | 障害例から指定した JSON field だけを抽出する。出力は共有前に機密情報がないか確認する。 |
+| `tools/evaluate_results.cjs` / `tools/test_evaluate_results.cjs` | 保存済み結果の型・条件・状態と任意の測定値を比較する。Node.js の決定的 test は CLI の終了状態も検証する。fixture は `tools/fixtures/` に置く。 |
 | `Makefile` | Unix Makefiles または MinGW Makefiles generator を指定する入口。検出論理 thread 数の整数半分−1（最低1 job）を上限に並列化し、ccache launcher と既存 CMake build tree の差分依存判定を利用する。MSYS2 の launcher path は CMake cache と同じ形式に正規化し、設定不一致による不要な再configureを避ける。 |
 | `bootstrap-toolchain.ps1` / `bootstrap-posix-toolchain.sh` | Windows またはPOSIXのpackage managerからbuild toolchainと依存を取得し、Makefile targetを呼び出すbootstrap入口。Windows は `pacman -Q` で必要 package の不足を確認してから system update を行い、照会エラーは不足と区別して終了する。POSIXでは `bash` から実行する。 |
 

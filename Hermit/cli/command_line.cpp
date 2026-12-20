@@ -163,7 +163,8 @@ namespace hermit
                 if (!cfg.llm.api_json_inspect.empty())
                 {
                     const auto& mode{ cfg.llm.api_json_inspect };
-                    if (mode != "validate" && mode != "preview" && mode != "schema" && mode != "template" && mode != "wire")
+                    if (((command == "tokenize" || command == "models") && mode != "wire")
+                        || (mode != "validate" && mode != "preview" && mode != "schema" && mode != "template" && mode != "wire"))
                     {
                         boost::nowide::cerr << "Invalid request-inspect mode.\n";
                         return ParseResult::kProgramOptionsError;

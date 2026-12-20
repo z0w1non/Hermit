@@ -253,3 +253,11 @@ Run multiple affected modules and filter to a specific suite/case pattern:
 ```
 
 `TEST_FILTER` uses Google Test's `GTEST_FILTER` syntax. Unknown or unbounded impact should use the full Windows launcher `test` target. Project-local tools live under `.tools/msys64/`; every build/check/test command starts at the project launcher so a fresh shell uses the declared toolchain rather than inheriting an unrelated PATH selection.
+
+生成結果収集・比較ツールの決定的な検査には `node --test tools/test_collect_evaluation.cjs tools/test_evaluate_results.cjs` を使います。合成 fixture と終了状態の例は [生成結果の比較と追跡](GENERATION_EVALUATION.md) を参照してください。この検査は backend へ接続しません。
+
+履歴追跡の単体検査には `node --test tools/test_track_comfy_history.cjs` を使います。Windows の CLI を build 後、`HERMIT_TEST_EXECUTABLE` に実行ファイルを指定し、project-local runtime PATH を設定すると loopback 検査も実行します。実 backend への接続は行いません。
+
+JSON 抽出の検査には `node --test tools/test_select_json.cjs` を使います。
+
+比較 CLI の実行ファイルを明示できる環境では `tools/test_cli_comparison.cjs` で同一の loopback 応答を比較できます。`HERMIT_TEST_EXECUTABLE`、`OLLAMA_TEST_EXECUTABLE`、`CURL_TEST_EXECUTABLE` に実行ファイルを指定します。未指定時はこの検査を skip します。モデルの起動や外部接続は不要です。

@@ -141,6 +141,16 @@ namespace hermit
                         };
                         const auto request = cfg.command_mode == CommandMode::kCreateEmbeddings
                             ? llm::internal::BuildEmbeddingRequest(cfg)
+                            : cfg.command_mode == CommandMode::kTokenize
+                                ? llm::internal::BuildTokenizeRequest(cfg)
+                            : cfg.command_mode == CommandMode::kDetokenize
+                                ? llm::internal::BuildDetokenizeRequest(cfg)
+                            : cfg.command_mode == CommandMode::kManageOllamaModel
+                                ? llm::internal::BuildOllamaModelActionRequest(cfg)
+                            : cfg.command_mode == CommandMode::kManageLmStudioModel
+                                ? llm::internal::BuildLmStudioModelActionRequest(cfg)
+                            : cfg.command_mode == CommandMode::kManageLlamaCppModel
+                                ? llm::internal::BuildLlamaCppModelActionRequest(cfg)
                             : cfg.command_mode == CommandMode::kRequestLlmApi || cfg.command_mode == CommandMode::kStreamLlmApi
                                 ? llm::internal::BuildApiRequestData(cfg, reader)
                                 : throw std::invalid_argument{ "Wire inspection is unavailable for this operation" };
@@ -152,7 +162,10 @@ namespace hermit
                         for (const auto& [name, source] : cfg.explicit_option_origins)
                         {
                             if (name == "model" || name == "request-json" || name == "request-json-file"
+                                || name == "request-merge-patch" || name == "request-set"
                                 || name == "embedding-options" || name == "embedding-input" || name == "prompt"
+                                || name == "tokenize-json" || name == "token-ids" || name == "tokenize-target"
+                                || name == "detokenize-target" || name == "model-action-json"
                                 || name == "temperature" || name == "max-tokens" || name == "top-p")
                                 origins[name] = source;
                         }
@@ -160,11 +173,29 @@ namespace hermit
                         if (!cfg.llm.api_options.empty())
                             origins["request_body"] = command_line::detail::RequestJsonSource(cfg);
                         summary["explicit_options"] = std::move(origins);
-                        if (request.content_type == "application/json" && !request.body.empty())
+                        const bool model_action{ cfg.command_mode == CommandMode::kManageOllamaModel
+                            || cfg.command_mode == CommandMode::kManageLmStudioModel
+                            || cfg.command_mode == CommandMode::kManageLlamaCppModel };
+                        if ((request.content_type == "application/json" || !cfg.llm.api_options.empty() || model_action)
+                            && !request.body.empty())
                         {
                             const auto body = nlohmann::json::parse(request.body);
                             summary["body_type"] = body.type_name();
                             if (body.is_structured()) summary["members"] = body.size();
+                            if (body.is_object())
+                            {
+                                // Only report types of fixed fields. Unknown keys and values may be sensitive.
+                                auto fields = nlohmann::json::object();
+                                for (const char* name : { "model", "input", "content", "prompt", "dimensions",
+                                    "encoding_format", "truncate", "keep_alive", "user", "messages",
+                                    "temperature", "top_p", "max_tokens", "stream", "response_format",
+                                    "tokens", "with_pieces", "add_special", "parse_special", "add_special_tokens", "return_token_strs",
+                                    "source", "destination", "instance_id", "job_id", "sidecars" })
+                                {
+                                    if (body.contains(name)) fields[name] = body.at(name).type_name();
+                                }
+                                summary["known_field_types"] = std::move(fields);
+                            }
                         }
                         inspection_output = summary.dump() + "\n";
                     }

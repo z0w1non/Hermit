@@ -125,6 +125,10 @@ text-generation-webui-admin-key, request-body-file, request-content-type, http-h
 
 操作が `--request-json` を受け付ける場合、同じ scope で `--request-json-file`、`--request-merge-patch`、`--request-set`、`--request-inspect` を登録する。inline/file は排他的で、入力、Merge Patch、順序付き Pointer 編集、操作固有の明示 typed option の順に処理する。省略した typed option は上書きしない。
 
+tokenize encode/decode の対応 backend では `--request-inspect wire` も利用できる。専用 request builder を通信なしで実行し、固定 field の型だけを示す。
+
+対応する models 管理操作でも wire inspect を利用できる。操作固有 builder は request を構築するだけとし、管理操作の送信は行わない。対象 backend と action は仕様に示す。
+
 JSON の読み込みと構文検証は CLI 境界で共有し、予約 field、route、型、必須 field と wire 変換は操作の adapter が担当する。raw body、multipart、WebSocket event は各 transport の既存契約を維持する。追加 field 専用の `--embedding-options` と `--tokenize-json` は固有の予約 field 検証を持つため独立した option とする。
 
 オフライン inspection は入力構造に限定し、実 server の schema や送信 body の保証を行わない。preview は値とキー名を表示しない。schema/template は利用者が入力したキー名を含むため、秘密情報のない入力を使用する。
