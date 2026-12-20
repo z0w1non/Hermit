@@ -76,7 +76,7 @@ namespace hermit
             {
                 if (!result.is_object() || !result.contains("model_instance_id")
                     || !result.at("model_instance_id").is_string()
-                    || result.at("model_instance_id").get<std::string>().empty()
+                    || result.at("model_instance_id").get_ref<const std::string&>().empty()
                     || !result.contains("output") || !result.at("output").is_array()
                     || !result.contains("stats") || !result.at("stats").is_object())
                 {
@@ -101,7 +101,7 @@ namespace hermit
                         "LM Studio native chat model_load_time_seconds must be a non-negative number" });
                 }
                 if (result.contains("response_id")
-                    && (!result.at("response_id").is_string() || result.at("response_id").get<std::string>().empty()))
+                    && (!result.at("response_id").is_string() || result.at("response_id").get_ref<const std::string&>().empty()))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio native chat response_id must be a non-empty string when present" });
@@ -122,7 +122,7 @@ namespace hermit
                     }
                     if (type == "tool_call")
                     {
-                        if (!item.contains("tool") || !item.at("tool").is_string() || item.at("tool").get<std::string>().empty()
+                        if (!item.contains("tool") || !item.at("tool").is_string() || item.at("tool").get_ref<const std::string&>().empty()
                             || !item.contains("arguments") || !item.at("arguments").is_object()
                             || !item.contains("output") || !item.at("output").is_string() || !item.contains("provider_info"))
                         {
@@ -198,7 +198,7 @@ namespace hermit
                 if (event_name == "chat.start")
                 {
                     if (!payload.contains("model_instance_id") || !payload.at("model_instance_id").is_string()
-                        || payload.at("model_instance_id").get<std::string>().empty())
+                        || payload.at("model_instance_id").get_ref<const std::string&>().empty())
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "LM Studio native chat stream chat.start requires model_instance_id" });
@@ -208,7 +208,7 @@ namespace hermit
                 else if (event_name == "model_load.start" || event_name == "model_load.progress" || event_name == "model_load.end")
                 {
                     if (!payload.contains("model_instance_id") || !payload.at("model_instance_id").is_string()
-                        || payload.at("model_instance_id").get<std::string>().empty())
+                        || payload.at("model_instance_id").get_ref<const std::string&>().empty())
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "LM Studio model_load events require a non-empty model_instance_id" });
@@ -247,7 +247,7 @@ namespace hermit
                 }
                 else if (event_name == "tool_call.start" || event_name == "tool_call.arguments" || event_name == "tool_call.success")
                 {
-                    if (!payload.contains("tool") || !payload.at("tool").is_string() || payload.at("tool").get<std::string>().empty()
+                    if (!payload.contains("tool") || !payload.at("tool").is_string() || payload.at("tool").get_ref<const std::string&>().empty()
                         || !payload.contains("provider_info"))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{

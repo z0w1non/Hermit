@@ -184,7 +184,7 @@ namespace hermit::llm
         const nlohmann::json chunk = internal::ParseStreamJson(data);
         if (chunk.contains("error")) return VllmTranscriptionEventResult::kError;
         if (!chunk.is_object() || !chunk.contains("id") || !chunk.at("id").is_string()
-            || chunk.at("id").get<std::string>().empty() || !chunk.contains("object")
+            || chunk.at("id").get_ref<const std::string&>().empty() || !chunk.contains("object")
             || !chunk.at("object").is_string() || chunk.at("object") != "transcription.chunk"
             || !chunk.contains("created") || !chunk.at("created").is_number_integer()
             || !chunk.contains("model") || !chunk.at("model").is_string()

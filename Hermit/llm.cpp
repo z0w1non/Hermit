@@ -140,7 +140,7 @@ namespace hermit
                                 "Ollama generation stream requires unique JSON keys and at most 128 nesting levels" });
                         }
                         if (!record.is_object() || !record.contains("model") || !record.at("model").is_string()
-                            || record.at("model").get<std::string>().empty() || !record.contains("created_at")
+                            || record.at("model").get_ref<const std::string&>().empty() || !record.contains("created_at")
                             || !record.at("created_at").is_string() || !record.contains("done")
                             || !record.at("done").is_boolean())
                         {

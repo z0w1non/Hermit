@@ -15,12 +15,8 @@ namespace hermit
     {
         const auto parsed{ boost::urls::parse_uri(value) };
         if (!parsed || !parsed->has_authority() || parsed->host().empty()) return false;
-        std::string scheme{ parsed->scheme() };
-        std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char character)
-        {
-            return static_cast<char>(character >= 'A' && character <= 'Z' ? character + ('a' - 'A') : character);
-        });
-        return scheme == "http" || scheme == "https";
+        const auto scheme{ parsed->scheme_id() };
+        return scheme == boost::urls::scheme::http || scheme == boost::urls::scheme::https;
     }
 
     struct UrlParamsSetter

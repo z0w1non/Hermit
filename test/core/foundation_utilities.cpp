@@ -333,6 +333,8 @@ TEST(string_utils, json_escape_preserves_plain_and_binary_input)
     EXPECT_EQ(JsonEscapeString("plain text"), "plain text");
     EXPECT_EQ(JsonEscapeString(std::string_view{ "a\0b", 3 }), "a\\u0000b");
     EXPECT_EQ(JsonEscapeString("\\\\"), "\\\\\\\\");
+    EXPECT_EQ(JsonEscapeString(std::string_view{ "\x01\x0b\x1f", 3 }), "\\u0001\\u000b\\u001f");
+    EXPECT_EQ(JsonEscapeString(std::string_view{ "\xff", 1 }), std::string("\xff", 1));
 }
 
 TEST(string_utils, base64_alphabet_is_ascii_and_padding_is_terminal)

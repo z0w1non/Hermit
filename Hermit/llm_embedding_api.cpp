@@ -1,4 +1,4 @@
-﻿#include <algorithm>
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -422,7 +422,7 @@ namespace hermit::llm
                 }
             }
             if (!response_json.is_object() || !response_json.contains("model") || !response_json.at("model").is_string()
-                || response_json.at("model").get<std::string>().empty() || !valid_vectors || !consistent_dimensions || !valid_metrics)
+                || response_json.at("model").get_ref<const std::string&>().empty() || !valid_vectors || !consistent_dimensions || !valid_metrics)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics" });

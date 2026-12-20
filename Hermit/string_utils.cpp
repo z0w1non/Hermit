@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdio>
 #include <stdexcept>
 
 #include <boost/archive/iterators/binary_from_base64.hpp>
@@ -74,6 +73,7 @@ namespace hermit
             const auto needs_escape = [](unsigned char c) { return c < 0x20 || c == '"' || c == '\\'; };
             if (std::none_of(str.begin(), str.end(), needs_escape)) return std::string{ str };
             constexpr std::size_t kEscapeOverheadDenominator{ 8 };
+            constexpr char kHexDigits[]{ "0123456789abcdef" };
             std::string result;
             result.reserve(str.size() + str.size() / kEscapeOverheadDenominator);
 
@@ -91,9 +91,10 @@ namespace hermit
                 default:
                     if (static_cast<unsigned char>(c) < 0x20)
                     {
-                        char buf[7];
-                        std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
-                        result.append(buf, std::size(buf) - 1);
+                        const auto byte{ static_cast<unsigned char>(c) };
+                        result += "\\u00";
+                        result += kHexDigits[byte >> 4];
+                        result += kHexDigits[byte & 0x0f];
                     }
                     else
                     {

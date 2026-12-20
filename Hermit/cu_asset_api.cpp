@@ -74,7 +74,7 @@ namespace hermit
                     {
                         if (!value.is_object()) throw std::invalid_argument{ "ComfyUI asset user_metadata must be a JSON object" };
                     }
-                    else if (!value.is_string() || value.get<std::string>().empty())
+                    else if (!value.is_string() || value.get_ref<const std::string&>().empty())
                         throw std::invalid_argument{ "ComfyUI asset name, hash, mime_type, and preview_id must be non-empty strings" };
                     else if (contains_control(value.get<std::string>()))
                         throw std::invalid_argument{ "ComfyUI asset fields must not contain control characters" };
@@ -330,12 +330,12 @@ namespace hermit
             {
                 const nlohmann::json result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
                 if (!result.is_object() || !result.contains("id") || !result.at("id").is_string()
-                    || result.at("id").get<std::string>().empty() || !result.contains("name")
-                    || !result.at("name").is_string() || result.at("name").get<std::string>().empty()
+                    || result.at("id").get_ref<const std::string&>().empty() || !result.contains("name")
+                    || !result.at("name").is_string() || result.at("name").get_ref<const std::string&>().empty()
                     || !result.contains("created_new") || !result.at("created_new").is_boolean()
                     || !result.contains("created_at") || !result.at("created_at").is_string()
-                    || result.at("created_at").get<std::string>().empty() || !result.contains("updated_at")
-                    || !result.at("updated_at").is_string() || result.at("updated_at").get<std::string>().empty()
+                    || result.at("created_at").get_ref<const std::string&>().empty() || !result.contains("updated_at")
+                    || !result.at("updated_at").is_string() || result.at("updated_at").get_ref<const std::string&>().empty()
                     || !result.contains("tags") || !result.at("tags").is_array()
                     || std::any_of(result.at("tags").begin(), result.at("tags").end(), [](const auto& tag) { return !tag.is_string(); })
                     || !result.contains("user_metadata") || !result.at("user_metadata").is_object())

@@ -37,7 +37,7 @@ namespace hermit
                 || !response_json.contains("data") || !response_json.at("data").is_array()
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
                 {
-                    return model.is_object() && model.contains("id") && model.at("id").is_string() && !model.at("id").get<std::string>().empty()
+                    return model.is_object() && model.contains("id") && model.at("id").is_string() && !model.at("id").get_ref<const std::string&>().empty()
                         && (!model.contains("object") || model.at("object").is_string());
                 }))
             {

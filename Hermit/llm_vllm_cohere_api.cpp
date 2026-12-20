@@ -34,7 +34,7 @@ namespace hermit
             nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyCohereModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("messages")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("messages")
                 || !body.at("messages").is_array() || body.at("messages").empty()
                 || !body.contains("stream") || !body.at("stream").is_boolean() || !body.at("stream").get<bool>()
                 || (body.contains("max_tokens") && (!body.at("max_tokens").is_number_integer() || body.at("max_tokens") < 0))
@@ -98,7 +98,7 @@ namespace hermit
                 if (type == "message-start")
                 {
                     if (saw_start || saw_end || !value.contains("id") || !value.at("id").is_string()
-                        || value.at("id").get<std::string>().empty())
+                        || value.at("id").get_ref<const std::string&>().empty())
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "vLLM Cohere chat stream requires one initial message-start event with a non-empty id" });
                     saw_start = true;
@@ -160,7 +160,7 @@ namespace hermit
                 return role != "user" && role != "assistant" && role != "system" && role != "tool" && lower_role != "developer";
             };
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("messages")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("messages")
                 || !body.at("messages").is_array() || body.at("messages").empty()
                 || std::any_of(body.at("messages").begin(), body.at("messages").end(), has_invalid_message)
                 || (body.contains("stream") && (!body.at("stream").is_boolean() || body.at("stream").get<bool>()))
@@ -186,7 +186,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
-                || response_json.at("id").get<std::string>().empty() || !response_json.contains("finish_reason")
+                || response_json.at("id").get_ref<const std::string&>().empty() || !response_json.contains("finish_reason")
                 || !response_json.at("finish_reason").is_string() || !response_json.contains("message")
                 || !response_json.at("message").is_object()
                 || (response_json.contains("usage") && !response_json.at("usage").is_object()
@@ -213,7 +213,7 @@ namespace hermit
             const bool has_inputs{ body.is_object() && body.contains("inputs") };
             const int input_field_count{ static_cast<int>(has_texts) + static_cast<int>(has_images) + static_cast<int>(has_inputs) };
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || input_field_count != 1
+                || body.at("model").get_ref<const std::string&>().empty() || input_field_count != 1
                 || (has_texts && (!has_non_empty_array(body.at("texts"))
                     || std::any_of(body.at("texts").begin(), body.at("texts").end(), [](const nlohmann::json& item) { return !item.is_string(); })))
                 || (has_images && (!has_non_empty_array(body.at("images"))

@@ -8,6 +8,7 @@ if (!consumer || !dll || !requestsFile) throw new Error("Expected consumer direc
 const requests = fs.readFileSync(requestsFile, "utf8").trim().split(/\r?\n/).map(JSON.parse);
 let sawAuth = false;
 let sawAudio = false;
+let expectedAudio;
 const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", data => chunks.push(data));
@@ -31,7 +32,7 @@ const server = http.createServer((req, res) => {
         case "/api/embed": result = { model: "m", embeddings: [[1, 2]] }; break;
         case "/v1/audio/transcriptions":
             sawAudio = req.headers["content-type"]?.startsWith("multipart/form-data;")
-                && Buffer.concat(chunks).includes(Buffer.from("RIFF"));
+                && expectedAudio && Buffer.concat(chunks).includes(expectedAudio);
             result = { text: "hello" }; break;
         case "/tokenize": result = { tokens: [1, 2] }; break;
         case "/detokenize": result = { content: "hello" }; break;
@@ -76,6 +77,7 @@ server.listen(0, "127.0.0.1", async () => {
     wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
     wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32);
     wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(2, 40);
+    expectedAudio = wav;
     fs.writeFileSync(audio, wav);
     try {
         const line = (backend, operation) => {
@@ -125,6 +127,18 @@ server.listen(0, "127.0.0.1", async () => {
         if (JSON.parse(await run("hermit_execute_example", [...base, line("ollama", "transcribe"), ...options,
             "--file", "audio=" + audio], 0)).text !== "hello") throw new Error("transcription");
         if (!sawAudio) throw new Error("transcription multipart");
+        for (const extra of [Buffer.alloc(2, 0x7f), Buffer.alloc(4, 0x7f), Buffer.from(Array.from({ length: 256 }, (_, i) => i))]) {
+            const variant = Buffer.concat([wav, extra]);
+            variant.writeUInt32LE(variant.length - 8, 4);
+            variant.writeUInt32LE(variant.length - 44, 40);
+            expectedAudio = variant;
+            sawAudio = false;
+            fs.writeFileSync(audio, variant);
+            await run("hermit_execute_example", [...base, line("ollama", "transcribe"), ...options,
+                "--file", "audio=" + audio], 0);
+            if (!sawAudio) throw new Error("transcription base64 padding");
+        }
+        fs.writeFileSync(audio, wav);
         await run("hermit_execute_example", [...base, line("ollama", "transcribe"), ...options], 2);
         await run("hermit_execute_example", [...base, line("stable-diffusion-webui", "sd-generate"),
             ...options, "--output", audio], 2);

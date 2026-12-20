@@ -21,7 +21,7 @@ namespace hermit
         {
             const nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("state")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("state")
                 || (!body.at("state").is_string() && !body.at("state").is_object() && !body.at("state").is_array())
                 || !body.contains("questions") || !body.at("questions").is_object() || body.at("questions").empty())
             {

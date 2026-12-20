@@ -88,9 +88,9 @@ namespace hermit::llm
                     return (character & 0xC0U) != 0x80U;
                 }) <= 4096 };
         const bool valid_voice{ !body.is_object() || !body.contains("voice")
-            || (body.at("voice").is_string() && !body.at("voice").get<std::string>().empty())
+            || (body.at("voice").is_string() && !body.at("voice").get_ref<const std::string&>().empty())
             || (!ollama_backend && body.at("voice").is_object() && body.at("voice").contains("id")
-                && body.at("voice").at("id").is_string() && !body.at("voice").at("id").get<std::string>().empty()) };
+                && body.at("voice").at("id").is_string() && !body.at("voice").at("id").get_ref<const std::string&>().empty()) };
         std::string response_format{ "wav" };
         if (body.is_object() && body.contains("response_format"))
         {

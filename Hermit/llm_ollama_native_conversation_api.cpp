@@ -54,7 +54,7 @@ namespace hermit
             void ValidateOllamaChatRequest(const nlohmann::json& body)
             {
                 if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                    || body.at("model").get<std::string>().empty() || !body.contains("messages")
+                    || body.at("model").get_ref<const std::string&>().empty() || !body.contains("messages")
                     || !body.at("messages").is_array() || body.at("messages").empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -85,7 +85,7 @@ namespace hermit
             void ValidateOllamaChatRecord(const nlohmann::json& chunk, bool& done)
             {
                 if (!chunk.is_object() || !chunk.contains("model") || !chunk.at("model").is_string()
-                    || chunk.at("model").get<std::string>().empty() || !chunk.contains("created_at")
+                    || chunk.at("model").get_ref<const std::string&>().empty() || !chunk.contains("created_at")
                     || !chunk.at("created_at").is_string() || !chunk.contains("message")
                     || !chunk.at("message").is_object() || !chunk.contains("done") || !chunk.at("done").is_boolean())
                 {
@@ -128,7 +128,7 @@ namespace hermit
             void ValidateOllamaGenerateRequest(const nlohmann::json& body)
             {
                 if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                    || body.at("model").get<std::string>().empty()
+                    || body.at("model").get_ref<const std::string&>().empty()
                     || (body.contains("prompt") && !body.at("prompt").is_string())
                     || (body.contains("stream") && !body.at("stream").is_boolean()))
                 {
@@ -140,7 +140,7 @@ namespace hermit
             void ValidateOllamaGenerateRecord(const nlohmann::json& chunk, bool& done)
             {
                 if (!chunk.is_object() || !chunk.contains("model") || !chunk.at("model").is_string()
-                    || chunk.at("model").get<std::string>().empty() || !chunk.contains("created_at")
+                    || chunk.at("model").get_ref<const std::string&>().empty() || !chunk.contains("created_at")
                     || !chunk.at("created_at").is_string() || !chunk.contains("response")
                     || !chunk.at("response").is_string() || !chunk.contains("done") || !chunk.at("done").is_boolean()
                     || (chunk.contains("thinking") && !chunk.at("thinking").is_string()))

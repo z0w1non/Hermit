@@ -73,7 +73,7 @@ namespace hermit
             return path_only == "/models/sse";
         }
 
-        static void ValidateLlamaCppRouterModelsSseEvent(std::string_view event)
+        static std::string ExtractSseData(std::string_view event)
         {
             std::string data;
             std::size_t line_start{};
@@ -93,6 +93,12 @@ namespace hermit
                 if (line_end == std::string_view::npos) break;
                 line_start = line_end + 1;
             }
+            return data;
+        }
+
+        static void ValidateLlamaCppRouterModelsSseEvent(std::string_view event)
+        {
+            const std::string data{ ExtractSseData(event) };
             if (data.empty()) return;
             nlohmann::json payload;
             try { payload = hermit::internal::ParseJsonWithUniqueKeys(data); }
@@ -209,7 +215,7 @@ namespace hermit
                 {
                     if (!tool_call.is_object() || !tool_call.contains("index")
                         || !tool_call.at("index").is_number_integer() || tool_call.at("index") < 0
-                        || (tool_call.contains("id") && !tool_call.at("id").is_null() && (!tool_call.at("id").is_string() || tool_call.at("id").get<std::string>().empty()))
+                        || (tool_call.contains("id") && !tool_call.at("id").is_null() && (!tool_call.at("id").is_string() || tool_call.at("id").get_ref<const std::string&>().empty()))
                         || (tool_call.contains("type") && !tool_call.at("type").is_null() && (!tool_call.at("type").is_string() || tool_call.at("type") != "function"))
                         || (tool_call.contains("function") && !tool_call.at("function").is_null() && !tool_call.at("function").is_object()))
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -220,7 +226,7 @@ namespace hermit
                     if (tool_call.contains("function") && !tool_call.at("function").is_null())
                     {
                         const nlohmann::json& function{ tool_call.at("function") };
-                        if ((function.contains("name") && !function.at("name").is_null() && (!function.at("name").is_string() || function.at("name").get<std::string>().empty()))
+                        if ((function.contains("name") && !function.at("name").is_null() && (!function.at("name").is_string() || function.at("name").get_ref<const std::string&>().empty()))
                             || (function.contains("arguments") && !function.at("arguments").is_null() && !function.at("arguments").is_string()))
                             hermit::ThrowException(CommandLineException{} << error_info::Description{
                                 "OpenAI-compatible chat stream tool function name and argument fragments must be strings" });
@@ -231,7 +237,7 @@ namespace hermit
             {
                 const nlohmann::json& function_call{ delta.at("function_call") };
                 if (!function_call.is_object()
-                    || (function_call.contains("name") && !function_call.at("name").is_null() && (!function_call.at("name").is_string() || function_call.at("name").get<std::string>().empty()))
+                    || (function_call.contains("name") && !function_call.at("name").is_null() && (!function_call.at("name").is_string() || function_call.at("name").get_ref<const std::string&>().empty()))
                     || (function_call.contains("arguments") && !function_call.at("arguments").is_null() && !function_call.at("arguments").is_string()))
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "OpenAI-compatible chat stream legacy function_call name and argument fragments must be strings" });
@@ -242,24 +248,7 @@ namespace hermit
             bool include_usage, bool continuous_usage_stats, bool recognize_kc_error,
             bool& saw_usage, bool& saw_done, bool& saw_kc_error, std::string* completion_text = nullptr)
         {
-            std::string data;
-            std::size_t line_start{};
-            while (line_start <= event.size())
-            {
-                const std::size_t line_end{ event.find('\n', line_start) };
-                const std::size_t line_size{ (line_end == std::string_view::npos ? event.size() : line_end) - line_start };
-                std::string_view line{ event.substr(line_start, line_size) };
-                if (line.ends_with('\r')) line.remove_suffix(1);
-                if (line.starts_with("data:"))
-                {
-                    std::string_view value{ line.substr(5) };
-                    if (value.starts_with(' ')) value.remove_prefix(1);
-                    if (!data.empty()) data.push_back('\n');
-                    data.append(value);
-                }
-                if (line_end == std::string_view::npos) break;
-                line_start = line_end + 1;
-            }
+            const std::string data{ ExtractSseData(event) };
             if (data.empty()) return;
             if (saw_done)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

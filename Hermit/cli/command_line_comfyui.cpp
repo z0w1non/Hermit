@@ -226,7 +226,7 @@ namespace hermit::command_line::internal
             {
                 const nlohmann::json asset_options = nlohmann::json::parse(cfg.cu.api_options);
                 has_hash = asset_options.is_object() && asset_options.contains("hash")
-                    && asset_options.at("hash").is_string() && !asset_options.at("hash").get<std::string>().empty();
+                    && asset_options.at("hash").is_string() && !asset_options.at("hash").get_ref<const std::string&>().empty();
             }
             catch (const nlohmann::json::exception&)
             {

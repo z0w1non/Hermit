@@ -16,6 +16,7 @@
 #include "public_http_adapter.hpp"
 #include "public_http_api.hpp"
 #include "http_headers_internal.hpp"
+#include "http.hpp"
 #include "http_target_internal.hpp"
 #include "cu_manage_validation_internal.hpp"
 #include "transport_timeout_internal.hpp"
@@ -35,6 +36,20 @@
 #include "generation_json_internal.hpp"
 #include "sd_runtime_api.hpp"
 #include "sb_runtime_api.hpp"
+
+TEST(backend_contract, absolute_http_url_schemes)
+{
+    for (const auto* url : { "http://example.test", "HTTP://example.test/path", "hTtPs://example.test:443/" })
+    {
+        SCOPED_TRACE(url);
+        EXPECT_TRUE(hermit::IsAbsoluteHttpUrl(url));
+    }
+    for (const auto* url : { "", "/path", "http:///path", "ftp://example.test", "https://example.test/%GG" })
+    {
+        SCOPED_TRACE(url);
+        EXPECT_FALSE(hermit::IsAbsoluteHttpUrl(url));
+    }
+}
 
 TEST(backend_contract, local_http_targets_share_validation_across_adapters)
 {

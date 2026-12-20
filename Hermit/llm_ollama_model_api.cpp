@@ -264,7 +264,7 @@ namespace hermit
 
             auto require_string = [&body](std::string_view key)
             {
-                if (!body.contains(key) || !body.at(key).is_string() || body.at(key).get<std::string>().empty())
+                if (!body.contains(key) || !body.at(key).is_string() || body.at(key).get_ref<const std::string&>().empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         std::string{ "model-action-options requires a non-empty string field: " } + std::string{ key } });

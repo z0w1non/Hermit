@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include <boost/container/flat_set.hpp>
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
@@ -46,7 +47,7 @@ namespace hermit::llm::internal
     {
         nlohmann::json fields = cfg.llm.api_options.empty()
             ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
-        static const std::set<std::string> allowed_fields{ "prompt", "prompts", "mask_video", "model" };
+        static const boost::container::flat_set<std::string_view> allowed_fields{ "prompt", "prompts", "mask_video", "model" };
         if (!fields.is_object())
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video segmentation request options must be a JSON object" });
@@ -194,7 +195,7 @@ namespace hermit::llm::internal
     {
         nlohmann::json fields = cfg.llm.api_options.empty()
             ? nlohmann::json::object() : llm::internal::ParseGenerationJson(cfg.llm.api_options);
-        static const std::set<std::string> allowed_fields{
+        static const boost::container::flat_set<std::string_view> allowed_fields{
             "input_size", "max_res", "frame_stride", "colormap", "return_depth", "model" };
         if (!fields.is_object())
             hermit::ThrowException(CommandLineException{} << error_info::Description{

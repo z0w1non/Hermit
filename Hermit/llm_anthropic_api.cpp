@@ -34,7 +34,7 @@ namespace hermit
             {
                 if (!body.is_object()
                     || (require_model && (!body.contains("model") || !body.at("model").is_string()
-                        || body.at("model").get<std::string>().empty()))
+                        || body.at("model").get_ref<const std::string&>().empty()))
                     || (require_max_tokens && (!body.contains("max_tokens") || !body.at("max_tokens").is_number_integer()
                         || body.at("max_tokens").get<std::int64_t>() <= 0))
                     || !body.contains("messages") || !body.at("messages").is_array()
@@ -151,8 +151,8 @@ namespace hermit
                     if ((type == "text" && (!block.contains("text") || !block.at("text").is_string()))
                         || (type == "thinking" && (!block.contains("thinking") || !block.at("thinking").is_string()))
                         || (type == "tool_use" && (!block.contains("id") || !block.at("id").is_string()
-                            || block.at("id").get<std::string>().empty() || !block.contains("name")
-                            || !block.at("name").is_string() || block.at("name").get<std::string>().empty()
+                            || block.at("id").get_ref<const std::string&>().empty() || !block.contains("name")
+                            || !block.at("name").is_string() || block.at("name").get_ref<const std::string&>().empty()
                             || !block.contains("input") || !block.at("input").is_object()))
                         || (type != "text" && type != "thinking" && type != "tool_use"))
                     {
@@ -253,7 +253,7 @@ namespace hermit
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "Text Generation Web UI Anthropic message_start requires a message object" });
                     const nlohmann::json& message{ value.at("message") };
-                    if (!message.contains("id") || !message.at("id").is_string() || message.at("id").get<std::string>().empty()
+                    if (!message.contains("id") || !message.at("id").is_string() || message.at("id").get_ref<const std::string&>().empty()
                         || !message.contains("type") || message.at("type") != "message"
                         || !message.contains("role") || message.at("role") != "assistant"
                         || !message.contains("content") || !message.at("content").is_array()
@@ -281,8 +281,8 @@ namespace hermit
                     if ((block_type == "text" && (!block.contains("text") || !block.at("text").is_string()))
                         || (block_type == "thinking" && (!block.contains("thinking") || !block.at("thinking").is_string()))
                         || (block_type == "tool_use" && (!block.contains("id") || !block.at("id").is_string()
-                            || block.at("id").get<std::string>().empty() || !block.contains("name")
-                            || !block.at("name").is_string() || block.at("name").get<std::string>().empty()
+                            || block.at("id").get_ref<const std::string&>().empty() || !block.contains("name")
+                            || !block.at("name").is_string() || block.at("name").get_ref<const std::string&>().empty()
                             || !block.contains("input") || !block.at("input").is_object()))
                         || (block_type != "text" && block_type != "thinking" && block_type != "tool_use"))
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -419,12 +419,12 @@ namespace hermit
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
-                || response_json.at("id").get<std::string>().empty()
+                || response_json.at("id").get_ref<const std::string&>().empty()
                 || !response_json.contains("type") || response_json.at("type") != "message"
                 || !response_json.contains("role") || response_json.at("role") != "assistant"
                 || !response_json.contains("content") || !response_json.at("content").is_array()
                 || !response_json.contains("model") || !response_json.at("model").is_string()
-                || response_json.at("model").get<std::string>().empty())
+                || response_json.at("model").get_ref<const std::string&>().empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Anthropic Messages API returned an invalid response object" });

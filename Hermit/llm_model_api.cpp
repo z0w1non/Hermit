@@ -616,7 +616,7 @@ namespace hermit
             public_api::HttpRequestData request;
             if (cfg.llm.model_action == "load" || cfg.llm.model_action == "download")
             {
-                if (!body.contains("model") || !body.at("model").is_string() || body.at("model").get<std::string>().empty())
+                if (!body.contains("model") || !body.at("model").is_string() || body.at("model").get_ref<const std::string&>().empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio model load/download options require a non-empty model field" });
@@ -627,7 +627,7 @@ namespace hermit
             else if (cfg.llm.model_action == "unload")
             {
                 if (!body.contains("instance_id") || !body.at("instance_id").is_string()
-                    || body.at("instance_id").get<std::string>().empty())
+                    || body.at("instance_id").get_ref<const std::string&>().empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio model unload options require a non-empty instance_id field" });
@@ -638,7 +638,7 @@ namespace hermit
             else if (cfg.llm.model_action == "download-status")
             {
                 if (!body.contains("job_id") || !body.at("job_id").is_string()
-                    || body.at("job_id").get<std::string>().empty() || body.size() != 1)
+                    || body.at("job_id").get_ref<const std::string&>().empty() || body.size() != 1)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "LM Studio download-status options require only a non-empty job_id field" });

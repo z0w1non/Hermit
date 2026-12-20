@@ -1348,6 +1348,43 @@ binary 処理の Windows 合成 test を `measure-stream-test-memory.ps1` で測
 
 ストリームの先頭削除・改行変換、区間除去、ファイル名変換、トークン予算の行分割、thinking 値と ComfyUI tag の重複検査を改善しました。小さな固定長 option 集合の探索と外部 I/O は、追加の索引や並列化による利益が確認できないため維持します。Windows の並列 build で生成アーカイブの破損を観測し、該当アーカイブを再生成しました。最終の GCC Release 直列 build と全13 test module は成功しました。
 
+## 現行計画: 既存依存ライブラリの活用
+
+**目的:** 既存の Boost、nlohmann JSON、Google Test を適切に活用し、重複処理、不要なコピー、手書きの形式変換を減らす。公開契約と既存の安全性を維持する。
+
+**範囲:** `Hermit/`、`library/`、関連 test と資料を対象とする。Boost の既存 toolchain package を使用し、新規の外部 package は追加しない。公開 C++ header の依存増加、URL の受理範囲、出力形式などに影響する候補は互換性を検証する。製品方針は [USER_DECISIONS.md](USER_DECISIONS.md) に従う。既存の backend 拡張計画の段階順は変更しない。
+
+**完了条件:** 下記候補を実装または根拠付きで見送り、採用箇所の境界回帰と必要な性能比較を完了する。関連責務を再走査し、同条件で有益かつ互換な置換が残っていないことを確認する。Windows x64/MSYS2/GCC の全 CTest、必要な gate、SDK consumer と資料検査を通過し、未検証条件を記録する。
+
+| 段階 | 成果物 | 依存・開始条件 | 検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 基準と契約の確認 | 候補ごとの現行動作、依存・ABI・割当・性能の基準、採否条件を整理 | なし | 既存 test、採択済み判断、公開 header と build 設定を照合 | 完了 |
+| 2. URL と文字入出力 | scheme 判定、Gradio URL、vLLM query、CLI 設定と SDK 例の Unicode I/O を整理。既存の URL hex 判定・Windows 変換も評価 | 1 | 大小文字、特殊文字、異常 URL、Unicode path、不正 UTF-8 の回帰。接続先を変更しないことを確認 | 完了 |
+| 3. JSON と SDK 例 | SDK 例の Base64・JSON escape・置換・CLI を既存ライブラリへ整理。JSON 検証の文字列参照と単一検索を ComfyUI、Anthropic、tool call、model 操作へ適用。公開 wrapper の escape は依存増加と不正 UTF-8 を評価 | 1 | Base64 末尾・JSON 制御文字・不正入力、SDK install consumer と CLI 例を検証 | 完了 |
+| 4. 形式処理と stream | ZIP・MessagePack の endian 読取、SSE/NDJSON 行分割、CLI 数値走査の SAX 化、token truncation の改行除去を評価・適用 | 1、3 | 切り詰め・境界・入れ子・分割 chunk・取消・例外順序を回帰。SAX は整数範囲と重複キーを維持 | 完了 |
+| 5. 計測と試験整理 | 固定集合・MIME/route 表の flat_set/flat_map、option 出所索引、時刻整形、Google Test parameterization を評価。利益のある変更を採用 | 1〜4 | 同条件の時間・割当を比較し、変更 TU の再 build を確認。試験名と filter、出所の CLI 優先順位を維持 | 完了 |
+| 6. 最終監査と同期 | 隣接責務の再走査、採否と残候補の根拠、資料・依存設定の同期 | 2〜5 | Windows 全 CTest、SDK consumer、inventory/dispatch gate、資料リンク・表・差分検査 | 完了 |
+
+段階2では `http.hpp` の `scheme_id()`、`sd_gradio_api_call.cpp` の URI 解釈、`llm_vllm_server_api.cpp` の wake-up tags を優先する。query の符号化は上流の受理形式を確認する。URL の authority は外部接続先として使用せず、既存の安全な経路を維持する。 `http_target_internal.cpp` の部分的な入れ子 escape は不正な残余文字を保持する契約を確認する。Windows 変換は Nowide が不正入力を置換する場合、厳格な拒否を維持できる範囲に限定する。
+
+段階3では `library/examples/execute.cpp` の Base64・JSON 文字列・marker 置換・option 解析を対象とする。公開 wrapper への JSON 導入は consumer の依存と ABI に影響するため、内部共有または現状維持も評価する。JSON の参照は所有元の寿命を確認する。 `GenerateUuidV4` の末尾桁数は Boost.UUID と照合し、形式の修正が必要な場合は影響と回帰を記録する。`GenerateBoundary` の 16進整形は既存の乱数生成と境界長を維持する。
+
+段階4では `image_archive_internal.hpp` と `llm_openpi_messagepack_internal.cpp` の境界検査を残して Boost.Endian の適用範囲を判断する。SSE の空行、CRLF、末尾、`[DONE]` と NDJSON の順序を保つ。SAX の数値 callback で整数の元表記を検査できるか評価し、再解析や診断位置の退行があれば現行方式を維持する。
+
+段階5の `flat_set` / `flat_map` は `llm_video_contract_internal.cpp`、`llm_kc_admin_api.cpp`、`llm_chat_output.cpp` の固定表で比較する。CLI 出所索引は `cli/command_line.cpp` の重複探索を測り、順序と優先順位を維持する。時刻整形、改行除去、試験 parameterization は可読性と既存 filter の互換性を優先する。各候補の結果は該当段階へ要約し、独立した欠陥は課題台帳で追跡する。
+
+**実施結果:** `http.hpp` は Boost.URL の scheme ID を使い、一時文字列を除去した。Gradio は既存の percent encoding とローカル接続制約を維持した。vLLM tags の query 再符号化は wire を変えるため見送った。入れ子 escape の部分復号と Windows の不正文字拒否も既存処理を維持した。Nowide の置換動作へ一律移行すると厳格な入力判定を維持できない。
+
+JSON の空文字判定は `get_ref` を使い、所有元の寿命内でコピーを除去した。SDK 例の Base64 は Boost の iterator を使用し、3種類の末尾を loopback で検証した。JSON escape は不正 UTF-8 の byte 保持を優先し、nlohmann の厳格な dump への置換と公開 wrapper の依存追加を見送った。marker 置換と CLI の専用処理は既存のエラー順序を保つ。UUID の末尾は最小幅指定で既存出力が可変長になり得るため、Boost.UUID への変更は互換性判断を要する。boundary の乱数と幅も維持した。
+
+ZIP と MessagePack の endian 読取に Boost.Endian を使用した。SSE の重複した data 行抽出を共通化し、JSON escape の制御 byte 整形から `snprintf` を除去した。NDJSON と SSE は区切りの契約が異なるため分離した。SAX の整数 callback は元表記を渡さず、CLI の範囲検査と重複キー診断を保つため事前走査を維持した。token truncation の改行処理は既存の区間処理を維持した。
+
+Windows Release の合成 benchmark では route の tree/flat が中央値 0.947/0.921 ms、field が 0.734/0.669 ms、構築割当はそれぞれ 10/1 回と 6/1 回だった。対象を `llm_kc_admin_api.cpp` と video option の固定表に限定した。CLI 出所の線形/索引は8件で 3.69/12.33 ms、100件で 181.44/178.97 ms となり、通常の小規模入力を優先して線形探索を維持した。MIME 表は小さく、別の計測根拠がないため変更しなかった。時刻整形は既存の locale と出力を維持した。Google Test の一括 parameterization は既存の test 名と filter を変えるため見送った。
+
+Windows x64/MSYS2/GCC の `.\build.ps1 test` は全17 CTest 成功。install consumer と Node.js の SDK loopback を含む。`check-cli-option-inventory` と `check-runtime-dispatch` は成功した。`.\build.ps1 benchmark` は成功し、control byte escape の baseline/current は中央値 585.79/68.46 ms だった。変更した production TU の incremental build を確認した。非 Windows と実 backend は未検証である。依存 package と公開要求の変更はない。
+
+**現行段階:** 全段階完了。隣接する URL、JSON、stream、固定表と依存関係を再走査し、追加候補は上記の互換性・計測結果により見送った。
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

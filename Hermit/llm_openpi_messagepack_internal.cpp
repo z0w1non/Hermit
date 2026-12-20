@@ -4,6 +4,8 @@
 #include <string_view>
 #include <vector>
 
+#include <boost/endian/conversion.hpp>
+
 #include "nlohmann/json.hpp"
 
 #include "llm_openpi_messagepack_internal.hpp"
@@ -33,9 +35,11 @@ namespace hermit::llm::internal
             std::size_t ReadLength(std::size_t byte_count)
             {
                 EnsureAvailable(byte_count);
-                std::size_t length{};
-                for (std::size_t index{}; index < byte_count; ++index)
-                    length = (length << 8U) | static_cast<unsigned char>(input_[position_++]);
+                const auto* data{ reinterpret_cast<const unsigned char*>(input_.data() + position_) };
+                const std::size_t length{ byte_count == 1U ? data[0] : byte_count == 2U
+                    ? boost::endian::endian_load<std::uint16_t, 2, boost::endian::order::big>(data)
+                    : boost::endian::endian_load<std::uint32_t, 4, boost::endian::order::big>(data) };
+                position_ += byte_count;
                 return length;
             }
 
@@ -48,8 +52,8 @@ namespace hermit::llm::internal
             void CopyBytes(std::vector<std::uint8_t>& output, std::size_t length)
             {
                 EnsureAvailable(length);
-                for (std::size_t index{}; index < length; ++index)
-                    output.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(input_[position_++])));
+                output.insert(output.end(), input_.begin() + position_, input_.begin() + position_ + length);
+                position_ += length;
             }
 
             void AppendStringHeader(std::vector<std::uint8_t>& output, std::size_t length)

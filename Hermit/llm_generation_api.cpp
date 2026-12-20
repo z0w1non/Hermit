@@ -324,7 +324,7 @@ namespace hermit
             if (has_body)
             {
                 body = internal::ParseGenerationJson(cfg.llm.api_options);
-                if (!body.is_object() || (body.contains("genkey") && (!body.at("genkey").is_string() || body.at("genkey").get<std::string>().empty())))
+                if (!body.is_object() || (body.contains("genkey") && (!body.at("genkey").is_string() || body.at("genkey").get_ref<const std::string&>().empty())))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "--request-json must be an object with an optional non-empty string genkey" });

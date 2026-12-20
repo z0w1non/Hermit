@@ -400,6 +400,7 @@ parser_expression_operators.cpp: parser_visitor_impl.hpp parser_evaluation_inter
 tcp.hpp: <chrono> <cstdint> <functional> <optional> <string_view> boost/asio/io_context.hpp boost/asio/ip/tcp.hpp boost/beast/core.hpp boost/beast/http.hpp
 http.hpp: boost/url.hpp
   public_types.hpp: <functional> <chrono> <map> <optional> <string> <string_view> <vector>
+image_archive_internal.hpp: <cstddef> <cstdint> <string_view> <unordered_set> boost/endian/conversion.hpp
 public_http_api.hpp: public_types.hpp
 public_http_adapter.hpp: public_http_api.hpp tcp.hpp
   platform/windows/public_winhttp_adapter.cpp: platform/platform_http_adapter.hpp public_http_adapter.hpp platform/windows/windows_api.hpp winhttp.h <algorithm> <array> <cctype> <chrono> <cstdint> <memory> <stdexcept> <string> <string_view>
@@ -486,7 +487,7 @@ llm_http_stream_api.cpp: <algorithm> <cctype> <cstddef> <cstdint> <filesystem> <
 llm_image_api.cpp: <algorithm> <chrono> <cctype> <cmath> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_image_catalog_api.cpp: <algorithm> <chrono> <stdexcept> <string> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_image_multipart_internal.cpp: <algorithm> <cctype> <filesystem> <string> <string_view> errors.hpp llm_image_multipart_internal.hpp
-llm_kc_admin_api.cpp: <algorithm> <chrono> <cstdint> <limits> <map> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
+llm_kc_admin_api.cpp: <algorithm> <chrono> <cstdint> <limits> <stdexcept> <string> <string_view> <utility> boost/container/flat_map.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_kc_mcp_api.cpp: <chrono> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_koboldcpp_image_api.cpp: <algorithm> <chrono> <cctype> <cmath> <filesystem> <stdexcept> <string> <string_view> <utility> <vector> boost/url/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_image_multipart_internal.hpp public_http_api.hpp string_utils.hpp
 llm_llamacpp_model_api.cpp: <algorithm> <array> <chrono> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp backend_operation_contract.hpp model_action_json_internal.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
@@ -504,7 +505,7 @@ llm_omni_speech_stream_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint
 llm_openai_model_api.cpp: <algorithm> <chrono> <string> <utility> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_openai_responses_api.cpp: <chrono> <cstdint> <stdexcept> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_openpi_api.cpp: <cstddef> <cstdint> <limits> <set> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_openpi_messagepack_internal.hpp string_utils.hpp
-llm_openpi_messagepack_internal.cpp: <cstddef> <cstdint> <stdexcept> <string_view> <vector> nlohmann/json.hpp llm_openpi_messagepack_internal.hpp
+llm_openpi_messagepack_internal.cpp: <cstddef> <cstdint> <stdexcept> <string_view> <vector> boost/endian/conversion.hpp nlohmann/json.hpp llm_openpi_messagepack_internal.hpp
 llm_realtime_transcription_api.cpp: <algorithm> <cstddef> <filesystem> <ios> <stdexcept> <string> <string_view> boost/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_render_api.cpp: <algorithm> <chrono> <cstddef> <string> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_server_internal.cpp: <stdexcept> config.hpp errors.hpp llm_server_internal.hpp public_http_api.hpp
@@ -517,7 +518,7 @@ llm_tg_api.cpp: <algorithm> <chrono> <cmath> <cstddef> <string> <string_view> <u
 llm_token_api.cpp: <algorithm> <chrono> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp json_object_keys_internal.hpp backend_operation_contract.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_video_api.cpp: <algorithm> <cctype> <chrono> <filesystem> <ios> <stdexcept> <string> <string_view> <utility> <vector> boost/url/url.hpp nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_contract_internal.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_video_bodies_api.cpp: <algorithm> <cctype> <chrono> <cmath> <cstdint> <filesystem> <ios> <limits> <map> <set> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_video_types.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
-llm_video_contract_internal.cpp: <algorithm> <cmath> <cstdint> <limits> <set> <string> <string_view> <vector> nlohmann/json.hpp config.hpp errors.hpp llm_video_contract_internal.hpp string_utils.hpp
+llm_video_contract_internal.cpp: <algorithm> <cmath> <cstdint> <limits> <set> <string> <string_view> <vector> boost/container/flat_set.hpp nlohmann/json.hpp config.hpp errors.hpp llm_video_contract_internal.hpp string_utils.hpp
 llm_video_stream_api.cpp: <algorithm> <chrono> <cmath> <cstdint> <filesystem> <ios> <limits> <optional> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp string_utils.hpp
 llm_vllm_cohere_api.cpp: <algorithm> <cctype> <chrono> <cstddef> <cstdint> <string> <string_view> <utility> nlohmann/json.hpp config.hpp errors.hpp llm_api.hpp llm_http_api_internal.hpp public_http_api.hpp
 llm_vllm_omni_image_api.cpp: <algorithm> <chrono> <cctype> <cmath> <cstdint> <filesystem> <ios> <limits> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp llm_api.hpp llm_http_api_internal.hpp llm_image_multipart_internal.hpp public_http_api.hpp string_utils.hpp
@@ -551,7 +552,7 @@ sd_gradio_api.cpp: <algorithm> <charconv> <cctype> <chrono> <filesystem> <iterat
 sd_tcp_api.cpp: <chrono> <filesystem> <ios> <string> <string_view> nlohmann/json.hpp config.hpp errors.hpp filesystem.hpp log.hpp public_http_adapter.hpp sd_api.hpp sd_tcp_api.hpp string_utils.hpp
 stable_diffusion_webui.cpp: <algorithm> <cctype> <chrono> <filesystem> <ios> <iterator> <sstream> <stdexcept> <string> <string_view> <utility> boost/url.hpp nlohmann/json.hpp config.hpp sd_api.hpp filesystem.hpp log.hpp errors.hpp string_utils.hpp public_http_api.hpp sd_api_request_internal.hpp
 string_extra.cpp: llm_tcp_api.hpp config.hpp filesystem.hpp tcp.hpp public_http_adapter.hpp media_config.hpp string_utils.hpp value.hpp errors.hpp log.hpp <chrono> <stdexcept>
-string_utils.cpp: string_utils.hpp config.hpp platform.hpp platform/windows/windows_api.hpp boost/algorithm/string.hpp
+string_utils.cpp: <algorithm> <array> <cstddef> <stdexcept> boost/archive/iterators/binary_from_base64.hpp boost/archive/iterators/base64_from_binary.hpp boost/archive/iterators/transform_width.hpp string_utils.hpp config.hpp platform.hpp platform/windows/windows_api.hpp
 tcp.cpp: tcp.hpp errors.hpp log.hpp <array> <stdexcept> boost/beast/version.hpp
 ```
 

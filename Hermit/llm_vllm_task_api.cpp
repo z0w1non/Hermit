@@ -35,7 +35,7 @@ namespace hermit
             nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
             ApplyModelOverride(cfg, body);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("messages")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("messages")
                 || !body.at("messages").is_array() || body.at("messages").empty())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

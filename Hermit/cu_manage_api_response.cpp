@@ -95,7 +95,7 @@ namespace hermit
                         for (const nlohmann::json& replacement : replacements)
                         {
                             if (!replacement.is_object() || !replacement.contains("new_node_id")
-                                || !replacement.at("new_node_id").is_string() || replacement.at("new_node_id").get<std::string>().empty())
+                                || !replacement.at("new_node_id").is_string() || replacement.at("new_node_id").get_ref<const std::string&>().empty())
                                 throw std::runtime_error{ "ComfyUI node replacement contains an invalid mapping" };
                         }
                     }

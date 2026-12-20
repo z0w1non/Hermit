@@ -121,7 +121,7 @@ namespace hermit
         {
             const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("input")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array()))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -197,7 +197,7 @@ namespace hermit
             if (cfg.llm.backend_name != "llama-cpp"
                 || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/" && cfg.llm.api_path != "/v1/responses/input_tokens"
                     && cfg.llm.api_path != "/responses/input_tokens") || !body.is_object()
-                || !body.contains("model") || !body.at("model").is_string() || body.at("model").get<std::string>().empty()
+                || !body.contains("model") || !body.at("model").is_string() || body.at("model").get_ref<const std::string&>().empty()
                 || !body.contains("input") || (!body.at("input").is_string() && !body.at("input").is_array()))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -216,7 +216,7 @@ namespace hermit
                     && cfg.llm.api_path != "/v1/chat/completions/input_tokens"
                     && cfg.llm.api_path != "/chat/completions/input_tokens")
                 || !body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("messages")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("messages")
                 || !body.at("messages").is_array())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -306,7 +306,7 @@ namespace hermit
         {
             const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
-                || body.at("model").get<std::string>().empty() || !body.contains("input")
+                || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())
                 || !body.contains("stream") || !body.at("stream").is_boolean() || !body.at("stream").get<bool>())
             {

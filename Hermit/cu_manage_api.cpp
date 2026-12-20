@@ -145,7 +145,7 @@ namespace hermit
             else if (cfg.cu.api_action == "user-create")
             {
                 if (!body.contains("username") || body.size() != 1 || !body.at("username").is_string()
-                    || body.at("username").get<std::string>().empty())
+                    || body.at("username").get_ref<const std::string&>().empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfyui user-create requires --comfyui-api-options username as a non-empty string" });
@@ -212,7 +212,7 @@ namespace hermit
                     if (value.is_string()) params(key, value.get<std::string>());
                     else params(key, value.get<bool>());
                 }
-                if (legacy && (!body.contains("dir") || body.at("dir").get<std::string>().empty()))
+                if (legacy && (!body.contains("dir") || body.at("dir").get_ref<const std::string&>().empty()))
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfyui userdata-list requires --comfyui-api-options dir" });
@@ -345,7 +345,7 @@ namespace hermit
                 const bool metadata{ cfg.cu.api_action == "view-metadata" };
                 const std::vector<std::string> allowed_fields{ "filename", "type", "subfolder", "preview", "channel" };
                 if (!body.contains("filename") || !body.at("filename").is_string()
-                    || body.at("filename").get<std::string>().empty())
+                    || body.at("filename").get_ref<const std::string&>().empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "comfyui view operations require --comfyui-api-options filename" });
@@ -401,7 +401,7 @@ namespace hermit
                     if (!body.contains("original_ref") || !body.at("original_ref").is_object()
                         || !body.at("original_ref").contains("filename")
                         || !body.at("original_ref").at("filename").is_string()
-                        || body.at("original_ref").at("filename").get<std::string>().empty())
+                        || body.at("original_ref").at("filename").get_ref<const std::string&>().empty())
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui upload-mask requires --comfyui-api-options original_ref.filename" });
@@ -418,7 +418,7 @@ namespace hermit
                         && (!body.at("original_ref").at("subfolder").is_string()
                             || body.at("original_ref").at("subfolder").get<std::string>().find("..") != std::string::npos
                             || body.at("original_ref").at("subfolder").get<std::string>().find('\\') != std::string::npos
-                            || (!body.at("original_ref").at("subfolder").get<std::string>().empty()
+                            || (!body.at("original_ref").at("subfolder").get_ref<const std::string&>().empty()
                                 && body.at("original_ref").at("subfolder").get<std::string>().front() == '/')))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -593,7 +593,7 @@ namespace hermit
                 {
                     const nlohmann::json& ids{ body.at("delete") };
                     if (!ids.is_array() || std::any_of(ids.begin(), ids.end(), [](const nlohmann::json& id)
-                        { return !id.is_string() || id.get<std::string>().empty(); }))
+                        { return !id.is_string() || id.get_ref<const std::string&>().empty(); }))
                     {
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "comfyui history-update delete must be an array of non-empty prompt IDs" });

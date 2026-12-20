@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -7,6 +10,9 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+
+#include <boost/archive/iterators/base64_from_binary.hpp>
+#include <boost/archive/iterators/transform_width.hpp>
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -51,17 +57,23 @@ namespace
         if (!input) throw std::runtime_error{ "Cannot open input file" };
         const std::string bytes{ std::istreambuf_iterator<char>{ input }, {} };
         if (input.bad() || bytes.empty()) throw std::runtime_error{ "Cannot read input file" };
-        constexpr char alphabet[]{ "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" };
+        using namespace boost::archive::iterators;
+        using Iterator = base64_from_binary<transform_width<std::string_view::const_iterator, 6, 8>, char>;
         std::string encoded;
-        for (std::size_t i{}; i < bytes.size(); i += 3)
+        const std::size_t groups{ bytes.size() / 3 + (bytes.size() % 3 != 0) };
+        if (groups > encoded.max_size() / 4) throw std::length_error{ "Input file too large" };
+        encoded.reserve(groups * 4);
+        const std::string_view input_bytes{ bytes };
+        const std::size_t complete_bytes{ bytes.size() - bytes.size() % 3 };
+        encoded.append(Iterator{ input_bytes.begin() }, Iterator{ input_bytes.begin() + complete_bytes });
+        if (complete_bytes != bytes.size())
         {
-            const auto a{ static_cast<unsigned char>(bytes[i]) };
-            const auto b{ i + 1 < bytes.size() ? static_cast<unsigned char>(bytes[i + 1]) : 0U };
-            const auto c{ i + 2 < bytes.size() ? static_cast<unsigned char>(bytes[i + 2]) : 0U };
-            encoded += alphabet[a >> 2];
-            encoded += alphabet[((a & 3) << 4) | (b >> 4)];
-            encoded += i + 1 < bytes.size() ? alphabet[((b & 15) << 2) | (c >> 6)] : '=';
-            encoded += i + 2 < bytes.size() ? alphabet[c & 63] : '=';
+            std::array<char, 3> tail{};
+            const std::size_t remaining{ bytes.size() - complete_bytes };
+            std::copy_n(input_bytes.begin() + complete_bytes, remaining, tail.begin());
+            const std::string_view tail_view{ tail.data(), tail.size() };
+            encoded.append(Iterator{ tail_view.begin() }, Iterator{ tail_view.end() });
+            std::fill(encoded.end() - static_cast<std::ptrdiff_t>(3 - remaining), encoded.end(), '=');
         }
         return encoded;
     }

@@ -6,6 +6,8 @@
 #include <string_view>
 #include <unordered_set>
 
+#include <boost/endian/conversion.hpp>
+
 namespace hermit::llm::internal
 {
     // Inspect the ZIP directory without extracting or trusting member names as paths.
@@ -13,12 +15,13 @@ namespace hermit::llm::internal
     {
         const auto word = [bytes](std::size_t offset) -> std::uint16_t
         {
-            return static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[offset])
-                | (static_cast<unsigned>(static_cast<unsigned char>(bytes[offset + 1])) << 8));
+            return boost::endian::endian_load<std::uint16_t, 2, boost::endian::order::little>(
+                reinterpret_cast<const unsigned char*>(bytes.data() + offset));
         };
-        const auto dword = [&word](std::size_t offset) -> std::uint32_t
+        const auto dword = [bytes](std::size_t offset) -> std::uint32_t
         {
-            return static_cast<std::uint32_t>(word(offset)) | (static_cast<std::uint32_t>(word(offset + 2)) << 16);
+            return boost::endian::endian_load<std::uint32_t, 4, boost::endian::order::little>(
+                reinterpret_cast<const unsigned char*>(bytes.data() + offset));
         };
         if (bytes.size() < 22) return false;
         const std::size_t first{ bytes.size() > 65557 ? bytes.size() - 65557 : 0 };

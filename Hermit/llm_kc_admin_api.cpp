@@ -2,12 +2,12 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include <boost/container/flat_map.hpp>
 #include "nlohmann/json.hpp"
 
 #include "model_action_json_internal.hpp"
@@ -23,14 +23,14 @@ namespace hermit::llm
     static std::string GetKcInfoForAction(const Config& cfg, std::string_view action,
         const public_api::HttpExecutor& executor)
         {
-            static const std::map<std::string, std::string> targets{
+            static const boost::container::flat_map<std::string_view, std::string_view> targets{
                 { "info", "/api/extra/version" }, { "model", "/api/v1/model" },
                 { "max-length", "/api/v1/config/max_length" }, { "max-context-length", "/api/v1/config/max_context_length" },
                 { "soft-prompt", "/api/v1/config/soft_prompt" }, { "soft-prompts-list", "/api/v1/config/soft_prompts_list" },
                 { "version", "/api/v1/info/version" }, { "true-max-context-length", "/api/extra/true_max_context_length" },
                 { "performance", "/api/extra/perf" }, { "preloadstory", "/api/extra/preloadstory" }
             };
-            const auto target{ targets.find(std::string{ action }) };
+            const auto target{ targets.find(action) };
             if (target == targets.end())
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{ "Unsupported KoboldCpp info action" });
@@ -178,7 +178,7 @@ namespace hermit::llm
             {
                 const nlohmann::json model_options = internal::ParseModelActionJson(cfg.llm.model_action_options);
                 if (!model_options.is_object() || model_options.size() != 1 || !model_options.contains("baseconfig")
-                    || !model_options.at("baseconfig").is_string() || model_options.at("baseconfig").get<std::string>().empty())
+                    || !model_options.at("baseconfig").is_string() || model_options.at("baseconfig").get_ref<const std::string&>().empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "KoboldCpp reload-config options must be an object containing only a non-empty baseconfig string" });
