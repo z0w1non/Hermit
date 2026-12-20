@@ -1,5 +1,19 @@
 # Build and runtime profiling
 
+## Windows Release の build・test 時間
+
+既存 build tree の無変更 build は 2 回で 3.62 秒と 3.14 秒だった。
+単一 TU の timestamp を一時更新し、`measure-validation-speed.ps1 -SerialSteps -CacheStats`
+で測定した直列 build は 7.42 秒、ccache direct hit は 1 件だった。
+compile の出力区間は 0.32 秒、link の 3 区間は 0.89〜1.29 秒だった。
+区間は出力と scheduling の時間を含む概算で、並列実行時の TU 時間を表さない。
+source 内容と既定設定は変更していない。
+
+関連 2 module の launcher は 15.21 秒と 12.38 秒だった。
+全 CTest の最長 module は `hermit_test_core_runtime` の 24.61 秒、
+最長 case は 1.121 秒だった。前回の全体 snapshot との比較で
+case の追加・欠落はなかった。単回の時間差から高速化率は判断できない。
+
 ## Release 実行性能とサイズ（2026-12-19）
 
 Windows x64/MSYS2 GCC、Release `-O1 -DNDEBUG -pipe`。再現には `.\build.ps1 benchmark` を使用します。JSON escape の旧ループと現行実装を同一 process で比較します。64 KiB × 256回を1組とし、warmup 2組の後に10組の中央値と範囲を表示します。

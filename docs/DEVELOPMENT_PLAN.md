@@ -1683,6 +1683,52 @@ Windows Release の全 test 出力は 3,392 文字から 76 文字に要約さ�
 Windows Release 全 CTest 17/17、SDK install consumer、CLI inventory・runtime dispatch gate が成功した。関連 test、失敗 target の終了コード、記録照合、script 自己検査、3 benchmark 群を確認した。非 Windows は ISS-040 に従い未検証である。
 
 **現行段階と次の作業** 全6段階完了。利用量と検出品質の長期比較は実測情報が得られた場合に再評価する。
+## 現行計画: 実行速度とリスク評価
+
+**目的** 開発・テスト・製品実行の速度改善候補をリスクで分類し、低リスクの計測と既存機能の活用を進める。実装契約と検証品質を維持する。
+
+**完了条件** 推奨・判断保留・見送りを分離し、保留には評価条件を記録する。推奨する低リスクの計測・手順を検証し、Windows Release 全 CTest、SDK consumer、両 gate と資料検査を完了する。
+
+| 段階 | 成果物 | 依存 | 検証 | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 分類 | 推奨、評価待ち、見送りの一覧と判断条件 | なし | 既存契約と採択済み判断の確認 | 完了 |
+| 2. 計測 | build・link・cache・test の時間と変動の取得 | 1 | 合成入力と Windows Release 計測 | 完了 |
+| 3. 手順 | 関連 test、SDK、gate、benchmark、Codex の作業手順 | 1、2 | 既存 launcher と選択結果の確認 | 完了 |
+| 4. 最終検証 | 計測結果、資料同期、採否と最終レビュー | 2、3 | 全 CTest、SDK consumer、両 gate、資料検査 | 完了 |
+
+### 推奨事項
+
+TU・link の時間、ccache の hit/miss 差分、test 時間履歴と最長ケース、build/test の壁時計時間を測る。対象 module の一括 build、編集時の関連 test、失敗 filter、SDK の段階検証、変更に応じた gate、benchmark 群選択を既存 launcher で行う。Compact、検証記録照合、対象節・差分の取得を活用する。生成物が内容不変なら timestamp を維持できる箇所を確認する。
+
+### 判断保留事項
+
+| 候補 | リスク | 判断に必要な評価 |
+| --- | --- | --- |
+| runtime shard、並列数、resource lock | 競合・重複・欠落 | 全ケース一致、負荷別時間と失敗率 |
+| sleep、timeout、fake clock・transport、subprocess、fixture | 順序・隔離・実通信の検出低下 | 正常・取消・障害・実環境の回帰 |
+| TU 分割・統合、header、explicit instantiation | 再 build・型・link の変化 | fresh と差分の時間、SDK・link |
+| PCH、unity、Ninja、incremental link、開発構成、LTO、最適化 level | build・診断・実行契約への影響 | 同条件の時間、メモリ、成果物、全回帰 |
+| cache 容量・path、bootstrap、並列数自動調整 | 誤 hit・依存欠落・メモリ圧迫 | 構成変更、欠落、失効、負荷比較 |
+| test data、parameterization、replay 選択 | 境界・filter・比較対象の欠落 | ケースと出力の一致 |
+| JSON・MIME・固定表・URL・header・logging | 型、例外、出力の変化 | 同一入力と失敗順序の比較 |
+| 大容量コピー、Base64、MessagePack、multipart、stream、allocator | 寿命・byte・取消の変化 | 境界、全分割、peak RAM、例外 |
+| HTTP 接続再利用、LRU、CPU 並列化 | 認証・退避・順序・競合 | backend 別障害、hit 率、並列回帰 |
+
+### 見送り事項
+
+timeout 一律短縮、無制限並列、全 TU の unity/PCH 強制、実通信 test の全面 mock 化、記録による全 test 自動省略、無条件再試行、全処理並列化、根拠のない大規模再編は見送る。保留候補は評価完了後に個別判断する。
+
+### 完了結果
+
+- `measure-validation-speed.ps1` で launcher の壁時計時間、ccache の差分、任意の直列 build の compile/link 出力区間を測定できる。出力区間は scheduling と出力の遅延を含む概算で、並列時の TU 時間には使わない。
+- `report-test-timings.ps1` に snapshot 保存・比較を追加した。増減した case と時間差を表示する。部分実行の snapshot は全体比較に使わない。
+- 関連 module の一括実行、失敗 filter、SDK の段階検証、gate と benchmark の選択、Compact、記録照合、差分・対象節の調査は既存手順を維持する。生成物は既存の CMake `configure_file` が内容不変時の更新を避けるため、生成処理の変更は不要だった。
+- Windows Release の無変更 build は2回で 3.62 秒と 3.14 秒。単一 TU の timestamp を一時更新した直列 build は 7.42 秒で、cache direct hit 1件、compile 出力区間 0.32 秒、link 3区間は 0.89〜1.29 秒だった。source 内容は変更していない。
+- 関連2 module の launcher は 15.21 秒と 12.38 秒だった。全 CTest の最長 module は 24.61 秒、最長 case は 1.121 秒だった。前回 snapshot と case の追加・欠落は0件。実行時間の変動を含み、速度向上率は確定していない。
+- Windows Release 全 CTest 17/17、SDK install consumer、両 gate、計測 script の自己検査が成功した。既定の並列数・最適化・通信・timeout は変更していない。非 Windows と実 backend は未検証である。
+
+**現行段階と次の作業** 全4段階完了。判断保留事項は個別評価後に採否を決める。
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

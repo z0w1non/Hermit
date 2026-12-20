@@ -1,5 +1,20 @@
 # Selective test execution
 
+## Speed measurements
+
+Run `./scripts/measure-validation-speed.ps1 -Target build -Repeat 2 -CacheStats`
+to measure launcher wall time and changes in ccache counters. Counters are
+shared with other processes and are never reset. Use `-SerialSteps` with
+`build` or `build-tests` for approximate intervals between CMake output
+markers. These include output and scheduling overhead and do not represent
+parallel build timings. The script uses the project launcher and leaves the
+default build settings unchanged.
+
+After a full CTest run, `./scripts/report-test-timings.ps1 -SaveSnapshot`
+stores timing data in the ignored build directory. Run with `-CompareSnapshot`
+after another comparable run to see changed, added, and missing cases. Partial
+test runs produce partial snapshots. Use `-SelfTest` to check both scripts.
+
 For a focused benchmark, use `./build.ps1 benchmark -BenchmarkGroup media`,
 `escape`, or `lookup`. The default is `all`. The process measurement script
 accepts the same groups through `-Group`.

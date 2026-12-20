@@ -24,6 +24,8 @@ function Get-ValidationPlan
         { $documents.Add($normalized) }
         if ($normalized -eq 'scripts/check-markdown.ps1')
         { [void]$scriptTests.Add('.\scripts/check-markdown.ps1 -SelfTest'); $full = $true; $reasons.Add('document validation changed') }
+        if ($normalized -in @('scripts/measure-validation-speed.ps1', 'scripts/report-test-timings.ps1'))
+        { [void]$scriptTests.Add(".\$normalized -SelfTest"); $full = $true; $reasons.Add('timing tooling changed') }
         if ($normalized -in @('build.ps1', 'Makefile', 'CMakeLists.txt', 'bootstrap-toolchain.ps1') -or
             $normalized -match '^scripts/check_.*\.cmake$')
         {

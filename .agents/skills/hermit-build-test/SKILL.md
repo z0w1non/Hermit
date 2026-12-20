@@ -17,6 +17,8 @@ metadata:
 
 関連 test と gate の候補は `scripts/plan-validation.ps1 -Phase Edit` で取得できます。実際の変更と照合し、完了時は `-Phase Final` の候補も確認します。大量の出力には launcher の `-Compact` を利用できます。記録の一致は参考情報として扱い、必要な検証を省略しません。詳細は `docs/TESTING.md` を参照します。
 
+速度評価には docs/TESTING.md の measure-validation-speed.ps1 と test timing snapshot を使用できます。通常の検証手順と既定設定は維持します。
+
 ## 報告
 
 使用した launcher target、選択した test module/filter、generator/compiler、依存復元の有無、build/test の終了状態、未実施項目と blocker を報告します。詳細な復旧手順と toolchain 条件は `docs/TESTING.md` を正本とし、本 skill へ複製しません。
