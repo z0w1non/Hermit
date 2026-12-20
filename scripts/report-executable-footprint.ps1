@@ -5,6 +5,7 @@ param(
     [switch]$RequireDistribution,
     [switch]$SaveSnapshot,
     [switch]$CompareLatest,
+    [string]$CompareSnapshot,
     [switch]$Json,
     [switch]$SelfTest
 )
@@ -163,6 +164,7 @@ if (Test-Path -LiteralPath $cache -PathType Leaf)
     $strip = @(Get-Content -LiteralPath $cache | Where-Object { $_ -match '^HERMIT_STRIP_RELEASE:BOOL=(ON|OFF)$' })
     $result.Summary.StripRelease = if ($strip.Count) { ($strip[0] -split '=', 2)[1] } else { 'unknown' }
 }
+if ($CompareLatest -and $CompareSnapshot) { throw 'Select one comparison snapshot.' }
 if ($SaveSnapshot -or $CompareLatest)
 {
     $history = Join-Path $build 'footprint-history'
@@ -170,16 +172,20 @@ if ($SaveSnapshot -or $CompareLatest)
     { throw 'History must not be a reparse point.' }
     & git -C $root check-ignore -q -- (Join-Path $history 'snapshot.json')
     if ($LASTEXITCODE -ne 0) { throw 'History requires an ignored build directory.' }
-    if ($CompareLatest)
-    {
-        $previous = if (Test-Path -LiteralPath $history) { Get-ChildItem -LiteralPath $history -Filter '*.json' -File | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 }
-        if (!$previous) { throw 'No footprint snapshot found.' }
-        if ($previous.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid snapshot.' }
-        $previousResult = Get-Content -LiteralPath $previous.FullName -Raw | ConvertFrom-Json
-        $result.Delta = @(Compare-Footprint $previousResult $result)
-        if ($previousResult.Summary.PeInspected -and $result.Summary.PeInspected)
-        { $result.DistributionDeltaBytes = $result.Summary.DistributionBytes - $previousResult.Summary.DistributionBytes }
-    }
+}
+if ($CompareLatest -or $CompareSnapshot)
+{
+    $previous = if ($CompareSnapshot) { Get-Item -LiteralPath $CompareSnapshot }
+        elseif (Test-Path -LiteralPath $history) { Get-ChildItem -LiteralPath $history -Filter '*.json' -File | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 }
+    if (!$previous -or $previous.PSIsContainer -or $previous.Length -gt 16MB -or
+        ($previous.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid or missing footprint snapshot.' }
+    $previousResult = Get-Content -LiteralPath $previous.FullName -Raw | ConvertFrom-Json
+    $result.Delta = @(Compare-Footprint $previousResult $result)
+    if ($previousResult.Summary.PeInspected -and $result.Summary.PeInspected)
+    { $result.DistributionDeltaBytes = $result.Summary.DistributionBytes - $previousResult.Summary.DistributionBytes }
+}
+if ($SaveSnapshot)
+{
     if ($SaveSnapshot)
     {
         [void](New-Item -ItemType Directory -Path $history -Force)

@@ -204,6 +204,23 @@ TEST(RequestJsonInput, file_and_inline_inputs_are_equivalent)
     EXPECT_EQ(nlohmann::json::parse(file_cfg.llm.api_options), nlohmann::json::parse(inline_cfg.llm.api_options));
 }
 
+TEST(RequestJsonInput, accepts_exact_stream_limit_and_rejects_one_extra_byte)
+{
+    constexpr std::size_t limit{ 16U * 1024U * 1024U };
+    std::string input_text{ "{}" };
+    input_text.resize(limit, ' ');
+    hermit::Config accepted;
+    accepted.llm.api_json_file = "-";
+    std::istringstream input{ input_text };
+    ASSERT_TRUE(hermit::command_line::detail::PrepareRequestJson(accepted, input));
+    EXPECT_EQ(nlohmann::json::parse(accepted.llm.api_options), nlohmann::json::object());
+    input_text.push_back(' ');
+    hermit::Config rejected;
+    rejected.llm.api_json_file = "-";
+    std::istringstream oversized{ input_text };
+    EXPECT_FALSE(hermit::command_line::detail::PrepareRequestJson(rejected, oversized));
+}
+
 TEST(RequestJsonInput, rejects_oversized_stream_and_invalid_edits)
 {
     hermit::Config cfg;

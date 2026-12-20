@@ -5,6 +5,7 @@ if(NOT DEFINED repository_root)
 endif()
 set(option_source_files
     "${repository_root}/Hermit/cli/command_line_options.cpp"
+    "${repository_root}/Hermit/cli/command_line_network_options.cpp"
     "${repository_root}/Hermit/cli/command_line_vllm_server_options.cpp"
     "${repository_root}/Hermit/cli/command_line_ollama_generation_options.cpp"
     "${repository_root}/Hermit/cli/command_line_stable_diffusion_api_options.cpp"

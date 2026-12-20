@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -49,6 +50,26 @@ TEST(backend_contract, absolute_http_url_schemes)
         SCOPED_TRACE(url);
         EXPECT_FALSE(hermit::IsAbsoluteHttpUrl(url));
     }
+}
+
+TEST(backend_contract, rejects_nested_path_traversal_and_preserves_query_values)
+{
+    std::string traversal{ "%2e%2e" };
+    for (int depth{}; depth < 12; ++depth)
+    {
+        SCOPED_TRACE(depth);
+        EXPECT_FALSE(hermit::internal::IsSafeLocalHttpTarget("/models/" + traversal));
+        std::string next;
+        for (char character : traversal)
+        {
+            if (character == '%') next += "%25";
+            else next += character;
+        }
+        traversal = std::move(next);
+    }
+    EXPECT_TRUE(hermit::internal::IsSafeLocalHttpTarget("/models?cursor=..%2Fother"));
+    EXPECT_FALSE(hermit::internal::IsSafeLocalHttpTarget("/models/%00"));
+    EXPECT_FALSE(hermit::internal::IsSafeLocalHttpTarget("/models/%"));
 }
 
 TEST(backend_contract, local_http_targets_share_validation_across_adapters)
@@ -699,6 +720,39 @@ TEST(backend_contract, many_headers_preserve_case_insensitive_conflict_checks)
     EXPECT_EQ(request.headers.size(), 512U);
     hermit::public_api::AddHttpHeaders(additions.dump(), request);
     EXPECT_EQ(request.headers.size(), 1024U);
+}
+
+TEST(backend_contract, model_lists_preserve_transport_options_and_failures_across_backends)
+{
+    struct Case { const char* backend; const char* target; const char* response; };
+    for (const Case& item : { Case{ "text-generation-webui", "/v1/internal/model/list", R"({"model_names":[]})" },
+        Case{ "koboldcpp", "/api/tags", R"({"models":[]})" },
+        Case{ "llama-cpp", "/models", R"({"data":[]})" } })
+    {
+        SCOPED_TRACE(item.backend);
+        hermit::Config cfg;
+        cfg.llm.backend_name = item.backend;
+        cfg.llm.models_target = item.target;
+        cfg.backend_connection.host = "fixture";
+        cfg.backend_connection.port = "1234";
+        cfg.timeout_connect = 2;
+        cfg.timeout_request = 7;
+        int calls{};
+        const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+        {
+            ++calls;
+            EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.host, "fixture");
+            EXPECT_EQ(request.port, "1234");
+            EXPECT_EQ(request.target, item.target);
+            EXPECT_EQ(request.options.connect_timeout, std::chrono::seconds{ 2 });
+            EXPECT_EQ(request.options.request_timeout, std::chrono::seconds{ 7 });
+            return hermit::public_api::HttpResponseData{ calls == 1 ? 200 : 401, item.response };
+        } };
+        EXPECT_EQ(hermit::llm::ListModels(cfg, executor), item.response);
+        EXPECT_THROW(hermit::llm::ListModels(cfg, executor), hermit::HttpStatusException);
+        EXPECT_EQ(calls, 2);
+    }
 }
 
 TEST(backend_contract, parallel_embedding_requests_keep_configuration_isolated)

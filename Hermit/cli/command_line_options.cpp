@@ -1,6 +1,5 @@
 #include <charconv>
 #include <cmath>
-#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +8,7 @@
 #include "nlohmann/json.hpp"
 
 #include "command_line.hpp"
+#include "command_line_network_options_internal.hpp"
 #include "command_line_legacy_generation_options_internal.hpp"
 #include "command_line_comfyui_options_internal.hpp"
 #include "command_line_generation_backend_options_internal.hpp"
@@ -441,32 +441,7 @@ namespace hermit
                 ;
 
 
-            po::options_description network_options("ネットワーク");
-            network_options.add_options()
-                ("network-connect-timeout", po::value(&cfg.timeout_connect)->default_value(10)->notifier(
-                    [&cfg](unsigned int value)
-                    {
-                        constexpr unsigned int max_timeout_seconds{ static_cast<unsigned int>(std::numeric_limits<int>::max() / 1000) };
-                        if (value == 0 || value > max_timeout_seconds)
-                        {
-                            throw po::validation_error(po::validation_error::invalid_option_value,
-                                "network-connect-timeout", std::to_string(value));
-                        }
-                        cfg.timeout_connect = value;
-                    }), "TCP 接続確立のタイムアウト秒数。1..2147483 (既定値: 10)")
-                ("network-request-timeout", po::value(&cfg.timeout_request)->default_value(300)->notifier(
-                    [&cfg](unsigned int value)
-                    {
-                        constexpr unsigned int max_timeout_seconds{ static_cast<unsigned int>(std::numeric_limits<int>::max() / 1000) };
-                        if (value == 0 || value > max_timeout_seconds)
-                        {
-                            throw po::validation_error(po::validation_error::invalid_option_value,
-                                "network-request-timeout", std::to_string(value));
-                        }
-                        cfg.timeout_request = value;
-                    }), "HTTP/WebSocket 要求の timeout 秒数。1..2147483 (既定値: 300)")
-
-                ;
+            auto network_options{ detail::MakeNetworkOptions(cfg) };
 
             po::options_description http_path_options("HTTP route override");
             http_path_options.add_options()

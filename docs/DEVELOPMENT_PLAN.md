@@ -1774,6 +1774,54 @@ Release build、全 CTest 17件、SDK package consumer、選択 test、replay bu
 
 保留事項の隔離評価と採否を上表で確定した。現行設定で Release build、全 CTest 17件、SDK consumer、配布 smoke、両 gate と資料検査を再実行し、すべて成功した。失敗した LTO と `-Os` の build は評価結果として記録し、既定設定へ反映していない。
 
+## 現行計画: プロジェクト全体の改善
+
+**目的** CI、SDK、テスト、検証手順、実装の保守性を改善し、既存の公開契約を維持する。
+
+**完了条件** 推奨事項を下表の依存順に実施または根拠付きで採否判断する。Windows Release の全 CTest、SDK consumer、配布 smoke、整合 gate、資料検査を完了する。評価候補は通常 build の既定を変更せず扱う。
+
+| 段階 | 成果物 | 依存 | 検証 | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. CI・配布・SDK | Windows gate、配布検査、SDK 文書と ABI 検査 | なし | CI 相当の local gate | 完了 |
+| 2. テスト構成 | 巨大 TU 分割、差分 build 計測、fixture 整理 | 1 | test 名・結果・再 build 範囲比較 | 完了 |
+| 3. 契約と境界 | streaming・入力境界、runtime dispatch、backend 横断検査 | 2 | 決定的な正常・失敗回帰 | 完了 |
+| 4. 保守手順 | CLI 登録責務、検証計画、配布履歴、資料参照、診断集約 | 1、3 | script 自己検査と資料検査 | 完了 |
+| 5. 評価と完了 | 並列・待機・PCH・通信・メモリ等の採否と結果 | 2〜4 | Windows Release 全検証 | 完了 |
+
+### 推奨事項
+
+Windows runtime dispatch gate、配布 smoke・依存 DLL・サイズ検査、SDK 文書生成物検査を CI に加える。巨大 test TU を操作別に分割し差分 build と再コンパイル数を比較する。
+変更別の検証計画、CLI 登録の責務分離、runtime dispatch の実行回帰、SSE・WebSocket・MessagePack の分割境界、JSON・multipart・URL の入力境界、ABI と export、loopback fixture を確認する。
+配布サイズ履歴、backend の timeout・認証・取消・出力の横断契約、資料参照の整合、build・test・配布診断の集約を整備する。
+
+### 評価候補と見送り
+
+並列化と loopback 待機は競合・timeout、PCH・unity は差分 build、HTTP 再利用は認証・障害・寿命、大容量処理は byte と peak RAM、test parameterization は名前と診断を評価する。live backend と trusted WSS は利用環境を得た場合に検証する。
+全 TU 統合、全 test 省略、timeout 一律短縮、既定の LTO・最適化 flag 変更、公開 ABI・backend 削除、OS trust store 変更、非 Windows 環境の再開指示なしの実測は見送る。
+
+### 評価後の判断
+
+| 候補 | 判断と根拠 |
+| --- | --- |
+| test 並列数 | 1・4・8で全 CTest が成功した。単回の warm 時間は40.72・29.26・30.99秒で、既定の並列数を維持する。負荷別の失敗率は未確定。 |
+| loopback 待機 | 期限付き accept の重複を共通化した。1〜5 ms の待機は既存の停止・timeout 契約を維持し、非同期化は見送る。 |
+| PCH・unity | 分割で差分 compile を局所化した。過去の評価で個別利益が確認できず、全 TU の強制は診断と再 build の範囲を広げるため見送る。今回の比較 build は未実施。 |
+| HTTP 接続再利用 | WinHTTP は要求経路で session と connection を作る。共有時の認証・timeout・障害分離への影響を考慮し、実 workload の根拠がないため新たな pool は導入しない。 |
+| 大容量処理 | media benchmark を3回実行し process peak は約42 MB。byte 契約を維持し、追加の所有権変更は見送る。実 backend の peak は未測定。 |
+| test parameterization | backend 横断検査に case ごとの trace を追加した。既存 case の改名や一括変換は失敗追跡を変えるため見送る。 |
+| live backend | 認識対象の server process は0件。live 互換性は未検証で、ISS-030 の保留を維持する。 |
+| trusted WSS | repository の証明書 fixture は確認できなかった。UDEC-033 と ISS-042 の条件を維持し、trust store は変更しない。 |
+
+### 実施結果
+
+Windows CI に runtime gate、SDK 文書・export・ABI layout、配布 smoke とサイズ artifact、資料リンク検査を追加した。CI の hosted runner は未実行で、同等の local 検査を実施する。検証計画に配布・SDK・診断の選択を追加し、結果の集約と保存済み配布 report の比較を整備した。
+
+vLLM test を5 TU、CLI runtime test を3 TU に分割し、分割前後の366件と459件の case 名が一致した。共通 CLI network option を分離し、loopback accept を共通化した。SSE・WebSocket の分割、MessagePack の切断、JSON・URL 境界、backend の timeout・失敗、実 runtime dispatch の回帰を追加した。
+
+差分 build と benchmark の条件・時間は [`build-profile/README.md`](../build-profile/README.md) に記録した。
+
+Windows Release build と全 CTest 17/17 が成功し、GTest 1,541 case を確認した。SDK consumer、export・layout、配布 smoke、依存 DLL、CLI inventory・runtime dispatch、SDK 文書、Markdown 38件、検証 script の自己検査が成功した。配布 report の保存と比較も成功した。Windows hosted CI 自体は未実行である。既定の公開動作と並列設定は維持した。
+
 ## 更新ルール
 
 - 要求本文・受け入れ条件を変更せず、計画の成果・段階・根拠・進捗を本書で更新します。

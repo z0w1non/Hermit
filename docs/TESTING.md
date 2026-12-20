@@ -39,6 +39,13 @@ and need not sum to the on-disk file size. Dynamic loads need separate review.
 against the most recent saved snapshot in the ignored build directory. Use
 `-Json` for machine-readable output and `-SelfTest` for parser and comparison
 checks. Compare snapshots from the same build configuration and toolchain.
+Use `-CompareSnapshot <file> -RequireDistribution` to compare a downloaded CI
+footprint report. Windows CI retains the report as an artifact for 14 days.
+
+Run `./scripts/check-windows-sdk-exports.ps1` after building the SDK to check
+the v1 PE export. The C ABI layout assertions compile with `build.ps1 test`.
+Use `./scripts/summarize-validation.ps1 [-InspectPe]` for a concise local summary.
+The last CTest log and validation records can be partial or stale.
 
 The distribution manifest is `scripts/distribution-manifest.psd1`. The CLI smoke
 stages only the application and its toolchain imports. The SDK is checked by

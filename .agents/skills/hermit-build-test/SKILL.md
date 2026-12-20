@@ -11,7 +11,7 @@ metadata:
 
 1. 変更箇所と影響範囲を特定し、[`docs/TESTING.md`](../../../docs/TESTING.md) の source-to-test mapping から対象 module と必要な gate を選びます。範囲を絞れない場合は全 test target を使います。
 2. 現在の検証対象は Windows x64/MSYS2/GCC です。非 Windows の環境準備と実測は [`ISS-040`](../../../docs/ISSUES.md) の再開指示まで行いません。
-3. Make/CMake/CTest/compiler を起動する場合は project launcher を使います。invocation に MSYS2 起動と workdir 内の生成物書き込み権限を含め、対象が loopback を使う場合は `127.0.0.1` bind/connect も同時に要求します。standalone CLI smoke の runtime/file access と PATH、platform approval の扱いは `TESTING.md` に従います。
+3. Make/CMake/CTest/compiler を起動する場合は project launcher を使います。Windows の初回権限要求、loopback、standalone CLI smoke の実行条件は `docs/TESTING.md` に従います。
 4. 検証対象に応じて `.\build.ps1 build`、`.\build.ps1 test-affected -TestTargets <module> [-TestFilter <pattern>]`、`.\build.ps1 test`、`.\build.ps1 check-cli-option-inventory`、`.\build.ps1 check-runtime-dispatch` を選びます。target の用途、filter、toolchain bootstrap、runtime PATH、失敗時の扱いは `TESTING.md` を参照します。
 5. chat に紐づく console/PTY session で実行し、終了状態と最終出力を確認します。実行しなかった検証を成功扱いせず、未実施・失敗・成功を分けて報告します。
 
@@ -19,8 +19,10 @@ metadata:
 
 Windows 配布物の変更では `scripts/report-executable-footprint.ps1 -RequireDistribution` と `scripts/test-windows-distribution.ps1` を使います。履歴保存と比較の条件は `docs/TESTING.md` に従います。
 
+SDK・配布の変更では `scripts/check-windows-sdk-exports.ps1` と `scripts/test-windows-distribution.ps1` を確認します。診断の集約には `scripts/summarize-validation.ps1` を使用できます。
+
 速度評価には docs/TESTING.md の measure-validation-speed.ps1 と test timing snapshot を使用できます。通常の検証手順と既定設定は維持します。
 
 ## 報告
 
-使用した launcher target、選択した test module/filter、generator/compiler、依存復元の有無、build/test の終了状態、未実施項目と blocker を報告します。詳細な復旧手順と toolchain 条件は `docs/TESTING.md` を正本とし、本 skill へ複製しません。
+使用した launcher target、選択した test module/filter、build/test の終了状態、未実施項目と blocker を報告します。generator/compiler や依存復元の有無は結果の解釈に影響した場合に記載します。詳細な復旧手順と toolchain 条件は `docs/TESTING.md` を正本とし、本 skill へ複製しません。

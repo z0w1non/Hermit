@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "generation.hpp"
+#include "core/loopback_accept.hpp"
 #include "errors.hpp"
 #include "backend_failure_internal.hpp"
 #include "public_http_api.hpp"
@@ -36,26 +37,7 @@
 
 namespace
 {
-    void AcceptWithin(boost::asio::ip::tcp::acceptor& acceptor, boost::asio::ip::tcp::socket& socket)
-    {
-        acceptor.non_blocking(true);
-        const auto deadline{ std::chrono::steady_clock::now() + std::chrono::seconds{ 5 } };
-        for (;;)
-        {
-            boost::system::error_code error;
-            acceptor.accept(socket, error);
-            if (!error)
-            {
-                acceptor.non_blocking(false);
-                return;
-            }
-            if (error != boost::asio::error::would_block && error != boost::asio::error::try_again)
-                throw boost::system::system_error{ error };
-            if (std::chrono::steady_clock::now() >= deadline)
-                throw std::runtime_error{ "WebSocket test server timed out while accepting a client" };
-            std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
-        }
-    }
+    using hermit_test::AcceptLoopbackWithin;
 }
 
 TEST(public_api, lightweight_header_keeps_macro_entrypoint_compatible)
@@ -174,7 +156,7 @@ TEST(public_api, websocket_handshake_adapter_completes_upgrade_and_closes_cleanl
         {
             websocket::stream<beast::tcp_stream> socket{ server_context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
+            AcceptLoopbackWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
@@ -246,7 +228,7 @@ TEST(public_api, http_and_websocket_adapters_do_not_forward_credentials_on_redir
             try
             {
                 Tcp::socket socket{ server_context };
-                AcceptWithin(origin, socket);
+                AcceptLoopbackWithin(origin, socket);
                 beast::flat_buffer buffer;
                 http::request<http::string_body> initial_request;
                 http::read(socket, buffer, initial_request);
@@ -357,7 +339,7 @@ TEST(public_api, comfyui_websocket_operation_exchanges_frames_over_loopback)
         {
             websocket::stream<beast::tcp_stream> socket{ server_context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
+            AcceptLoopbackWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             beast::flat_buffer handshake_buffer;
             beast::http::request<beast::http::string_body> upgrade_request;
@@ -443,7 +425,7 @@ TEST(public_api, websocket_session_adapter_sends_after_inbound_event_and_closes_
         {
             websocket::stream<beast::tcp_stream> socket{ server_context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
+            AcceptLoopbackWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
             socket.text(true);
@@ -520,7 +502,7 @@ TEST(public_api, websocket_session_releases_connection_when_consumer_throws)
         {
             beast::websocket::stream<beast::tcp_stream> socket{ context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
+            AcceptLoopbackWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
             socket.text(true);
@@ -564,7 +546,7 @@ TEST(public_api, websocket_source_failure_closes_send_side_and_propagates)
         {
             beast::websocket::stream<beast::tcp_stream> socket{ context };
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
-            AcceptWithin(acceptor, beast::get_lowest_layer(socket).socket());
+            AcceptLoopbackWithin(acceptor, beast::get_lowest_layer(socket).socket());
             beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
             socket.accept();
             beast::flat_buffer buffer;
@@ -724,7 +706,7 @@ TEST(public_api, preserves_loopback_stream_error_headers_without_delivering_erro
         try
         {
             TcpSocket::socket socket{ context };
-            AcceptWithin(acceptor, socket);
+            AcceptLoopbackWithin(acceptor, socket);
             boost::beast::flat_buffer buffer;
             boost::beast::http::request<boost::beast::http::string_body> request;
             boost::beast::http::read(socket, buffer, request);
@@ -1063,7 +1045,7 @@ TEST(public_api, cancelling_a_loopback_stream_closes_the_connection)
         try
         {
             TcpSocket::socket socket{ context };
-            AcceptWithin(acceptor, socket);
+            AcceptLoopbackWithin(acceptor, socket);
             boost::beast::flat_buffer buffer;
             boost::beast::http::request<boost::beast::http::string_body> request;
             boost::beast::http::read(socket, buffer, request);
@@ -1121,7 +1103,7 @@ TEST(public_api, tcp_stream_error_closes_connection_without_delivering_error_bod
     auto server = std::async(std::launch::async, [&]
     {
         TcpSocket::socket socket{ context };
-        AcceptWithin(acceptor, socket);
+        AcceptLoopbackWithin(acceptor, socket);
         boost::beast::flat_buffer buffer;
         boost::beast::http::request<boost::beast::http::string_body> request;
         boost::beast::http::read(socket, buffer, request);
@@ -1162,7 +1144,7 @@ TEST(public_api, concurrent_tcp_stream_cancellation_and_consumer_failure_close_b
     const auto serve = [](TcpSocket::acceptor& acceptor, asio::io_context& io)
     {
         TcpSocket::socket socket{ io };
-        AcceptWithin(acceptor, socket);
+        AcceptLoopbackWithin(acceptor, socket);
         boost::beast::flat_buffer buffer;
         boost::beast::http::request<boost::beast::http::string_body> request;
         boost::beast::http::read(socket, buffer, request);
@@ -1234,7 +1216,7 @@ TEST(public_api, consumer_exception_closes_a_retained_tcp_stream)
         try
         {
             TcpSocket::socket socket{ context };
-            AcceptWithin(acceptor, socket);
+            AcceptLoopbackWithin(acceptor, socket);
             boost::beast::flat_buffer buffer;
             boost::beast::http::request<boost::beast::http::string_body> request;
             boost::beast::http::read(socket, buffer, request);
@@ -1290,7 +1272,7 @@ TEST(public_api, truncated_response_closes_a_retained_tcp_stream)
         try
         {
             TcpSocket::socket socket{ context };
-            AcceptWithin(acceptor, socket);
+            AcceptLoopbackWithin(acceptor, socket);
             boost::beast::flat_buffer buffer;
             boost::beast::http::request<boost::beast::http::string_body> request;
             boost::beast::http::read(socket, buffer, request);

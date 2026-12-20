@@ -3,7 +3,9 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include "config.hpp"
 #include "errors.hpp"
@@ -52,6 +54,20 @@ TEST(openpi_messagepack, normalizes_binary_keys_after_unchanged_values)
     EXPECT_EQ(decoded, (nlohmann::json::object({ { "a", 1 }, { "b", 2 }, { "c", 3 } })));
     EXPECT_THROW(DecodeOpenPiMessage(std::string_view{ message }.substr(0, message.size() - 1U)),
         std::invalid_argument);
+}
+
+TEST(openpi_messagepack, rejects_every_truncated_prefix_of_a_nested_message)
+{
+    using namespace hermit::llm::internal;
+    const nlohmann::json value{ { "items", nlohmann::json::array({ 1, "text", { { "enabled", true } } }) } };
+    const auto bytes{ EncodeOpenPiMessage(value) };
+    const std::string message(bytes.begin(), bytes.end());
+    ASSERT_EQ(DecodeOpenPiMessage(message), value);
+    for (std::size_t length{}; length < message.size(); ++length)
+    {
+        SCOPED_TRACE(length);
+        EXPECT_ANY_THROW(static_cast<void>(DecodeOpenPiMessage(std::string_view{ message }.substr(0, length))));
+    }
 }
 
 TEST(video_multipart, validates_field_names_and_filenames)

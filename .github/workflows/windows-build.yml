@@ -18,6 +18,18 @@ jobs:
         shell: pwsh
         run: ./build.ps1 check-cli-option-inventory
 
+      - name: Check runtime dispatch coverage
+        shell: pwsh
+        run: ./build.ps1 check-runtime-dispatch
+
+      - name: Check SDK documentation
+        shell: pwsh
+        run: node tools/check_dll_documentation.cjs
+
+      - name: Check documentation links and tables
+        shell: pwsh
+        run: ./scripts/check-markdown.ps1 -Paths @(git ls-files 'docs/*.md')
+
       - name: Build application
         shell: pwsh
         run: ./build.ps1 build
@@ -25,6 +37,21 @@ jobs:
       - name: Build and run all tests
         shell: pwsh
         run: ./build.ps1 test
+
+      - name: Verify SDK exports and distribution
+        shell: pwsh
+        run: |
+          ./scripts/check-windows-sdk-exports.ps1
+          ./scripts/report-executable-footprint.ps1 -RequireDistribution -Json |
+            Set-Content -Encoding utf8 build-network/footprint-ci.json
+          ./scripts/test-windows-distribution.ps1
+
+      - name: Upload footprint report
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-footprint
+          path: build-network/footprint-ci.json
+          retention-days: 14
 
       - name: Record toolchain and runtime libraries
         shell: pwsh

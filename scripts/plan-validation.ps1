@@ -26,6 +26,29 @@ function Get-ValidationPlan
         { [void]$scriptTests.Add('.\scripts/check-markdown.ps1 -SelfTest'); $full = $true; $reasons.Add('document validation changed') }
         if ($normalized -in @('scripts/measure-validation-speed.ps1', 'scripts/report-test-timings.ps1'))
         { [void]$scriptTests.Add(".\$normalized -SelfTest"); $full = $true; $reasons.Add('timing tooling changed') }
+        if ($normalized -eq 'scripts/summarize-validation.ps1')
+        { [void]$scriptTests.Add('.\scripts/summarize-validation.ps1 -SelfTest'); $reasons.Add('diagnostic summary changed') }
+        if ($normalized -in @('scripts/report-executable-footprint.ps1', 'scripts/distribution-manifest.psd1',
+                'scripts/check-windows-sdk-exports.ps1', 'scripts/test-windows-distribution.ps1'))
+        {
+            [void]$scriptTests.Add('.\scripts\report-executable-footprint.ps1 -SelfTest')
+            [void]$scriptTests.Add('.\scripts\check-windows-sdk-exports.ps1 -SelfTest')
+            [void]$commands.Add('.\build.ps1 build -Compact')
+            [void]$commands.Add('.\scripts\check-windows-sdk-exports.ps1')
+            [void]$commands.Add('.\scripts\report-executable-footprint.ps1 -RequireDistribution')
+            [void]$commands.Add('.\scripts\test-windows-distribution.ps1')
+            $reasons.Add('Windows distribution tooling changed')
+        }
+        if ($normalized -match '^library/include/hermit/abi\.h$|^test/abi_layout\.c$')
+        {
+            [void]$commands.Add('.\build.ps1 test-package -Compact')
+            [void]$commands.Add('.\scripts\check-windows-sdk-exports.ps1')
+            [void]$commands.Add('node tools/check_dll_documentation.cjs')
+            $full = $true
+            $reasons.Add('SDK ABI contract changed')
+        }
+        if ($normalized -match '^tools/(check_dll_documentation|generate_dll_.*)\.cjs$|^docs/DLL_.*\.md$')
+        { [void]$commands.Add('node tools/check_dll_documentation.cjs'); $reasons.Add('SDK documentation changed') }
         if ($normalized -in @('build.ps1', 'Makefile', 'CMakeLists.txt', 'bootstrap-toolchain.ps1') -or
             $normalized -match '^scripts/check_.*\.cmake$')
         {
@@ -75,9 +98,13 @@ if ($SelfTest)
     $cli = Get-ValidationPlan @('Hermit/cli/command_line.cpp') 'Edit'
     $final = Get-ValidationPlan @('Hermit/cli/command_line.cpp') 'Final'
     $unsafe = Get-ValidationPlan @('../outside') 'Edit'
+    $distribution = Get-ValidationPlan @('scripts/distribution-manifest.psd1') 'Final'
     if ($docs.Commands.Count -ne 0 -or $unknown.Commands -notcontains '.\build.ps1 test -Compact' -or
         !($cli.Commands -match 'test-affected') -or $final.Commands -notcontains '.\build.ps1 test -Compact' -or
-        $unsafe.Commands -notcontains '.\build.ps1 test -Compact') { throw 'Validation plan self-test failed.' }
+        $unsafe.Commands -notcontains '.\build.ps1 test -Compact' -or
+        $distribution.Commands -notcontains '.\scripts\report-executable-footprint.ps1 -RequireDistribution' -or
+        $distribution.ScriptTests -notcontains '.\scripts\report-executable-footprint.ps1 -SelfTest')
+    { throw 'Validation plan self-test failed.' }
     'Validation plan self-test passed.'
     return
 }

@@ -4,6 +4,8 @@
 
 ## ビルド構成
 
+Windows の `hermit` 実行ファイルは `Hermit/platform/windows/hermit.rc` から `assets/branding/hermit-app.ico` をリソースに組み込みます。元画像は `assets/branding/hermit-app-icon.png` です。
+
 `hermit_shared` は `hermit_core` を利用する共有ライブラリです。`library/hermit_library.cpp` が C ABI と既存 backend handler の境界を担い、`library/include/hermit` が C ABI と Boost.DLL を使う C++ wrapper を公開します。CMake の install/export は `hermit::cpp` と `hermit::library` を提供します。公開契約は [CPP_LIBRARY.md](CPP_LIBRARY.md) を参照してください。
 
 `CMakeLists.txt` が build configuration の正本です。CMake 3.20 以降、C++20 と GCC/Clang で `hermit_core`、`hermit`、module ごとの test executable を構成します。Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`) は CMake package discovery を使います。Linux/macOS target は libcurl 7.86 以降を使い、Windows system libraries は Windows target にだけ link します。Windows の package は MSYS2、POSIX の package は各 OS package manager で導入し、CMake が toolchain の package search path から検出します。
@@ -232,6 +234,8 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/cli/command_line_comfyui.cpp` | ComfyUI API action 群の CLI validation と Config dispatch。 |
 | `Hermit/cli/command_line_comfyui_options_internal.hpp` | ComfyUI option schema と action registration の軽量 private boundary。Config と Boost.Program_options options_description は forward declaration。 |
 | `Hermit/cli/command_line_comfyui_options.cpp` | ComfyUI prompt、HTTP/WebSocket、asset、model、userdata option schema と action-specific group registration。 |
+| `Hermit/cli/command_line_network_options_internal.hpp` | 共通ネットワーク timeout option 登録の private boundary。 |
+| `Hermit/cli/command_line_network_options.cpp` | HTTP/WebSocket の接続・要求 timeout option と値域 validation。 |
 | `Hermit/cli/command_line_generation_backend_options_internal.hpp` | Stable Diffusion WebUI と Style-Bert-VITS2 generation option 群の軽量 private boundary。Config と Boost.Program_options options_description は forward declaration。 |
 | `Hermit/cli/command_line_generation_backend_options.cpp` | Stable Diffusion WebUI txt2img/img2img と Style-Bert-VITS2 generation/output/editor option schema および route-specific registration。 |
 | `Hermit/cli/command_line_legacy_generation_options_internal.hpp` | Text Generation Web UI と KoboldCpp legacy generation option 群の軽量 private boundary。Config と Boost.Program_options options_description は forward declaration。 |
@@ -304,6 +308,9 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `test/core/omni_comfyui_api.cpp` | vLLM-Omni と ComfyUI API dispatch の integration 契約。 |
 | `test/core/comfyui_media_api.cpp` | ComfyUI media API dispatch の integration 契約。 |
 | `test/core/loopback_http_server.hpp` | core dispatch integration test で共有する loopback HTTP test server。 |
+| `test/core/loopback_accept.hpp` | public API と SDK の WebSocket loopback test が共有する期限付き accept。 |
+| `test/core/dispatch_api.cpp` | CLI から HTTP dispatch と loopback 応答までの backend 横断回帰。 |
+| `test/abi_layout.c` | C11 の静的検査で v1 の status、64-bit 構造体サイズと field offset を確認する。 |
 | `test/core/websocket_test_support.hpp` | WebSocket frame parse、close-handshake response、client operation の待機時間制限 helper。 |
 | `test/core/cli_test_support.hpp` | CLI parser test 翻訳単位が共有する最小限の引数・出力リダイレクト helper。 |
 | `test/test_support.hpp` | テスト共通ヘルパー、出力リダイレクタ、Mock 型。 |
@@ -452,7 +459,8 @@ cli/command_line_media.cpp: <string> <string_view> boost/nowide/iostream.hpp boo
 cli/command_line_models.cpp: command_line_models_internal.hpp <string> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp config.hpp text_backend_catalog.hpp
 cli/command_line_ollama_generation_options.cpp: <cmath> <string> boost/program_options.hpp config.hpp command_line_ollama_generation_options_internal.hpp
 cli/command_line_ollama_service.cpp: <algorithm> <string> <string_view> boost/nowide/iostream.hpp boost/program_options.hpp command_line_ollama_service_internal.hpp config.hpp http.hpp
-cli/command_line_options.cpp: <charconv> <cmath> <limits> <string> <string_view> <vector> boost/program_options.hpp nlohmann/json.hpp command_line.hpp command_line_legacy_generation_options_internal.hpp command_line_comfyui_options_internal.hpp command_line_generation_backend_options_internal.hpp command_line_llamacpp_session_options_internal.hpp command_line_ollama_generation_options_internal.hpp command_line_stable_diffusion_api_options_internal.hpp command_line_vllm_server_options_internal.hpp command_line_vllm_video_options_internal.hpp config.hpp log.hpp string_utils.hpp
+cli/command_line_options.cpp: <charconv> <cmath> <string> <string_view> <vector> boost/program_options.hpp nlohmann/json.hpp command_line.hpp command_line_network_options_internal.hpp command_line_legacy_generation_options_internal.hpp command_line_comfyui_options_internal.hpp command_line_generation_backend_options_internal.hpp command_line_llamacpp_session_options_internal.hpp command_line_ollama_generation_options_internal.hpp command_line_stable_diffusion_api_options_internal.hpp command_line_vllm_server_options_internal.hpp command_line_vllm_video_options_internal.hpp config.hpp log.hpp string_utils.hpp
+cli/command_line_network_options.cpp: <limits> <string> boost/program_options.hpp command_line_network_options_internal.hpp config.hpp
 cli/command_line_request_options.cpp: <string_view> boost/nowide/iostream.hpp boost/program_options/variables_map.hpp nlohmann/json.hpp cli/command_line_api_options_internal.hpp config.hpp
 cli/command_line_sb_editor.cpp: <string> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line_sb_editor_internal.hpp config.hpp filesystem.hpp
 cli/command_line_server.cpp: <algorithm> <cstdint> <limits> <string> <string_view> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line_server_internal.hpp config.hpp

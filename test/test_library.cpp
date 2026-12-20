@@ -14,6 +14,7 @@
 
 #include "hermit/library.hpp"
 #include "core/loopback_http_server.hpp"
+#include "core/loopback_accept.hpp"
 
 namespace
 {
@@ -35,17 +36,7 @@ namespace
             try
             {
                 beast::websocket::stream<beast::tcp_stream> socket{ context };
-                acceptor.non_blocking(true);
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
-                for (;;)
-                {
-                    boost::system::error_code code;
-                    acceptor.accept(beast::get_lowest_layer(socket).socket(), code);
-                    if (!code) break;
-                    if ((code != asio::error::would_block && code != asio::error::try_again)
-                        || std::chrono::steady_clock::now() >= deadline) throw std::runtime_error{ "accept failed" };
-                    std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
-                }
+                hermit_test::AcceptLoopbackWithin(acceptor, beast::get_lowest_layer(socket).socket());
                 beast::get_lowest_layer(socket).expires_after(std::chrono::seconds{ 5 });
                 socket.accept();
                 beast::flat_buffer buffer;

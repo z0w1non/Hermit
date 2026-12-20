@@ -1,5 +1,34 @@
 # Build and runtime profiling
 
+## プロジェクト全体改善の検証
+
+Windows x64/MSYS2/GCC Release の project launcher を使用した。
+vLLM test の分割前後で366 case 名、CLI runtime test で459 case 名が一致した。
+新規境界 test は分割後に追加した。
+
+| 差分実行 | 時間 | compile / link |
+| --- | ---: | --- |
+| vLLM 元 TU | 6.51 s | 1 / 1 |
+| vLLM 5 TU 初回 | 31.11 s | 5 / 1 |
+| CLI runtime 元 TU | 27.59 s | 1 / 1 |
+| CLI runtime 3 TU 初回 | 50.78 s | 3 / 1 |
+| CLI runtime 分割後の単一 TU | 27.52 s | 1 / 1 |
+
+時間は launcher と対象 test 実行を含む。cache と実行対象が異なるため、
+分割による高速化率は確定できない。変更時に compile する TU の範囲は局所化した。
+
+| CTest 並列数 | warm wall time | 結果 |
+| ---: | ---: | --- |
+| 1 | 40.72 s | 17/17 成功 |
+| 4 | 29.26 s | 17/17 成功 |
+| 8 | 30.99 s | 17/17 成功 |
+
+各条件は単回で、直前の比較では GTest 1,540 case が一致した。
+並列数の既定値を維持する。負荷別の失敗率はこの測定で確定できない。
+media benchmark の3回の peak working set は41,504,768、42,037,248、
+42,016,768 bytes だった。合成 workload の process 全体を含む。
+採否と未検証範囲は [開発計画](../docs/DEVELOPMENT_PLAN.md#現行計画-プロジェクト全体の改善) を参照する。
+
 ## Windows Release の build・test 時間
 
 既存 build tree の無変更 build は 2 回で 3.62 秒と 3.14 秒だった。
