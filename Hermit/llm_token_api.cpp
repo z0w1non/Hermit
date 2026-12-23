@@ -128,13 +128,14 @@ namespace hermit::llm
         else if (is_kc)
         {
             const nlohmann::json response_json = ParseTokenResponse(response.body);
+            const char* token_field{ response_json.contains("ids") ? "ids" : "tokens" };
             if (!response_json.is_object() || !response_json.contains("value") || !response_json.at("value").is_number()
-                || !response_json.contains("tokens") || !response_json.at("tokens").is_array()
-                || !std::all_of(response_json.at("tokens").begin(), response_json.at("tokens").end(),
+                || !response_json.contains(token_field) || !response_json.at(token_field).is_array()
+                || !std::all_of(response_json.at(token_field).begin(), response_json.at(token_field).end(),
                     [](const nlohmann::json& token) { return token.is_number_integer(); }))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Tokenize response must contain numeric value and integer tokens" });
+                    "KoboldCpp Tokenize response must contain numeric value and integer ids or tokens" });
             }
         }
         else if (is_vllm)

@@ -247,8 +247,9 @@ namespace hermit::llm
         public_api::EnsureSuccess(response);
         if (action == "shared-story-get")
         {
-            if (!response.content_type.starts_with("text/plain"))
-                throw std::invalid_argument{ "KoboldCpp multiplayer story response must be text/plain" };
+            // KoboldCpp 1.127 labels the raw base64 story as application/json.
+            if (!response.content_type.starts_with("text/plain") && !response.content_type.starts_with("application/json"))
+                throw std::invalid_argument{ "KoboldCpp multiplayer story response must be text/plain or application/json" };
             return response.body;
         }
 

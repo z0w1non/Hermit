@@ -110,7 +110,8 @@ namespace hermit
                     return IsNumberField(config, "context_length")
                         && (!config.contains("eval_batch_size") || IsNumberField(config, "eval_batch_size"))
                         && (!config.contains("parallel") || IsNumberField(config, "parallel"))
-                        && (!config.contains("flash_attention") || config.at("flash_attention").is_boolean())
+                        && (!config.contains("flash_attention") || config.at("flash_attention").is_boolean()
+                            || config.at("flash_attention") == "auto")
                         && (!config.contains("num_experts") || IsNumberField(config, "num_experts"))
                         && (!config.contains("offload_kv_cache_to_gpu") || config.at("offload_kv_cache_to_gpu").is_boolean());
                 });

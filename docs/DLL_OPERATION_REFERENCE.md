@@ -7,7 +7,7 @@
 | `models` | text-generation-webui、koboldcpp、lm-studio、llama-cpp、vllm、ollama | モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。 |
 | `embeddings` | text-generation-webui、koboldcpp、lm-studio、llama-cpp、vllm、ollama | prompt、inputs または body。結果は backend の JSON。 |
 | `router-models` | llama-cpp | parameters.reload=true で再読込。結果は JSON。 |
-| `router-model-events` | llama-cpp | callback 必須。SSE bytes を通知。 |
+| `router-model-events` | llama-cpp | callback 必須。SSE bytes を通知。method は省略または `GET`。 |
 | `tokenize` | text-generation-webui、koboldcpp、llama-cpp、vllm | prompt または body。結果は token JSON。 |
 | `detokenize` | text-generation-webui、koboldcpp、llama-cpp、vllm | tokens または tokens_json の整数配列。結果は JSON。 |
 | `generate` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | model、prompt または body。stream:true には callback を指定。 |
@@ -16,7 +16,7 @@
 | `infill` | llama-cpp | body に input_prefix、input_suffix と生成設定。stream:true は callback。 |
 | `apply-template` | llama-cpp | body に messages 配列。prompt JSON を返す。 |
 | `vertex-predict` | llama-cpp | body に instances 配列。predictions JSON を返す。 |
-| `responses` | ollama、llama-cpp、koboldcpp | body に input と model。stream:true には callback。Responses JSON または stream。 |
+| `responses` | ollama、llama-cpp、koboldcpp、vllm | body に input と model。stream:true には callback。Responses JSON または stream。 |
 | `ollama-response` | ollama | body に Responses 入力。stream:true は callback。 |
 | `compact` | ollama | body に Responses の圧縮入力。圧縮結果 JSON。 |
 | `messages` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body に model、messages、max_tokens。stream:true は callback。 |

@@ -120,7 +120,13 @@ TEST(ParseCommandLine, configures_lmstudio_responses_create)
     EXPECT_EQ(hermit::command_line::Parse(missing_options.argc(), missing_options.argv(), missing_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
 
-    CommandLineArgs wrong_backend{ "Hermit.exe", "responses", "create", "--backend", "vllm", "--request-json", "{}" };
+    CommandLineArgs vllm_args{ "Hermit.exe", "responses", "create", "--backend", "vllm", "--request-json", R"({"model":"test-model","input":"hello"})" };
+    hermit::Config vllm_cfg;
+    EXPECT_EQ(hermit::command_line::Parse(vllm_args.argc(), vllm_args.argv(), vllm_cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(vllm_cfg.command_mode, hermit::CommandMode::kCreateOpenAiResponse);
+    EXPECT_EQ(vllm_cfg.backend_connection.port, "8000");
+
+    CommandLineArgs wrong_backend{ "Hermit.exe", "responses", "create", "--backend", "text-generation-webui", "--request-json", "{}" };
     hermit::Config wrong_backend_cfg;
     EXPECT_EQ(hermit::command_line::Parse(wrong_backend.argc(), wrong_backend.argv(), wrong_backend_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
@@ -316,7 +322,7 @@ TEST(ParseCommandLine, rejects_unused_model_for_text_generation_webui_image_gene
 TEST(ParseCommandLine, applies_shared_generation_options_to_responses_requests)
 {
     using Json = nlohmann::json;
-    for (const std::string backend : { "koboldcpp", "lm-studio", "llama-cpp", "ollama" })
+    for (const std::string backend : { "koboldcpp", "lm-studio", "llama-cpp", "vllm", "ollama" })
     {
         const std::string max_tokens_field = backend == "koboldcpp" ? "max_tokens" : "max_output_tokens";
         const std::string request = std::string{"{\"model\":\"test-model\",\"input\":\"hello\",\""}
@@ -348,7 +354,7 @@ TEST(ParseCommandLine, applies_shared_generation_options_to_responses_requests)
     EXPECT_EQ(hermit::command_line::Parse(compact_args.argc(), compact_args.argv(), compact_cfg),
         hermit::command_line::ParseResult::kProgramOptionsError);
 
-    CommandLineArgs unsupported_backend_args{ "Hermit.exe", "responses", "create", "--backend", "vllm",
+    CommandLineArgs unsupported_backend_args{ "Hermit.exe", "responses", "create", "--backend", "text-generation-webui",
         "--request-json", R"({"model":"test-model","input":"hello"})", "--max-tokens", "91" };
     hermit::Config unsupported_backend_cfg;
     EXPECT_EQ(hermit::command_line::Parse(unsupported_backend_args.argc(), unsupported_backend_args.argv(), unsupported_backend_cfg),

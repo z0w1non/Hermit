@@ -128,9 +128,8 @@ namespace
             cfg.llm.models_target = input.contains("parameters") && input.at("parameters").value("reload", false) ? "/models?reload=1" : "/models";
         if (operation == "router-model-events" && backend == "llama-cpp")
         {
-            if (input.contains("method") && cfg.llm.api_method != "GET")
+            if (input.contains("method") && input.at("method").get<std::string>() != "GET")
                 throw std::invalid_argument{ "method" };
-            cfg.llm.api_method = "GET";
         }
         cfg.ollama.running_models_target = "/api/ps";
         cfg.ollama.model_info_target = "/api/show";
@@ -835,7 +834,7 @@ namespace
                 output = chunk ? llm::CreateOllamaGenerate(cfg, executor, stream, handler) : llm::CreateOllamaGenerate(cfg, executor);
             else if (operation == "chat" && backend == "ollama")
                 output = chunk ? llm::CreateOllamaChat(cfg, executor, stream, handler) : llm::CreateOllamaChat(cfg, executor);
-            else if (operation == "responses" && (backend == "ollama" || backend == "llama-cpp" || backend == "koboldcpp"))
+            else if (operation == "responses" && (backend == "ollama" || backend == "llama-cpp" || backend == "koboldcpp" || backend == "vllm"))
                 output = chunk ? llm::CreateOpenAiResponse(cfg, executor, stream, handler) : llm::CreateOpenAiResponse(cfg, executor);
             else if (operation == "model" && backend == "ollama")
             {

@@ -307,6 +307,7 @@ namespace hermit::public_api
                 }
             } };
 
+            bool handler_completed{};
             try
             {
                 while (!stop.load())
@@ -318,6 +319,7 @@ namespace hermit::public_api
                     {
                         if (!handler(message))
                         {
+                            handler_completed = true;
                             stop.store(true);
                             break;
                         }
@@ -336,7 +338,13 @@ namespace hermit::public_api
             stop.store(true);
             sender.join();
             if (first_error) std::rethrow_exception(first_error);
-            connection.Close();
+            if (handler_completed)
+            {
+                // The peer may already have closed after the terminal message.
+                try { connection.Close(); }
+                catch (const std::runtime_error&) {}
+            }
+            else connection.Close();
         };
     }
 }

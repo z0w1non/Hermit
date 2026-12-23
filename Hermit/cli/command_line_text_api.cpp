@@ -71,9 +71,10 @@ namespace hermit::command_line::internal
                 || (backend_option->second.as<std::string>() != "koboldcpp"
                     && backend_option->second.as<std::string>() != "lm-studio"
                     && backend_option->second.as<std::string>() != "llama-cpp"
-                    && backend_option->second.as<std::string>() != "ollama"))
+                    && backend_option->second.as<std::string>() != "ollama"
+                    && backend_option->second.as<std::string>() != "vllm"))
             {
-                boost::nowide::cerr << "responses create には --backend koboldcpp、lm-studio、llama-cpp、または ollama が必要です。\n";
+                boost::nowide::cerr << "responses create には --backend koboldcpp、lm-studio、llama-cpp、vllm、または ollama が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
             const std::string backend_name{ backend_option->second.as<std::string>() };
@@ -82,11 +83,12 @@ namespace hermit::command_line::internal
             const bool count_response_tokens{ action == "count-tokens" && backend_name == "llama-cpp" };
             if (!create_response && !compact_response && !count_response_tokens)
             {
-                boost::nowide::cerr << "responses create は koboldcpp、lm-studio、llama-cpp、ollama に、compact は ollama に、count-tokens は llama-cpp に対応します。\n";
+                boost::nowide::cerr << "responses create は koboldcpp、lm-studio、llama-cpp、vllm、ollama に、compact は ollama に、count-tokens は llama-cpp に対応します。\n";
                 return ParseResult::kProgramOptionsError;
             }
             const bool valid_api_path{ cfg.llm.api_path == "/"
                 || (compact_response && cfg.llm.api_path == "/v1/responses/compact")
+                || (create_response && backend_name == "vllm" && cfg.llm.api_path == "/v1/responses")
                 || ((backend_name == "llama-cpp" || backend_name == "koboldcpp") && create_response
                     ? cfg.llm.api_path == "/v1/responses" || cfg.llm.api_path == "/responses"
                     : backend_name == "llama-cpp" && (cfg.llm.api_path == "/v1/responses/input_tokens"
@@ -110,7 +112,7 @@ namespace hermit::command_line::internal
             const bool is_ollama{ cfg.llm.backend_name == "ollama" };
             const bool is_llama_cpp{ cfg.llm.backend_name == "llama-cpp" };
             const std::string default_port{ is_ollama ? "11434" : is_llama_cpp ? "9931"
-                : backend_name == "koboldcpp" ? "5001" : "1234" };
+                : backend_name == "koboldcpp" ? "5001" : backend_name == "vllm" ? "8000" : "1234" };
             cfg.backend_connection.port = vm.at("backend-port").defaulted() ? default_port : cfg.backend_connection.port;
             cfg.command_mode = compact_response ? CommandMode::kCompactOllamaResponse
                 : count_response_tokens ? CommandMode::kCountOpenAiResponseInputTokens

@@ -231,6 +231,12 @@ TEST(llm_backend_parameters, lists_models_with_get_auth_and_timeout_options)
     } };
 
     EXPECT_EQ(hermit::llm::ListModels(cfg, executor), response_body);
+    const auto flash_position{ response_body.find("\"flash_attention\":true") };
+    ASSERT_NE(flash_position, std::string::npos);
+    response_body.replace(flash_position, std::string{ "\"flash_attention\":true" }.size(), "\"flash_attention\":\"auto\"");
+    EXPECT_EQ(hermit::llm::ListModels(cfg, executor), response_body);
+    response_body.replace(flash_position, std::string{ "\"flash_attention\":\"auto\"" }.size(), "\"flash_attention\":\"invalid\"");
+    EXPECT_THROW(hermit::llm::ListModels(cfg, executor), hermit::CommandLineException);
     response_body = R"({"models":[]})";
     EXPECT_EQ(hermit::llm::ListModels(cfg, executor), response_body);
 
@@ -700,6 +706,11 @@ TEST(llm_backend_parameters, requests_and_validates_tg_logits)
         return hermit::public_api::HttpResponseData{ 200, R"({"logits":{"hello":1.25,"world":-0.5}})" };
     } };
     EXPECT_NE(hermit::llm::GetTgLogits(cfg, executor).find("logits"), std::string::npos);
+    const hermit::public_api::HttpExecutor flat_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"hello":0.75,"world":0.25})" };
+    } };
+    EXPECT_EQ(hermit::llm::GetTgLogits(cfg, flat_executor), R"({"hello":0.75,"world":0.25})");
     cfg.llm.api_options = R"({"prompt":""})";
     const hermit::public_api::HttpExecutor empty_prompt_executor{ [](const hermit::public_api::HttpRequestData& request)
     {

@@ -43,6 +43,8 @@ $exe = "$PWD/build-network/sdk-consumer/hermit_execute_example.exe"
 
 通常の成功は終了コード 0、Hermit の失敗は 1、サンプルの引数・file エラーは 2 です。失敗時は status と取得できた HTTP status を stderr に出します。stream の chunk は JSON 行の境界を保証しません。binary 出力には `--output` を使ってください。
 
+C/C++ の例は失敗時に status のみを stderr に出し、診断本文や例外本文を出力しません。stream では失敗までに受信した bytes が出力される場合があります。
+
 ## 実行条件
 
 索引は公開 operation/backend と管理 action の入力テンプレートです。MODEL、VOICE、ID、server path、workflow、media は実環境の値に置き換えます。stream、WebSocket、gradio、realtime、video-stream 系では callback が必要なため `--stream` を指定してください。WebSocket の path と messages は server protocol に合わせます。生成結果には JSON、raw bytes、callback event があり、形式は [操作リファレンス](DLL_OPERATION_REFERENCE.md) に従います。

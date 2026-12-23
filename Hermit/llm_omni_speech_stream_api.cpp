@@ -104,6 +104,7 @@ namespace hermit::llm
         std::size_t next_event{};
         std::size_t completed_responses{};
         bool response_pending{};
+        bool response_active{};
         std::chrono::steady_clock::time_point last_heartbeat{};
         const public_api::WebsocketMessageSource source{ [&]
             (std::string& message)
@@ -170,6 +171,10 @@ namespace hermit::llm
                     }
                 };
                 if (response_pending && type == "response.create")
+                {
+                    return public_api::WebsocketMessageSourceResult::kWait;
+                }
+                if (type == "response.cancel" && !response_active)
                 {
                     return public_api::WebsocketMessageSourceResult::kWait;
                 }
@@ -240,22 +245,29 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni duplex server reported an error" });
             }
-            if (!event.contains("server_event_seq")
+            // The upstream handshake is unjournaled. Session statistics are
+            // also unjournaled and never require an acknowledgement.
+            const bool unjournaled{ !event.contains("server_event_seq")
+                && (type == "session.created" || type == "session.stats") };
+            if (!unjournaled && (!event.contains("server_event_seq")
                 || (!event.at("server_event_seq").is_number_unsigned()
                     && (!event.at("server_event_seq").is_number_integer()
-                        || event.at("server_event_seq").get<std::int64_t>() < 0)))
+                        || event.at("server_event_seq").get<std::int64_t>() < 0))))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni duplex server event requires a non-negative server_event_seq" });
             }
-            const std::uint64_t sequence{ event.at("server_event_seq").get<std::uint64_t>() };
-            if (has_server_event_sequence && sequence <= last_server_event_sequence)
+            const std::uint64_t sequence{ unjournaled ? 0 : event.at("server_event_seq").get<std::uint64_t>() };
+            if (!unjournaled && has_server_event_sequence && sequence <= last_server_event_sequence)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni duplex server_event_seq must increase for every received event" });
             }
-            last_server_event_sequence = sequence;
-            has_server_event_sequence = true;
+            if (!unjournaled)
+            {
+                last_server_event_sequence = sequence;
+                has_server_event_sequence = true;
+            }
             if (type == "session.created" || type == "session.resumed")
             {
                 const bool expected_event{ resume_mode ? type == "session.resumed" : type == "session.created" };
@@ -298,10 +310,12 @@ namespace hermit::llm
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni duplex resume cannot continue because the server session is unavailable" });
                 }
+                if (type == "response.created") response_active = true;
                 if (type == "response.done")
                 {
                     ++completed_responses;
                     response_pending = false;
+                    response_active = false;
                 }
                 if (type == "session.closed")
                 {
@@ -320,7 +334,7 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM-Omni duplex output handler stopped" });
             }
-            if (type != "session.closed")
+            if (type != "session.closed" && !unjournaled)
             {
                 const std::lock_guard lock{ state_mutex };
                 if (!has_acknowledged_server_event_sequence || sequence > last_acknowledged_server_event_sequence)

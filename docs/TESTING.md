@@ -63,7 +63,10 @@ when detailed diagnostics are required. Compact output omits arbitrary log text.
 
 Run `./scripts/plan-validation.ps1 -Phase Edit` to suggest commands from the
 working tree, or use `-Paths` for explicit paths. `-Phase Final` recommends full
-validation for code and tooling changes. Review suggestions against the actual
+validation for production code and tooling changes. Test-only C++ changes can
+use their mapped test executables at Final, provided the mapping is known.
+Unmapped tests and mixed production changes still require full validation.
+Review suggestions against the actual
 behavior and required gates. The script never executes the suggested commands.
 
 Add `-Record` to compact validation to store a summary in the ignored build
@@ -142,6 +145,17 @@ Windows CLI の設定と出力切断を確認する場合は、`.\build.ps1 buil
 loopback stream の停止を子プロセスで確認します。環境変数の変更は子プロセスに限定します。
 
 ## Current validation scope
+
+Choose checks by impact. Compare the Edit and Final suggestions with the actual
+diff. Extend coverage when the affected code cannot be isolated.
+
+| Change | Validation |
+| --- | --- |
+| Documentation only | Review the changed sections and affected references, run `scripts/check-markdown.ps1` and `git diff --check`, and verify anchors. Review the whole document for structural changes. Retain applicable inventory and generated documentation checks. |
+| Isolated implementation | Run the mapped modules with `test-affected`. Include parser, request and response regressions for backend changes. |
+| CLI or HTTP dispatch | Test accepted and rejected inputs and runtime behavior. Run `check-cli-option-inventory` for option/API inventories or work estimates and `check-runtime-dispatch` for changes to the HTTP condition or handlers in `ExceptionSafeMain`. |
+| DLL contracts or examples | Run relevant SDK regressions and compile changed examples on Windows. Update operation descriptions and regenerate with `tools/generate_dll_operation_reference.cjs`, then run `node tools/generate_dll_operation_reference.cjs --check` for operation changes. Sync management actions with `tools/generate_dll_actions.cjs`. Run `node tools/check_dll_documentation.cjs` for DLL documentation. Doxygen uses `library/Doxyfile`. |
+| Shared code, broad changes or release | Cover all consumers of shared headers. Run full tests for uncertain impact, broad changes and releases, with applicable smoke and distribution checks. |
 
 現在の開発・検証対象は Windows x64/MSYS2/GCC です。Linux/macOS bootstrap command と CI workflow は source として保持しますが、非 Windows 環境の用意と実測はユーザー指示により無期限保留です。再開指示があるまで POSIX package manager を実行せず、POSIX build/runtime を検証済みと記載しません。保留状態は [`ISS-040`](ISSUES.md#未解決課題) を参照してください。
 

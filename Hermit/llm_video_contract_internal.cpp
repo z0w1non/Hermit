@@ -267,7 +267,7 @@ namespace hermit::llm::internal
             || !result.contains("fps") || (!result.at("fps").is_null() && !IsFiniteJsonNumber(result.at("fps")))
             || (!result.at("fps").is_null() && result.at("fps") <= 0)
             || !result.contains("metric") || !result.at("metric").is_boolean()
-            || !result.contains("inverse") || !result.at("inverse").is_boolean()
+            || (result.contains("inverse") && !result.at("inverse").is_boolean())
             || !result.contains("depth_min") || !IsFiniteJsonNumber(result.at("depth_min"))
             || !result.contains("depth_max") || !IsFiniteJsonNumber(result.at("depth_max"))
             || result.at("depth_min") > result.at("depth_max")
@@ -275,14 +275,15 @@ namespace hermit::llm::internal
             || !result.contains("depth")
             || (!result.at("depth").is_null() && !IsNonEmptyString(result.at("depth")))
             || (depth_requested && !IsNonEmptyString(result.at("depth")))
-            || !result.contains("cameras") || (!result.at("cameras").is_null() && !result.at("cameras").is_object())
-            || !result.contains("frame_indices") || !result.at("frame_indices").is_array())
+            || (result.contains("cameras") && !result.at("cameras").is_null() && !result.at("cameras").is_object())
+            || (result.contains("frame_indices") && !result.at("frame_indices").is_array())
+            || (fields.contains("frame_stride") && !result.contains("frame_indices")))
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video depth response has an invalid metadata or media field" });
 
         const std::size_t num_frames{ result.at("num_frames").get<std::size_t>() };
-        const nlohmann::json& frame_indices{ result.at("frame_indices") };
-        if (frame_indices.size() != num_frames)
+        const nlohmann::json frame_indices = result.value("frame_indices", nlohmann::json::array());
+        if (result.contains("frame_indices") && frame_indices.size() != num_frames)
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni video depth frame_indices must match num_frames" });
         std::int64_t previous_frame_index{ -1 };
@@ -306,7 +307,7 @@ namespace hermit::llm::internal
                         "vLLM-Omni video depth frame_indices do not match the requested frame_stride" });
         }
 
-        if (result.at("cameras").is_object())
+        if (result.contains("cameras") && result.at("cameras").is_object())
         {
             const nlohmann::json& cameras{ result.at("cameras") };
             if (!cameras.contains("convention") || !IsNonEmptyString(cameras.at("convention"))

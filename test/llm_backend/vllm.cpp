@@ -63,6 +63,13 @@ TEST(llm_backend_parameters, executes_vllm_omni_sleep_and_wakeup_with_ack_valida
 
     cfg.llm.model_action = "omni-sleep";
     cfg.llm.api_options = R"({"stage_ids":[0],"level":1})";
+    const hermit::public_api::HttpExecutor enveloped{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"status":"SUCCESS","acks":[{"task_id":"sleep-0","status":"SUCCESS","stage_id":0,"rank":0,"freed_bytes":1024,"metadata":{}}]})",
+            "application/json" };
+    } };
+    EXPECT_EQ(nlohmann::json::parse(hermit::llm::ExecuteVllmServerAction(cfg, enveloped)).at("status"), "SUCCESS");
     for (const std::string malformed_response : { "{}", "[]", R"([{}])",
         R"([{"task_id":"t","status":"ERROR","stage_id":0,"rank":0,"freed_bytes":1,"metadata":{}}])",
         R"([{"task_id":"t","status":"SUCCESS","stage_id":2,"rank":0,"freed_bytes":1,"metadata":{}}])",
@@ -1009,10 +1016,7 @@ TEST(llm_backend_parameters, runs_vllm_omni_duplex_session_until_graceful_close)
         EXPECT_EQ(update.at("type"), "session.update");
         EXPECT_EQ(update.at("session").at("model"), "Qwen/Qwen3-Omni");
         EXPECT_EQ(update.at("session").at("modalities"), nlohmann::json::array({ "text", "audio" }));
-        EXPECT_TRUE(handler({ R"({"type":"session.created","server_event_seq":0,"session":{"id":"session-1","capabilities":{"text":true,"audio":true,"optional_input_modalities":["text"],"supports_barge_in":true,"supports_audio_truncate":true}}})", false }));
-        ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
-        EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
-        EXPECT_EQ(nlohmann::json::parse(outgoing).at("server_event_seq"), 0U);
+        EXPECT_TRUE(handler({ R"({"type":"session.created","session":{"id":"session-1","capabilities":{"text":true,"audio":true,"optional_input_modalities":["text"],"supports_barge_in":true,"supports_audio_truncate":true}}})", false }));
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "response.create");
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
@@ -1043,6 +1047,36 @@ TEST(llm_backend_parameters, runs_vllm_omni_duplex_session_until_graceful_close)
     EXPECT_EQ(std::count(output.begin(), output.end(), '\n'), 4);
     EXPECT_NE(output.find(R"("type":"session.created")"), std::string::npos);
     EXPECT_NE(output.find(R"("type":"session.closed")"), std::string::npos);
+}
+
+TEST(llm_backend_parameters, waits_for_active_response_before_cancelling_duplex)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.backend_connection.host = "duplex-host";
+    cfg.llm.model = "model";
+    cfg.llm.api_options = "{}";
+    cfg.llm.api_websocket_messages = { R"({"type":"response.cancel"})" };
+    const hermit::filesystem::FileReader reader{ [](const auto&, auto) { return std::string{}; } };
+    const hermit::public_api::HttpStreamHandler writer{ [](std::string_view) { return true; } };
+    const hermit::public_api::WebsocketSessionExecutor executor{ [](const auto&, const auto& source, const auto& handler)
+    {
+        std::string outgoing;
+        ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
+        ASSERT_TRUE(handler({ R"({"type":"session.created","session":{"id":"s","capabilities":{}}})", false }));
+        EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kWait);
+        ASSERT_TRUE(handler({ R"({"type":"response.created","server_event_seq":1})", false }));
+        ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
+        EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
+        ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
+        EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "response.cancel");
+        ASSERT_TRUE(handler({ R"({"type":"response.done","server_event_seq":2})", false }));
+        ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
+        ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
+        EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.close");
+        EXPECT_FALSE(handler({ R"({"type":"session.closed","server_event_seq":3})", false }));
+    } };
+    hermit::llm::RunVllmOmniDuplexSession(cfg, executor, reader, writer);
 }
 
 TEST(llm_backend_parameters, closes_vllm_omni_duplex_before_sending_events_after_response_limit)

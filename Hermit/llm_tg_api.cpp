@@ -281,8 +281,10 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
-            if (!response_json.is_object() || !response_json.contains("logits") || !response_json.at("logits").is_object()
-                || std::any_of(response_json.at("logits").begin(), response_json.at("logits").end(), [](const auto& entry)
+            // TextGen 4.9 returns the token-to-probability map directly.
+            const nlohmann::json& logits = response_json.is_object() && response_json.contains("logits")
+                && response_json.at("logits").is_object() ? response_json.at("logits") : response_json;
+            if (!logits.is_object() || std::any_of(logits.begin(), logits.end(), [](const auto& entry)
                 {
                     return !entry.is_number();
                 }))

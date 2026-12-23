@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include "errors.hpp"
 #include "log.hpp"
@@ -335,6 +336,10 @@ TEST(string_utils, json_escape_preserves_plain_and_binary_input)
     EXPECT_EQ(JsonEscapeString("\\\\"), "\\\\\\\\");
     EXPECT_EQ(JsonEscapeString(std::string_view{ "\x01\x0b\x1f", 3 }), "\\u0001\\u000b\\u001f");
     EXPECT_EQ(JsonEscapeString(std::string_view{ "\xff", 1 }), std::string("\xff", 1));
+    std::string bytes;
+    for (int i = 0; i < 128; ++i) bytes.push_back(static_cast<char>(i));
+    const auto quoted{ nlohmann::json(bytes).dump() };
+    EXPECT_EQ(JsonEscapeString(bytes), quoted.substr(1, quoted.size() - 2));
 }
 
 TEST(string_utils, base64_alphabet_is_ascii_and_padding_is_terminal)

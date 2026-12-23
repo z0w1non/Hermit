@@ -1895,6 +1895,34 @@ TEST(gradio_contract, does_not_save_or_delete_files_after_failed_modern_call)
     }
 }
 
+TEST(gradio_contract, accepts_native_windows_file_paths_and_modern_api_prefix)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.api_gradio_api_name = "predict";
+    cfg.stable_diffusion.api_gradio_output_dir = "renders";
+    std::string fetched, saved;
+    const hermit::public_api::HttpExecutor http{ [&](const auto& request)
+    {
+        if (request.target == "/gradio_api/call/predict")
+            return hermit::public_api::HttpResponseData{ 200, R"({"event_id":"event-1"})", "application/json" };
+        fetched = request.target;
+        return hermit::public_api::HttpResponseData{ 200, "bytes", "text/plain" };
+    } };
+    const hermit::public_api::HttpStreamExecutor stream{ [&](const auto&, const auto& handler)
+    {
+        handler("event: heartbeat\ndata: null\n\nevent: complete\ndata: "
+            R"([{"path":"C:\\cache\\result.txt","url":"http://localhost/gradio_api/file=C:\\cache\\result.txt","orig_name":"result.txt","meta":{"_type":"gradio.FileData"}}])"
+            "\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::WebsocketMessageHandler handler{ [](const auto&) { return true; } };
+    const hermit::public_api::BinaryStorage storage{ [&](std::string_view, std::string_view bytes) { saved = bytes; } };
+    hermit::sd::internal::CallModernGradioApi(cfg, http, stream, handler, {}, storage,
+        nlohmann::json::array(), "/gradio_api");
+    EXPECT_EQ(fetched, "/gradio_api/file=C%3A/cache/result.txt");
+    EXPECT_EQ(saved, "bytes");
+}
+
 TEST(gradio_contract, validates_all_file_references_before_fetching_or_saving)
 {
     hermit::Config cfg;
@@ -2034,7 +2062,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_modern_gradio_files_to_cli_upload_
             EXPECT_EQ(request.method(), boost::beast::http::verb::post);
             EXPECT_EQ(request.target(), "/mounted/call/predict");
             const nlohmann::json payload = nlohmann::json::parse(request.body());
-            EXPECT_EQ(payload.at("data"), nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/uploaded.png" } } }));
+            EXPECT_EQ(payload.at("data"), nlohmann::json::array({ nlohmann::json{
+                { "path", "/tmp/gradio/uploaded.png" }, { "meta", { { "_type", "gradio.FileData" } } } } }));
             EXPECT_EQ(payload.at("session_hash"), "shared-session");
             response.set(boost::beast::http::field::content_type, "application/json");
             response.body() = R"({"event_id":"event-files"})";
@@ -2322,8 +2351,8 @@ TEST(ExceptionSafeMain, maps_stable_diffusion_fixed_api_actions_to_cli_requests)
         { "schedulers", HttpMethod::get, "/sdapi/v1/schedulers" },
         { "upscalers", HttpMethod::get, "/sdapi/v1/upscalers" },
         { "latent-upscale-modes", HttpMethod::get, "/sdapi/v1/latent-upscale-modes" },
-        { "stable-diffusion-webui-models", HttpMethod::get, "/sdapi/v1/stable-diffusion-webui-models" },
-        { "stable-diffusion-webui-vae", HttpMethod::get, "/sdapi/v1/stable-diffusion-webui-vae" },
+        { "stable-diffusion-webui-models", HttpMethod::get, "/sdapi/v1/sd-models" },
+        { "stable-diffusion-webui-vae", HttpMethod::get, "/sdapi/v1/sd-vae" },
         { "hypernetworks", HttpMethod::get, "/sdapi/v1/hypernetworks" },
         { "face-restorers", HttpMethod::get, "/sdapi/v1/face-restorers" },
         { "realesrgan-models", HttpMethod::get, "/sdapi/v1/realesrgan-models" },

@@ -39,6 +39,7 @@
 {"backend":"ollama","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"llama-cpp","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"koboldcpp","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
+{"backend":"vllm","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"ollama","operation":"ollama-response","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"ollama","operation":"compact","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"text-generation-webui","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}

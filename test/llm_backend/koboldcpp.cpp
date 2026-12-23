@@ -1624,6 +1624,7 @@ TEST(llm_backend_parameters, validates_koboldcpp_shared_story_and_server_saves)
         { "shared-story-status", "/api/extra/multiplayer/status", R"({"sender":"client-1","senderbusy":false})",
             R"({"turn_major":1,"turn_minor":2,"idle":true,"data_format":"kcpp_lzma_b64"})", "application/json" },
         { "shared-story-get", "/api/extra/multiplayer/getstory", "", "Y29tcHJlc3NlZC1zdG9yeQ==", "text/plain" },
+        { "shared-story-get", "/api/extra/multiplayer/getstory", "", "Y29tcHJlc3NlZC1zdG9yeQ==", "application/json" },
         { "shared-story-set", "/api/extra/multiplayer/setstory",
             R"({"full_update":true,"sender":"client-1","data_format":"kcpp_lzma_b64","data":"eA=="})",
             R"({"success":true,"turn_major":1,"turn_minor":3,"idle":true,"data_format":"kcpp_lzma_b64"})", "application/json" },
@@ -2832,6 +2833,11 @@ TEST(llm_backend_parameters, tokenizes_and_detokenizes_with_koboldcpp_contracts)
         return hermit::public_api::HttpResponseData{ 200, R"({"value":2,"tokens":[1,2]})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::Tokenize(cfg, tokenize_executor), R"({"value":2,"tokens":[1,2]})");
+    const hermit::public_api::HttpExecutor ids_executor{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"value":2,"ids":[1,2],"prompt":"hello"})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::Tokenize(cfg, ids_executor), R"({"value":2,"ids":[1,2],"prompt":"hello"})");
 
     cfg.llm.tokenize_options.clear();
     for (const std::string& response_body : std::vector<std::string>{
@@ -2898,6 +2904,11 @@ TEST(llm_backend_parameters, converts_koboldcpp_json_schema_to_grammar)
         return hermit::public_api::HttpResponseData{ 200, R"({"grammar":"root ::= \"ok\""})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::ConvertKcJsonToGrammar(cfg, executor), R"({"grammar":"root ::= \"ok\""})");
+    const hermit::public_api::HttpExecutor current_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"result":"root ::= string","success":true})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::ConvertKcJsonToGrammar(cfg, current_executor), R"({"result":"root ::= string","success":true})");
 
     cfg.kc.json_to_grammar_options = R"({"definition":{}})";
     const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
@@ -2911,6 +2922,7 @@ TEST(llm_backend_parameters, converts_koboldcpp_json_schema_to_grammar)
     EXPECT_THROW(hermit::llm::ConvertKcJsonToGrammar(cfg, unused_executor), hermit::CommandLineException);
     cfg.kc.json_to_grammar_options = R"({"schema":{}})";
     for (const std::string& response_body : std::vector<std::string>{ R"({})", R"({"grammar":1})",
+        R"({"result":"error","success":false})", R"({"result":1,"success":true})",
         R"({"grammar":"first","grammar":"second"})" })
     {
         const hermit::public_api::HttpExecutor malformed_grammar_executor{ [&response_body](const hermit::public_api::HttpRequestData&)

@@ -201,6 +201,8 @@ int main(int argc, char** argv)
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("results").size() == 1);
         result = run({ {"backend", "llama-cpp"}, {"operation", "responses"}, {"body", {{"model", "m"}, {"input", "hi"}}} });
         Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
+        result = run({ {"backend", "vllm"}, {"operation", "responses"}, {"body", {{"model", "m"}, {"input", "hi"}}} });
+        Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
         result = run({ {"backend", "llama-cpp"}, {"operation", "tokenize"}, {"prompt", "hello"} });
         Require(result.status == 0 && Json::parse(result.data).at("tokens").size() == 2);
         result = run({ {"backend", "llama-cpp"}, {"operation", "router-models"}, {"parameters", {{"reload", true}}} });
@@ -210,6 +212,15 @@ int main(int argc, char** argv)
             {"host", "127.0.0.1"}, {"port", server.port()} }.dump(),
             [&](std::string_view chunk) { events += chunk; return true; });
         Require(result.status == HERMIT_OK && events.find("model_status") != std::string::npos);
+        events.clear();
+        result = library.Execute(Json{ {"backend", "llama-cpp"}, {"operation", "router-model-events"},
+            {"host", "127.0.0.1"}, {"port", server.port()}, {"method", "GET"} }.dump(),
+            [&](std::string_view chunk) { events += chunk; return true; });
+        Require(result.status == HERMIT_OK && events.find("model_status") != std::string::npos);
+        result = library.Execute(Json{ {"backend", "llama-cpp"}, {"operation", "router-model-events"},
+            {"host", "127.0.0.1"}, {"port", server.port()}, {"method", "POST"} }.dump(),
+            [](std::string_view) { return true; });
+        Require(result.status == HERMIT_INVALID_REQUEST);
         result = run({ {"backend", "llama-cpp"}, {"operation", "detokenize"}, {"tokens", {1, 2}} });
         Require(result.status == 0 && Json::parse(result.data).at("content") == "hello");
         result = run({ {"backend", "ollama"}, {"operation", "tokenize"}, {"prompt", "hello"} });

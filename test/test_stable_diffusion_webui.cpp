@@ -334,11 +334,12 @@ TEST(sd, uploads_local_files_for_modern_gradio_calls_and_forwards_headers)
             EXPECT_EQ(request.target, "/mounted/call/predict");
             EXPECT_EQ(request.content_type, "application/json");
             const nlohmann::json body = nlohmann::json::parse(request.body);
-            EXPECT_EQ(body.at("data"), nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/indexed.png" } },
-                nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/front.png" } },
-                    nlohmann::json{ { "path", "/tmp/gradio/back.png" } } }), nlohmann::json::object({
-                { "file", nlohmann::json{ { "path", "/tmp/gradio/uploaded.png" } } },
-                { "files", nlohmann::json::array({ nlohmann::json{ { "path", "/tmp/gradio/uploaded.wav" } } }) },
+            const auto file = [](const char* path) { return nlohmann::json{
+                { "path", path }, { "meta", { { "_type", "gradio.FileData" } } } }; };
+            EXPECT_EQ(body.at("data"), nlohmann::json::array({ file("/tmp/gradio/indexed.png"),
+                nlohmann::json::array({ file("/tmp/gradio/front.png"), file("/tmp/gradio/back.png") }), nlohmann::json::object({
+                { "file", file("/tmp/gradio/uploaded.png") },
+                { "files", nlohmann::json::array({ file("/tmp/gradio/uploaded.wav") }) },
                 { "url", nlohmann::json{ { "path", "https://example.test/image.png" } } }
             }) }));
             response.body = R"({"event_id":"event-123"})";
@@ -1530,8 +1531,8 @@ TEST(sd, manages_progress_interrogate_and_control_api_contracts)
         { "schedulers", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/schedulers", "" },
         { "upscalers", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/upscalers", "" },
         { "latent-upscale-modes", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/latent-upscale-modes", "" },
-        { "stable-diffusion-webui-models", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/stable-diffusion-webui-models", "" },
-        { "stable-diffusion-webui-vae", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/stable-diffusion-webui-vae", "" },
+        { "stable-diffusion-webui-models", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/sd-models", "" },
+        { "stable-diffusion-webui-vae", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/sd-vae", "" },
         { "hypernetworks", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/hypernetworks", "" },
         { "face-restorers", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/face-restorers", "" },
         { "realesrgan-models", "", hermit::public_api::HttpMethod::kGet, "/sdapi/v1/realesrgan-models", "" },

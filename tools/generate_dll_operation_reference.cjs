@@ -49,7 +49,7 @@ const details = {
     stream: "path と callback が必要。callback が false を返すと取消。",
     websocket: "path、messages、receive_count。callback に受信フレームの JSON を通知。",
     "router-models": "parameters.reload=true で再読込。結果は JSON。",
-    "router-model-events": "callback 必須。SSE bytes を通知。",
+    "router-model-events": "callback 必須。SSE bytes を通知。method は省略または `GET`。",
     transcribe: "data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。",
     "comfy-generate": "body に workflow。結果は name、data_base64 の配列。",
     "sd-generate": "prompt と任意の body、parameters.negative_prompt。画像 bytes を返す。",

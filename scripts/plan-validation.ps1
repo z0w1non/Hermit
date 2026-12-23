@@ -79,7 +79,12 @@ function Get-ValidationPlan
             { [void]$commands.Add($Matches[1] + ' -Compact') }
         }
     }
-    if ($Phase -eq 'Final' -and ($full -or @($valid | Where-Object { $_ -notmatch '^(docs/|.*\.md$)' }).Count))
+    # Test-only changes can be validated by their mapped executables. Production,
+    # tooling and unmapped changes still require the full final gate.
+    $testOnly = $valid.Count -gt 0 -and !@($valid | Where-Object {
+        $_ -notmatch '^(test/.*\.cpp|docs/.*\.md)$'
+    }).Count
+    if ($Phase -eq 'Final' -and ($full -or (!$testOnly -and @($valid | Where-Object { $_ -notmatch '^(docs/|.*\.md$)' }).Count)))
     { $full = $true; $reasons.Add('final validation') }
     $unique = @($commands | Select-Object -Unique)
     if ($full)
@@ -87,7 +92,7 @@ function Get-ValidationPlan
         $unique = @($unique | Where-Object { $_ -notmatch 'test-affected' })
         $unique += '.\build.ps1 test -Compact'
     }
-    elseif ($Phase -eq 'Final')
+    elseif ($Phase -eq 'Final' -and !$testOnly)
     { $unique = @($unique | Where-Object { $_ -notmatch 'test-affected' }) }
     return @{ Commands = $unique; ScriptTests = @($scriptTests | Sort-Object); Documents = @($documents | Sort-Object -Unique); Reasons = @($reasons | Select-Object -Unique) }
 }
@@ -99,11 +104,15 @@ if ($SelfTest)
     $final = Get-ValidationPlan @('Hermit/cli/command_line.cpp') 'Final'
     $unsafe = Get-ValidationPlan @('../outside') 'Edit'
     $distribution = Get-ValidationPlan @('scripts/distribution-manifest.psd1') 'Final'
+    $testOnly = Get-ValidationPlan @('test/llm_backend/vllm.cpp') 'Final'
+    $mixed = Get-ValidationPlan @('test/llm_backend/vllm.cpp', 'Hermit/llm_chat_output.cpp') 'Final'
     if ($docs.Commands.Count -ne 0 -or $unknown.Commands -notcontains '.\build.ps1 test -Compact' -or
         !($cli.Commands -match 'test-affected') -or $final.Commands -notcontains '.\build.ps1 test -Compact' -or
         $unsafe.Commands -notcontains '.\build.ps1 test -Compact' -or
         $distribution.Commands -notcontains '.\scripts\report-executable-footprint.ps1 -RequireDistribution' -or
-        $distribution.ScriptTests -notcontains '.\scripts\report-executable-footprint.ps1 -SelfTest')
+        $distribution.ScriptTests -notcontains '.\scripts\report-executable-footprint.ps1 -SelfTest' -or
+        $testOnly.Commands -notcontains '.\build.ps1 test-affected -TestTargets hermit_test_llm_backend -Compact' -or
+        $mixed.Commands -notcontains '.\build.ps1 test -Compact')
     { throw 'Validation plan self-test failed.' }
     'Validation plan self-test passed.'
     return

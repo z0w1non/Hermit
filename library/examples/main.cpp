@@ -8,6 +8,7 @@
 #include <boost/asio.hpp>
 
 #include <hermit/library.hpp>
+#include "example_errors.hpp"
 
 namespace
 {
@@ -75,15 +76,15 @@ int main(int argc, char** argv)
         const auto result{ library.Execute(request) };
         if (result.status != HERMIT_OK)
         {
-            std::cerr << result.data << '\n';
+            ReportFailure(result);
             return 1;
         }
         std::cout << result.data << '\n';
         return 0;
     }
-    catch (const std::exception& error)
+    catch (const std::exception&)
     {
-        std::cerr << error.what() << '\n';
+        std::cerr << "Unable to run Hermit example.\n";
         return 1;
     }
 }

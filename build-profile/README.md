@@ -1,5 +1,15 @@
 # Build and runtime profiling
 
+## JSON escape と検証時間（2026-12-22）
+
+Windows x64/MSYS2/GCC Release で 64 KiB 入力の escape benchmark を各3回実行した。出力長を事前計算して確保する変更により、制御文字のみの各回中央値は変更前 80.2～84.5 ms、変更後 51.1～55.7 ms となった。引用符のみは変更前 51.5～55.0 ms、変更後 45.6～52.6 ms。通常文字のみは変更前 10.4～11.1 ms、変更後 13.1～13.6 ms で、事前走査を通らない経路にも測定変動がある。実アプリ全体の高速化率は未測定。出力 checksum は一致した。
+
+変更後 benchmark のプロセス peak working set は約 10.3 MB。全 benchmark の peak であり escape 単独の値ではない。配布サイズは変更前後で `hermit.exe` が 9,063,936 から 9,060,864 bytes、SDK DLL が 7,460,352 から 7,457,280 bytes。toolchain DLL を含む変更後配布は 19,400,704 bytes、未解決 import は0件だった。ビルド済み tree の `build` 2回は 6.05 s と 3.34 s。初回は再 compile を含み、2回目は変更なしのため同条件の高速化率は算出しない。
+
+media benchmark 3回では大きな OpenPI base64 direct が 107.6～115.1 ms、reference が 265.5～284.3 ms、parse view が 5.5～7.0 ms、copy が 10.2～12.3 ms。プロセス peak は約 41 MB。既存実装同士の比較であり、今回の escape 変更による効果ではない。stream の実 server 転送速度は未測定。
+
+検証選択の比較では full test が 17/17、30.26 s、入力 3392 文字に対し要約77文字だった。4 module の affected は 70.55 s、1784/85文字、単一 backend module は 3.85 s、1015/84文字だった。対象が異なり、affected は差分 build を含むため full より速いとは限らない。Codex 消費量は取得できていない。
+
 ## プロジェクト全体改善の検証
 
 Windows x64/MSYS2/GCC Release の project launcher を使用した。
@@ -27,7 +37,7 @@ vLLM test の分割前後で366 case 名、CLI runtime test で459 case 名が�
 並列数の既定値を維持する。負荷別の失敗率はこの測定で確定できない。
 media benchmark の3回の peak working set は41,504,768、42,037,248、
 42,016,768 bytes だった。合成 workload の process 全体を含む。
-採否と未検証範囲は [開発計画](../docs/DEVELOPMENT_PLAN.md#現行計画-プロジェクト全体の改善) を参照する。
+採否と未検証範囲は [開発計画の履歴](../docs/DEVELOPMENT_PLAN_HISTORY.md#過去計画-プロジェクト全体の改善) を参照する。
 
 ## Windows Release の build・test 時間
 
@@ -105,7 +115,7 @@ LTO は compile と link に `-flto`、GCC runtime static は link に
 変化した。large request move は3.74 msから4.16 msだった。
 各値は benchmark 内の中央値で、単一の実行比較から実運用の速度差は判断できない。
 build 時間は ccache の状態が異なるため比較していない。
-採否は [開発計画](../docs/DEVELOPMENT_PLAN.md#評価後の判断) に記録した。
+採否は [開発計画の履歴](../docs/DEVELOPMENT_PLAN_HISTORY.md#評価後の判断) に記録した。
 
 ## Current GCC compile profile（2026-12-11）
 

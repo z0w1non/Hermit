@@ -731,6 +731,15 @@ TEST(llm_backend_parameters, validates_ollama_model_lifecycle_status_records)
     } };
     EXPECT_TRUE(hermit::llm::ManageOllamaModel(delete_cfg, delete_executor).empty());
 
+    hermit::Config copy_cfg;
+    copy_cfg.llm.model_action = "copy";
+    copy_cfg.llm.model_action_options = R"({"source":"base","destination":"backup"})";
+    const hermit::public_api::HttpExecutor copy_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "", "application/json", false };
+    } };
+    EXPECT_TRUE(hermit::llm::ManageOllamaModel(copy_cfg, copy_executor).empty());
+
     struct InvalidResponseCase
     {
         std::string action;

@@ -12,19 +12,19 @@
 
 | ID | 優先度 | 状態 | 課題の要約 |
 | --- | --- | --- | --- |
-| [ISS-030](#iss-030) | 高 | 進行中 | REQ-005 の operation 回帰対応は完了。3 operation は指示により保留中。live availability・互換性は未確認。 |
+| [ISS-030](#iss-030) | 高 | 進行中 | REQ-005 の実環境検証を進行中。操作別の残条件と保留を追跡。 |
 | [ISS-040](#iss-040) | 高 | 保留 | 非 Windows 環境の build/runtime 実測は、環境準備の見込みがないため無期限保留。 |
 | [ISS-042](#iss-042) | 中 | 保留 | Windows WSS の信頼済み証明書 handshake と一部 protocol 境界、POSIX runtime は未検証。 |
 
 ### ISS-030
 
-- **課題・影響:** REQ-005 対象9 backendの現行 API operation と回帰 test の対応付けは完了している。ユーザー指示で保留中の3 operation と、上流版・起動条件・モデル・拡張に依存する live availability/互換性は未確認である。
-- **状態メモ:** 9 backend の現行 operation は台帳化され、539件は実装・loopback 回帰 contract に対応し、3件（VLLM-003/094/095）は指示により保留中。loopback evidence は実 server/version/model での互換性を証明しない。2026-12-14 の作業環境では backend server process を確認できず、live smoke は実施していない。次段階は server が利用できるときに主要タスクを代表する経路を確認することと、意味が共通する backend 動作の横断回帰である。
-- **対応方針・完了条件:** 対象9 backend の現行 operation を公式根拠・実装・専用回帰 test に対応付け、未対応・未確認の操作と版・起動条件・model・extension による可変範囲を説明できる状態にする。backend ごとに主要タスクを代表する live smoke 経路を選び、server/version、起動条件、model、route、実行結果を秘匿情報なしで記録する。実 server が使えない場合は未検証のまま明記し、通常の CI を外部 server に依存させない。意味が共通するタスクの request mapping、timeout、認証、streaming、出力、失敗時動作を backend 横断回帰で確認し、異なる意味を無理に共通化しない。保留中の vLLM Responses API 3 operation は、再開指示後に実装・検証する。
-- **根拠・依存:** 9 backend の route/operation と loopback 回帰対応を [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) に記録。公式 route registry と feature availability は版・起動 flag・model・extension で可変。REQ-005、Windows x64/MSYS2/GCC、対象 server/model が利用できる場合の実環境。
-- **次アクション:** 実 backend server と対応 model が利用できる場合に代表 smoke 経路を選び、server/version/model/起動条件と結果を coverage 台帳へ記録する。Responses API 3 operation は再開指示まで保留する。
-- **直近検証:** 2026-12-14: Windows process scan で対応 backend server process は見つからず、live smoke は未実施。2026-12-13 の `check-cli-option-inventory` は542 active API operations (539 non-held, 3 held), 340 source options, 266 direct Config bindings, 680 recognized GTest references, and 882 planned units の整合を確認したが、live availability は検証しない。
-- **更新日:** 2026-12-14
+- **課題・影響:** 対象9 backend の API 操作は台帳化済み。実環境では版、モデル、起動設定、外部サービスにより利用可能な操作が異なる。
+- **状態メモ:** 全9 backend の代表経路を実測し、操作別の結果を [LIVE_OPERATION_EVIDENCE.json](LIVE_OPERATION_EVIDENCE.json) に記録した。545 ID 中 538 ID に成功経路の証拠があり、うち 438 ID は専用 CLI または DLL 操作。ソースビルドと隔離 upstream fixture の成功を含む。全経路の完了数ではない。専用操作、汎用転送、GET 到達確認を区別する。VLLM-003/094/095 と VLLM-056 の成功経路を確認した。
+- **対応方針・完了条件:** 未検証操作を対応モデル・起動条件・安全に利用できる外部環境ごとに確認する。経路、alias、stream の各条件を区別し、実測結果と未検証理由を記録する。既決の保留は明示的な再開指示がある場合に対応する。認証や分散環境を要する操作は利用条件を明示し、全操作を確認するまで実環境検証完了としない。
+- **根拠・依存:** [API 対応台帳](BACKEND_WEB_API_COVERAGE.md)、[実 backend 検証](LIVE_BACKEND_TESTING.md)。実測には対象版・モデル・起動条件が必要。
+- **次アクション:** 操作別証拠と台帳を照合し、利用可能な専用モデル・設定で未検証操作を確認する。
+- **直近検証:** Windows Hermit から Windows および WSL2 上の backend を検証。実測条件と結果は [実 backend 検証](LIVE_BACKEND_TESTING.md) を参照。
+- **更新日:** 2026-12-23
 
 ### ISS-040
 

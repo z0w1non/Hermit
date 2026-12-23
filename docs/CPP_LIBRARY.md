@@ -72,7 +72,7 @@ int main()
 | tokenize, detokenize | text-generation-webui、koboldcpp、llama-cpp、vllm |
 | generate, chat | text backend。Ollama は native API、LM Studio の chat は native API |
 | completion, infill, apply-template, vertex-predict | llama-cpp |
-| responses | ollama、llama-cpp、koboldcpp |
+| responses | ollama、llama-cpp、koboldcpp、vllm |
 | ollama-response, compact | ollama |
 | messages, count-message-tokens | 6 種の text backend |
 | count-response-tokens, count-chat-tokens | llama-cpp |

@@ -72,33 +72,41 @@ namespace hermit
         {
             const auto needs_escape = [](unsigned char c) { return c < 0x20 || c == '"' || c == '\\'; };
             if (std::none_of(str.begin(), str.end(), needs_escape)) return std::string{ str };
-            constexpr std::size_t kEscapeOverheadDenominator{ 8 };
             constexpr char kHexDigits[]{ "0123456789abcdef" };
             std::string result;
-            result.reserve(str.size() + str.size() / kEscapeOverheadDenominator);
+            std::size_t size{};
+            for (const unsigned char c : str)
+            {
+                const std::size_t width{ c == '"' || c == '\\' || c == '\b' || c == '\f'
+                    || c == '\n' || c == '\r' || c == '\t' ? 2U : c < 0x20 ? 6U : 1U };
+                if (width > result.max_size() - size) throw std::length_error{ "JSON string too large" };
+                size += width;
+            }
+            result.resize(size);
+            auto out{ result.begin() };
 
             for (const char c : str)
             {
                 switch (c)
                 {
-                case '"':   result += "\\\""; break;
-                case '\\':  result += "\\\\"; break;
-                case '\b':  result += "\\b"; break;
-                case '\f':  result += "\\f"; break;
-                case '\n':  result += "\\n"; break;
-                case '\r':  result += "\\r"; break;
-                case '\t':  result += "\\t"; break;
+                case '"':   *out++ = '\\'; *out++ = '"'; break;
+                case '\\':  *out++ = '\\'; *out++ = '\\'; break;
+                case '\b':  *out++ = '\\'; *out++ = 'b'; break;
+                case '\f':  *out++ = '\\'; *out++ = 'f'; break;
+                case '\n':  *out++ = '\\'; *out++ = 'n'; break;
+                case '\r':  *out++ = '\\'; *out++ = 'r'; break;
+                case '\t':  *out++ = '\\'; *out++ = 't'; break;
                 default:
                     if (static_cast<unsigned char>(c) < 0x20)
                     {
                         const auto byte{ static_cast<unsigned char>(c) };
-                        result += "\\u00";
-                        result += kHexDigits[byte >> 4];
-                        result += kHexDigits[byte & 0x0f];
+                        *out++ = '\\'; *out++ = 'u'; *out++ = '0'; *out++ = '0';
+                        *out++ = kHexDigits[byte >> 4];
+                        *out++ = kHexDigits[byte & 0x0f];
                     }
                     else
                     {
-                        result.push_back(c);
+                        *out++ = c;
                     }
                     break;
                 }

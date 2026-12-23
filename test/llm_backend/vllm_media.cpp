@@ -657,6 +657,15 @@ TEST(llm_backend_parameters, estimates_vllm_omni_video_depth_and_decodes_media)
     EXPECT_TRUE(no_depth_result.metadata.at("fps").is_null());
     EXPECT_TRUE(no_depth_result.metadata.at("cameras").is_null());
 
+    no_depth_response.erase("inverse");
+    no_depth_response.erase("cameras");
+    no_depth_response.erase("frame_indices");
+    const hermit::llm::VllmOmniVideoDepthResult upstream_result{
+        hermit::llm::EstimateVllmOmniVideoDepth(cfg, no_depth_executor, reader) };
+    EXPECT_EQ(upstream_result.video_data, video);
+    cfg.llm.api_options = R"({"frame_stride":2})";
+    EXPECT_THROW(hermit::llm::EstimateVllmOmniVideoDepth(cfg, no_depth_executor, reader), hermit::CommandLineException);
+
     for (const std::string& options : { R"({"input_size":15})", R"({"max_res":0})",
         R"({"frame_stride":0})", R"({"colormap":"viridis"})", R"({"return_depth":"true"})",
         R"({"unknown":true})", R"([])" })

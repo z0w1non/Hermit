@@ -52,7 +52,7 @@ server.on("upgrade", (req, socket) => {
     socket.on("data", () => socket.end(Buffer.from([0x88, 2, 0x03, 0xe8])));
     socket.on("error", () => {});
 });
-function run(executable, args, expected, outputFile) {
+function run(executable, args, expected, outputFile, expectedDiagnostic) {
     return new Promise((resolve, reject) => {
         const child = spawn(path.join(consumer, executable + (process.platform === "win32" ? ".exe" : "")), args);
         let stdout = "", stderr = "";
@@ -62,7 +62,9 @@ function run(executable, args, expected, outputFile) {
         child.on("error", reject);
         child.on("close", code => {
             clearTimeout(timer);
-            if (code !== expected) reject(new Error(executable + " " + args.slice(1, 4).join(" ") + " exit " + code + ": " + stderr));
+            if (expectedDiagnostic && (stderr.includes("secret-fixture") || !stderr.includes(expectedDiagnostic)))
+                reject(new Error("Unexpected diagnostic"));
+            else if (code !== expected) reject(new Error(executable + " exit " + code));
             else resolve(outputFile ? fs.readFileSync(outputFile) : Buffer.from(stdout));
         });
     });
@@ -92,6 +94,8 @@ server.listen(0, "127.0.0.1", async () => {
         })], 0);
         if (!JSON.parse(c).models) throw new Error("C ABI");
         await run("hermit_c_example", [dll, "--check"], 0);
+        const invalid = await run("hermit_c_example", [dll, '{"secret-fixture":true}'], 1, undefined, "Hermit status");
+        if (invalid.length) throw new Error("C failure wrote to stdout");
         const execute = (backend, operation, extra = [], status = 0, file) =>
             run("hermit_execute_example", [...base, line(backend, operation), ...options, ...extra], status, file);
         if (!JSON.parse(await execute("ollama", "models")).models) throw new Error("models");

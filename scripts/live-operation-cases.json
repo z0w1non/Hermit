@@ -1,0 +1,7357 @@
+{
+  "dll-live-chat": [
+    {"id":"TG-002","dll_request":{"backend":"text-generation-webui","operation":"chat","body":{"model":"hermit-live","messages":[{"role":"user","content":"Hello"}],"max_tokens":8}},"check":"dll_json"},
+    {"id":"KC-039","dll_request":{"backend":"koboldcpp","operation":"chat","body":{"model":"hermit-live","messages":[{"role":"user","content":"Hello"}],"max_tokens":8}},"check":"dll_json"},
+    {"id":"LMS-004","dll_request":{"backend":"lm-studio","operation":"chat","body":{"model":"hermit-live","input":"Hello","max_output_tokens":8}},"check":"dll_json"},
+    {"id":"LCP-002","dll_request":{"backend":"llama-cpp","operation":"chat","body":{"model":"hermit-live","messages":[{"role":"user","content":"Hello"}],"max_tokens":8}},"check":"dll_json"},
+    {"id":"VLLM-002","dll_request":{"backend":"vllm","operation":"chat","body":{"model":"hermit-live","messages":[{"role":"user","content":"Hello"}],"max_tokens":8}},"check":"dll_json"},
+    {"id":"OLL-002","dll_request":{"backend":"ollama","operation":"chat","body":{"model":"qwen2.5vl:7b","messages":[{"role":"user","content":"Hello"}],"stream":false}},"check":"dll_json"}
+  ],
+  "dll-live-models": [
+    {"id":"TG-017","dll_request":{"backend":"text-generation-webui","operation":"models"},"check":"dll_json"},
+    {"id":"KC-051","dll_request":{"backend":"koboldcpp","operation":"models"},"check":"dll_json"},
+    {"id":"LMS-003","dll_request":{"backend":"lm-studio","operation":"models"},"check":"dll_json"},
+    {"id":"LCP-003","dll_request":{"backend":"llama-cpp","operation":"models"},"check":"dll_json"},
+    {"id":"VLLM-013","dll_request":{"backend":"vllm","operation":"models"},"check":"dll_json"},
+    {"id":"OLL-037","dll_request":{"backend":"ollama","operation":"models"},"check":"dll_json"},
+    {"id":"CU-010","dll_request":{"backend":"comfyui","operation":"comfy","action":"system-stats"},"check":"dll_json"},
+    {"id":"SD-004","dll_request":{"backend":"stable-diffusion-webui","operation":"stable-diffusion-api","action":"options"},"check":"dll_json"}
+  ],
+  "vllm-dll-responses": [
+    {"id":"VLLM-003","dll_request":{"backend":"vllm","operation":"responses","body":{"model":"hermit-live","input":"Hello","max_output_tokens":8}},"check":"dll_json"}
+  ],
+  "vllm-responses-json": [
+    {"id":"VLLM-003","command":["responses","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":32,\"store\":false}"]}
+  ],
+  "vllm-responses": [
+    {"id":"VLLM-003","response_step":"create"},
+    {"id":"VLLM-094","response_step":"retrieve"},
+    {"id":"VLLM-095","response_step":"cancel"},
+    {"id":"VLLM-094","response_step":"verify_cancel"},
+    {"id":"VLLM-003","command":["responses","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Say hello.\",\"max_output_tokens\":32,\"stream\":true}"],"check":"responses_sse"}
+  ],
+  "vllm-fault-disabled": [
+    {"id":"VLLM-084","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/v1/fault_tolerance/status"],"expected_http_error":404,"error_path":"/v1/fault_tolerance/status"}
+  ],
+  "style-bert-dll-synthesis": [
+    {"id":"SB-001","dll_request":{"backend":"style-bert-vits2","operation":"synthesize","prompt":"こんにちは。","parameters":{"language":"JP"}}}
+  ],
+  "koboldcpp-model-aliases": [
+    {"id":"KC-078","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/models/checkpoints"]},
+    {"id":"KC-078","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/api/models/checkpoints"]},
+    {"id":"KC-079","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/models/loras"]},
+    {"id":"KC-079","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/api/models/loras"]}
+  ],
+  "stable-diffusion-options-methods": [
+    {"id":"SD-010","command":["stable-diffusion-api","pending-tasks"]},
+    {"id":"SD-011","command":["stable-diffusion-api","quicksettings-hint"]},
+    {"id":"SD-061","command":["stable-diffusion-api","ping"]},
+    {"id":"SD-063","command":["stable-diffusion-api","sysinfo"]},
+    {"id":"SD-004","command":["stable-diffusion-api","options"]},
+    {"id":"SD-004","command":["stable-diffusion-api","options-set"],"options":["--stable-diffusion-api-options","{\"samples_save\":false}"]},
+    {"id":"SD-004","command":["stable-diffusion-api","options"]}
+  ],
+  "style-bert-audio-alias": [
+    {"id":"SB-005","command":["generate","--backend","style-bert-vits2"],"options":["--style-bert-vits2-audio-path","{fixture_wav}","--style-bert-vits2-audio-target","/tools/GetAudio","--style-bert-vits2-output-file","{output_wav}"],"expected_http_error":404,"error_path":"/tools/GetAudio?path={fixture_wav}"}
+  ],
+  "llama-cpp-rerank-aliases": [
+    {"id":"LCP-031","command":["rerank","create"],"options":["--http-path","/rerank","--request-json","{\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"]},
+    {"id":"LCP-031","command":["rerank","create"],"options":["--http-path","/v1/rerank","--request-json","{\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"]},
+    {"id":"LCP-031","command":["rerank","create"],"options":["--http-path","/v1/reranking","--request-json","{\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"]}
+  ],
+  "vllm-rerank-aliases": [
+    {"id":"VLLM-082","command":["rerank","create"],"options":["--http-path","/v1/rerank","--request-json","{\"model\":\"hermit-live\",\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"]},
+    {"id":"VLLM-082","command":["rerank","create"],"options":["--http-path","/v2/rerank","--request-json","{\"model\":\"hermit-live\",\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"]}
+  ],
+  "vllm-score-alias": [
+    {"id":"VLLM-009","command":["score","create"],"options":["--http-path","/v1/score","--request-json","{\"model\":\"hermit-live\",\"queries\":[\"capital of France\"],\"documents\":[\"Paris\"]}"]},
+    {"id":"VLLM-009","command":["score","create"],"options":["--http-path","/score","--request-json","{\"model\":\"hermit-live\",\"queries\":[\"capital of France\"],\"documents\":[\"Paris\"]}"]}
+  ],
+  "koboldcpp-view-aliases": [
+    {"id":"KC-055","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/prompt","--request-json","{\"prompt\":{\"1\":{\"class_type\":\"EmptyLatentImage\",\"inputs\":{\"width\":256,\"height\":256}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"blue square\"}},\"3\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":1,\"steps\":2,\"cfg\":7,\"latent_image\":[\"1\",0],\"positive\":[\"2\",0]}}}}"],"check":"json","seed":true,"timeout":1200},
+    {"id":"KC-057","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/view.png"],"check":"png"},
+    {"id":"KC-057","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/api/view"],"check":"png"},
+    {"id":"KC-057","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/view_image"],"check":"png"}
+  ],
+  "koboldcpp-audio-aliases": [
+    {"id":"KC-066","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/voice/vits"],"expected_http_error":404,"error_path":"/voice/vits"},
+    {"id":"KC-046","command":["speech","speakers"],"options":["--http-path","/audio/voices"]},
+    {"id":"KC-010","command":["speech","transcribe"],"options":["--http-path","/audio/transcriptions","--input-audio","{speech_wav}","--request-json","{\"language\":\"en\"}"],"check":"transcript","timeout":300},
+    {"id":"KC-043","command":["speech","create"],"options":["--http-path","/audio/speech","--request-json","{\"input\":\"Hello world\",\"voice\":\"af_heart\",\"response_format\":\"wav\"}","--output-file","{output_wav}"],"check":"wav_file","timeout":300}
+  ],
+  "koboldcpp-image-aliases": [
+    {"id":"KC-044","command":["images","generate"],"options":["--http-path","/images/generations","--request-json","{\"prompt\":\"blue square\",\"size\":\"256x256\",\"steps\":2}","--output-file","{output_png}"],"check":"png_file","timeout":1200},
+    {"id":"KC-045","command":["images","edit"],"options":["--http-path","/images/edits","--input-image","{fixture_image}","--request-json","{\"prompt\":\"blue square\",\"size\":\"256x256\",\"steps\":2}","--output-file","{output_png}"],"check":"png_file","timeout":1200},
+    {"id":"KC-023","command":["images","upscale"],"options":["--http-path","/sdapi/v1/extra-single-image","--input-image","{upscale_image}","--request-json","{\"upscaling_resize\":2}","--output-file","{output_png}"],"check":"png_file","timeout":1200}
+  ],
+  "koboldcpp-aliases": [
+    {"id":"KC-056","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/api/upload/image","--request-body-file","{fixture_multipart}","--request-content-type","multipart/form-data; boundary=hermit-fixture"]},
+    {"id":"KC-009","command":["completions","create"],"options":["--http-path","/v1/completion","--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":4}"]},
+    {"id":"KC-009","command":["completions","create"],"options":["--http-path","/completions","--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":4}"]},
+    {"id":"KC-005","command":["tokenize","decode"],"options":["--token-ids","1","2"]},
+    {"id":"KC-005","command":["grammar","convert"],"options":["--koboldcpp-json-to-grammar","{\"schema\":{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\"}}}}"]},
+    {"id":"KC-005","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/api/extra/tokenize","--request-json","{\"prompt\":\"Hello\"}"]},
+    {"id":"KC-001","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/api/latest/generate","--request-json","{\"prompt\":\"Hello\",\"max_length\":4}"]},
+    {"id":"KC-039","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/chat/Completions","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":4}"],"expected_http_error":404,"error_path":"/chat/Completions","error_method":"POST"},
+    {"id":"KC-039","command":["chat-completions","create"],"options":["--http-path","/chat/completions","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":4}"]},
+    {"id":"KC-011","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/messages","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":4}"]},
+    {"id":"KC-042","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/models"]},
+    {"id":"KC-058","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/api/history"]},
+    {"id":"KC-019","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/responses","--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":4}"]}
+  ],
+  "llama-cpp-aliases": [
+    {"id":"LCP-035","command":["chat-completions","count-tokens"],"options":["--http-path","/v1/chat/completions/input_tokens","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"]},
+    {"id":"LCP-037","command":["responses","count-tokens"],"options":["--http-path","/v1/responses/input_tokens","--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\"}"]},
+    {"id":"LCP-036","command":["responses","create"],"options":["--http-path","/v1/responses","--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":4}"]},
+    {"id":"LCP-002","command":["chat-completions","create"],"options":["--http-path","/chat/completions","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":4,\"stream\":true}"],"check":"sse"},
+    {"id":"LCP-036","command":["responses","create"],"options":["--http-path","/responses","--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":4,\"stream\":true}"],"check":"sse"},
+    {"id":"LCP-009","command":["completion","create"],"options":["--http-path","/completions","--request-json","{\"prompt\":\"Hello\",\"n_predict\":4}"]},
+    {"id":"LCP-001","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/completions","--request-json","{\"prompt\":\"Hello\",\"n_predict\":4}"]},
+    {"id":"LCP-002","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/chat/completions","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":4}"]},
+    {"id":"LCP-035","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/chat/completions/input_tokens","--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"]},
+    {"id":"LCP-036","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/responses","--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":4}"]},
+    {"id":"LCP-037","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/responses/input_tokens","--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\"}"]},
+    {"id":"LCP-008","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/v1/health"]}
+  ],
+  "llama-cpp-audio-alias": [
+    {"id":"LCP-019","command":["speech","transcribe"],"options":["--http-path","/audio/transcriptions","--request-body-file","{audio_multipart}","--request-content-type","multipart/form-data; boundary=hermit-audio"],"check":"transcript","timeout":600}
+  ],
+  "llama-cpp-tts-alias": [
+    {"id":"LCP-018","command":["speech","create"],"options":["--http-path","/audio/speech","--request-json","{\"input\":\"Hello world\",\"response_format\":\"wav\"}","--output-file","{output_wav}"],"check":"wav_file","timeout":600,"diagnose_status":true}
+  ],
+  "llama-cpp-metrics": [
+    {
+      "id": "LCP-010",
+      "command": [
+        "server",
+        "metrics"
+      ],
+      "check": "llama_metrics"
+    }
+  ],
+  "vllm-kv-sources": [
+    {
+      "id": "VLLM-039",
+      "command": [
+        "server",
+        "kv-event-sources"
+      ],
+      "check": "json"
+    }
+  ],
+  "ollama-pprof-source": [
+    {
+        "id": "OLL-018",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/"
+        ],
+        "check": "pprof_index"
+    },
+    {
+        "id": "OLL-047",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/cmdline"
+        ],
+        "check": "pprof_cmdline"
+    },
+    {
+        "id": "OLL-048",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/profile?seconds=1",
+            "--network-request-timeout",
+            "30"
+        ],
+        "check": "pprof_profile"
+    },
+    {
+        "id": "OLL-049",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/symbol"
+        ],
+        "check": "pprof_symbol"
+    },
+    {
+        "id": "OLL-050",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/trace?seconds=1",
+            "--network-request-timeout",
+            "30"
+        ],
+        "check": "pprof_trace"
+    }
+],
+  "ollama-pprof": [
+    {
+        "id": "OLL-018",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/"
+        ],
+        "check": "nonempty",
+        "expected_http_error": 404,
+        "error_path": "/debug/pprof/"
+    },
+    {
+        "id": "OLL-047",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/cmdline"
+        ],
+        "check": "nonempty",
+        "expected_http_error": 404,
+        "error_path": "/debug/pprof/cmdline"
+    },
+    {
+        "id": "OLL-048",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/profile?seconds=1",
+            "--network-request-timeout",
+            "30"
+        ],
+        "check": "nonempty",
+        "expected_http_error": 404,
+        "error_path": "/debug/pprof/profile?seconds=1"
+    },
+    {
+        "id": "OLL-049",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/symbol"
+        ],
+        "check": "nonempty",
+        "expected_http_error": 404,
+        "error_path": "/debug/pprof/symbol"
+    },
+    {
+        "id": "OLL-050",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/debug/pprof/trace?seconds=1",
+            "--network-request-timeout",
+            "30"
+        ],
+        "check": "nonempty",
+        "expected_http_error": 404,
+        "error_path": "/debug/pprof/trace?seconds=1"
+    }
+],
+  "ollama-linux-profile": [
+    {
+      "id": "OLL-018",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/"
+    },
+    {
+      "id": "OLL-047",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/cmdline"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/cmdline"
+    },
+    {
+      "id": "OLL-048",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/profile?seconds=1",
+        "--network-request-timeout",
+        "30"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/profile?seconds=1"
+    },
+    {
+      "id": "OLL-049",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/symbol"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/symbol"
+    },
+    {
+      "id": "OLL-050",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/trace?seconds=1",
+        "--network-request-timeout",
+        "30"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/trace?seconds=1"
+    }
+  ],
+  "vllm-omni-pi0-native": [
+    {
+      "id": "VLLM-064",
+      "command": ["robot-policy", "session"],
+      "options": ["--request-json", "{\"requests\":[{\"endpoint\":\"infer\",\"prompt\":\"Move the gripper\",\"state\":[0,0,0,0,0,0,0],\"images\":{\"observation.images.base\":{\"__ndarray__\":true,\"dtype\":\"|u1\",\"shape\":[1,1,3],\"data_base64\":\"AAAA\"}}},{\"endpoint\":\"reset\"}]}", "--network-request-timeout", "600"],
+      "check": "openpi_session"
+    }
+  ],
+  "vllm-omni-pi0": [
+    {
+      "id": "VLLM-064",
+      "command": [
+        "robot-policy",
+        "session"
+      ],
+      "options": [
+        "--request-json",
+        "{\"requests\":[{\"endpoint\":\"infer\",\"prompt\":\"Move the gripper\",\"state\":[0,0,0,0,0,0,0,0],\"images\":{\"observation.images.base\":{\"__ndarray__\":true,\"dtype\":\"|u1\",\"shape\":[1,1,3],\"data_base64\":\"AAAA\"}}},{\"endpoint\":\"reset\"}]}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "openpi_session",
+      "timeout": 650
+    }
+  ],
+  "ollama-audio": [
+    {
+      "id": "OLL-005",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "lfm3-audio:2b-q4_K_M",
+        "--request-json",
+        "{\"input\":\"Hello world.\"}",
+        "--output-file",
+        "{output_wav}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "wav_file",
+      "timeout": 650
+    },
+    {
+      "id": "OLL-012",
+      "command": [
+        "speech",
+        "transcribe"
+      ],
+      "options": [
+        "--model",
+        "lfm3-audio:2b-q4_K_M",
+        "--input-audio",
+        "{speech_wav}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "transcript",
+      "timeout": 650
+    },
+    {
+      "id": "OLL-025",
+      "command": [
+        "speech",
+        "translate"
+      ],
+      "options": [
+        "--model",
+        "lfm3-audio:2b-q4_K_M",
+        "--input-audio",
+        "{speech_wav}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "transcript",
+      "timeout": 650
+    }
+  ],
+  "ollama-head": [
+    {
+      "id": "OLL-038",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/api/tags"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-044",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/api/version"
+      ],
+      "check": "empty"
+    }
+  ],
+  "ollama-registry-push": [
+    {
+      "id": "OLL-034",
+      "command": ["models", "push"],
+      "options": ["--model-action-json", "{ollama_push_json}"],
+      "check": "registry_push",
+      "diagnose_status": true,
+      "diagnose_category": true,
+      "timeout": 300
+    }
+  ],
+  "ollama-account-local": [
+    {
+      "id": "OLL-045",
+      "command": ["account", "show"],
+      "check": "ollama_signed_out"
+    },
+    {
+      "id": "OLL-046",
+      "command": ["account", "signout"],
+      "expected_http_error": 401,
+      "error_path": "/api/signout",
+      "error_method": "POST"
+    },
+    {
+      "id": "OLL-041",
+      "command": ["account", "disconnect"],
+      "options": ["--ollama-account-encoded-key", "hermit-nonexistent-fixture"],
+      "expected_http_error": 401,
+      "error_path": "/api/user/keys/hermit-nonexistent-fixture",
+      "error_method": "DELETE"
+    }
+  ],
+  "koboldcpp-batch-unavailable": [
+    {
+      "id": "KC-024",
+      "command": ["images", "upscale-batch"],
+      "options": ["--input-images", "{upscale_image}", "{fixture_image}", "--output-file", "{output_png}"],
+      "expected_http_error": 404,
+      "error_path": "/sdapi/v1/extra-batch-images",
+      "error_method": "POST"
+    }
+  ],
+  "ollama-account-fixture": [
+    {
+      "id": "OLL-046",
+      "command": ["account", "signout"],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-041",
+      "command": ["account", "disconnect"],
+      "options": ["--ollama-account-encoded-key", "hermit-nonexistent-fixture"],
+      "check": "empty"
+    }
+  ],
+  "ollama-proxy-fixture": [
+    {
+        "id": "OLL-042",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/api/balance"
+        ],
+        "check": "fixture_balance"
+    },
+    {
+        "id": "OLL-043",
+        "command": [
+            "backend-api",
+            "request"
+        ],
+        "options": [
+            "--http-method",
+            "GET",
+            "--http-path",
+            "/api/usage"
+        ],
+        "check": "fixture_usage"
+    },
+    {
+        "id": "OLL-019",
+        "command": [
+            "web",
+            "search"
+        ],
+        "options": [
+            "--ollama-web-target",
+            "local",
+            "--query",
+            "public test query"
+        ],
+        "check": "json"
+    },
+    {
+        "id": "OLL-026",
+        "command": [
+            "web",
+            "fetch"
+        ],
+        "options": [
+            "--ollama-web-target",
+            "local",
+            "--ollama-web-url",
+            "https://example.com/"
+        ],
+        "check": "json"
+    }
+],
+  "ollama-web-offline": [
+    {
+      "id": "OLL-019",
+      "command": ["web", "search"],
+      "options": ["--ollama-web-target", "local", "--query", "public test query"],
+      "expected_http_error": 403,
+      "error_path": "/api/experimental/web_search",
+      "error_method": "POST",
+      "error_body": {"query": "public test query", "max_results": 5}
+    },
+    {
+      "id": "OLL-026",
+      "command": ["web", "fetch"],
+      "options": ["--ollama-web-target", "local", "--ollama-web-url", "https://example.com/"],
+      "expected_http_error": 403,
+      "error_path": "/api/experimental/web_fetch",
+      "error_method": "POST",
+      "error_body": {"url": "https://example.com/"}
+    }
+  ],
+  "ollama-catalog": [
+    {"id":"OLL-029","command":["models","version"],"check":"ollama_version"},
+    {"id":"OLL-037","command":["models","list"],"check":"ollama_catalog"},
+    {"id":"OLL-039","command":["models","running"],"check":"ollama_running"},
+    {"id":"OLL-035","command":["models","show"],"options":["--model","qwen2.5vl:7b"],"check":"ollama_model_details"},
+    {"id":"OLL-017","command":["models","recommendations"],"check":"ollama_recommendations"}
+  ],
+  "ollama-current": [
+    {
+      "id": "OLL-027",
+      "command": [
+        "health",
+        "check"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "OLL-028",
+      "command": [
+        "health",
+        "check"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-029",
+      "command": [
+        "models",
+        "version"
+      ]
+    },
+    {
+      "id": "OLL-037",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "OLL-039",
+      "command": [
+        "models",
+        "running"
+      ]
+    },
+    {
+      "id": "OLL-003",
+      "command": [
+        "models",
+        "create"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"hermit-probe-created:latest\",\"from\":\"qwen2.5vl:7b\",\"stream\":false}"
+      ],
+      "check": "nonempty",
+      "cleanup": {
+        "command": [
+          "models",
+          "delete"
+        ],
+        "options": [
+          "--model-action-json",
+          "{\"model\":\"hermit-probe-created:latest\"}"
+        ]
+      }
+    },
+    {
+      "id": "OLL-004",
+      "command": [
+        "responses",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"input\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "OLL-011",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "OLL-024",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "OLL-013",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "OLL-001",
+      "command": [
+        "native-generate",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"prompt\":\"Hello\",\"stream\":false,\"options\":{\"num_predict\":8}}"
+      ]
+    },
+    {
+      "id": "OLL-002",
+      "command": [
+        "native-chat",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":false}"
+      ]
+    },
+    {
+      "id": "OLL-032",
+      "command": [
+        "models",
+        "copy"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"source\":\"qwen2.5vl:7b\",\"destination\":\"hermit-probe:latest\"}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "OLL-036",
+      "command": [
+        "models",
+        "delete"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"hermit-probe:latest\"}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-006",
+      "command": [
+        "models",
+        "openai-list"
+      ]
+    },
+    {
+      "id": "OLL-021",
+      "command": [
+        "models",
+        "openai-show"
+      ],
+      "options": [
+        "--model",
+        "qwen2.5vl:7b"
+      ]
+    },
+    {
+      "id": "OLL-042",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/api/balance"
+      ],
+      "expected_http_error": 401,
+      "error_path": "/api/balance",
+      "diagnose_status": true
+    },
+    {
+      "id": "OLL-043",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/api/usage"
+      ],
+      "expected_http_error": 401,
+      "error_path": "/api/usage",
+      "diagnose_status": true
+    },
+    {
+      "id": "OLL-018",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/"
+      ],
+      "check": "nonempty",
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/"
+    },
+    {
+      "id": "OLL-047",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/cmdline"
+      ],
+      "check": "nonempty",
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/cmdline"
+    },
+    {
+      "id": "OLL-048",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/profile?seconds=1"
+      ],
+      "check": "nonempty",
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/profile?seconds=1"
+    },
+    {
+      "id": "OLL-049",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/symbol"
+      ],
+      "check": "nonempty",
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/symbol"
+    },
+    {
+      "id": "OLL-015",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/api/codex/_health"
+      ],
+      "check": "codex_health"
+    },
+    {
+      "id": "OLL-015",
+      "command": ["backend-api", "request"],
+      "options": ["--http-method", "GET", "--http-path", "/api/codex/_status"],
+      "check": "codex_status"
+    },
+    {
+      "id": "OLL-050",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/debug/pprof/trace"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/debug/pprof/trace"
+    }
+  ],
+  "ollama": [
+    {
+      "id": "OLL-027",
+      "command": [
+        "health",
+        "check"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "OLL-028",
+      "command": [
+        "health",
+        "check"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-029",
+      "command": [
+        "models",
+        "version"
+      ]
+    },
+    {
+      "id": "OLL-037",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "OLL-039",
+      "command": [
+        "models",
+        "running"
+      ]
+    },
+    {
+      "id": "OLL-016",
+      "command": [
+        "cloud",
+        "status"
+      ]
+    },
+    {
+      "id": "OLL-017",
+      "command": [
+        "models",
+        "recommendations"
+      ]
+    },
+    {
+      "id": "OLL-003",
+      "command": [
+        "models",
+        "create"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"hermit-probe-created:latest\",\"from\":\"qwen2.5vl:7b\",\"stream\":false}"
+      ],
+      "check": "nonempty",
+      "cleanup": {
+        "command": [
+          "models",
+          "delete"
+        ],
+        "options": [
+          "--model-action-json",
+          "{\"model\":\"hermit-probe-created:latest\"}"
+        ]
+      }
+    },
+    {
+      "id": "OLL-004",
+      "command": [
+        "responses",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"input\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "OLL-031",
+      "command": [
+        "blobs",
+        "exists"
+      ],
+      "options": [
+        "--ollama-blob-digest",
+        "{fixture_digest}"
+      ]
+    },
+    {
+      "id": "OLL-030",
+      "command": [
+        "blobs",
+        "create"
+      ],
+      "options": [
+        "--ollama-blob-digest",
+        "{fixture_digest}",
+        "--request-body-file",
+        "{fixture_file}"
+      ],
+      "check": "blob"
+    },
+    {
+      "id": "OLL-038",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/api/tags"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-044",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/api/version"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-011",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "OLL-024",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "OLL-013",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "OLL-001",
+      "command": [
+        "native-generate",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"prompt\":\"Hello\",\"stream\":false,\"options\":{\"num_predict\":8}}"
+      ]
+    },
+    {
+      "id": "OLL-002",
+      "command": [
+        "native-chat",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":false}"
+      ]
+    },
+    {
+      "id": "OLL-035",
+      "command": [
+        "models",
+        "show"
+      ],
+      "options": [
+        "--model",
+        "qwen2.5vl:7b"
+      ]
+    },
+    {
+      "id": "OLL-032",
+      "command": [
+        "models",
+        "copy"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"source\":\"qwen2.5vl:7b\",\"destination\":\"hermit-probe:latest\"}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "OLL-036",
+      "command": [
+        "models",
+        "delete"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"hermit-probe:latest\"}"
+      ],
+      "check": "empty"
+    }
+  ,
+    {"id":"OLL-011","command":["completions","create"],"options":["--request-json","{\"model\":\"qwen2.5vl:7b\",\"prompt\":\"Hello\",\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"OLL-024","command":["chat-completions","create"],"options":["--request-json","{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"OLL-013","command":["messages","create"],"options":["--request-json","{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"}
+  ,
+    {"id":"OLL-004","command":["responses","create"],"options":["--request-json","{\"model\":\"qwen2.5vl:7b\",\"input\":\"Hello\",\"max_output_tokens\":32,\"stream\":true,\"store\":false}"],"check":"responses_sse"}
+  ,
+    {"id":"OLL-001","command":["native-generate","create"],"options":["--request-json","{\"model\":\"qwen2.5vl:7b\",\"prompt\":\"Hello\",\"stream\":true,\"options\":{\"num_predict\":8}}"],"check":"native_stream"},
+    {"id":"OLL-002","command":["native-chat","create"],"options":["--request-json","{\"model\":\"qwen2.5vl:7b\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true}"],"check":"native_stream"}
+  ],
+  "ollama-embedding": [
+    {
+      "id": "OLL-040",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--embedding-target",
+        "/api/embeddings",
+        "--model",
+        "hermit-live-embedding",
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "OLL-020",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "hermit-live-embedding",
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "OLL-010",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "hermit-live-embedding",
+        "--prompt",
+        "Hello",
+        "--embedding-target",
+        "/v1/embeddings"
+      ]
+    }
+  ],
+  "llama-cpp-sidecar": [
+    {
+      "id": "LCP-044",
+      "command": ["models", "delete"],
+      "options": ["--model", "ggml-org/SmolVLM-256M-Instruct-GGUF:Q8_0", "--model-action-json", "{\"sidecar\":\"mmproj\"}"],
+      "check": "sidecar_delete",
+      "timeout": 300
+    }
+  ],
+  "llama-cpp-download-interrupt": [
+    {
+      "id": "LCP-033",
+      "command": ["backend-api", "stream"],
+      "options": ["--http-method", "GET", "--http-path", "/models/sse"],
+      "check": "model_download_interrupt",
+      "trigger_model": "ggml-org/SmolLM2-135M-GGUF:Q4_K_M",
+      "timeout": 45
+    }
+  ],
+  "llama-cpp-download-events": [
+    {
+      "id": "LCP-042",
+      "command": ["backend-api", "stream"],
+      "options": ["--http-method", "GET", "--http-path", "/models/sse"],
+      "check": "model_download_events",
+      "trigger_model": "ggml-org/SmolLM2-135M-GGUF:Q4_K_M",
+      "timeout": 240
+    }
+  ],
+  "llama-cpp-router-lifecycle": [
+    {
+      "id": "LCP-042",
+      "command": ["backend-api", "stream"],
+      "options": ["--http-method", "GET", "--http-path", "/models/sse"],
+      "check": "model_lifecycle_events",
+      "trigger_model": "hermit-live",
+      "timeout": 45
+    }
+  ],
+  "llama-cpp-router": [
+    {"id":"LCP-041","command":["models","list"],"options":["--models-target","/models?reload=1"],"check":"model_inventory"},
+    {
+      "id": "LCP-041",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/models"
+      ]
+    },
+    {
+      "id": "LCP-006",
+      "command": [
+        "models",
+        "load"
+      ],
+      "options": [
+        "--model",
+        "hermit-live"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "LCP-033",
+      "command": [
+        "models",
+        "unload"
+      ],
+      "options": [
+        "--model",
+        "hermit-live"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "LCP-042",
+      "command": [
+        "backend-api",
+        "stream"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/models/sse"
+      ],
+      "check": "first_model_event",
+      "timeout": 15,
+      "trigger_model": "hermit-live"
+    }
+  ],
+  "llama-cpp-fim": [
+    {
+      "id": "LCP-016",
+      "command": [
+        "infill",
+        "complete"
+      ],
+      "options": [
+        "--request-json",
+        "{\"input_prefix\":\"def add(a, b):\\n    return \",\"input_suffix\":\"\\n\",\"n_predict\":8}"
+      ]
+    }
+  ],
+  "llama-cpp": [
+    {
+      "id": "LCP-036",
+      "command": [
+        "responses",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LCP-003",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "LCP-007",
+      "command": [
+        "server",
+        "slots"
+      ]
+    },
+    {
+      "id": "LCP-008",
+      "command": [
+        "health",
+        "check"
+      ]
+    },
+    {
+      "id": "LCP-011",
+      "command": [
+        "server",
+        "properties"
+      ]
+    },
+    {
+      "id": "LCP-014",
+      "command": [
+        "loras",
+        "list"
+      ]
+    },
+    {
+      "id": "LCP-015",
+      "command": [
+        "loras",
+        "set"
+      ],
+      "options": [
+        "--request-json",
+        "[]"
+      ]
+    },
+    {
+      "id": "LCP-012",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/props",
+        "--request-json",
+        "{}"
+      ],
+      "check": "props_update"
+    },
+    {
+      "id": "LCP-010",
+      "command": [
+        "server",
+        "metrics"
+      ],
+      "options": [],
+      "check": "nonempty"
+    },
+    {
+      "id": "LCP-037",
+      "command": [
+        "responses",
+        "count-tokens"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "LCP-001",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LCP-002",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LCP-023",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LCP-035",
+      "command": [
+        "chat-completions",
+        "count-tokens"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "LCP-004",
+      "command": [
+        "tokenize",
+        "encode"
+      ],
+      "options": [
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "LCP-005",
+      "command": [
+        "tokenize",
+        "decode"
+      ],
+      "options": [
+        "--token-ids",
+        "1"
+      ]
+    },
+    {
+      "id": "LCP-009",
+      "command": [
+        "completion",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/completion",
+        "--request-json",
+        "{\"prompt\":\"Hello\",\"n_predict\":8,\"stream\":false}"
+      ]
+    },
+    {
+      "id": "LCP-013",
+      "command": [
+        "apply-template",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "LCP-025",
+      "command": [
+        "messages",
+        "count-tokens"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "LCP-017",
+      "command": [
+        "slot-cache",
+        "save"
+      ],
+      "options": [
+        "--llama-cpp-slot-id",
+        "0",
+        "--llama-cpp-slot-cache-file",
+        "hermit-probe.bin"
+      ]
+    },
+    {
+      "id": "LCP-047",
+      "command": [
+        "slot-cache",
+        "restore"
+      ],
+      "options": [
+        "--llama-cpp-slot-id",
+        "0",
+        "--llama-cpp-slot-cache-file",
+        "hermit-probe.bin"
+      ]
+    },
+    {
+      "id": "LCP-048",
+      "command": [
+        "slot-cache",
+        "erase"
+      ],
+      "options": [
+        "--llama-cpp-slot-id",
+        "0"
+      ]
+    }
+  ,
+    {"id":"LCP-001","command":["completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"LCP-002","command":["chat-completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"LCP-023","command":["messages","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"}
+  ],
+  "koboldcpp-vision": [
+    {
+      "id": "KC-020",
+      "command": [
+        "images",
+        "interrogate"
+      ],
+      "options": [
+        "--input-image",
+        "{fixture_image}",
+        "--request-json",
+        "{\"model\":\"clip\"}"
+      ],
+      "check": "nonempty",
+      "timeout": 600
+    }
+  ],
+  "koboldcpp-audio": [
+    {"id":"KC-061","command":["speech","speakers"],"options":["--http-path","/speakers"],"check":"speaker_catalog"},
+    {"id":"KC-062","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/get_tts_settings"],"check":"json"},
+    {"id":"KC-064","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/voice/check"],"check":"json"},
+    {"id":"KC-065","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/voice/speakers"],"check":"json"},
+    {
+      "id": "KC-033",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/api/extra/tts",
+        "--request-json",
+        "{\"input\":\"Hello world\",\"response_format\":\"wav\"}",
+        "--output-file",
+        "{output_wav}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "wav_file",
+      "timeout": 650
+    },
+    {
+      "id": "KC-038",
+      "command": [
+        "speech",
+        "speakers"
+      ],
+      "options": [
+        "--http-path",
+        "/api/extra/speakers_list"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-063",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/set_tts_settings",
+        "--request-json",
+        "{}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-008",
+      "command": [
+        "speech",
+        "transcribe"
+      ],
+      "options": [
+        "--http-path",
+        "/api/extra/transcribe",
+        "--input-audio",
+        "{speech_wav}",
+        "--request-json",
+        "{\"language\":\"en\"}"
+      ],
+      "check": "json",
+      "timeout": 300
+    },
+    {
+      "id": "KC-010",
+      "command": [
+        "speech",
+        "transcribe"
+      ],
+      "options": [
+        "--http-path",
+        "/v1/audio/transcriptions",
+        "--input-audio",
+        "{speech_wav}",
+        "--request-json",
+        "{\"language\":\"en\"}"
+      ],
+      "check": "json",
+      "timeout": 300
+    },
+    {
+      "id": "KC-059",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/tts_to_audio",
+        "--request-json",
+        "{\"text\":\"Hello world\",\"language\":\"en\"}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file",
+      "timeout": 300
+    },
+    {
+      "id": "KC-043",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/v1/audio/speech",
+        "--request-json",
+        "{\"input\":\"Hello world\",\"voice\":\"af_heart\",\"response_format\":\"wav\"}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file",
+      "timeout": 300
+    },
+    {
+      "id": "KC-046",
+      "command": [
+        "speech",
+        "speakers"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-060",
+      "command": [
+        "speech",
+        "speakers"
+      ],
+      "options": [
+        "--http-path",
+        "/speakers_list"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-066",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/voice/vits?text=Hello"
+      ],
+      "check": "wav"
+    }
+  ],
+  "koboldcpp-music": [
+    {
+      "id": "KC-035",
+      "command": [
+        "music",
+        "prepare"
+      ],
+      "options": [
+        "--request-json",
+        "{\"caption\":\"Instrumental piano melody\",\"lyrics\":\"[Instrumental]\",\"duration\":2,\"gen_codes\":false}",
+        "--network-request-timeout",
+        "1200"
+      ],
+      "check": "music_plan",
+      "timeout": 1250,
+      "save_json": "music_plan"
+    },
+    {
+      "id": "KC-036",
+      "command": [
+        "music",
+        "generate"
+      ],
+      "options": [
+        "--request-json",
+        "{music_plan}",
+        "--output-file",
+        "{music_fixture}",
+        "--network-request-timeout",
+        "1200"
+      ],
+      "check": "music_wav",
+      "timeout": 1250
+    }
+  ],
+  "koboldcpp-music-transcribe": [
+    {
+      "id": "KC-037",
+      "command": [
+        "music",
+        "transcribe"
+      ],
+      "options": [
+        "--input-audio",
+        "{music_fixture}",
+        "--network-request-timeout",
+        "1200"
+      ],
+      "check": "music_transcript",
+      "timeout": 1250
+    }
+  ],
+  "koboldcpp-images": [
+    {"id":"KC-021","command":["images","progress"],"check":"json"},
+    {
+      "id": "KC-055",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/prompt",
+        "--request-json",
+        "{\"prompt\":{\"1\":{\"class_type\":\"EmptyLatentImage\",\"inputs\":{\"width\":256,\"height\":256}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"blue square\"}},\"3\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":1,\"steps\":2,\"cfg\":7,\"latent_image\":[\"1\",0],\"positive\":[\"2\",0]}}}}"
+      ],
+      "check": "json",
+      "timeout": 1200
+    },
+    {
+      "id": "KC-023",
+      "command": [
+        "images",
+        "upscale"
+      ],
+      "options": [
+        "--input-image",
+        "{upscale_image}",
+        "--request-json",
+        "{\"upscaling_resize\":2}",
+        "--output-file",
+        "{output_png}"
+      ],
+      "check": "png_file"
+    },
+    {
+      "id": "KC-024",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/sdapi/v1/extra-batch-images",
+        "--request-json",
+        "{}"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/sdapi/v1/extra-batch-images",
+      "error_method": "POST"
+    },
+    {
+      "id": "KC-056",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/upload/image",
+        "--request-body-file",
+        "{fixture_multipart}",
+        "--request-content-type",
+        "multipart/form-data; boundary=hermit-fixture"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-057",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/view"
+      ],
+      "check": "png"
+    },
+    {
+      "id": "KC-058",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/history"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-044",
+      "command": [
+        "images",
+        "generate"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"blue square\",\"size\":\"256x256\",\"steps\":2}",
+        "--output-file",
+        "{output_png}"
+      ],
+      "check": "png_file",
+      "timeout": 1200
+    },
+    {
+      "id": "KC-012",
+      "command": [
+        "images",
+        "generate"
+      ],
+      "options": [
+        "--http-path",
+        "/sdapi/v1/txt2img",
+        "--request-json",
+        "{\"prompt\":\"blue square\",\"width\":256,\"height\":256,\"steps\":2,\"genkey\":\"hermit-live\"}",
+        "--output-file",
+        "{output_png}"
+      ],
+      "check": "png_file",
+      "timeout": 1200
+    },
+    {
+      "id": "KC-025",
+      "command": [
+        "images",
+        "cached-result"
+      ],
+      "options": [
+        "--request-json",
+        "{\"genkey\":\"hermit-live\"}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-045",
+      "command": [
+        "images",
+        "edit"
+      ],
+      "options": [
+        "--input-image",
+        "{fixture_image}",
+        "--request-json",
+        "{\"prompt\":\"blue square\",\"size\":\"256x256\",\"steps\":2}",
+        "--output-file",
+        "{output_png}"
+      ],
+      "check": "png_file",
+      "timeout": 1200
+    },
+    {
+      "id": "KC-054",
+      "command": [
+        "images",
+        "edit"
+      ],
+      "options": [
+        "--input-image",
+        "{fixture_image}",
+        "--http-path",
+        "/sdapi/v1/img2img",
+        "--request-json",
+        "{\"prompt\":\"blue square\",\"width\":256,\"height\":256,\"steps\":2}",
+        "--output-file",
+        "{output_png}"
+      ],
+      "check": "png_file",
+      "timeout": 1200
+    }
+  ],
+  "koboldcpp-mcp-real": [
+    {"id":"KC-072","command":["backend-api","mcp"],"options":["--request-json","{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"hermit\",\"version\":\"1\"}}}"],"check":"kobold_mcp_initialize"},
+    {"id":"KC-072","command":["backend-api","mcp"],"options":["--request-json","{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"],"check":"kobold_mcp_real_list"},
+    {"id":"KC-072","command":["backend-api","mcp"],"options":["--request-json","{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"message\":\"hermit-probe\"}}}"],"check":"kobold_mcp_real_call"}
+  ],
+  "koboldcpp-utilities": [
+    {
+      "id": "KC-015",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/request",
+        "--request-json",
+        "{\"text\":\"Hello\",\"max\":8}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-019",
+      "command": [
+        "responses",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":8}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-016",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/api/latest/model"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-106",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/request",
+        "--request-json",
+        "{\"text\":\"Hello\",\"max\":8}"
+      ],
+      "check": "kobold_legacy_generate"
+    },
+    {
+      "id": "KC-105",
+      "command": [
+        "backend-api",
+        "handshake"
+      ],
+      "options": [
+        "--http-path",
+        "/ws"
+      ],
+      "check": "handshake"
+    },
+    {
+      "id": "KC-095",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/docs"
+      ],
+      "check": "html"
+    },
+    {
+      "id": "KC-096",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/v1"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-097",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/.well-known/serviceinfo"
+      ],
+      "check": "json_object"
+    },
+    {
+      "id": "KC-098",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-099",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/noscript"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-100",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/lcpp/"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-101",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/sdui"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-102",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/musicui"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-103",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/manifest.json"
+      ],
+      "check": "json_object"
+    },
+    {
+      "id": "KC-104",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/slots"
+      ],
+      "expected_http_error": 501,
+      "error_path": "/slots"
+    },
+    {
+      "id": "KC-066",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/voice/vits"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/voice/vits"
+    },
+    {
+      "id": "KC-072",
+      "command": [
+        "backend-api",
+        "mcp"
+      ],
+      "options": [
+        "--request-json",
+        "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"protocolVersion\": \"2024-11-05\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"hermit\", \"version\": \"1\"}}}"
+      ],
+      "check": "kobold_mcp_initialize"
+    },
+    {
+      "id": "KC-072",
+      "command": ["backend-api", "mcp"],
+      "options": ["--request-json", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"],
+      "check": "kobold_mcp_list"
+    },
+    {
+      "id": "KC-072",
+      "command": ["backend-api", "mcp"],
+      "options": ["--request-json", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"probe\",\"arguments\":{}}}"],
+      "check": "kobold_mcp_call"
+    },
+    {"id":"KC-014","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/api"],"check":"api_catalog"},
+    {"id":"KC-017","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/ping"],"check":"nonempty"},
+    {"id":"KC-076","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/system_stats"],"check":"kobold_system_stats"},
+    {"id":"KC-077","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/object_info"],"check":"kobold_object_info"}
+  ],
+  "koboldcpp": [
+    {"id":"KC-004","command":["native-generate","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_length\":8,\"logprobs\":true}"],"seed":true,"check":"nonempty"},
+    {"id":"KC-004","command":["generation","logprobs"],"check":"logprobs"},
+    {
+      "id": "KC-006",
+      "command": [
+        "models",
+        "model"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-080",
+      "command": [
+        "models",
+        "max-length"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-081",
+      "command": [
+        "models",
+        "max-context-length"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-082",
+      "command": [
+        "models",
+        "soft-prompt"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-083",
+      "command": [
+        "models",
+        "soft-prompts-list"
+      ]
+    },
+    {
+      "id": "KC-084",
+      "command": [
+        "models",
+        "version"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-085",
+      "command": [
+        "models",
+        "info"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-086",
+      "command": [
+        "models",
+        "true-max-context-length"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-087",
+      "command": [
+        "models",
+        "performance"
+      ]
+    },
+    {
+      "id": "KC-088",
+      "command": [
+        "models",
+        "preloadstory"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-042",
+      "command": [
+        "models",
+        "openai-list"
+      ]
+    },
+    {
+      "id": "KC-051",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "KC-052",
+      "command": [
+        "models",
+        "running"
+      ]
+    },
+    {
+      "id": "KC-053",
+      "command": [
+        "models",
+        "ollama-version"
+      ]
+    },
+    {
+      "id": "KC-029",
+      "command": [
+        "server",
+        "properties"
+      ]
+    },
+    {
+      "id": "KC-073",
+      "command": [
+        "images",
+        "options"
+      ]
+    },
+    {
+      "id": "KC-074",
+      "command": [
+        "loras",
+        "list"
+      ]
+    },
+    {
+      "id": "KC-075",
+      "command": [
+        "images",
+        "latent-upscale-modes"
+      ]
+    },
+    {
+      "id": "KC-026",
+      "command": [
+        "images",
+        "samplers"
+      ]
+    },
+    {
+      "id": "KC-027",
+      "command": [
+        "images",
+        "schedulers"
+      ]
+    },
+    {
+      "id": "KC-028",
+      "command": [
+        "images",
+        "models"
+      ]
+    },
+    {
+      "id": "KC-022",
+      "command": [
+        "images",
+        "upscalers"
+      ]
+    },
+    {
+      "id": "KC-009",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "KC-011",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "KC-039",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "KC-047",
+      "command": ["native-generate", "create"],
+      "options": ["--request-json", "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"stream\":false,\"options\":{\"num_predict\":8}}"],
+      "check": "kobold_ollama_generate"
+    },
+    {
+      "id": "KC-050",
+      "command": [
+        "models",
+        "show"
+      ],
+      "options": [
+        "--model",
+        "hermit-live"
+      ]
+    },
+    {
+      "id": "KC-007",
+      "command": [
+        "web",
+        "search"
+      ],
+      "options": [
+        "--query",
+        "Hello"
+      ]
+    },
+    {
+      "id": "KC-003",
+      "command": [
+        "generation",
+        "check"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-030",
+      "command": [
+        "generation",
+        "check"
+      ],
+      "options": [
+        "--request-json",
+        "{\"genkey\":\"hermit-probe\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-032",
+      "command": [
+        "generation",
+        "logprobs"
+      ],
+      "options": [
+        "--request-json",
+        "{\"genkey\":\"hermit-probe\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-031",
+      "command": [
+        "generation",
+        "abort"
+      ],
+      "options": [
+        "--request-json",
+        "{\"genkey\":\"hermit-probe\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-005",
+      "command": [
+        "tokenize",
+        "encode"
+      ],
+      "options": [
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "KC-001",
+      "command": [
+        "native-generate",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_length\":16,\"stream\":false}"
+      ]
+    },
+    {
+      "id": "KC-002",
+      "command": [
+        "generation",
+        "stream"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"Hello\",\"max_length\":16}"
+      ],
+      "check": "sse"
+    },
+    {
+      "id": "KC-048",
+      "command": [
+        "native-chat",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":false}"
+      ]
+    }
+  ,
+    {"id":"KC-009","command":["completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"KC-039","command":["chat-completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"KC-011","command":["messages","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"}
+  ,
+    {"id":"KC-019","command":["responses","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":32,\"stream\":true,\"store\":false}"],"check":"responses_sse"},
+    {"id":"KC-019","command":["responses","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":8}"]}
+  ,
+    {"id":"KC-001","command":["native-generate","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_length\":16,\"stream\":true}"],"check":"native_stream"},
+    {"id":"KC-048","command":["native-chat","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true}"],"check":"native_stream"}
+  ],
+  "comfyui-static": [
+    {"id":"CU-014","command":["comfyui","web-ui"],"options":["--comfyui-api-prefix","legacy"],"check":"html"},
+    {"id":"CU-079","command":["comfyui","extensions"],"options":["--comfyui-api-prefix","legacy"],"check":"json"},
+    {
+      "id": "CU-082",
+      "command": [
+        "comfyui",
+        "template-file"
+      ],
+      "options": [
+        "--comfyui-template-path",
+        "hermit_fixture/hermit.json"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "CU-083",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/user.css",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-084",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/extensions/core/agentPanel.js",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "comfy_frontend_asset"
+    },
+    {
+      "id": "CU-085",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/templates/api_bfl_flux2_max_sofa_swap.json",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "comfy_frontend_asset"
+    },
+    {
+      "id": "CU-086",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/docs/AceMusicFlashGenerateABC/en.md",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "comfy_frontend_asset"
+    },
+    {
+      "id": "CU-087",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/index.html",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "comfy_frontend_asset"
+    },
+    {
+      "id": "CU-088",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "HEAD",
+        "--comfyui-api-path",
+        "/user.css",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-089",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "HEAD",
+        "--comfyui-api-path",
+        "/extensions/core/agentPanel.js",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-090",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "HEAD",
+        "--comfyui-api-path",
+        "/templates/api_bfl_flux2_max_sofa_swap.json",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-091",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "HEAD",
+        "--comfyui-api-path",
+        "/docs/AceMusicFlashGenerateABC/en.md",
+        "--comfyui-api-prefix",
+        "legacy"
+      ],
+      "check": "empty"
+    },
+    {"id":"CU-038","command":["comfyui","request"],"options":["--comfyui-api-method","GET","--comfyui-api-path","/internal/logs/raw"],"check":"comfy_logs"},
+    {"id":"CU-039","command":["comfyui","request"],"options":["--comfyui-api-method","GET","--comfyui-api-path","/internal/folder_paths"],"check":"comfy_folders"}
+  ],
+  "comfyui-users": [
+    {
+      "id": "CU-020",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/api/deploy/summary"
+      ],
+      "expected_http_error": 403,
+      "error_path": "/api/deploy/summary"
+    },
+    {
+      "id": "CU-045",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "POST",
+        "--comfyui-api-path",
+        "/api/deploy/bundle",
+        "--comfyui-api-options",
+        "{}"
+      ],
+      "expected_http_error": 403,
+      "error_path": "/api/deploy/bundle",
+      "error_method": "POST"
+    },
+    {
+      "id": "CU-040",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/internal/files/output"
+      ],
+      "check": "file_list"
+    },
+    {
+      "id": "CU-041",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "PATCH",
+        "--comfyui-api-path",
+        "/internal/logs/subscribe",
+        "--comfyui-api-options",
+        "{\"clientId\":\"hermit-live\",\"enabled\":true}"
+      ],
+      "check": "empty",
+      "cleanup": {"command":["comfyui","request"],"options":["--comfyui-api-method","PATCH","--comfyui-api-path","/internal/logs/subscribe","--comfyui-api-options","{\"clientId\":\"hermit-live\",\"enabled\":false}"]}
+    },
+    {
+      "id": "CU-073",
+      "command": [
+        "comfyui",
+        "view-metadata"
+      ],
+      "options": [
+        "--comfyui-metadata-folder",
+        "checkpoints",
+        "--comfyui-api-options",
+        "{\"filename\":\"hermit.safetensors\"}"
+      ]
+    },
+    {
+      "id": "CU-075",
+      "command": [
+        "comfyui",
+        "models-experimental-folder"
+      ],
+      "options": [
+        "--comfyui-model-folder",
+        "checkpoints"
+      ]
+    },
+    {
+      "id": "CU-076",
+      "command": [
+        "comfyui",
+        "model-preview"
+      ],
+      "options": [
+        "--comfyui-model-folder",
+        "checkpoints",
+        "--comfyui-model-path-index",
+        "0",
+        "--comfyui-model-file",
+        "hermit.safetensors"
+      ],
+      "check": "webp"
+    },
+    {
+      "id": "CU-077",
+      "command": [
+        "comfyui",
+        "subgraph"
+      ],
+      "options": [
+        "--comfyui-subgraph-id",
+        "hermit-missing"
+      ]
+    },
+    {
+      "id": "CU-029",
+      "command": [
+        "comfyui",
+        "user-create"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"username\":\"hermit-probe\"}"
+      ]
+    },
+    {
+      "id": "CU-018",
+      "command": [
+        "comfyui",
+        "users"
+      ]
+    }
+  ],
+  "comfyui": [
+    {
+      "id": "CU-025",
+      "command": [
+        "comfyui",
+        "prompt-status"
+      ]
+    },
+    {
+      "id": "CU-012",
+      "command": [
+        "comfyui",
+        "users"
+      ]
+    },
+    {
+      "id": "CU-033",
+      "command": [
+        "comfyui",
+        "userdata-list-v2"
+      ]
+    },
+    {
+      "id": "CU-011",
+      "command": [
+        "comfyui",
+        "jobs"
+      ]
+    },
+    {
+      "id": "CU-016",
+      "command": [
+        "comfyui",
+        "models-experimental"
+      ]
+    },
+    {
+      "id": "CU-017",
+      "command": [
+        "comfyui",
+        "subgraphs"
+      ]
+    },
+    {
+      "id": "CU-019",
+      "command": [
+        "comfyui",
+        "settings-get"
+      ]
+    },
+    {
+      "id": "CU-069",
+      "command": [
+        "comfyui",
+        "embeddings"
+      ]
+    },
+    {
+      "id": "CU-070",
+      "command": [
+        "comfyui",
+        "extensions"
+      ]
+    },
+    {
+      "id": "CU-071",
+      "command": [
+        "comfyui",
+        "features"
+      ]
+    },
+    {
+      "id": "CU-074",
+      "command": [
+        "comfyui",
+        "default-workflow"
+      ]
+    },
+    {
+      "id": "CU-078",
+      "command": [
+        "comfyui",
+        "node-replacements"
+      ]
+    },
+    {
+      "id": "CU-080",
+      "command": [
+        "comfyui",
+        "workflow-templates"
+      ]
+    },
+    {
+      "id": "CU-081",
+      "command": [
+        "comfyui",
+        "i18n"
+      ]
+    },
+    {
+      "id": "CU-083",
+      "command": [
+        "comfyui",
+        "web-ui"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "CU-005",
+      "command": [
+        "comfyui",
+        "events"
+      ],
+      "options": [
+        "--comfyui-client-id",
+        "hermit-live-probe",
+        "--comfyui-event-count",
+        "1"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "CU-001",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "POST",
+        "--comfyui-api-path",
+        "/prompt",
+        "--comfyui-api-options",
+        "{\"prompt\":{\"1\":{\"class_type\":\"EmptyImage\",\"inputs\":{\"width\":64,\"height\":64,\"batch_size\":1,\"color\":0}},\"2\":{\"class_type\":\"SaveImage\",\"inputs\":{\"images\":[\"1\",0],\"filename_prefix\":\"hermit-probe\"}}}}"
+      ],
+      "save": {
+        "job_id": "prompt_id"
+      },
+      "check": "comfy_prompt",
+      "verify_comfy_image": true
+    },
+    {
+      "id": "CU-030",
+      "command": [
+        "comfyui",
+        "job"
+      ],
+      "options": [
+        "--comfyui-prompt-id",
+        "{job_id}"
+      ]
+    },
+    {
+      "id": "CU-031",
+      "command": [
+        "comfyui",
+        "job-cancel"
+      ],
+      "options": [
+        "--comfyui-prompt-id",
+        "{job_id}"
+      ]
+    },
+    {
+      "id": "CU-032",
+      "command": [
+        "comfyui",
+        "jobs-cancel"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"job_ids\":[\"{job_id}\"]}"
+      ]
+    },
+    {
+      "id": "CU-042",
+      "command": [
+        "comfyui",
+        "settings-get"
+      ],
+      "options": [
+        "--comfyui-setting-id",
+        "hermit.live"
+      ]
+    },
+    {
+      "id": "CU-043",
+      "command": [
+        "comfyui",
+        "settings-set"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"hermit.live\":\"initial\"}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-044",
+      "command": [
+        "comfyui",
+        "settings-set"
+      ],
+      "options": [
+        "--comfyui-setting-id",
+        "hermit.live",
+        "--comfyui-api-options",
+        "\"updated\""
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-026",
+      "command": [
+        "comfyui",
+        "history-item"
+      ],
+      "options": [
+        "--comfyui-prompt-id",
+        "00000000-0000-0000-0000-000000000001"
+      ]
+    },
+    {
+      "id": "CU-027",
+      "command": [
+        "comfyui",
+        "history-update"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"delete\":[\"00000000-0000-0000-0000-000000000001\"]}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-028",
+      "command": [
+        "comfyui",
+        "queue-update"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"delete\":[\"00000000-0000-0000-0000-000000000001\"]}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-004",
+      "command": [
+        "comfyui",
+        "interrupt"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"prompt_id\":\"00000000-0000-0000-0000-000000000001\"}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-066",
+      "command": [
+        "comfyui",
+        "free"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-008",
+      "command": [
+        "comfyui",
+        "upload-image"
+      ],
+      "options": [
+        "--comfyui-upload-file",
+        "{fixture_image}"
+      ],
+      "save": {
+        "uploaded_image": "name"
+      }
+    },
+    {
+      "id": "CU-072",
+      "command": [
+        "comfyui",
+        "upload-mask"
+      ],
+      "options": [
+        "--comfyui-upload-file",
+        "{fixture_image}",
+        "--comfyui-api-options",
+        "{\"original_ref\":{\"filename\":\"{uploaded_image}\"}}"
+      ]
+    },
+    {
+      "id": "CU-009",
+      "command": [
+        "comfyui",
+        "view"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"filename\":\"{uploaded_image}\",\"type\":\"input\"}"
+      ],
+      "check": "fixture_png"
+    },
+    {
+      "id": "CU-035",
+      "command": [
+        "comfyui",
+        "userdata-put"
+      ],
+      "options": [
+        "--comfyui-userdata-path",
+        "hermit-probe/fixture.txt",
+        "--comfyui-upload-file",
+        "{fixture_file}"
+      ]
+    },
+    {
+      "id": "CU-013",
+      "command": [
+        "comfyui",
+        "userdata-list"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"dir\":\"hermit-probe\"}"
+      ]
+    },
+    {
+      "id": "CU-034",
+      "command": [
+        "comfyui",
+        "userdata-get"
+      ],
+      "options": [
+        "--comfyui-userdata-path",
+        "hermit-probe/fixture.txt"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "CU-036",
+      "command": [
+        "comfyui",
+        "userdata-move"
+      ],
+      "options": [
+        "--comfyui-userdata-path",
+        "hermit-probe/fixture.txt",
+        "--comfyui-userdata-destination",
+        "hermit-probe/moved.txt"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "CU-037",
+      "command": [
+        "comfyui",
+        "userdata-delete"
+      ],
+      "options": [
+        "--comfyui-userdata-path",
+        "hermit-probe/moved.txt"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-067",
+      "command": [
+        "comfyui",
+        "object-info"
+      ],
+      "options": [
+        "--comfyui-node-class",
+        "EmptyImage"
+      ]
+    },
+    {
+      "id": "CU-068",
+      "command": [
+        "comfyui",
+        "models-folder"
+      ],
+      "options": [
+        "--comfyui-model-folder",
+        "checkpoints"
+      ]
+    },
+    {
+      "id": "CU-002",
+      "command": [
+        "comfyui",
+        "history"
+      ]
+    },
+    {
+      "id": "CU-003",
+      "command": [
+        "comfyui",
+        "queue"
+      ]
+    },
+    {
+      "id": "CU-006",
+      "command": [
+        "comfyui",
+        "object-info"
+      ]
+    },
+    {
+      "id": "CU-010",
+      "command": [
+        "comfyui",
+        "system-stats"
+      ]
+    },
+    {
+      "id": "CU-007",
+      "command": [
+        "comfyui",
+        "models"
+      ]
+    }
+  ],
+  "vllm-scale-out": [
+    {
+      "id": "VLLM-090",
+      "command": [
+        "server",
+        "ping"
+      ],
+      "options": [
+        "--http-method",
+        "POST"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-091",
+      "command": [
+        "server",
+        "invocations"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "VLLM-033",
+      "command": [
+        "token-generation",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"token_ids\":[1,2],\"sampling_params\":{\"max_tokens\":8},\"output_mode\":\"tokens\"}"
+      ]
+    },
+    {
+      "id": "VLLM-012",
+      "command": [
+        "render",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/v1/completions/render",
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-077",
+      "command": [
+        "render",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/v1/chat/completions/render",
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "VLLM-078",
+      "command": [
+        "render",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/v1/messages/render",
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "VLLM-079",
+      "command": [
+        "render",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/v1/responses/render",
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello\"}"
+      ]
+    }
+  ],
+  "vllm": [
+    {
+      "id": "VLLM-065",
+      "command": [
+        "health",
+        "ready"
+      ],
+      "options": [
+        "--vllm-server-health-timeout-seconds",
+        "30"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-022",
+      "command": [
+        "server",
+        "weight-info"
+      ]
+    },
+    {
+      "id": "VLLM-013",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "VLLM-015",
+      "command": [
+        "health",
+        "check"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-014",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/openapi.json"
+      ]
+    },
+    {
+      "id": "VLLM-075",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/docs"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-076",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/redoc"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-001",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "VLLM-002",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "VLLM-041",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "VLLM-085",
+      "command": [
+        "messages",
+        "count-tokens"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "VLLM-006",
+      "command": [
+        "batch-chat",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[[{\"role\":\"user\",\"content\":\"Hello\"}]],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "VLLM-016",
+      "command": [
+        "tokenize",
+        "encode"
+      ],
+      "options": [
+        "--prompt",
+        "Hello",
+        "--model",
+        "hermit-live"
+      ]
+    },
+    {
+      "id": "VLLM-067",
+      "command": [
+        "tokenize",
+        "decode"
+      ],
+      "options": [
+        "--token-ids",
+        "1",
+        "--model",
+        "hermit-live"
+      ]
+    },
+    {
+      "id": "VLLM-017",
+      "command": [
+        "server",
+        "version"
+      ]
+    },
+    {
+      "id": "VLLM-018",
+      "command": [
+        "server",
+        "tokenizer-info"
+      ]
+    },
+    {
+      "id": "VLLM-019",
+      "command": [
+        "server",
+        "load"
+      ]
+    },
+    {
+      "id": "VLLM-020",
+      "command": [
+        "server",
+        "info"
+      ],
+      "diagnostic_get": "/server_info?config_format=json"
+    },
+    {
+      "id": "VLLM-023",
+      "command": [
+        "server",
+        "world-size"
+      ]
+    },
+    {
+      "id": "VLLM-024",
+      "command": [
+        "server",
+        "is-sleeping"
+      ]
+    },
+    {
+      "id": "VLLM-036",
+      "command": [
+        "server",
+        "ping"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-066",
+      "command": [
+        "server",
+        "metrics"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-087",
+      "command": [
+        "server",
+        "is-paused"
+      ]
+    },
+    {
+      "id": "VLLM-021",
+      "command": [
+        "server",
+        "pause"
+      ],
+      "options": [
+        "--vllm-server-pause-mode",
+        "abort"
+      ]
+    },
+    {
+      "id": "VLLM-086",
+      "command": [
+        "server",
+        "resume"
+      ]
+    },
+    {
+      "id": "VLLM-028",
+      "command": [
+        "server",
+        "abort-requests"
+      ]
+    },
+    {
+      "id": "VLLM-029",
+      "command": [
+        "server",
+        "reset-prefix-cache"
+      ]
+    },
+    {
+      "id": "VLLM-034",
+      "command": [
+        "server",
+        "reset-mm-cache"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-069",
+      "command": [
+        "server",
+        "reset-encoder-cache"
+      ],
+      "check": "empty"
+    }
+  ,
+    {"id":"VLLM-001","command":["completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"VLLM-002","command":["chat-completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"VLLM-041","command":["messages","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"}
+  ,
+    {"id":"VLLM-003","command":["responses","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":32,\"stream\":true,\"store\":false}"],"check":"responses_sse"}
+  ],
+  "text-generation-webui-images": [
+    {
+      "id": "TG-007",
+      "command": [
+        "images",
+        "generate"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"A blue square\",\"size\":\"128x128\",\"steps\":1,\"cfg_scale\":5}",
+        "--network-request-timeout",
+        "1200"
+      ],
+      "check": "base64_png",
+      "timeout": 1250
+    }
+  ],
+  "text-generation-webui-token-count": [
+    {"id":"TG-025","command":["generate"],"options":["--generation-mode","completions","--prompt","Hello","--min-completion-tokens","1","--max-completion-iterations","1"],"check":"nonempty"}
+  ],
+  "text-generation-webui": [
+    {
+      "id": "TG-006",
+      "command": [
+        "speech",
+        "transcribe"
+      ],
+      "options": [
+        "--input-audio",
+        "{speech_wav}",
+        "--model",
+        "tiny"
+      ]
+    },
+    {
+      "id": "TG-020",
+      "command": [
+        "loras",
+        "load"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_names\":[]}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "TG-021",
+      "command": [
+        "loras",
+        "unload"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "TG-008",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "TG-009",
+      "command": [
+        "moderations",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"input\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "TG-023",
+      "command": [
+        "models",
+        "openai-show"
+      ],
+      "options": [
+        "--model",
+        "{live_model}"
+      ]
+    },
+    {
+      "id": "TG-004",
+      "command": [
+        "models",
+        "openai-list"
+      ]
+    },
+    {
+      "id": "TG-005",
+      "command": [
+        "usage",
+        "show"
+      ]
+    },
+    {
+      "id": "TG-010",
+      "command": [
+        "health",
+        "check"
+      ]
+    },
+    {
+      "id": "TG-014",
+      "command": [
+        "models",
+        "info"
+      ]
+    },
+    {
+      "id": "TG-017",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "TG-015",
+      "command": [
+        "loras",
+        "list"
+      ]
+    },
+    {
+      "id": "TG-025",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/v1/internal/token-count",
+        "--request-json",
+        "{\"text\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "TG-016",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "OPTIONS",
+        "--http-path",
+        "/"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "TG-001",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "TG-002",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "TG-003",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "TG-012",
+      "command": [
+        "logits",
+        "get"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"Hello\",\"top_logits\":5}"
+      ]
+    },
+    {
+      "id": "TG-013",
+      "command": [
+        "generation",
+        "stop"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "TG-011",
+      "command": [
+        "tokenize",
+        "encode"
+      ],
+      "options": [
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "TG-024",
+      "command": [
+        "tokenize",
+        "decode"
+      ],
+      "options": [
+        "--token-ids",
+        "1"
+      ]
+    },
+    {
+      "id": "TG-026",
+      "command": [
+        "chat-prompt",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "TG-019",
+      "command": [
+        "models",
+        "unload"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "TG-018",
+      "command": [
+        "models",
+        "load"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model_name\":\"gemma-4-E4B-it-Q4_K_M.gguf\"}"
+      ],
+      "check": "nonempty"
+    }
+  ,
+    {"id":"TG-001","command":["completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"TG-002","command":["chat-completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"TG-003","command":["messages","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"}
+  ],
+  "ollama-pull": [
+    {
+      "id": "OLL-033",
+      "command": [
+        "models",
+        "pull"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"smollm2:135m\",\"stream\":false}"
+      ],
+      "timeout": 1200
+    }
+  ],
+  "lm-studio-download": [
+    {
+      "id": "LMS-019",
+      "command": [
+        "models",
+        "download"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"https://huggingface.co/lmstudio-community/SmolLM2-135M-Instruct-GGUF\",\"quantization\":\"Q4_K_M\"}"
+      ],
+      "save": {
+        "download_job": "job_id"
+      }
+    },
+    {
+      "id": "LMS-006",
+      "command": [
+        "models",
+        "download-status"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"job_id\":\"{download_job}\"}"
+      ]
+    }
+  ],
+  "lm-studio": [
+    {
+      "id": "LMS-008",
+      "command": [
+        "decisions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-decision\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"The package arrived broken.\"}]}],\"questions\":[{\"type\":\"predicate\",\"name\":\"damaged\",\"instructions\":\"Is the item damaged?\"}]}"
+      ]
+    },
+    {
+      "id": "LMS-010",
+      "command": [
+        "systemone",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-decision\",\"state\":\"The package arrived broken.\",\"questions\":{\"damaged\":{\"type\":\"noul\",\"instructions\":\"Is the item damaged?\"}}}"
+      ]
+    },
+    {
+      "id": "LMS-001",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LMS-004",
+      "command": [
+        "native-chat",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "LMS-007",
+      "command": [
+        "responses",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello\"}"
+      ]
+    },
+    {
+      "id": "LMS-009",
+      "command": [
+        "messages",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+      ]
+    },
+    {
+      "id": "LMS-011",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "LMS-012",
+      "command": [
+        "models",
+        "show"
+      ],
+      "options": [
+        "--model",
+        "gemma"
+      ]
+    },
+    {
+      "id": "LMS-013",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/api/v0/chat/completions",
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LMS-014",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/api/v0/completions",
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LMS-005",
+      "command": [
+        "models",
+        "load"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\":\"text-embedding-nomic-embed-text-v1.5\",\"context_length\":512}"
+      ],
+      "save": {
+        "embedding_instance": "instance_id"
+      }
+    },
+    {
+      "id": "LMS-017",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "{embedding_instance}",
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "LMS-015",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--embedding-target",
+        "/api/v0/embeddings",
+        "--model",
+        "{embedding_instance}",
+        "--prompt",
+        "Hello"
+      ]
+    },
+    {
+      "id": "LMS-018",
+      "command": [
+        "models",
+        "unload"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"instance_id\":\"{embedding_instance}\"}"
+      ]
+    },
+    {
+      "id": "LMS-002",
+      "command": [
+        "chat-completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}"
+      ]
+    },
+    {
+      "id": "LMS-003",
+      "command": [
+        "models",
+        "list"
+      ]
+    },
+    {
+      "id": "LMS-016",
+      "command": [
+        "models",
+        "openai-list"
+      ]
+    }
+  ,
+    {"id":"LMS-001","command":["completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"LMS-002","command":["chat-completions","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8,\"stream\":true}"],"check":"sse"},
+    {"id":"LMS-009","command":["messages","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true}"],"check":"sse"}
+  ,
+    {"id":"LMS-007","command":["responses","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"max_output_tokens\":32,\"stream\":true,\"store\":false}"],"check":"responses_sse"}
+  ,
+    {"id":"LMS-004","command":["native-chat","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\",\"stream\":true}"],"check":"native_stream"}
+  ],
+  "style-bert-vits2-editor": [
+    {
+      "id": "SB-007",
+      "command": [
+        "editor",
+        "version"
+      ]
+    },
+    {
+      "id": "SB-008",
+      "command": [
+        "editor",
+        "g2p"
+      ],
+      "options": [
+        "--prompt",
+        "こんにちは。"
+      ],
+      "save_json": "mora_tones"
+    },
+    {
+      "id": "SB-015",
+      "command": [
+        "editor",
+        "normalize"
+      ],
+      "options": [
+        "--prompt",
+        "こんにちは。"
+      ]
+    },
+    {
+      "id": "SB-009",
+      "command": [
+        "models",
+        "editor-list"
+      ]
+    },
+    {
+      "id": "SB-012",
+      "command": [
+        "editor",
+        "dictionary-list"
+      ]
+    },
+    {
+      "id": "SB-013",
+      "command": [
+        "editor",
+        "dictionary-add"
+      ],
+      "options": [
+        "--request-json",
+        "{\"surface\":\"検証語\",\"pronunciation\":\"ケンショウゴ\",\"accent_type\":0}"
+      ],
+      "save": {
+        "word_uuid": "uuid"
+      }
+    },
+    {
+      "id": "SB-010",
+      "command": [
+        "editor",
+        "synthesis"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"jvnv-F1-jp\",\"modelFile\":\"{style_model_file}\",\"text\":\"こんにちは。\",\"moraToneList\":{mora_tones},\"accent_type\":0,\"priority\":5}",
+        "--style-bert-vits2-output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file"
+    },
+    {
+      "id": "SB-011",
+      "command": [
+        "editor",
+        "multi-synthesis"
+      ],
+      "options": [
+        "--request-json",
+        "{\"lines\":[{\"model\":\"jvnv-F1-jp\",\"modelFile\":\"{style_model_file}\",\"text\":\"こんにちは。\",\"moraToneList\":{mora_tones},\"accent_type\":0,\"priority\":5}]}",
+        "--style-bert-vits2-output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file"
+    },
+    {
+      "id": "SB-016",
+      "command": [
+        "editor",
+        "dictionary-update"
+      ],
+      "options": [
+        "--style-bert-vits2-editor-word-id",
+        "{word_uuid}",
+        "--request-json",
+        "{\"surface\":\"検証語\",\"pronunciation\":\"ケンショウゴ\",\"accent_type\":1}"
+      ]
+    },
+    {
+      "id": "SB-017",
+      "command": [
+        "editor",
+        "dictionary-delete"
+      ],
+      "options": [
+        "--style-bert-vits2-editor-word-id",
+        "{word_uuid}"
+      ]
+    }
+  ],
+    "style-bert-native-transport": [
+      {"id":"SB-020","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/status"],"check":"style_status"},
+      {"id":"SB-020","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/g2p?text=hello"],"check":"style_g2p"},
+      {"id":"SB-020","command":["backend-api","stream"],"options":["--http-method","GET","--http-path","/voice?text=hello"],"check":"wav","timeout":600}
+    ],
+    "style-bert-extension": [
+    {"id":"SB-020","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/hermit-fixture/echo","--request-json","{\"probe\":true}"],"check":"fixture_echo"},
+    {"id":"SB-020","command":["backend-api","stream"],"options":["--http-method","GET","--http-path","/hermit-fixture/stream"],"check":"fixture_sse"},
+    {"id":"SB-020","command":["backend-api","websocket"],"options":["--http-path","/hermit-fixture/ws","--websocket-send","{\"probe\":true}","--websocket-receive-count","1"],"check":"fixture_echo"}
+  ],
+  "style-bert-vits2": [
+    {
+      "id": "SB-004",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/status"
+      ],
+      "check": "style_status"
+    },
+    {
+      "id": "SB-006",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/openapi.json"
+      ],
+      "check": "style_openapi"
+    },
+    {
+      "id": "SB-018",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/docs"
+      ],
+      "check": "html"
+    },
+    {
+      "id": "SB-019",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/redoc"
+      ],
+      "check": "html"
+    },
+    {
+      "id": "SB-001",
+      "command": [
+        "generate",
+        "--backend",
+        "style-bert-vits2"
+      ],
+      "options": [
+        "--style-bert-vits2-text",
+        "こんにちは。",
+        "--style-bert-vits2-output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file"
+    },
+    {
+      "id": "SB-003",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/models/info"
+      ],
+      "check": "style_models"
+    },
+    {
+      "id": "SB-005",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/tools/get_audio?path={fixture_wav}"
+      ],
+      "check": "wav"
+    },
+    {
+      "id": "SB-002",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/g2p?text=Hello"
+      ],
+      "check": "style_g2p"
+    },
+    {
+      "id": "SB-014",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/models/refresh",
+        "--request-json",
+        "{}"
+      ],
+      "check": "style_models"
+    }
+  ],
+  "stable-diffusion-webui": [
+    {
+      "id": "SD-001",
+      "command": [
+        "generate",
+        "--backend",
+        "stable-diffusion-webui"
+      ],
+      "options": [
+        "--stable-diffusion-webui-prompt",
+        "blue square",
+        "--stable-diffusion-webui-negative-prompt-file",
+        "{negative_prompt_file}",
+        "--stable-diffusion-webui-steps",
+        "2",
+        "--stable-diffusion-webui-width",
+        "256",
+        "--stable-diffusion-webui-height",
+        "256",
+        "--stable-diffusion-webui-output-file",
+        "{output_png}"
+      ],
+      "check": "png_file"
+    },
+    {
+      "id": "SD-005",
+      "command": [
+        "stable-diffusion-api",
+        "cmd-flags"
+      ]
+    },
+    {
+      "id": "SD-008",
+      "command": [
+        "stable-diffusion-api",
+        "memory"
+      ]
+    },
+    {
+      "id": "SD-019",
+      "command": [
+        "stable-diffusion-api",
+        "scripts"
+      ]
+    },
+    {
+      "id": "SD-020",
+      "command": [
+        "stable-diffusion-api",
+        "script-info"
+      ]
+    },
+    {
+      "id": "SD-021",
+      "command": [
+        "stable-diffusion-api",
+        "extensions"
+      ]
+    },
+    {
+      "id": "SD-046",
+      "command": [
+        "stable-diffusion-api",
+        "latent-upscale-modes"
+      ]
+    },
+    {
+      "id": "SD-047",
+      "command": [
+        "stable-diffusion-api",
+        "stable-diffusion-webui-models"
+      ]
+    },
+    {
+      "id": "SD-048",
+      "command": [
+        "stable-diffusion-api",
+        "stable-diffusion-webui-vae"
+      ]
+    },
+    {
+      "id": "SD-049",
+      "command": [
+        "stable-diffusion-api",
+        "hypernetworks"
+      ]
+    },
+    {
+      "id": "SD-050",
+      "command": [
+        "stable-diffusion-api",
+        "face-restorers"
+      ]
+    },
+    {
+      "id": "SD-051",
+      "command": [
+        "stable-diffusion-api",
+        "realesrgan-models"
+      ]
+    },
+    {
+      "id": "SD-052",
+      "command": [
+        "stable-diffusion-api",
+        "prompt-styles"
+      ]
+    },
+    {
+      "id": "SD-053",
+      "command": [
+        "stable-diffusion-api",
+        "embeddings"
+      ]
+    },
+    {
+      "id": "SD-025",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/docs"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-026",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/redoc"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-066",
+      "command": [
+        "generate",
+        "--backend",
+        "stable-diffusion-webui"
+      ],
+      "options": [
+        "--stable-diffusion-webui-mode",
+        "img2img",
+        "--stable-diffusion-webui-initial-images",
+        "{fixture_image}",
+        "--stable-diffusion-webui-prompt",
+        "blue",
+        "--stable-diffusion-webui-steps",
+        "1",
+        "--stable-diffusion-webui-width",
+        "64",
+        "--stable-diffusion-webui-height",
+        "64",
+        "--stable-diffusion-webui-output-file",
+        "{output_png}"
+      ],
+      "check": "png_file",
+      "timeout": 600
+    },
+    {
+      "id": "SD-002",
+      "command": [
+        "stable-diffusion-api",
+        "extra-single-image"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"image\":\"{fixture_png_base64}\",\"upscaling_resize\":1}"
+      ]
+    },
+    {
+      "id": "SD-067",
+      "command": [
+        "stable-diffusion-api",
+        "extra-batch-images"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"imageList\":[{\"name\":\"probe.png\",\"data\":\"{fixture_png_base64}\"}],\"upscaling_resize\":1}"
+      ]
+    },
+    {
+      "id": "SD-006",
+      "command": [
+        "stable-diffusion-api",
+        "refresh-embeddings"
+      ]
+    },
+    {
+      "id": "SD-054",
+      "command": [
+        "stable-diffusion-api",
+        "refresh-checkpoints"
+      ]
+    },
+    {
+      "id": "SD-055",
+      "command": [
+        "stable-diffusion-api",
+        "refresh-vae"
+      ]
+    },
+    {
+      "id": "SD-012",
+      "command": [
+        "stable-diffusion-api",
+        "routes"
+      ]
+    },
+    {
+      "id": "SD-003",
+      "command": [
+        "stable-diffusion-api",
+        "progress"
+      ]
+    },
+    {
+      "id": "SD-043",
+      "command": [
+        "stable-diffusion-api",
+        "samplers"
+      ]
+    },
+    {
+      "id": "SD-044",
+      "command": [
+        "stable-diffusion-api",
+        "schedulers"
+      ]
+    },
+    {
+      "id": "SD-045",
+      "command": [
+        "stable-diffusion-api",
+        "upscalers"
+      ]
+    },
+    {
+      "id": "SD-004",
+      "command": [
+        "stable-diffusion-api",
+        "options"
+      ]
+    },
+    {
+      "id": "SD-068",
+      "command": [
+        "stable-diffusion-api",
+        "png-info"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"image\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=\"}"
+      ]
+    }
+  ],
+  "vllm-decisions": [
+    {
+      "id": "VLLM-042",
+      "command": [
+        "decisions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"The package arrived broken.\"}]}],\"questions\":[{\"type\":\"predicate\",\"name\":\"damaged\",\"instructions\":\"Is the item damaged?\"}]}"
+      ]
+    },
+    {
+      "id": "VLLM-043",
+      "command": [
+        "systemone",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"state\":\"The package arrived broken.\",\"questions\":{\"damaged\":{\"type\":\"noul\",\"instructions\":\"Is the item damaged?\"}}}"
+      ]
+    }
+  ],
+  "vllm-generative-score": [
+    {
+      "id": "VLLM-011",
+      "command": [
+        "generative-score",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"query\":\"Capital of France?\",\"items\":[\"Paris\",\"London\"],\"label_token_ids\":[9454,2753],\"apply_softmax\":true}"
+      ]
+    }
+  ],
+  "vllm-derender": [
+    {
+      "id": "VLLM-033",
+      "command": [
+        "token-generation",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"token_ids\": [1, 2], \"sampling_params\": {\"max_tokens\": 2}, \"output_mode\": \"tokens\"}"
+      ],
+      "save_json": "generated_tokens"
+    },
+    {
+      "id": "VLLM-080",
+      "command": [
+        "derender",
+        "create"
+      ],
+      "derender_source": "completion",
+      "path": "/v1/completions/derender"
+    },
+    {
+      "id": "VLLM-081",
+      "command": [
+        "derender",
+        "create"
+      ],
+      "derender_source": "chat",
+      "path": "/v1/chat/completions/derender"
+    }
+  ],
+  "vllm-realtime": [
+    {
+      "id": "VLLM-010",
+      "command": [
+        "speech",
+        "realtime-transcribe"
+      ],
+      "options": [
+        "--model",
+        "hermit-live",
+        "--input-audio",
+        "{fixture_pcm}"
+      ],
+      "check": "nonempty",
+      "timeout": 300
+    }
+  ],
+  "vllm-fault": [
+    {
+      "id": "VLLM-084",
+      "command": [
+        "server",
+        "fault-tolerance-status"
+      ],
+      "check": "fault_status"
+    },
+    {
+      "id": "VLLM-040",
+      "command": [
+        "server",
+        "fault-tolerance-apply"
+      ],
+      "options": [
+        "--request-json",
+        "{\"instruction\":\"retry\",\"request_id\":\"hermit-live-retry\"}"
+      ],
+      "check": "fault_ack"
+    }
+  ],
+  "vllm-checkpoint": [
+    {
+      "id": "VLLM-035",
+      "command": [
+        "server",
+        "checkpoint-prepare"
+      ],
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-088",
+      "command": [
+        "server",
+        "checkpoint-status"
+      ],
+      "check": "completed_checkpoint",
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-089",
+      "command": [
+        "server",
+        "checkpoint-restore"
+      ],
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-093",
+      "command": [
+        "server",
+        "is-scaling-elastic-ep"
+      ]
+    },
+    {
+      "id": "VLLM-092",
+      "command": [
+        "server",
+        "scale-elastic-ep"
+      ],
+      "options": [
+        "--vllm-server-elastic-ep-options",
+        "{\"new_data_parallel_size\":1,\"drain_timeout\":1}"
+      ]
+    }
+  ],
+  "vllm-controls": [
+    {
+      "id": "VLLM-038",
+      "command": [
+        "server",
+        "weight-checker"
+      ],
+      "options": [
+        "--vllm-server-weight-checker-options",
+        "{\"action\":\"checksum\"}"
+      ],
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-073",
+      "command": [
+        "loras",
+        "load"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_name\":\"live-lora\",\"lora_path\":\"{lora_path}\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-074",
+      "command": [
+        "loras",
+        "unload"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_name\":\"live-lora\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-073",
+      "command": [
+        "loras",
+        "sagemaker-load"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_name\":\"live-lora\",\"lora_path\":\"{lora_path}\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-074",
+      "command": [
+        "loras",
+        "sagemaker-unload"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_name\":\"live-lora\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-025",
+      "command": [
+        "server",
+        "sleep"
+      ],
+      "options": [
+        "--vllm-server-sleep-level",
+        "0"
+      ]
+    },
+    {
+      "id": "VLLM-027",
+      "command": [
+        "server",
+        "release-kv-cache"
+      ]
+    },
+    {
+      "id": "VLLM-026",
+      "command": [
+        "server",
+        "wake-up"
+      ],
+      "options": [
+        "--vllm-server-wake-up-tags",
+        "kv_cache",
+        "--vllm-server-wake-up-tags",
+        "scheduling"
+      ]
+    },
+    {
+      "id": "VLLM-032",
+      "command": [
+        "server",
+        "collective-rpc"
+      ],
+      "options": [
+        "--vllm-server-collective-rpc-options",
+        "{\"method\":\"supports_draft_weight_updates\"}"
+      ]
+    },
+    {
+      "id": "VLLM-030",
+      "command": [
+        "server",
+        "start-profile"
+      ],
+      "options": [
+        "--vllm-server-profile-options",
+        "{\"max_iterations\":1}"
+      ],
+      "timeout": 600,
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-001",
+      "command": [
+        "completions",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_tokens\":2}"
+      ]
+    },
+    {
+      "id": "VLLM-068",
+      "command": [
+        "server",
+        "stop-profile"
+      ],
+      "timeout": 600,
+      "check": "empty"
+    }
+  ],
+  "vllm-whisper": [
+    {
+      "id": "VLLM-004",
+      "command": [
+        "speech",
+        "transcribe"
+      ],
+      "options": [
+        "--model",
+        "hermit-live",
+        "--input-audio",
+        "{fixture_file}"
+      ]
+    },
+    {
+      "id": "VLLM-007",
+      "command": [
+        "speech",
+        "translate"
+      ],
+      "options": [
+        "--model",
+        "hermit-live",
+        "--input-audio",
+        "{fixture_file}"
+      ]
+    }
+  ],
+  "vllm-embedding": [
+    {
+      "id": "VLLM-005",
+      "command": [
+        "pooling",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello world\",\"task\":\"embed\"}"
+      ]
+    },
+    {
+      "id": "VLLM-109",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "hermit-live",
+        "--prompt",
+        "Hello world"
+      ]
+    },
+    {
+      "id": "VLLM-009",
+      "command": [
+        "score",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"queries\":[\"capital of France\"],\"documents\":[\"Paris\"]}"
+      ]
+    },
+    {
+      "id": "VLLM-083",
+      "command": [
+        "cohere-embed",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"texts\":[\"Hello world\"],\"embedding_types\":[\"float\"]}"
+      ]
+    }
+  ],
+  "vllm-rerank": [
+    {
+      "id": "VLLM-008",
+      "command": [
+        "classify",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"input\":\"Hello world\"}"
+      ]
+    },
+    {
+      "id": "VLLM-082",
+      "command": [
+        "rerank",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"hermit-live\",\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"
+      ]
+    }
+  ],
+  "vllm-omni-controls": [
+    {
+      "id": "VLLM-059",
+      "command": [
+        "server",
+        "omni-sleep"
+      ],
+      "options": [
+        "--request-json",
+        "{\"stage_ids\":[0],\"level\":1}"
+      ],
+      "timeout": 300
+    },
+    {
+      "id": "VLLM-060",
+      "command": [
+        "server",
+        "omni-wake-up"
+      ],
+      "options": [
+        "--request-json",
+        "{\"stage_ids\":[0]}"
+      ],
+      "timeout": 300
+    }
+  ],
+  "vllm-omni-bodies": [
+    {"id":"VLLM-056","command":["videos","bodies"],"options":["--input-video","{depth_video}","--request-json","{\"frames\":[{\"frame_index\":0,\"instances\":[{\"id\":1,\"box\":[1,1,20,20]}]}]}"],"check":"video_bodies","timeout":600}
+  ],
+  "vllm-omni-bodies-route": [
+    {
+      "id": "VLLM-056",
+      "command": ["videos", "bodies"],
+      "options": [
+        "--input-video", "{depth_video}",
+        "--request-json", "{\"frames\":[{\"frame_index\":0,\"instances\":[{\"id\":1,\"box\":[1,1,20,20]}]}]}"
+      ],
+      "expected_http_error": 400,
+      "expected_error_response": true,
+      "require_observed_route": true,
+      "error_detail_contains": "does not support 3D body estimation",
+      "error_multipart": {
+        "video": "fixture",
+        "frames": [{"frame_index": 0, "instances": [{"id": 1, "box": [1, 1, 20, 20]}]}]
+      },
+      "error_path": "/v1/videos/bodies",
+      "error_method": "POST"
+    }
+  ],
+  "vllm-omni-depth-da3": [
+    {"id":"VLLM-055","command":["videos","depth"],"options":["--input-video","{depth_video}","--request-json","{\"input_size\":112,\"max_res\":128,\"return_depth\":true,\"frame_stride\":2}","--output-file","{depth_output}"],"check":"depth_da3","timeout":600},
+    {"id":"VLLM-055","command":["videos","depth"],"options":["--input-video","{depth_video}","--request-json","{\"input_size\":112,\"max_res\":128,\"return_depth\":false,\"frame_stride\":3}","--output-file","{depth_output}"],"check":"depth_da3_preview","timeout":600}
+  ],
+  "vllm-omni-depth-outputs": [
+    {"id":"VLLM-055","command":["videos","depth"],"options":["--input-video","{depth_video}","--request-json","{\"input_size\":112,\"max_res\":128,\"return_depth\":true}","--output-file","{depth_output}"],"check":"depth_files","timeout":600},
+    {"id":"VLLM-055","command":["videos","depth"],"options":["--input-video","{depth_video}","--request-json","{\"input_size\":112,\"max_res\":128,\"return_depth\":false}","--output-file","{depth_output}"],"check":"depth_preview","timeout":600}
+  ],
+  "vllm-omni-depth": [
+    {
+      "id": "VLLM-055",
+      "command": [
+        "videos",
+        "depth"
+      ],
+      "options": [
+        "--input-video",
+        "{depth_video}",
+        "--request-json",
+        "{\"input_size\": 112, \"max_res\": 128, \"return_depth\": true}",
+        "--output-file",
+        "{depth_output}"
+      ],
+      "check": "depth_files",
+      "timeout": 600
+    }
+  ],
+  "vllm-omni-edit": [
+    {
+      "id": "VLLM-053",
+      "command": [
+        "images",
+        "edit"
+      ],
+      "options": [
+        "--input-image",
+        "{upscale_image}",
+        "--request-json",
+        "{\"prompt\":\"Make it blue\",\"size\":\"64x64\",\"num_inference_steps\":2}",
+        "--output-file",
+        "{output_png}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "png_file",
+      "timeout": 650,
+      "diagnose_category": true
+    }
+  ],
+  "vllm-omni-segment-tracker": [
+    {
+      "id": "VLLM-052",
+      "command": ["images", "segment"],
+      "options": ["--input-image", "{upscale_image}", "--request-json", "{\"prompt\":\"sphere\",\"score_threshold\":0.0,\"mask_format\":\"rle\"}"],
+      "check": "image_segmentation",
+      "timeout": 650
+    },
+    {
+      "id": "VLLM-054",
+      "command": ["videos", "segment"],
+      "options": ["--input-video", "{depth_video}", "--request-json", "{\"prompts\":[\"sphere\",\"object\"],\"mask_video\":true}"],
+      "check": "video_segmentation",
+      "timeout": 650
+    }
+  ],
+  "vllm-omni-segment": [
+    {
+      "id": "VLLM-054",
+      "command": [
+        "videos",
+        "segment"
+      ],
+      "options": [
+        "--input-video",
+        "{depth_video}",
+        "--request-json",
+        "{\"prompt\":\"sphere\"}"
+      ],
+      "check": "json",
+      "timeout": 650,
+      "diagnose_category": true
+    },
+    {
+      "id": "VLLM-052",
+      "command": [
+        "images",
+        "segment"
+      ],
+      "options": [
+        "--input-image",
+        "{upscale_image}",
+        "--request-json",
+        "{\"prompt\":\"sphere\",\"score_threshold\":0.0}"
+      ],
+      "check": "json",
+      "timeout": 650,
+      "diagnose_category": true
+    }
+  ],
+  "vllm-omni-audio-opus-overlay": [
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"opus\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_opus","timeout":650}
+  ],
+  "vllm-omni-audio-formats": [
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"wav\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_wav","timeout":650},
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"mp3\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_mp3","timeout":650},
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"flac\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_flac","timeout":650},
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"pcm\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_pcm","timeout":650}
+  ],
+  "vllm-omni-audio": [
+    {
+      "id": "VLLM-050",
+      "command": [
+        "audio",
+        "generate"
+      ],
+      "options": [
+        "--request-json",
+        "{\"input\":\"A soft tone\",\"response_format\":\"wav\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2}",
+        "--output-file",
+        "{output_wav}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "wav_file",
+      "timeout": 650
+    }
+  ],
+  "vllm-omni-video": [
+    {
+      "id": "VLLM-062",
+      "diagnose_category": true,
+      "command": [
+        "videos",
+        "stream-output"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"A blue sphere\",\"height\":64,\"width\":64,\"num_frames\":5,\"num_inference_steps\":1,\"seed\":0}",
+        "--output-file",
+        "{output_video}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "mp4_file",
+      "timeout": 650
+    },
+    {
+      "id": "VLLM-057",
+      "command": [
+        "videos",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"A blue sphere\",\"size\":\"64x64\",\"num_frames\":5,\"num_inference_steps\":1}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "video_job",
+      "timeout": 650
+    },
+    {
+      "id": "VLLM-106",
+      "command": [
+        "videos",
+        "show"
+      ],
+      "options": [
+        "--video-id",
+        "{live_video_id}"
+      ],
+      "check": "video_job",
+      "timeout": 650
+    },
+    {
+      "id": "VLLM-107",
+      "command": [
+        "videos",
+        "content"
+      ],
+      "options": [
+        "--video-id",
+        "{live_video_id}",
+        "--output-file",
+        "{output_video}"
+      ],
+      "check": "mp4_file",
+      "timeout": 650
+    },
+    {
+      "id": "VLLM-108",
+      "command": [
+        "videos",
+        "delete"
+      ],
+      "options": [
+        "--video-id",
+        "{live_video_id}"
+      ],
+      "check": "video_deleted",
+      "timeout": 650
+    },
+    {
+      "id": "VLLM-104",
+      "command": [
+        "videos",
+        "create-sync"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"A blue sphere\",\"size\":\"64x64\",\"num_frames\":5,\"num_inference_steps\":1}",
+        "--output-file",
+        "{output_video}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "mp4_file",
+      "timeout": 650
+    }
+  ],
+  "vllm-omni-video-list": [
+    {
+      "id": "VLLM-106",
+      "command": [
+        "videos",
+        "show"
+      ],
+      "options": [
+        "--video-id",
+        "hermit-nonexistent-fixture"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/v1/videos/hermit-nonexistent-fixture"
+    },
+    {
+      "id": "VLLM-107",
+      "command": [
+        "videos",
+        "content"
+      ],
+      "options": [
+        "--video-id",
+        "hermit-nonexistent-fixture",
+        "--output-file",
+        "{output_video}"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/v1/videos/hermit-nonexistent-fixture/content"
+    },
+    {
+      "id": "VLLM-108",
+      "command": [
+        "videos",
+        "delete"
+      ],
+      "options": [
+        "--video-id",
+        "hermit-nonexistent-fixture"
+      ],
+      "expected_http_error": 404,
+      "error_path": "/v1/videos/hermit-nonexistent-fixture",
+      "error_method": "DELETE"
+    },
+    {
+      "id": "VLLM-105",
+      "command": [
+        "videos",
+        "list"
+      ],
+      "check": "video_list"
+    }
+  ],
+  "vllm-omni-run": [
+    {
+      "id": "VLLM-058",
+      "command": [
+        "server",
+        "run"
+      ],
+      "options": [
+        "--request-json",
+        "{\"stage_id\":0,\"stage_input\":{\"prompt\":\"A blue sphere\"},\"sampling_params\":[{\"num_inference_steps\":1,\"height\":256,\"width\":256}]}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "check": "run_stage",
+      "timeout": 650
+    }
+  ],
+  "vllm-omni-tts": [
+    {
+      "id": "VLLM-046",
+      "command": [
+        "voices",
+        "list"
+      ]
+    },
+    {
+      "id": "VLLM-072",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"input\":\"Hello world.\",\"voice\":\"vivian\",\"max_new_tokens\":64}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file",
+      "timeout": 600,
+      "retain": true
+    },
+    {
+      "id": "VLLM-070",
+      "command": [
+        "voices",
+        "upload"
+      ],
+      "options": [
+        "--input-audio",
+        "{voice_sample}",
+        "--voice-name",
+        "hermit-live-voice",
+        "--consent-record-id",
+        "local-test"
+      ],
+      "check": "nonempty",
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-071",
+      "command": [
+        "voices",
+        "delete"
+      ],
+      "options": [
+        "--voice-name",
+        "hermit-live-voice"
+      ],
+      "check": "nonempty",
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-047",
+      "command": [
+        "speech",
+        "stream"
+      ],
+      "options": [
+        "--prompt",
+        "Hello world.",
+        "--request-json",
+        "{\"voice\":\"vivian\",\"response_format\":\"wav\"}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_stream",
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-049",
+      "command": [
+        "speech",
+        "batch"
+      ],
+      "options": [
+        "--request-json",
+        "{\"items\":[{\"input\":\"Hello world.\",\"voice\":\"vivian\",\"max_new_tokens\":64}]}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_batch",
+      "timeout": 600
+    }
+  ],
+  "vllm-omni-image-formats": [
+    {"id":"VLLM-051","command":["images","generate"],"options":["--request-json","{\"prompt\":\"A blue sphere\",\"size\":\"256x256\",\"response_format\":\"file\",\"output_format\":\"png\",\"num_inference_steps\":1,\"seed\":42}","--output-file","{image_format_base}"],"check":"image_formats_png_file","timeout":600},
+    {"id":"VLLM-051","command":["images","generate"],"options":["--request-json","{\"prompt\":\"A blue sphere\",\"size\":\"256x256\",\"n\":2,\"output_format\":\"png\",\"num_inference_steps\":1,\"seed\":42}","--output-file","{image_format_base}"],"check":"image_formats_png","timeout":600},
+    {"id":"VLLM-051","command":["images","generate"],"options":["--request-json","{\"prompt\":\"A blue sphere\",\"size\":\"256x256\",\"output_format\":\"jpeg\",\"num_inference_steps\":1,\"seed\":42}","--output-file","{image_format_base}"],"check":"image_formats_jpeg","timeout":600},
+    {"id":"VLLM-051","command":["images","generate"],"options":["--request-json","{\"prompt\":\"A blue sphere\",\"size\":\"256x256\",\"output_format\":\"webp\",\"num_inference_steps\":1,\"seed\":42}","--output-file","{image_format_base}"],"check":"image_formats_webp","timeout":600},
+    {"id":"VLLM-051","command":["images","generate"],"options":["--request-json","{\"prompt\":\"A blue sphere\",\"size\":\"256x256\",\"n\":2,\"response_format\":\"file\",\"output_format\":\"png\",\"num_inference_steps\":1,\"seed\":42}","--output-file","{image_format_base}"],"check":"image_formats_zip","timeout":600}
+  ],
+  "vllm-omni": [
+    {
+      "id": "VLLM-051",
+      "command": [
+        "images",
+        "generate"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"A blue sphere on a white background\",\"size\":\"512x512\",\"num_inference_steps\":1,\"seed\":42}",
+        "--output-file",
+        "{output_png}"
+      ],
+      "check": "png_file"
+    }
+  ],
+  "stable-diffusion-webui-ui": [
+    {
+      "id": "SD-035",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/user"
+      ],
+      "check": "gradio_user"
+    },
+    {
+      "id": "SD-036",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/login_check"
+      ],
+      "check": "gradio_login_check"
+    },
+    {
+      "id": "SD-037",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/token"
+      ],
+      "check": "gradio_token"
+    },
+    {
+      "id": "SD-038",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/app_id"
+      ],
+      "check": "gradio_app_id"
+    },
+    {
+      "id": "SD-012",
+      "command": [
+        "stable-diffusion-api",
+        "routes"
+      ]
+    },
+    {
+      "id": "SD-025",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/docs"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-026",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/redoc"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-010",
+      "command": [
+        "stable-diffusion-api",
+        "pending-tasks"
+      ]
+    },
+    {
+      "id": "SD-024",
+      "command": [
+        "stable-diffusion-api",
+        "internal-progress"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"id_task\":\"hermit-probe\"}"
+      ]
+    },
+    {
+      "id": "SD-011",
+      "command": [
+        "stable-diffusion-api",
+        "quicksettings-hint"
+      ]
+    },
+    {
+      "id": "SD-029",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/config"
+      ],
+      "check": "gradio_config"
+    },
+    {
+      "id": "SD-033",
+      "command": [
+        "stable-diffusion-api",
+        "gradio-queue-status"
+      ]
+    },
+    {
+      "id": "SD-014",
+      "command": [
+        "stable-diffusion-api",
+        "gradio-startup-events"
+      ]
+    },
+    {
+      "id": "SD-034",
+      "command": [
+        "stable-diffusion-api",
+        "gradio-reset"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"session_hash\":\"hermit-probe\",\"fn_index\":0}"
+      ]
+    },
+    {
+      "id": "SD-061",
+      "command": [
+        "stable-diffusion-api",
+        "ping"
+      ]
+    },
+    {
+      "id": "SD-062",
+      "command": [
+        "stable-diffusion-api",
+        "profile-startup"
+      ]
+    },
+    {
+      "id": "SD-063",
+      "command": [
+        "stable-diffusion-api",
+        "sysinfo"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-064",
+      "command": [
+        "stable-diffusion-api",
+        "sysinfo-download"
+      ],
+      "check": "nonempty"
+    }
+  ],
+  "llama-cpp-stream-audio": [
+    {
+      "id": "LCP-022",
+      "command": [
+        "speech",
+        "realtime-transcribe"
+      ],
+      "options": [
+        "--input-audio",
+        "{fixture_pcm}",
+        "--llama-cpp-realtime-sample-rate",
+        "16000"
+      ],
+      "check": "nonempty",
+      "timeout": 600
+    }
+  ],
+  "llama-cpp-tts": [
+    {
+      "id": "LCP-018",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"input\":\"Hello world\",\"response_format\":\"wav\"}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file",
+      "timeout": 600
+    },
+    {
+      "id": "LCP-024",
+      "command": [
+        "speech",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/tts",
+        "--request-json",
+        "{\"input\":\"Hello world\",\"lang\":\"en\"}",
+        "--output-file",
+        "{output_wav}"
+      ],
+      "check": "wav_file",
+      "timeout": 600
+    }
+  ],
+  "llama-cpp-audio": [
+    {
+      "id": "LCP-019",
+      "command": [
+        "speech",
+        "transcribe"
+      ],
+      "options": [
+        "--request-body-file",
+        "{audio_multipart}",
+        "--request-content-type",
+        "multipart/form-data; boundary=hermit-audio"
+      ],
+      "check": "transcript",
+      "timeout": 600
+    }
+  ],
+  "llama-cpp-tasks": [
+    {
+      "id": "LCP-052",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "task_step": "create"
+    },
+    {
+      "id": "LCP-053",
+      "command": [
+        "backend-api",
+        "stream"
+      ],
+      "task_step": "events"
+    },
+    {
+      "id": "LCP-054",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "task_step": "output"
+    },
+    {
+      "id": "LCP-055",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "task_step": "stop"
+    }
+  ],
+  "llama-cpp-proxy-disabled": [
+    {
+      "id": "LCP-029",
+      "command": ["backend-api", "request"],
+      "options": ["--http-method", "GET", "--http-path", "/cors-proxy?url=https%3A%2F%2Fexample.com%2F"],
+      "expected_http_error": 403,
+      "error_path": "/cors-proxy?url=https%3A%2F%2Fexample.com%2F"
+    }
+  ],
+  "llama-cpp-proxy-public": [
+    {
+      "id": "LCP-029",
+      "command": ["backend-api", "request"],
+      "options": ["--http-method", "GET", "--http-path", "/cors-proxy?url=https%3A%2F%2Fexample.com%2F"],
+      "check": "html"
+    },
+    {
+      "id": "LCP-049",
+      "command": ["backend-api", "request"],
+      "options": ["--http-method", "POST", "--http-path", "/cors-proxy?url=https%3A%2F%2Fexample.com%2F", "--request-json", "{\"fixture\":true}"],
+      "expected_http_error": 405,
+      "error_path": "/cors-proxy?url=https%3A%2F%2Fexample.com%2F",
+      "error_method": "POST",
+      "error_body": {"fixture": true}
+    },
+    {
+      "id": "LCP-029",
+      "command": ["backend-api", "request"],
+      "options": ["--http-method", "GET", "--http-path", "/cors-proxy?url=http%3A%2F%2F127.0.0.1%3A1%2F"],
+      "expected_http_error": 400,
+      "error_path": "/cors-proxy?url=http%3A%2F%2F127.0.0.1%3A1%2F",
+      "diagnose_status": true
+    }
+  ],
+  "llama-cpp-proxy": [
+    {
+      "id": "LCP-029",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/cors-proxy?url={proxy_target}"
+      ],
+      "check": "proxy_get"
+    },
+    {
+      "id": "LCP-049",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/cors-proxy?url={proxy_target}",
+        "--request-json",
+        "{\"fixture\":true}"
+      ],
+      "check": "proxy_post"
+    }
+  ],
+  "llama-cpp-vertex": [
+    {
+      "id": "LCP-026",
+      "command": [
+        "vertex-ai",
+        "predict"
+      ],
+      "options": [
+        "--request-json",
+        "{\"instances\":[{\"@requestFormat\":\"chatCompletions\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":8}]}"
+      ],
+      "check": "style_models"
+    }
+  ],
+  "llama-cpp-tools": [
+    {"id":"LCP-043","command":["backend-api","stream"],"options":["--http-method","POST","--http-path","/tools","--request-content-type","application/json","--request-json","{\"tool\":\"exec_shell_command\",\"params\":{\"description\":\"Local test\",\"command\":\"echo hermit-live\"},\"stream\":true}"],"check":"tool_stream"},
+    {"id":"LCP-032","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/tools"],"check":"tool_catalog"},
+    {
+      "id": "LCP-043",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "POST",
+        "--http-path",
+        "/tools",
+        "--request-json",
+        "{\"tool\":\"get_info\",\"params\":{}}"
+      ],
+      "check": "tool_result"
+    }
+  ],
+  "llama-cpp-rerank": [
+    {
+      "id": "LCP-031",
+      "command": [
+        "rerank",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"query\":\"capital of France\",\"documents\":[\"Paris\",\"Berlin\"]}"
+      ]
+    }
+  ],
+  "llama-cpp-embedding": [
+    {
+      "id": "LCP-038",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "hermit-embedding",
+        "--prompt",
+        "Hello",
+        "--embedding-target",
+        "/v1/embeddings"
+      ]
+    },
+    {
+      "id": "LCP-045",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "hermit-embedding",
+        "--prompt",
+        "Hello",
+        "--embedding-target",
+        "/embeddings"
+      ]
+    },
+    {
+      "id": "LCP-030",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--model",
+        "hermit-embedding",
+        "--prompt",
+        "Hello",
+        "--embedding-target",
+        "/embedding"
+      ]
+    }
+  ],
+  "vllm-docs-content": [
+    {"id":"VLLM-066","command":["server","metrics"],"check":"vllm_metrics"},
+    {"id":"VLLM-013","command":["models","list"],"check":"vllm_model_catalog"},
+    {"id":"VLLM-014","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/openapi.json"],"check":"vllm_openapi"},
+    {"id":"VLLM-075","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/docs"],"check":"vllm_swagger"},
+    {"id":"VLLM-076","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/redoc"],"check":"vllm_redoc"}
+  ],
+  "vllm-docs-head": [
+    {
+      "id": "VLLM-111",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/docs/oauth2-redirect"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-112",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/openapi.json"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-113",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/docs"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "VLLM-114",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "HEAD",
+        "--http-path",
+        "/redoc"
+      ],
+      "check": "empty"
+    },
+    {"id":"VLLM-110","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/docs/oauth2-redirect"],"check":"html"}
+  ],
+  "vllm-cohere": [
+    {
+      "id": "VLLM-048",
+      "command": [
+        "cohere-chat",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\": \"hermit-live\", \"messages\": [{\"role\": \"user\", \"content\": \"Hello\"}], \"max_tokens\": 8}"
+      ]
+    },
+    {
+      "id": "VLLM-103",
+      "command": [
+        "render",
+        "create"
+      ],
+      "options": [
+        "--http-path",
+        "/cohere/v2/chat/render",
+        "--request-json",
+        "{\"model\": \"hermit-live\", \"messages\": [{\"role\": \"user\", \"content\": \"Hello\"}], \"max_tokens\": 8}"
+      ]
+    }
+  ],
+  "ollama-decision": [
+    {
+      "id": "OLL-007",
+      "command": [
+        "systemone",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"tev1:0.8b-q8_0\",\"state\":{\"ticket\":\"Please refund the duplicate payment.\"},\"questions\":{\"team\":{\"type\":\"choice\",\"instructions\":\"Which team?\",\"criteria\":{\"billing\":\"Payments\",\"shipping\":\"Deliveries\"}},\"urgent\":{\"type\":\"noul\",\"instructions\":\"Is this urgent?\",\"criteria\":{\"true\":\"Urgent\",\"false\":\"Routine\"}},\"tone\":{\"type\":\"score\",\"instructions\":\"How upset?\",\"criteria\":[\"Calm\",\"Annoyed\",\"Angry\"]}}}"
+      ]
+    }
+  ],
+  "llama-cpp-session-offset": [
+    {
+      "id": "LCP-021",
+      "command": ["stream-session", "resume"],
+      "options": ["--llama-cpp-conversation-id", "{session_id}", "--llama-cpp-stream-offset", "17"],
+      "check": "model_stream_offset"
+    }
+  ],
+  "llama-cpp-session": [
+    {
+      "id": "LCP-021",
+      "command": [
+        "completion",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"prompt\":\"Hello\",\"stream\":true,\"n_predict\":16}",
+        "--llama-cpp-conversation-id",
+        "hermit-live-session"
+      ],
+      "check": "sse",
+      "seed": true
+    },
+    {
+      "id": "LCP-039",
+      "command": [
+        "stream-session",
+        "lookup"
+      ],
+      "options": [
+        "--request-json",
+        "{\"conversation_ids\":[\"hermit-live-session\"]}"
+      ]
+    },
+    {
+      "id": "LCP-021",
+      "command": [
+        "stream-session",
+        "resume"
+      ],
+      "options": [
+        "--llama-cpp-conversation-id",
+        "hermit-live-session"
+      ],
+      "check": "sse"
+    },
+    {
+      "id": "LCP-040",
+      "command": [
+        "stream-session",
+        "cancel"
+      ],
+      "options": [
+        "--llama-cpp-conversation-id",
+        "hermit-live-session"
+      ],
+      "check": "empty"
+    }
+  ],
+  "vllm-abort-legacy": [
+    {
+      "id": "VLLM-044",
+      "command": ["server", "abort-token-requests"],
+      "options": ["--http-path", "/abort_requests"],
+      "check": "empty",
+      "abort_active": true,
+      "abort_path": "/abort_requests"
+    }
+  ],
+  "vllm-abort": [
+    {
+      "id": "VLLM-033",
+      "command": [
+        "token-generation",
+        "create"
+      ],
+      "options": [
+        "--request-json",
+        "{\"token_ids\":[1,2],\"sampling_params\":{\"max_tokens\":2},\"output_mode\":\"tokens\"}"
+      ],
+      "save": {
+        "abort_id": "request_id"
+      }
+    },
+    {
+      "id": "VLLM-044",
+      "command": [
+        "server",
+        "abort-token-requests"
+      ],
+      "options": [
+        "--vllm-server-abort-request-ids",
+        "{abort_id}"
+      ],
+      "check": "empty",
+      "abort_active": true
+    }
+  ],
+  "stable-diffusion-webui-controls": [
+    {
+      "id": "SD-017",
+      "command": [
+        "stable-diffusion-api",
+        "interrupt"
+      ]
+    },
+    {
+      "id": "SD-018",
+      "command": [
+        "stable-diffusion-api",
+        "skip"
+      ]
+    },
+    {
+      "id": "SD-022",
+      "command": [
+        "stable-diffusion-api",
+        "unload-checkpoint"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "SD-023",
+      "command": [
+        "stable-diffusion-api",
+        "reload-checkpoint"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "SD-056",
+      "command": [
+        "stable-diffusion-api",
+        "create-hypernetwork"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"name\":\"hermit-live\",\"enable_sizes\":[768],\"overwrite_old\":false,\"layer_structure\":[1,2,1],\"activation_func\":\"linear\",\"weight_init\":\"Normal\"}"
+      ]
+    },
+    {
+      "id": "SD-007",
+      "command": [
+        "stable-diffusion-api",
+        "create-embedding"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"name\":\"hermit-live\",\"num_vectors_per_token\":1,\"overwrite_old\":false,\"init_text\":\"*\"}"
+      ]
+    }
+  ],
+  "stable-diffusion-webui-interrogate": [
+    {
+      "id": "SD-016",
+      "command": [
+        "stable-diffusion-api",
+        "interrogate"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"image\":\"{fixture_png_base64}\",\"model\":\"clip\"}"
+      ],
+      "check": "caption",
+      "timeout": 1200
+    }
+  ],
+  "stable-diffusion-webui-restart": [
+    {
+      "id": "SD-059",
+      "command": [
+        "stable-diffusion-api",
+        "server-restart"
+      ],
+      "check": "server_killed"
+    }
+  ],
+  "stable-diffusion-webui-kill": [
+    {
+      "id": "SD-009",
+      "command": [
+        "stable-diffusion-api",
+        "server-kill"
+      ],
+      "check": "server_killed"
+    }
+  ],
+  "stable-diffusion-webui-stop": [
+    {
+      "id": "SD-060",
+      "command": [
+        "stable-diffusion-api",
+        "server-stop"
+      ],
+      "check": "nonempty"
+    }
+  ],
+  "llama-cpp-control": [
+    {
+      "id": "LCP-020",
+      "command": [
+        "chat-control",
+        "reasoning-end"
+      ],
+      "options": [
+        "--request-json",
+        "{\"id\":\"hermit-live-nonexistent\",\"action\":\"reasoning_end\"}"
+      ]
+    }
+  ],
+  "comfyui-assets": [
+    {
+      "id": "CU-056",
+      "command": [
+        "comfyui",
+        "asset-seed-status"
+      ],
+      "options": []
+    },
+    {
+      "id": "CU-061",
+      "command": [
+        "comfyui",
+        "asset-seed-cancel"
+      ],
+      "options": []
+    },
+    {
+      "id": "CU-055",
+      "command": [
+        "comfyui",
+        "asset-tags"
+      ],
+      "options": []
+    },
+    {
+      "id": "CU-054",
+      "command": [
+        "comfyui",
+        "asset-tags-refine"
+      ],
+      "options": []
+    },
+    {
+      "id": "CU-024",
+      "command": [
+        "comfyui",
+        "asset-list"
+      ],
+      "options": []
+    },
+    {
+      "id": "CU-057",
+      "command": [
+        "comfyui",
+        "asset-upload"
+      ],
+      "options": [
+        "--comfyui-upload-file",
+        "{fixture_image}",
+        "--comfyui-api-options",
+        "{\"tags\":[\"input\"]}"
+      ],
+      "save": {
+        "asset_id": "id",
+        "asset_hash": "hash"
+      }
+    },
+    {
+      "id": "CU-015",
+      "command": [
+        "comfyui",
+        "asset-hash-exists"
+      ],
+      "options": [
+        "--comfyui-asset-hash",
+        "{asset_hash}"
+      ]
+    },
+    {
+      "id": "CU-058",
+      "command": [
+        "comfyui",
+        "asset-create-from-hash"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"hash\":\"{asset_hash}\",\"tags\":[\"input\"]}"
+      ]
+    },
+    {
+      "id": "CU-022",
+      "command": [
+        "comfyui",
+        "asset-export"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"asset_ids\":[\"{asset_id}\"],\"naming_strategy\":\"preserve\"}"
+      ],
+      "save": {
+        "export_task": "task_id"
+      }
+    },
+    {
+      "id": "CU-046",
+      "command": [
+        "comfyui",
+        "asset-export-status"
+      ],
+      "options": [
+        "--comfyui-task-id",
+        "{export_task}"
+      ],
+      "poll": true,
+      "check": "export_completed",
+      "save": {
+        "export_name": "result.export_name"
+      }
+    },
+    {
+      "id": "CU-047",
+      "command": [
+        "comfyui",
+        "asset-export-url"
+      ],
+      "options": [
+        "--comfyui-export-name",
+        "{export_name}"
+      ]
+    },
+    {
+      "id": "CU-048",
+      "command": [
+        "comfyui",
+        "asset-export-download"
+      ],
+      "options": [
+        "--comfyui-export-name",
+        "{export_name}"
+      ],
+      "check": "zip"
+    },
+    {
+      "id": "CU-052",
+      "command": [
+        "comfyui",
+        "asset-get"
+      ],
+      "options": [
+        "--comfyui-asset-id",
+        "{asset_id}"
+      ]
+    },
+    {
+      "id": "CU-053",
+      "command": [
+        "comfyui",
+        "asset-content"
+      ],
+      "options": [
+        "--comfyui-asset-id",
+        "{asset_id}"
+      ],
+      "check": "fixture_png"
+    },
+    {
+      "id": "CU-059",
+      "command": [
+        "comfyui",
+        "asset-tags-add"
+      ],
+      "options": [
+        "--comfyui-asset-id",
+        "{asset_id}",
+        "--comfyui-api-options",
+        "{\"tags\":[\"hermit-live\"]}"
+      ]
+    },
+    {
+      "id": "CU-063",
+      "command": [
+        "comfyui",
+        "asset-update"
+      ],
+      "options": [
+        "--comfyui-asset-id",
+        "{asset_id}",
+        "--comfyui-api-options",
+        "{\"name\":\"hermit-live-renamed\"}"
+      ]
+    },
+    {
+      "id": "CU-065",
+      "command": [
+        "comfyui",
+        "asset-tags-remove"
+      ],
+      "options": [
+        "--comfyui-asset-id",
+        "{asset_id}",
+        "--comfyui-api-options",
+        "{\"tags\":[\"hermit-live\"]}"
+      ]
+    },
+    {
+      "id": "CU-064",
+      "command": [
+        "comfyui",
+        "asset-delete"
+      ],
+      "options": [
+        "--comfyui-asset-id",
+        "{asset_id}"
+      ],
+      "check": "empty"
+    },
+    {
+      "id": "CU-060",
+      "command": [
+        "comfyui",
+        "asset-seed"
+      ],
+      "options": [
+        "--comfyui-api-options",
+        "{\"roots\":[\"input\",\"output\"],\"wait\":true}"
+      ],
+      "check": "completed"
+    },
+    {
+      "id": "CU-062",
+      "command": [
+        "comfyui",
+        "asset-prune"
+      ],
+      "options": [],
+      "check": "completed"
+    }
+  ],
+  "llama-cpp-download": [
+    {
+      "id": "LCP-027",
+      "command": [
+        "models",
+        "download"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"model\": \"ggml-org/SmolLM2-135M-GGUF:Q4_K_M\", \"sidecars\": []}"
+      ],
+      "check": "nonempty",
+      "wait_cached_model": "ggml-org/SmolLM2-135M-GGUF:Q4_K_M"
+    },
+    {
+      "id": "LCP-044",
+      "command": [
+        "models",
+        "delete"
+      ],
+      "options": [
+        "--model",
+        "ggml-org/SmolLM2-135M-GGUF:Q4_K_M"
+      ],
+      "check": "nonempty"
+    }
+  ],
+  "comfyui-deploy-summary": [
+    {
+      "id": "CU-020",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/api/deploy/summary"
+      ],
+      "check": "deploy_summary"
+    }
+  ],
+  "comfyui-agent": [
+    {
+      "id": "CU-049",
+      "command": ["comfyui", "request"],
+      "options": [
+        "--comfyui-api-method", "POST",
+        "--comfyui-api-path", "/api/agent/owner",
+        "--comfyui-api-options", "{\"previous_credential\":\"hermit-invalid-local-fixture\"}"
+      ],
+      "expected_http_error": 403,
+      "error_path": "/api/agent/owner",
+      "error_method": "POST",
+      "error_body": {"previous_credential": "hermit-invalid-local-fixture"}
+    },
+    {
+      "id": "CU-050",
+      "command": [
+        "comfyui",
+        "websocket"
+      ],
+      "options": [
+        "--comfyui-api-path",
+        "/api/agent/events",
+        "--http-headers",
+        "{\"Origin\":\"{loopback_origin}\"}",
+        "--comfyui-api-websocket-send",
+        "{\"type\":\"doc_subscribe\",\"data\":{\"v\":1,\"workflow_id\":\"hermit-live\",\"state_vector_b64\":\"AA==\",\"known_lineage_seq\":0,\"supports_reseed\":true,\"schema_version\":1}}",
+        "--comfyui-api-websocket-receive-count",
+        "1"
+      ],
+      "check": "comfy_doc_subscription_refused",
+      "expected_error_response": true,
+      "timeout": 20
+    },
+    {
+      "id": "CU-021",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/api/agent/identity"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "CU-051",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "GET",
+        "--comfyui-api-path",
+        "/api/workflows"
+      ],
+      "check": "json"
+    }
+  ],
+  "comfyui-extension": [
+    {
+      "id": "CU-092",
+      "command": [
+        "comfyui",
+        "request"
+      ],
+      "options": [
+        "--comfyui-api-method",
+        "POST",
+        "--comfyui-api-path",
+        "/hermit-fixture/echo",
+        "--comfyui-api-options",
+        "{\"probe\":true}"
+      ],
+      "check": "fixture_echo"
+    },
+    {
+      "id": "CU-023",
+      "command": [
+        "comfyui",
+        "websocket"
+      ],
+      "options": [
+        "--comfyui-api-path",
+        "/hermit-fixture/ws",
+        "--comfyui-api-websocket-send",
+        "{\"probe\":true}",
+        "--comfyui-api-websocket-receive-count",
+        "1"
+      ],
+      "check": "json"
+    }
+  ],
+  "gradio-modern": [
+    {"id":"SD-028","command":["stable-diffusion-api","request"],"options":["--stable-diffusion-api-method","GET","--stable-diffusion-api-path","/gradio_api/file={gradio_modern_url_path}"],"check":"gradio_modern_bytes"},
+    {"id":"SD-028","command":["stable-diffusion-api","request"],"options":["--stable-diffusion-api-method","GET","--stable-diffusion-api-path","/file={gradio_modern_url_path}"],"expected_http_error":404,"error_path":"/file={gradio_modern_url_path}"},
+    {"id":"SD-028","command":["stable-diffusion-api","request"],"options":["--stable-diffusion-api-method","GET","--stable-diffusion-api-path","/c/file={gradio_modern_url_path}"],"expected_http_error":404,"error_path":"/c/file={gradio_modern_url_path}"},
+    {
+      "id": "SD-015",
+      "command": [
+        "stable-diffusion-api",
+        "gradio-call"
+      ],
+      "options": [
+        "--stable-diffusion-api-gradio-api-name",
+        "hermit_echo",
+        "--stable-diffusion-api-gradio-path-prefix",
+        "/gradio_api",
+        "--stable-diffusion-api-options",
+        "[null]",
+        "--stable-diffusion-api-gradio-files",
+        "{\"0\":\"{gradio_modern_fixture}\"}",
+        "--stable-diffusion-api-gradio-output-dir",
+        "{gradio_output_dir}"
+      ],
+      "check": "gradio_modern_file"
+    },
+    {
+      "id": "SD-027",
+      "command": [
+        "stable-diffusion-api",
+        "gradio-call"
+      ],
+      "options": [
+        "--stable-diffusion-api-gradio-api-name",
+        "hermit_file",
+        "--stable-diffusion-api-gradio-path-prefix",
+        "/gradio_api",
+        "--stable-diffusion-api-options",
+        "[]"
+      ],
+      "check": "gradio_result"
+    },
+    {
+      "id": "SD-028",
+      "command": [
+        "stable-diffusion-api",
+        "gradio-call"
+      ],
+      "options": [
+        "--stable-diffusion-api-gradio-api-name",
+        "hermit_file",
+        "--stable-diffusion-api-gradio-path-prefix",
+        "/gradio_api",
+        "--stable-diffusion-api-options",
+        "[]",
+        "--stable-diffusion-api-gradio-output-dir",
+        "{gradio_output_dir}"
+      ],
+      "check": "gradio_modern_file"
+    }
+  ],
+  "ollama-compact": [
+    {
+      "id": "OLL-014",
+      "command": [
+        "responses",
+        "compact"
+      ],
+      "options": [
+        "--request-json",
+        "{\"model\":\"qwen3:4b\",\"input\":\"The user requested a refund.\"}",
+        "--network-request-timeout",
+        "600"
+      ],
+      "timeout": 650,
+      "check": "compact_response"
+    }
+  ],
+  "stable-diffusion-extension": [
+    {
+      "id": "SD-041",
+      "command": [
+        "stable-diffusion-api",
+        "gradio"
+      ],
+      "options": [
+        "--stable-diffusion-api-gradio-api-name",
+        "hermit_stream",
+        "--stable-diffusion-api-options",
+        "[]",
+        "--stable-diffusion-api-gradio-output-dir",
+        "{gradio_output_dir}"
+      ],
+      "check": "gradio_stream_file",
+      "timeout": 120
+    },
+    {
+      "id": "SD-013",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-method",
+        "POST",
+        "--stable-diffusion-api-path",
+        "/hermit-fixture/echo",
+        "--stable-diffusion-api-options",
+        "{\"probe\":true}"
+      ],
+      "check": "fixture_echo"
+    }
+  ],
+  "stable-diffusion-gradio": [
+    {
+      "id": "SD-042",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/webui-assets/css/sourcesanspro.css"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-031",
+      "command": [
+        "stable-diffusion-api",
+        "gradio"
+      ],
+      "options": [
+        "--stable-diffusion-api-gradio-function-index",
+        "68",
+        "--stable-diffusion-api-options",
+        "[\"Hello\"]"
+      ],
+      "check": "nonempty",
+      "timeout": 120
+    },
+    {
+      "id": "SD-030",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-method",
+        "POST",
+        "--stable-diffusion-api-path",
+        "/upload",
+        "--stable-diffusion-api-body-file",
+        "{fixture_multipart}",
+        "--stable-diffusion-api-content-type",
+        "multipart/form-data; boundary=hermit-fixture"
+      ],
+      "check": "nonempty",
+      "save_upload_path": true
+    },
+    {
+      "id": "SD-040",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/file={uploaded_path}"
+      ],
+      "check": "fixture_png"
+    },
+    {
+      "id": "SD-032",
+      "command": [
+        "stable-diffusion-api",
+        "gradio"
+      ],
+      "options": [
+        "--stable-diffusion-api-gradio-function-index",
+        "68",
+        "--stable-diffusion-api-options",
+        "[\"Hello\"]"
+      ],
+      "check": "nonempty",
+      "timeout": 120
+    }
+  ],
+  "stable-diffusion-training": [
+    {
+      "id": "SD-056",
+      "command": [
+        "stable-diffusion-api",
+        "create-hypernetwork"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"name\": \"hermit-live\", \"enable_sizes\": [768], \"overwrite_old\": false, \"layer_structure\": [1, 2, 1], \"activation_func\": \"linear\", \"weight_init\": \"Normal\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-007",
+      "command": [
+        "stable-diffusion-api",
+        "create-embedding"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"name\": \"hermit-live\", \"num_vectors_per_token\": 1, \"overwrite_old\": false, \"init_text\": \"*\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-057",
+      "command": [
+        "stable-diffusion-api",
+        "train-embedding"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"id_task\": \"hermit-live\", \"learn_rate\": \"0.0001\", \"batch_size\": 1, \"gradient_step\": 1, \"data_root\": \"{fixture_dataset}\", \"log_directory\": \"{fixture_log}\", \"training_width\": 256, \"training_height\": 256, \"varsize\": false, \"steps\": 1, \"clip_grad_mode\": \"disabled\", \"clip_grad_value\": 0, \"shuffle_tags\": false, \"tag_drop_out\": 0, \"latent_sampling_method\": \"once\", \"use_weight\": false, \"create_image_every\": 0, \"template_filename\": \"subject.txt\", \"preview_from_txt2img\": false, \"preview_prompt\": \"\", \"preview_negative_prompt\": \"\", \"preview_steps\": 1, \"preview_sampler_name\": \"Euler\", \"preview_cfg_scale\": 7, \"preview_seed\": 1, \"preview_width\": 256, \"preview_height\": 256, \"embedding_name\": \"hermit-live\", \"save_embedding_every\": 0, \"save_image_with_stored_embedding\": false}"
+      ],
+      "check": "training",
+      "timeout": 600
+    },
+    {
+      "id": "SD-058",
+      "command": [
+        "stable-diffusion-api",
+        "train-hypernetwork"
+      ],
+      "options": [
+        "--stable-diffusion-api-options",
+        "{\"id_task\": \"hermit-live\", \"learn_rate\": \"0.0001\", \"batch_size\": 1, \"gradient_step\": 1, \"data_root\": \"{fixture_dataset}\", \"log_directory\": \"{fixture_log}\", \"training_width\": 256, \"training_height\": 256, \"varsize\": false, \"steps\": 1, \"clip_grad_mode\": \"disabled\", \"clip_grad_value\": 0, \"shuffle_tags\": false, \"tag_drop_out\": 0, \"latent_sampling_method\": \"once\", \"use_weight\": false, \"create_image_every\": 0, \"template_filename\": \"subject.txt\", \"preview_from_txt2img\": false, \"preview_prompt\": \"\", \"preview_negative_prompt\": \"\", \"preview_steps\": 1, \"preview_sampler_name\": \"Euler\", \"preview_cfg_scale\": 7, \"preview_seed\": 1, \"preview_width\": 256, \"preview_height\": 256, \"hypernetwork_name\": \"hermit-live\", \"save_hypernetwork_every\": 0}"
+      ],
+      "check": "training",
+      "timeout": 600
+    }
+  ],
+  "koboldcpp-features": [
+    {"id":"KC-013","command":["models","admin-list"],"options":["--api-key","hermit-live-admin"],"check":"json"},
+    {
+      "id": "KC-067",
+      "command": [
+        "models",
+        "reload-config"
+      ],
+      "options": [
+        "--api-key",
+        "hermit-live-admin",
+        "--koboldcpp-config-filename",
+        "initial_model"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-068",
+      "command": [
+        "admin-state",
+        "check"
+      ],
+      "options": [
+        "--api-key",
+        "hermit-live-admin"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-069",
+      "command": [
+        "admin-state",
+        "save"
+      ],
+      "options": [
+        "--api-key",
+        "hermit-live-admin",
+        "--request-json",
+        "{\"slot\":1}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-070",
+      "command": [
+        "admin-state",
+        "load"
+      ],
+      "options": [
+        "--api-key",
+        "hermit-live-admin",
+        "--request-json",
+        "{\"slot\":1}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-071",
+      "command": [
+        "admin-state",
+        "clear"
+      ],
+      "options": [
+        "--api-key",
+        "hermit-live-admin"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-089",
+      "command": [
+        "shared-story",
+        "status"
+      ],
+      "options": [
+        "--request-json",
+        "{\"sender\":\"hermit\",\"senderbusy\":false}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-091",
+      "command": [
+        "shared-story",
+        "set"
+      ],
+      "options": [
+        "--request-json",
+        "{\"full_update\":true,\"sender\":\"hermit\",\"data_format\":\"kcpp_lzma_b64\",\"data\":\"eA==\"}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-090",
+      "command": [
+        "shared-story",
+        "get"
+      ],
+      "options": [],
+      "check": "nonempty"
+    },
+    {
+      "id": "KC-092",
+      "command": [
+        "server-saves",
+        "list"
+      ],
+      "options": [],
+      "check": "json"
+    },
+    {
+      "id": "KC-094",
+      "command": [
+        "server-saves",
+        "save"
+      ],
+      "options": [
+        "--request-json",
+        "{\"slot\":\"1\",\"format\":\"kcpp_lzma_b64\",\"title\":\"Story 1\",\"data\":\"eA==\"}"
+      ],
+      "check": "json"
+    },
+    {
+      "id": "KC-093",
+      "command": [
+        "server-saves",
+        "load"
+      ],
+      "options": [
+        "--request-json",
+        "{\"slot\":\"1\"}"
+      ],
+      "check": "json"
+    }
+  ],
+  "koboldcpp-embedding": [
+    {
+      "id": "KC-034",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--embedding-target",
+        "/api/extra/embeddings",
+        "--prompt",
+        "Hello world.",
+        "--model",
+        "hermit-embedding"
+      ]
+    },
+    {
+      "id": "KC-041",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--embedding-target",
+        "/v1/embeddings",
+        "--prompt",
+        "Hello world.",
+        "--model",
+        "hermit-embedding"
+      ]
+    },
+    {
+      "id": "KC-049",
+      "command": [
+        "embeddings",
+        "create"
+      ],
+      "options": [
+        "--embedding-target",
+        "/api/embed",
+        "--prompt",
+        "Hello world.",
+        "--model",
+        "hermit-embedding"
+      ]
+    }
+  ],
+  "koboldcpp-shutdown": [
+    {
+      "id": "KC-018",
+      "command": [
+        "server",
+        "shutdown"
+      ],
+      "check": "nonempty"
+    }
+  ],
+  "stable-diffusion-auth": [
+    {
+      "id": "SD-039",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-method",
+        "POST",
+        "--stable-diffusion-api-path",
+        "/login",
+        "--stable-diffusion-api-body-file",
+        "{fixture_form}",
+        "--stable-diffusion-api-content-type",
+        "application/x-www-form-urlencoded"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "SD-030",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-method",
+        "POST",
+        "--stable-diffusion-api-path",
+        "/upload",
+        "--stable-diffusion-api-body-file",
+        "{fixture_multipart}",
+        "--stable-diffusion-api-content-type",
+        "multipart/form-data; boundary=hermit-fixture",
+        "--http-headers",
+        "{\"Cookie\":\"{gradio_cookie}\"}"
+      ],
+      "check": "nonempty",
+      "save_upload_path": true
+    },
+    {
+      "id": "SD-040",
+      "command": [
+        "stable-diffusion-api",
+        "request"
+      ],
+      "options": [
+        "--stable-diffusion-api-path",
+        "/file={uploaded_path}",
+        "--http-headers",
+        "{\"Cookie\":\"{gradio_cookie}\"}"
+      ],
+      "check": "fixture_png"
+    }
+  ],
+  "vllm-adapters": [
+    {
+      "id": "VLLM-037",
+      "command": [
+        "loras",
+        "sagemaker-load"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_name\":\"live-lora\",\"lora_path\":\"{lora_path}\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-102",
+      "command": [
+        "loras",
+        "sagemaker-unload"
+      ],
+      "options": [
+        "--model-action-json",
+        "{\"lora_name\":\"live-lora\"}"
+      ],
+      "check": "nonempty"
+    }
+  ],
+  "vllm-plugin": [
+    {"id":"VLLM-045","command":["backend-api","request"],"options":["--http-method","POST","--http-path","/hermit-live-plugin?probe=live","--http-headers","{\"X-Hermit-Probe\":\"live\"}","--request-json","{\"probe\":true}"],"check":"plugin_echo"},
+    {
+      "id": "VLLM-045",
+      "command": [
+        "backend-api",
+        "request"
+      ],
+      "options": [
+        "--http-method",
+        "GET",
+        "--http-path",
+        "/hermit-live-plugin"
+      ],
+      "check": "plugin"
+    }
+  ],
+  "vllm-draft-control": [
+    {
+      "id": "VLLM-031",
+      "command": [
+        "server",
+        "init-weight-transfer"
+      ],
+      "options": [
+        "--vllm-server-weight-transfer-options",
+        "{\"init_info\":{\"packed\":false}}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-097",
+      "command": [
+        "server",
+        "start-draft-weight-update"
+      ],
+      "check": "nonempty"
+    }
+  ],
+  "vllm-pause-lifecycle": [
+    {
+      "id": "VLLM-087",
+      "command": ["server", "is-paused"],
+      "check": "pause_lifecycle",
+      "timeout": 120
+    },
+    {
+      "id": "VLLM-021",
+      "command": ["server", "pause"],
+      "check": "pause_lifecycle_result"
+    },
+    {
+      "id": "VLLM-086",
+      "command": ["server", "resume"],
+      "check": "pause_lifecycle_result"
+    }
+  ],
+  "vllm-sleep-lifecycle": [
+    {
+      "id": "VLLM-024",
+      "command": ["server", "is-sleeping"],
+      "check": "sleep_lifecycle",
+      "timeout": 600
+    },
+    {
+      "id": "VLLM-025",
+      "command": ["server", "sleep"],
+      "check": "sleep_lifecycle_result"
+    },
+    {
+      "id": "VLLM-027",
+      "command": ["server", "release-kv-cache"],
+      "check": "sleep_lifecycle_result"
+    },
+    {
+      "id": "VLLM-026",
+      "command": ["server", "wake-up"],
+      "check": "sleep_lifecycle_result"
+    }
+  ],
+  "vllm-weight-checker-reset": [
+    {
+      "id": "VLLM-038",
+      "command": ["server", "weight-checker"],
+      "check": "weight_checker_reset",
+      "timeout": 600
+    }
+  ],
+  "vllm-weight-checker": [
+    {
+      "id": "VLLM-038",
+      "command": ["server", "weight-checker"],
+      "check": "weight_checker_lifecycle",
+      "timeout": 600
+    }
+  ],
+  "vllm-weight-control": [
+    {
+      "id": "VLLM-031",
+      "command": [
+        "server",
+        "init-weight-transfer"
+      ],
+      "options": [
+        "--vllm-server-weight-transfer-options",
+        "{\"init_info\":{\"patch_dir\":\"{vllm_patch_dir}\",\"base_version\":0}}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-096",
+      "command": [
+        "server",
+        "start-weight-update"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-098",
+      "command": [
+        "server",
+        "update-weights"
+      ],
+      "options": [
+        "--vllm-server-weight-transfer-options",
+        "{\"update_info\":{\"version\":1}}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-099",
+      "command": [
+        "server",
+        "finish-weight-update"
+      ],
+      "options": [
+        "--vllm-server-weight-transfer-options",
+        "{\"weight_version\":\"hermit-live\"}"
+      ],
+      "check": "nonempty"
+    },
+    {
+      "id": "VLLM-101",
+      "command": [
+        "server",
+        "set-weight-version"
+      ],
+      "options": [
+        "--vllm-server-weight-transfer-options",
+        "{\"new_version\":\"hermit-live-2\"}"
+      ]
+    },
+    {
+      "id": "VLLM-100",
+      "command": [
+        "server",
+        "shutdown-weight-transfer"
+      ],
+      "check": "nonempty"
+    }
+  ],
+      "vllm-omni-haru": [
+      {
+        "id": "VLLM-063",
+        "command": ["speech", "duplex"],
+        "options": [
+          "--model", "haru-4b",
+          "--request-json", "{\"extra_body\":{\"speak_first\":false}}",
+          "--network-request-timeout", "45"
+        ],
+        "check": "duplex_response",
+        "timeout": 60
+      }
+    ],
+    "vllm-omni-video-input": [
+    {
+      "id": "VLLM-061",
+      "command": [
+        "videos",
+        "stream"
+      ],
+      "options": [
+        "--video-stream-events-file",
+        "{video_input_events}",
+        "--request-json",
+        "{\"modalities\":[\"text\"],\"num_frames\":1}",
+        "--network-request-timeout",
+        "300"
+      ],
+      "check": "video_input_stream",
+      "timeout": 330,
+      "diagnose_category": true
+    }
+  ],
+  "vllm-omni-video-input-trained": [
+    {
+      "id": "VLLM-061",
+      "command": [
+        "videos",
+        "stream"
+      ],
+      "options": [
+        "--video-stream-events-file",
+        "{video_input_events}",
+        "--request-json",
+        "{\"modalities\":[\"text\"],\"num_frames\":1}",
+        "--network-request-timeout",
+        "300"
+      ],
+      "check": "video_input_stream",
+      "timeout": 330,
+      "diagnose_category": true
+    }
+  ]
+}

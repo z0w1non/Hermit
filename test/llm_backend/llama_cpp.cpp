@@ -903,7 +903,7 @@ TEST(llm_backend_parameters, rejects_invalid_llama_cpp_rerank_request_or_respons
     }
     cfg.llm.api_options = R"({"query":"x","texts":["x"]})";
     for (const std::string& body : { "{}", R"({"results":{}})", R"([{"index":-1,"score":0.2}])",
-        R"([{"index":0,"score":1.2}])", R"([{"index":0,"score":"high"}])",
+        R"([{"index":0,"score":"high"}])",
         R"({"results":[{"index":0,"score":0.5}]})", R"([{"index":0,"score":0.2,"score":0.5}])" })
     {
         const hermit::public_api::HttpExecutor invalid_response{ [&body](const hermit::public_api::HttpRequestData&)
@@ -912,6 +912,11 @@ TEST(llm_backend_parameters, rejects_invalid_llama_cpp_rerank_request_or_respons
         } };
         EXPECT_THROW(hermit::llm::CreateLlamaCppRerank(cfg, invalid_response), hermit::CommandLineException) << body;
     }
+    const hermit::public_api::HttpExecutor raw_score_response{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"([{"index":0,"score":5.6285}])" };
+    } };
+    EXPECT_NE(hermit::llm::CreateLlamaCppRerank(cfg, raw_score_response).find("5.6285"), std::string::npos);
 }
 
 TEST(llm_backend_parameters, lists_and_sets_llama_cpp_lora_adapters)

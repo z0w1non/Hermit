@@ -83,7 +83,8 @@ namespace hermit
             void EnsureOllamaModelActionSucceeded(const public_api::HttpResponseData& response, std::string_view action)
             {
                 public_api::EnsureSuccess(response);
-                if (action == "delete" && response.body.empty()) return;
+                if ((action == "delete" || action == "copy") && response.body.empty()
+                    && (response.status_code == 200 || response.status_code == 204)) return;
                 if (response.body.empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{

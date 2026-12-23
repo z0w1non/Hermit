@@ -435,6 +435,7 @@ FodyWeavers.xsd
 # Network-bootstrapped build-only toolchain and package version record
 /.tools/msys64/
 /.tools/downloads/
+/.tools/live-backends/
 /build-toolchain/
 /build-network/
 /build-footprint-*/
@@ -442,3 +443,13 @@ FodyWeavers.xsd
 /build-docs/
 /hermit-install/
 /log.txt
+
+# Local model downloads and command output
+/model_index.json
+/scheduler/
+/text_encoder/
+/tokenizer/
+/transformer/
+/vae/
+/output.txt
+/=*[0-9]

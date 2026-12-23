@@ -100,8 +100,11 @@ namespace hermit
             const auto is_token_response = [](const nlohmann::json& value)
             {
                 return value.is_object() && (!value.contains("output_mode") || value.at("output_mode") == "tokens")
-                    && value.contains("outputs") && value.at("outputs").is_array() && !value.at("outputs").empty()
-                    && std::all_of(value.at("outputs").begin(), value.at("outputs").end(), [](const nlohmann::json& output)
+                    && (value.contains("choices") || value.contains("outputs"))
+                    && (value.contains("choices") ? value.at("choices") : value.at("outputs")).is_array()
+                    && !(value.contains("choices") ? value.at("choices") : value.at("outputs")).empty()
+                    && std::all_of((value.contains("choices") ? value.at("choices") : value.at("outputs")).begin(),
+                        (value.contains("choices") ? value.at("choices") : value.at("outputs")).end(), [](const nlohmann::json& output)
                         {
                             return output.is_object() && output.contains("token_ids") && output.at("token_ids").is_array()
                                 && std::all_of(output.at("token_ids").begin(), output.at("token_ids").end(), [](const nlohmann::json& id)

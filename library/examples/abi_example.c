@@ -16,7 +16,8 @@ int execute_request(hermit_get_api_v1* getter, const char* request, int check)
         || !api->execute || !api->release) return 1;
     hermit_result_v1 result = api->execute(request, strlen(request), NULL, NULL);
     int status = result.status;
-    if (!check && result.data) fwrite(result.data, 1, result.size, stdout);
+    if (!check && status == HERMIT_OK && result.data) fwrite(result.data, 1, result.size, stdout);
+    if (!check && status != HERMIT_OK) fprintf(stderr, "Hermit status %d, HTTP %d\n", status, result.http_status);
     api->release(&result);
     return status == (check ? HERMIT_INVALID_REQUEST : HERMIT_OK) ? 0 : 1;
 }

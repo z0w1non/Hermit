@@ -75,14 +75,21 @@ namespace hermit
                 const std::vector<std::int64_t>& requested_stage_ids)
             {
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response_body);
-                if (!response_json.is_array() || response_json.empty())
+                // The Omni HTTP API wraps worker acknowledgements in a status envelope.
+                const nlohmann::json* acks = &response_json;
+                if (response_json.is_object() && response_json.contains("status")
+                    && response_json.at("status") == "SUCCESS" && response_json.contains("acks"))
+                {
+                    acks = &response_json.at("acks");
+                }
+                if (!acks->is_array() || acks->empty())
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
                         "vLLM-Omni control response must be a non-empty array of ACK objects" });
                 }
                 const std::set<std::int64_t> requested(requested_stage_ids.begin(), requested_stage_ids.end());
                 std::set<std::int64_t> acknowledged;
-                for (const nlohmann::json& ack : response_json)
+                for (const nlohmann::json& ack : *acks)
                 {
                     if (!ack.is_object() || !ack.contains("task_id") || !ack.at("task_id").is_string()
                         || ack.at("task_id").get_ref<const std::string&>().empty() || !ack.contains("status")

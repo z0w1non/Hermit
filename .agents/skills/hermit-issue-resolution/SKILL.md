@@ -13,7 +13,7 @@ metadata:
 
 ## 作業の流れ
 
-1. ルート [`AGENTS.md`](../../../AGENTS.md) と対象範囲に関係する要求・課題・仕様を読みます。複数段階または依存関係のある作業では [`docs/DEVELOPMENT_PLAN.md`](../../../docs/DEVELOPMENT_PLAN.md) の目的・現行段階・依存・直近結果を確認し、計画順に作業を選びます。明示的な課題解決依頼では [`docs/ISSUES.md`](../../../docs/ISSUES.md) の状態・根拠・前回検証・次 action を確認します。課題の履歴が必要なら [`docs/ISSUE_HISTORY.md`](../../../docs/ISSUE_HISTORY.md) を参照します。独立した小変更には形式的な計画を課しません。
+1. ルート [`AGENTS.md`](../../../AGENTS.md) と対象範囲に関係する要求・課題・仕様を読みます。セッションをまたぐ作業や依存関係の管理が必要な作業では [`docs/DEVELOPMENT_PLAN.md`](../../../docs/DEVELOPMENT_PLAN.md) の目的・現行段階・依存・直近結果を確認し、計画順に作業を選びます。明示的な課題解決依頼では [`docs/ISSUES.md`](../../../docs/ISSUES.md) の状態・根拠・前回検証・次 action を確認します。課題の履歴が必要なら [`docs/ISSUE_HISTORY.md`](../../../docs/ISSUE_HISTORY.md) を参照します。独立した小変更には形式的な計画を課しません。
 2. ユーザーの依頼と受け入れ条件を保ち、現行実装・test・設定・資料の証拠から不整合を特定します。宣言的要求を変更せず、明確な不具合と追加検討事項を分けます。
 3. 製品動作、CLI/backend option、API request またはその test・資料が対象なら、実装計画より前に [`docs/USER_DECISIONS.md`](../../../docs/USER_DECISIONS.md) の関係する採択済み判断を適用します。外部根拠と既決方針で一意に決められない選択だけ確認事項として扱います。
 4. 原因と完了条件に必要な範囲で変更します。C++ の責務・依存・書式、外部依存の扱い、test 追加、build/test 手順はそれぞれ `AGENTS.md` とリンク先の規範、関連する専門 skill に従います。手法や文書を増やすこと自体を完了条件にしません。

@@ -168,10 +168,10 @@ int main(int argc, char** argv)
         if (cancel && !received) throw std::runtime_error{ "No callback received for cancellation" };
         if (result.status != HERMIT_OK)
         {
-            std::cerr << "Hermit status " << result.status << ", HTTP " << result.http_status << ": " << result.data << '\n';
+            std::cerr << "Hermit status " << result.status << ", HTTP " << result.http_status << '\n';
             return 1;
         }
         return 0;
     }
-    catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 2; }
+    catch (const std::exception&) { std::cerr << "Unable to run Hermit example; check arguments and files.\n"; return 2; }
 }

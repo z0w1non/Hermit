@@ -132,7 +132,8 @@ namespace hermit::sd::internal
                 multipart_body += "\r\n";
             }
             multipart_body += "--" + boundary + "--\r\n";
-            const public_api::HttpRequestData upload_request{ BuildGradioApiRequest(cfg, "POST", path_prefix + "/gradio_api/upload",
+            const std::string upload_prefix{ path_prefix.ends_with("/gradio_api") ? path_prefix : path_prefix + "/gradio_api" };
+            const public_api::HttpRequestData upload_request{ BuildGradioApiRequest(cfg, "POST", upload_prefix + "/upload",
                 std::move(multipart_body), "multipart/form-data; boundary=" + boundary) };
             const public_api::HttpResponseData upload_response{ http_executor(upload_request) };
             public_api::EnsureSuccess(upload_response);
@@ -155,6 +156,7 @@ namespace hermit::sd::internal
                         if (path_text.find("://") == std::string::npos)
                         {
                             value["path"] = uploaded_paths.at(uploaded_index++);
+                            value["meta"] = { { "_type", "gradio.FileData" } };
                             return;
                         }
                     }
@@ -207,8 +209,16 @@ namespace hermit::sd::internal
                     if (!value.contains("path") || !value.at("path").is_string()
                         || !value.contains("url") || !value.at("url").is_string())
                         throw std::invalid_argument{ "Modern Gradio FileData output must contain path and url strings" };
-                    const std::string& server_path{ value.at("path").get_ref<const std::string&>() };
-                    const std::string& file_url{ value.at("url").get_ref<const std::string&>() };
+                    std::string server_path{ value.at("path").get_ref<const std::string&>() };
+                    std::string file_url{ value.at("url").get_ref<const std::string&>() };
+                    // Windows Gradio may return native separators in both fields.
+                    // Normalize drive-rooted paths before validating the route.
+                    if (server_path.size() >= 3 && std::isalpha(static_cast<unsigned char>(server_path[0]))
+                        && server_path[1] == ':' && (server_path[2] == '\\' || server_path[2] == '/'))
+                    {
+                        std::replace(server_path.begin(), server_path.end(), '\\', '/');
+                        std::replace(file_url.begin(), file_url.end(), '\\', '/');
+                    }
                     std::string_view file_url_path{ file_url };
                     if (file_url_path.starts_with("https://") || file_url_path.starts_with("http://"))
                     {
@@ -217,7 +227,8 @@ namespace hermit::sd::internal
                             throw std::invalid_argument{ "Modern Gradio FileData URL must contain a file route" };
                         file_url_path.remove_prefix(authority_end);
                     }
-                    const std::string standard_route{ path_prefix + "/gradio_api/file=" };
+                    const std::string standard_route{ (path_prefix.ends_with("/gradio_api")
+                        ? path_prefix : path_prefix + "/gradio_api") + "/file=" };
                     const std::string short_route{ path_prefix + "/file=" };
                     const bool is_known_route{ file_url_path.starts_with(standard_route) || file_url_path.starts_with(short_route)
                         || file_url_path.starts_with("/c/file=") };
@@ -266,7 +277,8 @@ namespace hermit::sd::internal
             if (final_data) throw std::invalid_argument{ "Gradio SSE stream contained events after completion" };
             if (event_name == "heartbeat")
             {
-                if (!event_data.empty()) throw std::invalid_argument{ "Gradio heartbeat event must not contain data" };
+                if (!event_data.empty() && event_data != "null")
+                    throw std::invalid_argument{ "Gradio heartbeat event must not contain data" };
             }
             else if (event_name == "error")
                 throw std::runtime_error{ event_data.empty() ? "Gradio call failed" : event_data };

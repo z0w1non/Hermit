@@ -49,7 +49,7 @@ namespace hermit
                     << "  Hermit web search --backend koboldcpp --query <query> [options]\n"
                     << "  Hermit web fetch --backend ollama --ollama-web-url <url> [--ollama-web-target <hosted|local>] [options]\n"
                     << "  Hermit models <load|unload|download|download-status> --backend lm-studio --model-action-json <json> [options]\n"
-                    << "  Hermit responses create --backend <koboldcpp|lm-studio|llama-cpp|ollama> --request-json <json> [--model <id>] [--max-tokens <n>] [--temperature <value>] [--top-p <value>] [options]\n"
+                    << "  Hermit responses create --backend <koboldcpp|lm-studio|llama-cpp|vllm|ollama> --request-json <json> [--model <id>] [--max-tokens <n>] [--temperature <value>] [--top-p <value>] [options]\n"
                     << "  Hermit responses compact --backend ollama --request-json <json> [options]\n"
                     << "  Hermit responses count-tokens --backend llama-cpp --request-json <json> [options]\n"
                     << "  Hermit completions create --backend <text-generation-webui|koboldcpp|lm-studio|llama-cpp|vllm|ollama> --request-json <json> [--model <id>] [--max-tokens <n>] [--temperature <value>] [--top-p <value>] [--seed <n>] [--stop-sequence <text>...] [--http-path <route>] [options]\n"

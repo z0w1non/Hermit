@@ -499,6 +499,8 @@ namespace hermit
                 || action == "memory" || action == "scripts" || action == "script-info" || action == "extensions")
             {
                 target = "/sdapi/v1/" + action;
+                if (action == "stable-diffusion-webui-models") target = "/sdapi/v1/sd-models";
+                if (action == "stable-diffusion-webui-vae") target = "/sdapi/v1/sd-vae";
                 method = HttpMethod::kGet;
                 if (!cfg.stable_diffusion.api_options.empty())
                 {

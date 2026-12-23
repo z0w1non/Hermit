@@ -1,0 +1,134 @@
+[CmdletBinding()]
+param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOnly, [switch]$DevMode, [switch]$ScaleOut, [switch]$ScoreAlias, [switch]$RerankAliases, [switch]$DllModels, [switch]$DllChat, [switch]$DllResponses,
+    [ValidateSet('nixl_ep', 'mooncake_ep')][string]$FaultBackend = 'nixl_ep',
+    [ValidateSet('generation', 'responses', 'responses-json', 'embedding', 'rerank', 'whisper', 'controls', 'adapters', 'weight-control', 'weight-checker', 'weight-checker-reset', 'sleep-lifecycle', 'pause-lifecycle', 'draft-control', 'plugin', 'realtime', 'generative-score', 'derender', 'cohere', 'docs-head', 'docs-content', 'decisions', 'abort', 'abort-legacy', 'checkpoint', 'fault', 'fault-disabled', 'kv-sources')][string]$Task = 'generation')
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$runtime = Join-Path $root '.tools/live-backends'
+$hermit = Join-Path $root 'build-network/hermit.exe'
+$model = Join-Path $runtime 'models/transformers/qwen2_5_0_5b_instruct'
+if ($Task -eq 'embedding') { $model = Join-Path $runtime 'models/transformers/bge-small-en-v1.5' }
+if ($Task -eq 'rerank') { $model = Join-Path $runtime 'models/transformers/ms-marco-MiniLM-L-6-v2' }
+if ($Task -eq 'whisper') { $model = Join-Path $runtime 'models/transformers/whisper-tiny' }
+if ($Task -eq 'realtime') { $model = Join-Path $runtime 'models/transformers/qwen3-asr' }
+if ($Task -eq 'decisions') { $model = Join-Path $runtime 'models/transformers/qwen3-0.6b' }
+if ($Task -eq 'fault') { $model = Join-Path $runtime 'models/transformers/tiny-moe-fixture' }
+if (!(Test-Path -LiteralPath "$model/config.json") -or !(Test-Path -LiteralPath $hermit)) { throw 'Model or Hermit build missing.' }
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$listener.Start()
+try { $port = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+$linuxRoot = '/mnt/' + $root.Substring(0, 1).ToLowerInvariant() + $root.Substring(2).Replace('\', '/')
+$linuxModel = "$linuxRoot/.tools/live-backends/models/transformers/$(Split-Path $model -Leaf)"
+$pidFile = "/tmp/hermit-vllm-$port.pid"
+$info = [Diagnostics.ProcessStartInfo]::new('wsl.exe')
+$info.UseShellExecute = $false
+$info.CreateNoWindow = $true
+$info.RedirectStandardOutput = $true
+$info.RedirectStandardError = $true
+if ($Task -eq 'fault')
+{
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    try { $peerPort = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+    $listener.Start()
+    try { $rpcPort = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+    $peerInfo = [Diagnostics.ProcessStartInfo]::new('wsl.exe')
+    $peerInfo.UseShellExecute = $false
+    $peerInfo.CreateNoWindow = $true
+    $peerInfo.RedirectStandardOutput = $true
+    $peerInfo.RedirectStandardError = $true
+    foreach ($arg in @('-d','Hermit-vLLM','-u','root','--','bash',"$linuxRoot/scripts/run-live-vllm.sh","$peerPort",$linuxModel,"/tmp/hermit-vllm-$peerPort.pid","$DevMode","$ScaleOut",$Task,'1',"$rpcPort",$FaultBackend)) { $peerInfo.ArgumentList.Add($arg) }
+    $peer = [Diagnostics.Process]::Start($peerInfo)
+    $peerOut = $peer.StandardOutput.ReadToEndAsync()
+    $peerErr = $peer.StandardError.ReadToEndAsync()
+}
+$launchArgs = @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm.sh", "$port", $linuxModel, $pidFile, "$DevMode", "$ScaleOut", $Task)
+if ($Task -eq 'fault') { $launchArgs += @('0', "$rpcPort", $FaultBackend) }
+foreach ($arg in $launchArgs) { $info.ArgumentList.Add($arg) }
+$server = [Diagnostics.Process]::Start($info)
+$stdout = $server.StandardOutput.ReadToEndAsync()
+$stderr = $server.StandardError.ReadToEndAsync()
+try
+{
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $ready = $false
+    while ([DateTime]::UtcNow -lt $deadline -and !$server.HasExited)
+    {
+        try { $null = Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 3; $ready = $true; break }
+        catch { Start-Sleep 2 }
+    }
+    if (!$ready)
+    {
+        if ($server.HasExited)
+        {
+            $diagnostic = $stderr.GetAwaiter().GetResult() + $stdout.GetAwaiter().GetResult()
+            $categories = [regex]::Matches($diagnostic, '(?m)\b(?:[A-Za-z]+(?:Error|Exception)|OutOfMemoryError)\b') | ForEach-Object Value | Sort-Object -Unique
+            if ($Task -eq 'fault' -and $peer.HasExited)
+            {
+                $diagnostic += $peerErr.GetAwaiter().GetResult() + $peerOut.GetAwaiter().GetResult()
+            }
+            $safeErrors = @('Free memory on device','is less than desired GPU memory utilization','not enough GPU memory','Failed to load','No such device','out of memory','Invalid device ordinal','NCCL is not available','not support','requires','must be','unrecognized','failed to','cannot','Cannot','Triton','CUDA','FlashAttention','FlashInfer','Gloo','NCCL','NIXL','connect_ranks','UCX','duplicate GPU','attention heads','vocab size','expert','SM version','data_parallel_rank','data_parallel_size','Fault tolerance','extra inputs are not permitted') | Where-Object { $diagnostic -match [regex]::Escape($_) }
+            $locations = [regex]::Matches($diagnostic, 'File "[^"\r\n]*[/\\]([A-Za-z_0-9]+\.py)", line (\d+), in ([A-Za-z_][A-Za-z_0-9]*)') | ForEach-Object { "$($_.Groups[1].Value):$($_.Groups[2].Value):$($_.Groups[3].Value)" } | Select-Object -Unique | Select-Object -Last 12
+            throw "vLLM exited before readiness (exit $($server.ExitCode); categories: $($categories -join ', '); locations: $($locations -join ', '); errors: $($safeErrors -join ' / '))."
+        }
+        throw 'vLLM readiness timed out.'
+    }
+    $oldPath = $env:PATH
+    try
+    {
+        $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
+        if ($ProbeReadOnly)
+        {
+            $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
+            & $python (Join-Path $PSScriptRoot 'probe-live-readonly.py') vllm "$port" (Join-Path $root 'docs/BACKEND_WEB_API_COVERAGE.md') (Join-Path $runtime 'evidence/vllm-readonly.json') --hermit $hermit
+            if ($LASTEXITCODE) { throw 'vLLM read-only probes failed.' }
+        }
+        if ($ProbeOperations)
+        {
+            $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
+            $group = @()
+            $evidence = 'vllm-operations.json'
+            if ($ScaleOut) { $group = @('--group', 'vllm-scale-out'); $evidence = 'vllm-scale-out-operations.json' }
+            if ($Task -ne 'generation') { $group = @('--group', "vllm-$Task"); $evidence = "vllm-$Task-operations.json" }
+            if ($ScoreAlias) { $group = @('--group', 'vllm-score-alias'); $evidence = 'vllm-score-alias-operations.json' }
+            if ($RerankAliases) { $group = @('--group', 'vllm-rerank-aliases'); $evidence = 'vllm-rerank-aliases-operations.json' }
+            if ($DllModels) { $group = @('--group', 'dll-live-models'); $evidence = 'vllm-dll-models-operations.json' }
+            if ($DllChat) { $group = @('--group', 'dll-live-chat'); $evidence = 'vllm-dll-chat-operations.json' }
+            if ($DllResponses) { $group = @('--group', 'vllm-dll-responses'); $evidence = 'vllm-dll-responses-operations.json' }
+            & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidence") @group
+            if ($LASTEXITCODE) { throw 'vLLM operation probes failed.' }
+        }
+        if ($Task -ne 'generation') { return }
+        $common = @('--backend', 'vllm', '--backend-host', '127.0.0.1', '--backend-port', "$port", '--config', '')
+        $models = & $hermit models list @common
+        if ($LASTEXITCODE -or ($models -join '') -notmatch 'hermit-live') { throw 'vLLM models failed.' }
+        $body = @{ model = 'hermit-live'; messages = @(@{ role = 'user'; content = 'Reply with OK.' }); max_tokens = 8; stream = $false }
+        $response = & $hermit chat-completions create @common --request-json ($body | ConvertTo-Json -Depth 8 -Compress)
+        if ($LASTEXITCODE -or !(($response -join '') | ConvertFrom-Json).choices) { throw 'vLLM chat failed.' }
+        $body.stream = $true
+        $stream = & $hermit chat-completions create @common --request-json ($body | ConvertTo-Json -Depth 8 -Compress)
+        if ($LASTEXITCODE -or ($stream -join '') -notmatch '\[DONE\]') { throw 'vLLM streaming failed.' }
+        $artifact = Join-Path $runtime 'vllm-test.txt'
+        if (Test-Path -LiteralPath $artifact) { throw 'Test artifact already exists.' }
+        try
+        {
+            $generated = & $hermit generate @common --generation-mode chat-completions --model hermit-live --prompt 'Reply with OK.' --max-tokens 32 --output-file $artifact --chat-file "$artifact.chat.json"
+            if ($LASTEXITCODE -or [string]::IsNullOrWhiteSpace($generated)) { throw 'vLLM generate failed.' }
+        }
+        finally { foreach ($file in @($artifact, "$artifact.chat.json")) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } } }
+        Write-Output 'vllm PASS health models chat stream generate'
+    }
+    finally { $env:PATH = $oldPath }
+}
+finally
+{
+    & wsl.exe -d Hermit-vLLM -u root -- bash "$linuxRoot/scripts/stop-live-vllm.sh" $pidFile | Out-Null
+    if (!$server.WaitForExit(15000)) { $server.Kill($true); $server.WaitForExit() }
+    $server.Dispose()
+    if ($Task -eq 'fault')
+    {
+        & wsl.exe -d Hermit-vLLM -u root -- bash "$linuxRoot/scripts/stop-live-vllm.sh" "/tmp/hermit-vllm-$peerPort.pid" | Out-Null
+        if (!$peer.WaitForExit(15000)) { $peer.Kill($true); $peer.WaitForExit() }
+        $peer.Dispose()
+    }
+}

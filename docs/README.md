@@ -32,7 +32,9 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | 資料 | 役割 |
 | --- | --- |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文。 |
-| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 複数段階の目的・成果・順序・依存・検証ゲートと現行段階。作業順を決める正本。 |
+| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 現行段階、次の作業、依存順、検証ゲート、要求別の進捗の正本。 |
+| [LIVE_BACKEND_TESTING.md](LIVE_BACKEND_TESTING.md) | project-local の実 backend 環境の保存場所、再利用、検証手順と結果。 |
+| [DEVELOPMENT_PLAN_HISTORY.md](DEVELOPMENT_PLAN_HISTORY.md) | 過去の計画、採否の根拠、当時の検証結果。 |
 | [ISSUES.md](ISSUES.md) | 欠陥・リスク・阻害要因の優先度、状態、根拠、次アクション、最新検証。 |
 | [ISSUE_HISTORY.md](ISSUE_HISTORY.md) | 課題単位の詳細な進捗・解決履歴。現在の状態は `ISSUES.md` を参照します。 |
 | [USER_DECISIONS.md](USER_DECISIONS.md) | 仕様・要求の確定にユーザー判断が必要な項目と、既決保留の再開条件。 |
@@ -76,7 +78,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 ## 更新の流れ
 
 - 要求への追加・変更は、ユーザーの明示的な指示に基づいて [REQUIREMENTS.md](REQUIREMENTS.md) を更新します。
-- 複数段階の作業順と現行段階は [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、個別の欠陥・リスク・阻害要因は [ISSUES.md](ISSUES.md) に記録します。計画の順序は課題優先度だけでは変えず、実装記録を両資料に重複させません。
+- セッションをまたぐ作業や依存関係の管理が必要な作業の順序と現行段階は [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、個別の欠陥・リスク・阻害要因は [ISSUES.md](ISSUES.md) に記録します。計画の順序は課題優先度だけでは変えず、実装記録を両資料に重複させません。
 - 公開 CLI、設定、backend の動作、macro、入出力の変更時は [SPECIFICATION.md](SPECIFICATION.md) を実装に合わせて更新し、利用者が使うための情報をそこで完結させます。内部ファイル構成、実装責務、header dependency、build target の変更は [DEVELOPMENT_REFERENCE.md](DEVELOPMENT_REFERENCE.md) を更新します。導入手順・代表例・利用機能の入口が変わる場合に README を更新します。個別 option の仕様詳細は所管する正本に記載し、README には説明を複製せずリンクします。
 - C++ naming、formatting、initialization、include、JSON 規約の変更は [CODE_STYLE.md](CODE_STYLE.md) を更新し、適用規範を [../AGENTS.md](../AGENTS.md) に同期します。
 - API の operation inventory・対応状態は [BACKEND_WEB_API_COVERAGE.md](BACKEND_WEB_API_COVERAGE.md) を唯一の正本とし、README・SPECIFICATION・ISSUES では必要な利用説明・実装仕様・課題状態だけを記し、operation 表や進捗履歴を複製しません。計測の再現可能な結果は `build-profile/` の資料を正本として維持します。

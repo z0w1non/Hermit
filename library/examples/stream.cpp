@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include <hermit/library.hpp>
+#include "example_errors.hpp"
 
 int main(int argc, char** argv)
 {
@@ -29,8 +30,8 @@ int main(int argc, char** argv)
                 return bool(std::cout) && !cancel;
             }) };
         if (cancel && result.status == HERMIT_CANCELLED) return 0;
-        if (result.status != HERMIT_OK) std::cerr << result.data << '\n';
+        if (result.status != HERMIT_OK) ReportFailure(result);
         return result.status == HERMIT_OK ? 0 : 1;
     }
-    catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+    catch (const std::exception&) { std::cerr << "Unable to run Hermit example.\n"; return 1; }
 }

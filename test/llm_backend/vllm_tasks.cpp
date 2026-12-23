@@ -702,6 +702,8 @@ TEST(llm_backend_parameters, derenders_vllm_token_responses_and_validates_contex
         return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"index":0,"message":{"role":"assistant","content":"hello"}}]})" };
     } };
     EXPECT_NE(hermit::llm::CreateVllmDerender(cfg, executor).find("assistant"), std::string::npos);
+    cfg.llm.api_options = R"({"generate_response":{"choices":[{"index":0,"token_ids":[10],"finish_reason":"stop"}],"output_mode":"tokens"},"chat_request":{"messages":[{"role":"user","content":"hello"}]}})";
+    EXPECT_NO_THROW(hermit::llm::CreateVllmDerender(cfg, executor));
 
     cfg.llm.api_path = "/v1/completions/derender";
     cfg.llm.api_options = R"({"generate_responses":[{"outputs":[{"token_ids":[10]}],"output_mode":"tokens"}],"prompt_tokens":[1],"prompt_token_ids":[[1,2]],"completion_request":{"prompt":"hello"}})";

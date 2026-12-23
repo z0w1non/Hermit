@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -78,7 +79,7 @@ namespace hermit
                         const std::string_view score_key{ jina_response ? "relevance_score" : "score" };
                         return !result.is_object() || !result.contains("index") || !result.at("index").is_number_integer()
                             || result.at("index") < 0 || !result.contains(score_key) || !result.at(score_key).is_number()
-                            || result.at(score_key).get<double>() < 0.0 || result.at(score_key).get<double>() > 1.0
+                            || !std::isfinite(result.at(score_key).get<double>())
                             || (result.contains("text") && !result.at("text").is_string())
                             || (result.contains("document") && !result.at("document").is_null()
                                 && !result.at("document").is_string() && !result.at("document").is_object()
@@ -86,7 +87,7 @@ namespace hermit
                     }))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp rerank response must be a Jina object or TEI array with non-negative indices and scores from 0 to 1" });
+                    "llama.cpp rerank response must be a Jina object or TEI array with non-negative indices and finite scores" });
             }
             return response.body;
         }
@@ -110,10 +111,15 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
-            if (!response_json.is_object() || !response_json.contains("grammar") || !response_json.at("grammar").is_string())
+            const bool legacy_grammar = response_json.is_object() && response_json.contains("grammar")
+                && response_json.at("grammar").is_string();
+            const bool result_grammar = response_json.is_object() && response_json.contains("result")
+                && response_json.at("result").is_string() && response_json.contains("success")
+                && response_json.at("success").is_boolean() && response_json.at("success").get<bool>();
+            if (!legacy_grammar && !result_grammar)
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp JSON-to-grammar response must contain string grammar" });
+                    "KoboldCpp JSON-to-grammar response must contain a grammar or successful string result" });
             }
             return response.body;
         }

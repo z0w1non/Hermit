@@ -1,0 +1,299 @@
+"""Build a reviewable snapshot from local live probes without copying responses."""
+import argparse
+import json
+import pathlib
+import re
+
+VERSIONS = {
+    "vllm-omni-depth-outputs": "0.34.0 / Video Depth Anything Small",
+    "vllm-omni-depth-da3": "0.35.0rc1 / Depth Anything 3 Small",
+    "ollama-catalog": "0.40.24",
+    "vllm-omni-image-formats": "0.34.0 / SDXL image formats and archive",
+    "vllm-omni-audio-opus-overlay": "0.35.0rc1 / untrained Stable Audio, Opus resampling correction",
+    "vllm-omni-audio-formats": "0.35.0rc1 / untrained Stable Audio format checks",
+    "vllm-omni-segment-tracker": "0.35.0rc1 / untrained SAM3 with tracker shape correction",
+    "vllm-pause-lifecycle": "0.35.0 / pause and resume state",
+    "vllm-sleep-lifecycle": "0.35.0 / sleep, cache release and wake",
+    "vllm-weight-checker-reset": "0.35.0 / disposable model reset",
+    "vllm-weight-checker": "0.35.0 / checksum and comparison",
+    "llama-cpp-session-offset": "b13603 / byte-offset replay",
+    "llama-cpp-sidecar": "b13603 / multimodal sidecar deletion",
+    "llama-cpp-download-interrupt": "b13603 / paused and resumed download",
+    "llama-cpp-download-events": "b13603 / model download events",
+    "llama-cpp-router-lifecycle": "b13603 / model lifecycle events",
+    "llama-cpp-proxy-disabled": "b13603 / proxy disabled",
+    "llama-cpp-proxy-public": "b13603 / public URL proxy protection",
+    "koboldcpp-batch-unavailable-v1.127.1": "1.127.1 / batch route unavailable",
+    "koboldcpp-utilities-v1.127.1": "1.127.1 / utilities",
+    "vllm-responses-json": "0.35.0",
+    "vllm-omni-pi0-native": "0.35.0rc1 / untrained pi0 fixture",
+    "vllm-omni-audio-native": "0.35.0rc1 / untrained Stable Audio fixture",
+    "vllm-omni-segment-native": "0.35.0rc1 / untrained SAM3 fixture",
+    "vllm-omni-edit-trained": "0.34.0 / trained FLUX.2 Klein 4B",
+    "vllm-omni-haru-native": "0.35.0rc1 / trained Haru-4B, unmodified runner",
+    "koboldcpp-mcp-real": "1.127 / MCP server-everything 1.0.0",
+    "style-bert-native-transport": "66de777e / native status and g2p",
+    "style-bert-extension": "66de777e / isolated FastAPI extension",
+    "text-generation-webui-token-count": "4.9 / token count and completion",
+    "vllm-omni-video-input-trained": "0.34.0 / trained Qwen2.5-Omni-3B, explicit KV cache budget",
+    "vllm-omni-video-trained": "0.34.0 / trained Wan 2.1 T2V 1.3B Diffusers",
+    "vllm-omni-pi0-trained": "0.34.0 / trained LeRobot pi0_base",
+    "vllm-fault-router-fixture": "0.35.0 / actual HTTP router with isolated engine fixture",
+    "koboldcpp-batch-unavailable": "1.127 / dedicated batch request, route unavailable",
+    "ollama-hosted-fixture": "HTTPS loopback / temporary current-user trust anchor and synthetic credential",
+    "ollama-account-fixture": "0.40.24 / isolated account URL overlay and upstream fixture",
+    "comfyui-bundle-fixture": "dd235f0d / real local route with isolated builder fixture",
+    "ollama-proxy-fixture": "0.40.24 / real local proxy with isolated upstream fixture",
+    "ollama-pprof-source": "0.40.24 / source build with net/http/pprof import",
+    "comfyui-local-subscribe": "dd235f0d / local workflow, unauthorized",
+    "ollama-hosted-auth": "hosted API / invalid synthetic credential",
+    "ollama-pprof": "0.40.14 / Windows release",
+    "text-generation-webui-dll-models": "4.9", "koboldcpp-dll-models": "1.127",
+    "lm-studio-dll-models": "llmster 0.1.6-1", "llama-cpp-dll-models": "b13603",
+    "vllm-dll-models": "0.35.0", "ollama-dll-models": "0.32.6",
+    "comfyui-dll-models": "dd235f0d", "stable-diffusion-webui-dll-models": "1937682a",
+    "text-generation-webui-dll-chat": "4.9", "koboldcpp-dll-chat": "1.127",
+    "lm-studio-dll-chat": "llmster 0.1.6-1", "llama-cpp-dll-chat": "b13603",
+    "vllm-dll-chat": "0.35.0", "ollama-dll-chat": "0.32.6",
+    "vllm-fault-disabled": "0.35.0 / fault tolerance disabled",
+    "vllm-responses": "0.35.0 / Responses store enabled",
+    "vllm-dll-responses": "0.35.0 / DLL Responses",
+    "style-bert-dll-synthesis": "66de777e / DLL POST synthesis",
+    "koboldcpp-model-aliases": "1.127 / model aliases",
+    "stable-diffusion-options-methods": "1937682a / options methods",
+    "style-bert-audio-alias": "66de777e / legacy audio path",
+    "koboldcpp-audio-aliases": "1.127 / audio alias",
+    "koboldcpp-view-aliases": "1.127 / generated image view aliases",
+    "koboldcpp-image-aliases": "1.127 / image aliases",
+    "vllm-score-alias": "0.35.0 / score alias",
+    "koboldcpp-aliases": "1.127 / aliases",
+    "llama-cpp-aliases": "b13603 / aliases",
+    "llama-cpp-rerank-aliases": "b13603 / rerank aliases",
+    "vllm-rerank-aliases": "0.35.0 / rerank aliases",
+    "llama-cpp-tts-alias": "b13603 / TTS alias",
+    "llama-cpp-audio-alias": "b13603 / transcription alias",
+    "vllm-omni-bodies-route": "0.35.0rc1 / SDXL non-support response",
+    "vllm-omni-bodies": "0.35.0rc1 / SAM 3D Body",
+    "ollama-web-offline": "0.40.24 / cloud disabled",
+    "ollama-registry-push": "0.40.24 / Distribution 3.1.5",
+    "ollama-account-local": "0.40.24 / isolated signed-out server",
+    "vllm-omni-haru": "0.34.0 / Haru-4B",
+    "vllm-omni-video-input": "0.34.0 / untrained Qwen2.5-Omni thinker fixture",
+    "vllm-omni-video-input-trained": "0.34.0 / Qwen2.5-Omni-3B",
+    "llama-cpp-metrics": "b13603",
+    "vllm-kv-sources": "0.35.0",
+    "ollama-linux-profile": "0.40.24 / Linux CPU runtime",
+    "vllm-fault": "0.35.0 / fault-tolerance enabled",
+    "vllm-omni-pi0": "0.34.0 / random-init Pi0 fixture",
+    "vllm-omni-edit": "0.34.0 / untrained Qwen Image Edit fixture",
+    "vllm-omni-segment": "0.34.0 / untrained SAM3 fixture",
+    "vllm-omni-audio": "0.34.0 / untrained Stable Audio fixture",
+    "vllm-omni-video": "0.34.0 / untrained Wan fixture",
+    "comfyui-deploy-summary": "dd235f0d",
+    "stable-diffusion-extension": "1937682a", "ollama-compact": "0.40.24", "comfyui-agent": "dd235f0d / comfy-agent 0.2.3", "gradio-modern": "Gradio 5.49.1", "vllm-omni-video-list": "0.34.0", "vllm-omni-depth": "0.34.0",
+    "ollama-head": "0.40.24", "ollama-audio": "0.40.24", "vllm-omni-run": "0.34.0",
+    "koboldcpp-music": "1.127", "koboldcpp-music-transcribe": "1.127",
+    "text-generation-webui-images": "4.9",
+    "llama-cpp-stream-audio": "b13603", "llama-cpp-tts": "b13603",
+    "llama-cpp-vertex": "b13603", "llama-cpp-proxy": "b13603", "llama-cpp-tasks": "b13603", "llama-cpp-audio": "b13603", "vllm-draft-control": "0.35.0", "vllm-plugin": "0.35.0", "stable-diffusion-webui-restart": "1937682a", "koboldcpp-images": "1.127", "koboldcpp-audio": "1.127", "koboldcpp-vision": "1.127",
+    "koboldcpp-embedding": "1.127", "koboldcpp-shutdown": "1.127", "koboldcpp-features": "1.127", "stable-diffusion-auth": "1937682a", "stable-diffusion-training": "1937682a", "stable-diffusion-gradio": "1937682a", "comfyui-extension": "dd235f0d", "llama-cpp-download": "b13603", "comfyui-users": "dd235f0d", "comfyui-static": "dd235f0d",
+    "koboldcpp-utilities": "1.127 / isolated stdio MCP fixture for tools/list and tools/call",
+    "vllm-weight-control": "0.35.0", "vllm-adapters": "0.35.0", "vllm-checkpoint": "0.35.0",
+    "ollama-pull": "0.40.24",
+    "stable-diffusion-webui-kill": "1937682a",
+    "stable-diffusion-webui-interrogate": "1937682a",
+    "lm-studio-download": "llmster 0.1.6-1",
+    "comfyui": "dd235f0d", "comfyui-assets": "dd235f0d", "koboldcpp": "1.127", "llama-cpp": "b13603",
+    "llama-cpp-router": "b13603", "llama-cpp-fim": "b13603", "llama-cpp-router": "b13603", "llama-cpp-embedding": "b13603", "llama-cpp-rerank": "b13603", "llama-cpp-tools": "b13603", "llama-cpp-session": "b13603", "llama-cpp-control": "b13603", "ollama": "0.32.6", "ollama-embedding": "0.32.6", "ollama-current": "0.40.24", "ollama-decision": "0.40.24", "ollama-tools": "0.40.24", "stable-diffusion-webui": "1937682a",
+    "vllm-scale-out": "0.35.0", "vllm-omni": "0.34.0",
+    "vllm-embedding": "0.35.0", "vllm-rerank": "0.35.0", "vllm-whisper": "0.35.0",
+    "vllm-controls": "0.35.0", "vllm-omni-tts": "0.34.0", "vllm-omni-controls": "0.34.0",
+    "vllm-realtime": "0.35.0", "vllm-generative-score": "0.35.0", "vllm-derender": "0.35.0",
+    "vllm-abort-legacy": "0.35.0 / tokens-only",
+    "vllm-cohere": "0.35.0", "vllm-docs-head": "0.35.0", "vllm-docs-content": "0.35.0", "vllm-decisions": "0.35.0", "vllm-abort": "0.35.0", "stable-diffusion-webui-ui": "1937682a", "stable-diffusion-webui-controls": "1937682a", "stable-diffusion-webui-stop": "1937682a",
+    "style-bert-vits2": "66de777e", "style-bert-vits2-editor": "66de777e",
+    "text-generation-webui": "4.9", "lm-studio": "llmster 0.1.6-1", "vllm": "0.35.0",
+}
+
+# These probes deliberately change an upstream dependency or use a substitute.
+# Keep that provenance visible even when the Hermit command succeeds.
+ENVIRONMENT = {
+    "vllm-omni-audio-opus-overlay": "patched_server_with_untrained_model",
+    "vllm-omni-audio-formats": "server_with_untrained_model",
+    "vllm-omni-segment-tracker": "patched_server_with_untrained_model",
+    "vllm-omni-pi0-native": "server_with_untrained_model",
+    "vllm-omni-audio-native": "server_with_untrained_model",
+    "vllm-omni-segment-native": "server_with_untrained_model",
+    "vllm-omni-edit-trained": "local_server",
+    "vllm-omni-haru-native": "local_server",
+    "ollama-hosted-fixture": "loopback_fixture",
+    "ollama-account-fixture": "patched_server_with_fixture",
+    "ollama-proxy-fixture": "server_with_upstream_fixture",
+    "ollama-pprof-source": "patched_server",
+    "comfyui-bundle-fixture": "server_with_upstream_fixture",
+    "vllm-fault-router-fixture": "router_with_engine_fixture",
+    "style-bert-extension": "server_with_extension_fixture",
+    "vllm-omni-audio": "server_with_untrained_model",
+    "vllm-omni-edit": "server_with_untrained_model",
+    "vllm-omni-segment": "server_with_untrained_model",
+    "vllm-omni-video": "server_with_untrained_model",
+    "vllm-omni-pi0": "server_with_untrained_model",
+    "vllm-omni-video-input": "server_with_untrained_model",
+    "vllm-omni-haru": "patched_server",
+    "vllm-omni-bodies-route": "server_without_supported_model",
+    "vllm-omni-video-trained": "local_server",
+    "vllm-omni-pi0-trained": "local_server",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("evidence", type=pathlib.Path)
+    parser.add_argument("inventory", type=pathlib.Path)
+    parser.add_argument("output", type=pathlib.Path)
+    args = parser.parse_args()
+    rows = {}
+    get_paths = {}
+    case_files = pathlib.Path(__file__).with_name("live-operation-cases.json")
+    groups = json.loads(case_files.read_text(encoding="utf-8-sig"))
+    cases = {case["id"]: case for group in groups.values() for case in group}
+    for line in args.inventory.read_text(encoding="utf-8-sig").splitlines():
+        match = re.match(r"^\| ([A-Z]+-\d{3}) \|", line)
+        if match:
+            rows.setdefault(match[1], [])
+            cells = line.split("|")
+            route = re.match(r"GET(?:/POST)? `([^`]+)`", cells[3].strip())
+            if route:
+                get_paths[match[1]] = route[1]
+    for file in sorted(args.evidence.glob("*-operations.json")):
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
+        group_name = file.name.removesuffix("-operations.json")
+        backend = group_name if group_name in VERSIONS else data["backend"]
+        case_group = (group_name.removesuffix("-v1.127.1") if group_name.endswith("-v1.127.1") else
+                      "vllm-omni-audio" if group_name == "vllm-omni-audio-native" else
+                      "vllm-omni-segment" if group_name == "vllm-omni-segment-native" else
+                      "vllm-omni-edit" if group_name == "vllm-omni-edit-trained" else
+                      "vllm-omni-haru" if group_name == "vllm-omni-haru-native" else
+                      "vllm-omni-pi0" if group_name == "vllm-omni-pi0-trained" else
+                      "vllm-omni-video" if group_name == "vllm-omni-video-trained" else
+                      "dll-live-models" if group_name.endswith("-dll-models") else
+                      "dll-live-chat" if group_name.endswith("-dll-chat") else group_name)
+        for result_index, result in enumerate(data["results"]):
+            if result["id"] in rows:
+                group_cases = {case["id"]: case for case in groups.get(case_group, [])}
+                group_list = groups.get(case_group, [])
+                visible_cases = [c for c in group_list if not c.get("seed")]
+                index = result.get("case_index")
+                case = (group_list[index] if isinstance(index, int) and 0 <= index < len(group_list)
+                        and group_list[index]["id"] == result["id"] else
+                        visible_cases[result_index] if result_index < len(visible_cases)
+                        and visible_cases[result_index]["id"] == result["id"]
+                        else group_cases.get(result["id"], cases.get(result["id"], {})))
+                command = result.get("command", case.get("command", []))
+                generic = command[:1] == ["backend-api"] or command[:2] in (
+                    ["stable-diffusion-api", "request"], ["stable-diffusion-api", "stream"],
+                    ["comfyui", "request"], ["comfyui", "stream"], ["comfyui", "websocket"])
+                kind = "hermit_transport" if generic else "hermit_operation"
+                if command == ["backend-api", "mcp"]:
+                    kind = "hermit_operation"
+                if case.get("dll_request"):
+                    kind = "dll_operation"
+                if case.get("response_step") in ("retrieve", "cancel", "verify_cancel"):
+                    kind = "hermit_transport"
+                if case.get("expected_http_error") or case.get("expected_error_response"):
+                    kind = "expected_error"
+                if backend in ("ollama-hosted-auth", "comfyui-local-subscribe"):
+                    kind = "expected_error"
+                if backend == "comfyui-bundle-fixture":
+                    kind = "hermit_transport"
+                if backend == "ollama-hosted-fixture":
+                    kind = "hermit_operation"
+                evidence = {"backend": backend, "version": VERSIONS[backend],
+                    "environment": ENVIRONMENT.get(backend, "local_server"),
+                    "kind": kind, "status": "passed" if result["valid"] else "failed"}
+                if backend == "koboldcpp-utilities" and result.get("check", case.get("check", "")).startswith("kobold_mcp_"):
+                    evidence["environment"] = "server_with_upstream_fixture"
+                if generic:
+                    route_options = result.get("route_options")
+                    options = (list(item for pair in route_options.items() for item in pair)
+                               if route_options else case.get("options", []))
+                    for path_option, method_option in (
+                        ("--http-path", "--http-method"),
+                        ("--comfyui-api-path", "--comfyui-api-method"),
+                        ("--stable-diffusion-api-path", "--stable-diffusion-api-method"),
+                    ):
+                        if path_option in options and method_option in options:
+                            evidence["path"] = options[options.index(path_option) + 1]
+                            evidence["method"] = options[options.index(method_option) + 1]
+                            break
+                if case.get("check") in ("codex_health", "codex_status", "proxy_get", "proxy_post"):
+                    options = case.get("options", [])
+                    evidence["path"] = options[options.index("--http-path") + 1]
+                if case.get("response_step"):
+                    step = case["response_step"]
+                    evidence["path"] = ("/v1/responses" if step == "create" else
+                                        "/v1/responses/{response_id}" + ("/cancel" if step == "cancel" else ""))
+                if case.get("abort_path"):
+                    evidence["path"] = case["abort_path"]
+                    evidence["method"] = "POST"
+                if case.get("check") == "responses_sse":
+                    evidence["format"] = "sse"
+                if backend in ("llama-cpp-aliases", "koboldcpp-aliases", "vllm-score-alias", "style-bert-audio-alias",
+                               "koboldcpp-audio-aliases", "koboldcpp-image-aliases", "llama-cpp-tts-alias", "llama-cpp-audio-alias",
+                               "llama-cpp-rerank-aliases", "vllm-rerank-aliases", "koboldcpp-view-aliases",
+                               "koboldcpp-model-aliases", "gradio-modern"):
+                    options = case.get("options", [])
+                    if "--http-path" in options:
+                        evidence["path"] = options[options.index("--http-path") + 1]
+                    elif "--stable-diffusion-api-path" in options:
+                        evidence["path"] = options[options.index("--stable-diffusion-api-path") + 1].split("file=")[0] + "file={path}"
+                    elif command == ["tokenize", "decode"]:
+                        evidence["path"] = "/api/extra/detokenize"
+                    elif command == ["grammar", "convert"]:
+                        evidence["path"] = "/api/extra/json_to_grammar"
+                    if "error_path" in case and "file=" not in case["error_path"]:
+                        evidence["path"] = case["error_path"]
+                check = result.get("check", case.get("check"))
+                if result.get("generation_contract") == "validated":
+                    evidence["check"] = "generation_contract"
+                if result.get("numeric_contract") == "validated":
+                    evidence["check"] = "numeric_contract"
+                if check and check not in ("json", "nonempty"):
+                    evidence["check"] = check
+                if check in ("kobold_mcp_initialize", "kobold_mcp_list", "kobold_mcp_call"):
+                    evidence["path"] = "/mcp"
+                    evidence["method"] = "POST"
+                    evidence["check"] = check
+                if generic and "websocket" in command:
+                    options = case.get("options", [])
+                    if "--comfyui-api-path" in options:
+                        evidence["path"] = options[options.index("--comfyui-api-path") + 1]
+                if check in ("sse", "responses_sse", "tool_stream", "fixture_sse"):
+                    evidence["format"] = "sse"
+                if "websocket" in command:
+                    evidence["format"] = "websocket"
+                rows[result["id"]].append(evidence)
+    for file in sorted(args.evidence.glob("*-readonly.json")):
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
+        backend = data["backend"]
+        for result in data["results"]:
+            ok = result.get("hermit_exit") == 0 or (result.get("status") == 200 and result.get("valid_body"))
+            # A failed optional read-only probe cannot establish route coverage.
+            # Its full outcome remains in the local probe results.
+            if not ok or result.get("valid_body") is False:
+                continue
+            for identifier in result["ids"]:
+                if identifier in rows and get_paths.get(identifier) in (result["path"], result["path"].split("?", 1)[0]):
+                    rows[identifier].append({"backend": backend, "version": VERSIONS[backend],
+                        "environment": ENVIRONMENT.get(backend, "local_server"),
+                        "kind": "read_only_transport", "path": result["path"],
+                        "status": "passed" if ok else "failed"})
+    output = [{"id": key, "evidence": value} for key, value in rows.items() if value]
+    lines = ["["] + ["  " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) +
+                     ("," if index + 1 < len(output) else "") for index, row in enumerate(output)] + ["]"]
+    args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{len(rows)} IDs, {sum(bool(v) for v in rows.values())} with evidence")
+
+
+if __name__ == "__main__":
+    main()
