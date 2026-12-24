@@ -12,7 +12,13 @@ vLLM の `-Task docs-content -ProbeOperations` はモデル一覧、Prometheus �
 
 `test-live-backends.ps1 -Backend ollama -OllamaCatalog -ProbeOperations` はモデルの版、一覧、実行中一覧、詳細、推奨一覧の応答を Ollama 0.40.24 で確認します。実行中一覧は空でも有効です。
 
+2026-12-24 に `test-live-backends.ps1 -Backend ollama -CurrentOllama -ProbeOperations` を再実行し、Ollama 0.40.24 の 25 operation を確認しました。認証を要する balance・usage は HTTP 401、公式配布版の pprof 5経路は HTTP 404 となり、機能成功には数えていません。
+
 llama.cpp の `-LlamaMetrics` は Prometheus 指標を検証します。`-LlamaTasks` は隔離 server の背景タスクについて、作成、購読時の snapshot、出力位置、停止状態を確認します。いずれも `-Backend llama-cpp -ProbeOperations` と併用します。
+
+`-LlamaCatalog` はモデル一覧、token 往復、3種類の token count を確認します。TextGen の `-TextGenCatalog` は一覧・詳細と token 往復を確認します。各 backend と `-ProbeOperations` を指定します。TextGen は encode 時に BOS を追加する場合があります。
+
+LM Studio の `test-live-wsl-lm-studio.ps1 -ProbeOperations -Catalog` は native 一覧の loaded instance とモデル詳細、OpenAI 互換一覧を確認します。
 
 一覧の再生成には project-local Python で `scripts/summarize-live-evidence.py <evidence-directory> docs/BACKEND_WEB_API_COVERAGE.md docs/LIVE_OPERATION_EVIDENCE.json` を実行します。版と操作の対応は実行環境を確認して更新します。出力には応答内容を含めません。外部認証、専用モデル、起動条件を要する操作は、それぞれの環境で検証が必要です。
 
@@ -24,7 +30,7 @@ KoboldCpp 1.127.1 は `setup-live-kobold.ps1 -Version 1.127.1` で配置し、`t
 
 `scripts/audit-live-evidence.py <evidence-directory>` は定義済み probe と結果を照合します。期待した HTTP エラーも probe の検証成功に含むため、終了コード 0 は全操作の成功を意味しません。旧形式の記録は ID の順序で照合し、重複結果は追加の証拠に数えません。経路別の確認内容と環境制約は各 probe と本書の記録を参照してください。
 
-`scripts/report-live-operation-gaps.py --gaps` は台帳の ID ごとに実サーバー成功、条件付き成功、期待エラーのみ、未確認、退役重複を区別します。2026-12-23 時点で 545 ID 中、実サーバー成功 516、条件付き成功 22、期待エラーのみ 4、退役重複 3 です。実サーバー成功は少なくとも一経路の証拠です。認証、alias、モデル、起動条件ごとの完了は個別に確認します。分類の回帰は `scripts/test-live-operation-gaps.py` で確認できます。
+`scripts/report-live-operation-gaps.py --gaps` は台帳の ID ごとに実サーバー成功、条件付き成功、仕様上の恒久非対応確認、期待エラーのみ、未確認、退役重複を区別します。2026-12-24 時点で 545 ID 中、実サーバー成功 517、条件付き成功 22、仕様上の恒久非対応確認 1、期待エラーのみ 2、退役重複 3 です。実サーバー成功は少なくとも一経路の証拠です。認証、alias、モデル、起動条件ごとの完了は個別に確認します。分類の回帰は `scripts/test-live-operation-gaps.py` で確認できます。
 
 `hermit_transport` は `backend-api` 経由の到達確認です。専用 adapter の証拠とは区別します。成功した ID も alias、stream、異なるモデルや設定をすべて検証したことにはなりません。台帳の各条件と照合して追加検証します。
 
@@ -54,21 +60,23 @@ Stable Diffusion の内部 UI API は `--nowebui` では登録されません。
 
 Style-Bert-VITS2 の DLL `synthesize` は `-StyleDllSynthesis -ProbeOperations` で POST の WAV 応答を確認します。Windows の shared library と package test の consumer を含む build が必要です。CLI の GET 合成と別の証拠として `dll_operation` に記録します。
 
-2026-12-23 の台帳 545 ID のうち、538 ID に成功経路の証拠があります。うち 438 ID は専用操作を使用しました。ソースビルドと隔離 upstream fixture の結果を含みます。成功数は全条件の完了数を表しません。個別の経路は実測一覧で確認してください。
+2026-12-24 の台帳 545 ID のうち、539 ID に成功経路の証拠があります。うち 439 ID は専用操作を使用しました。ソースビルドと隔離 upstream fixture の結果を含みます。成功数は全条件の完了数を表しません。個別の経路は実測一覧で確認してください。
 
-各証拠の `environment` は `local_server` が実サーバー、`server_with_untrained_model` が未学習モデル、`loopback_fixture` が代替サーバーを示します。`patched_server` 系は変更したサーバー、`server_with_*_fixture` と `router_with_engine_fixture` は依存先を隔離した検証です。実クラウドや実 GPU recovery の成功とは区別します。
+各証拠の `environment` は `local_server` が実サーバー、`server_with_untrained_model` が未学習モデル、`loopback_fixture` が代替サーバーを示します。`alternate_backend_server` は別 backend の互換経路を示します。`patched_server` 系は変更したサーバー、`server_with_*_fixture` と `router_with_engine_fixture` は依存先を隔離した検証です。実クラウドや実 GPU recovery の成功とは区別します。
 
 `test-live-wsl-omni.ps1 -Task depth-outputs -ProbeOperations` は Video Depth Anything Small で MP4 と NPZ の内容、および深度データを省略した MP4 出力を検証します。フレーム間隔の指定はモデル依存です。上流の [Video Depth API](https://docs.vllm.ai/projects/vllm-omni/en/latest/serving/video_depth_api/) では Depth Anything 3 が対応し、Video Depth Anything は指定を拒否します。[DA3 Small](https://huggingface.co/depth-anything/DA3-SMALL) は `setup-live-da3.ps1` で固定 revision と checksum を照合し、`-Task depth-da3` で間隔 2 のフレーム番号、カメラ行列、MP4・NPZ を検証しました。
 
-実サーバーで成功した経路は 516 ID です。SB-020 は標準の status、g2p、音声 stream を `-StyleNativeTransport` で検証しました。WebSocket は拡張 fixture を使用します。
+実サーバーで成功した経路は 517 ID です。SB-020 は標準の status、g2p、音声 stream を `-StyleNativeTransport` で検証しました。WebSocket は拡張 fixture を使用します。
 
 FLUX.2 Klein 4B は `scripts/setup-live-flux-klein.py` で固定 revision と SHA-256 を照合し、`test-live-wsl-omni.ps1 -Task edit-trained -ProbeOperations` で画像編集を検証しました。GPU メモリ節約に layerwise offload を使用します。
 
-SAM 3 と Stable Audio Open の学習済みモデルは HF アクセスを用意できないため保留です。小型の未学習モデルによる API 検証は成功しています。学習済みモデルの推論品質と互換性は未確認です。アクセス権が得られた場合に限り、各モデルの利用条件を確認して再開します。π0 の学習済みモデル用セットアップは Gemma の利用条件確認後に実行してください。準備スクリプトは推論成功の証拠には含めません。
+SAM 3 と Stable Audio Open の学習済みモデルは HF アクセスを用意できないため保留です。小型の未学習モデルによる API 検証は成功しています。学習済みモデルの推論品質と互換性は未確認です。アクセス権が得られた場合に限り、各モデルの利用条件を確認して再開します。
+
+π0 は Gemma 条件の確認と取得・隔離利用の承認後、`setup-live-pi0-trained.py` で固定 revision と重みの SHA-256 を照合しました。WSL の `convert-live-pi0-tokenizer.py` で tokenizer を変換し、`test-live-wsl-omni.ps1 -Task pi0-trained -ProbeOperations` で学習済みモデルの推論・50×32 action・reset を確認しました。2026-12-24 に再検証し、`VLLM-064` が成功しました。合成観測を使用し、物理機器は接続しません。
 
 SAM3 の `-Task segment-tracker -ProbeOperations` は画像 RLE と動画の複数 prompt・mask video を検証します。`setup-live-omni-fixtures.ps1 -Task segment` と `scripts/setup-live-sam3-tracker-overlay.sh` で準備します。0.35.0rc1 の tracker では複数 frame の object pointer の次元結合が失敗したため、隔離 overlay で shape を補正しました。補正済みサーバーと未学習モデルの証拠として記録します。未変更サーバーの成功証拠は別の `-Task segment-native` に記録します。
 
-`-Task audio-formats -ProbeOperations` は未学習 Stable Audio で WAV、MP3、FLAC、PCM を検証します。0.35.0rc1 は 44.1 kHz の Opus 書き込みを libsndfile が拒否しました。`scripts/setup-live-opus-overlay.sh` と `-Task audio-opus-overlay` は 48 kHz への再サンプリングを加えた隔離環境で Opus を検証します。補正環境の成功は別の証拠に記録します。
+`-Task audio-formats -ProbeOperations` は未学習 Stable Audio で WAV、MP3、FLAC、PCM を検証します。API の `audio_length` で 0.04 秒を指定し、WAV の実フレーム数とサンプルレートから長さを照合します。0.35.0rc1 は 44.1 kHz の Opus 書き込みを libsndfile が拒否しました。`scripts/setup-live-opus-overlay.sh` と `-Task audio-opus-overlay` は 48 kHz への再サンプリングを加えた隔離環境で Opus を検証します。補正環境の成功は別の証拠に記録します。
 
 Omni 0.35.0rc1 の未変更 server でも `-Task segment-native`、`-Task audio-native`、`-Task pi0-native` で未学習モデルによる検証が成功しました。π0 は一部の起動で policy_server_config が取得できず handshake が失敗しました。同じ設定で再実行した 2 回は推論と reset が成功しました。起動時の差異の原因は未特定です。
 
@@ -130,11 +138,13 @@ llama.cpp の Vertex、proxy、task は `-LlamaVertex`、`-LlamaProxy`、`-Llama
 
 TextGen の画像生成は `setup-live-textgen-images.ps1` と変換済み SDXL を使い、`-Backend text-generation-webui -TextGenImages -ProbeOperations` で検証します。CPU 実行には時間がかかります。
 
-KoboldCpp の音楽操作は `setup-live-kobold-music.ps1` で公式モデルを取得します。`-KoboldMusic` は計画と WAV 生成、`-KoboldTranscribeMusic` は生成 WAV の SheetSage2 文字起こしを確認します。各指定に `-Backend koboldcpp -ProbeOperations` を組み合わせます。文字起こしを単独実行した場合は合成音の fixture を作成します。
+KoboldCpp の音楽操作は `setup-live-kobold-music.ps1` で公式モデルを取得します。`-KoboldMusic` は計画と WAV 生成、`-KoboldTranscribeMusic` は既存 WAV fixture の SheetSage2 文字起こしを確認します。各指定に `-Backend koboldcpp -ProbeOperations` を組み合わせます。fixture が 24 kHz mono PCM16 でなければ、ffmpeg で形式だけを変換します。検証コードは合成音を作りません。
 
 Ollama の音声検証は `setup-live-llama-stream-audio.ps1` と `setup-live-ollama-speech.ps1` を順に実行します。後者は公式 manifest と照合した LFM3 の GGUF と projector を隔離 store に配置します。`-Backend ollama -CurrentOllama -OllamaAudio -ProbeOperations` で合成、文字起こし、翻訳を確認します。Phonon の公開 tag は Windows で MLX runtime を要求したため、この検証では使用しません。
 
 追加の隔離検証は `-LlamaRouter`、`-LlamaDownload`、`-KoboldFeatures`、`-KoboldEmbedding`、`-KoboldShutdown`、`-ComfyUsers`、`-ComfyStatic`、`-ComfyExtension`、`-StableDiffusionGradio`、`-StableDiffusionTraining` を対象 backend とともに `-ProbeOperations` に指定します。拡張検証は検証用 custom node のみを読み込みます。学習は SD 1.5 と隔離 fixture を使い、HTTP 成功に加えて本文の学習エラーも検査します。
+
+KoboldCpp の Admin feature probes は実 server にランダムな一時 Admin password を設定し、Admin list、reload、state 操作を同じ値の Bearer credential で確認します。credential は証拠ファイルに保存しません。
 
 llama.cpp の `-LlamaVertex` は Vertex prediction モードを起動します。vLLM の `-Task weight-control -ProbeOperations` は sparse disk backend と元の checkpoint 値を保持する patch を使い、初期化、開始、更新、終了、版更新、停止を確認します。IPC/NCCL の通信経路の検証を意味しません。KoboldCpp の `-KoboldUtilities` は Responses と native alias も確認します。
 
@@ -243,3 +253,11 @@ WSL2 Ubuntu 24.04 を `Hermit-vLLM` として project-local の `.tools/live-bac
 TextGen 4.9 の Windows CPU portable と llmster 0.1.6-1 の Linux 配布は `download-ranged.py` による分割取得と digest 照合を使用します。各 setup は取得済みの検証済み archive を再利用します。Style-Bert-VITS2 は `setup-live-style-bert.ps1` で固定 revision の JVNV と BERT を配置し、実モデルで音声生成を確認しました。
 
 llmster 0.1.6-1 の native `/api/v1/models` はロード設定に `flash_attention: "auto"` を返しました。Hermit は一覧応答で boolean と `"auto"` を受理します。API の load request に同値を送信する仕様はありません。
+
+SAM3 の `-Task segment-variants -ProbeOperations` は画像の text と box prompt を検証します。WSL では `scripts/setup-live-torchvision-cu130.sh` で CUDA 版 TorchVision 0.29.0 を隔離配置し、CUDA ROI 演算を確認します。CPU 版では box prompt の ROI 演算が失敗します。検証には未変更の Omni server と未学習モデルを使用します。
+
+KoboldCpp 1.127.1 の固定上流ソースには `/sdapi/v1/extra-batch-images` route がなく、同版での実成功経路はありません。Hermit の batch client は、互換性検証として Stable Diffusion WebUI 1937682a の実 route に2画像を送り、2つの PNG を保存できました。これは KoboldCpp の対応を示さず、条件付き evidence に分類します。再現は `test-live-backends.ps1 -Backend stable-diffusion-webui -StableDiffusionKoboldBatchClient -ProbeOperations` です。
+
+KoboldCpp の native generation は `-KoboldAuthenticatedGeneration` でランダムな一時 password を設定した実 server に接続し、同じ `--api-key` の Bearer 認証で成功することと、credential を省いた同 route が HTTP 401 になることを確認します。
+
+SAM3 の `-Task segment-video-single -ProbeOperations` は1フレーム MP4 で未変更 server の video endpoint を検証します。1フレームで単一 prompt と複数 prompt の両方を送り、各応答の object と mask video を確認します。複数フレームの tracker overlay 検証は別の `-Task segment-tracker` です。両方とも未学習モデルを使います。

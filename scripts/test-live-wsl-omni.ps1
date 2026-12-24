@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([int]$TimeoutSeconds = 900, [switch]$ProbeOperations,
-    [ValidateSet('image', 'image-formats', 'tts', 'controls', 'run', 'video-list', 'depth', 'depth-outputs', 'depth-da3', 'video', 'video-trained', 'audio', 'audio-native', 'audio-formats', 'audio-opus-overlay', 'segment', 'segment-native', 'segment-tracker', 'edit', 'edit-trained', 'pi0', 'pi0-native', 'pi0-trained', 'video-input', 'video-input-trained', 'haru', 'haru-native', 'bodies-route', 'bodies')][string]$Task = 'image')
+    [ValidateSet('image', 'image-formats', 'tts', 'controls', 'run', 'video-list', 'depth', 'depth-outputs', 'depth-da3', 'video', 'video-trained', 'audio', 'audio-native', 'audio-formats', 'audio-opus-overlay', 'segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single', 'edit', 'edit-trained', 'pi0', 'pi0-native', 'pi0-trained', 'video-input', 'video-input-trained', 'haru', 'haru-native', 'bodies-route', 'bodies')][string]$Task = 'image')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -13,8 +13,16 @@ if ($Task -eq 'depth-da3') { $model = Join-Path $runtime 'models/da3-small' }
 if ($Task -eq 'video') { $model = Join-Path $runtime 'models/transformers/tiny-wan-fixture' }
 if ($Task -eq 'video-trained') { $model = Join-Path $runtime 'models/transformers/wan21-t2v-1.3b' }
 if ($Task -in @('audio', 'audio-native', 'audio-formats', 'audio-opus-overlay')) { $model = Join-Path $runtime 'models/transformers/tiny-audio-fixture' }
-if ($Task -in @('segment', 'segment-native', 'segment-tracker')) { $model = Join-Path $runtime 'models/transformers/tiny-sam3-fixture' }
+if ($Task -in @('segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single')) { $model = Join-Path $runtime 'models/transformers/tiny-sam3-fixture' }
 if ($Task -in @('segment', 'segment-native')) { $model = Join-Path $runtime 'models/transformers/tiny-sam3-legacy-fixture' }
+if ($Task -eq 'segment-video-single')
+{
+    $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+    $singleVideo = Join-Path $runtime 'fixtures/sam3-single-frame.mp4'
+    & $ffmpeg -hide_banner -loglevel error -y -i (Join-Path $runtime 'fixtures/depth-input.mp4') -frames:v 1 -an -c:v libx264 -pix_fmt yuv420p -movflags +faststart $singleVideo
+    if ($LASTEXITCODE) { throw 'Could not create one-frame segmentation input.' }
+    $env:HERMIT_LIVE_SEGMENT_VIDEO = $singleVideo.Replace('\', '/')
+}
 if ($Task -eq 'edit') { $model = Join-Path $runtime 'models/transformers/tiny-image-edit-fixture' }
 if ($Task -eq 'edit-trained') { $model = Join-Path $runtime 'models/transformers/flux-klein-4b' }
 if ($Task -in @('pi0', 'pi0-native')) { $model = Join-Path $runtime 'models/transformers/pi0-random-fixture' }
@@ -42,6 +50,7 @@ $server = [Diagnostics.Process]::Start($info)
 $stdout = $server.StandardOutput.ReadToEndAsync()
 $stderr = $server.StandardError.ReadToEndAsync()
 $oldPath = $env:PATH
+$oldSegmentVideo = $env:HERMIT_LIVE_SEGMENT_VIDEO
 try
 {
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
@@ -94,11 +103,13 @@ try
         if ($Task -eq 'segment') { $group = 'vllm-omni-segment' }
         if ($Task -eq 'segment-native') { $group = 'vllm-omni-segment'; $evidenceGroup = 'vllm-omni-segment-native' }
         if ($Task -eq 'segment-tracker') { $group = 'vllm-omni-segment-tracker'; $evidenceGroup = $group }
+        if ($Task -eq 'segment-variants') { $group = 'vllm-omni-segment-variants'; $evidenceGroup = $group }
+        if ($Task -eq 'segment-video-single') { $group = 'vllm-omni-segment-video-single'; $evidenceGroup = $group }
         if ($Task -eq 'edit') { $group = 'vllm-omni-edit' }
         if ($Task -eq 'edit-trained') { $group = 'vllm-omni-edit'; $evidenceGroup = 'vllm-omni-edit-trained' }
         if ($Task -eq 'pi0') { $group = 'vllm-omni-pi0' }
         if ($Task -eq 'pi0-native') { $group = 'vllm-omni-pi0-native' }
-        if ($Task -eq 'pi0-trained') { $group = 'vllm-omni-pi0'; $evidenceGroup = 'vllm-omni-pi0-trained' }
+        if ($Task -eq 'pi0-trained') { $group = 'vllm-omni-pi0-trained'; $evidenceGroup = $group }
         if ($Task -eq 'video-input') { $group = 'vllm-omni-video-input' }
         if ($Task -eq 'video-input-trained') { $group = 'vllm-omni-video-input-trained' }
         if ($Task -eq 'haru') { $group = 'vllm-omni-haru' }
@@ -134,6 +145,7 @@ try
 finally
 {
     $env:PATH = $oldPath
+    $env:HERMIT_LIVE_SEGMENT_VIDEO = $oldSegmentVideo
     & wsl.exe -d Hermit-vLLM -u root -- bash "$linuxRoot/scripts/stop-live-vllm.sh" $pidFile | Out-Null
     if (!$server.WaitForExit(15000)) { $server.Kill($true); $server.WaitForExit() }
     $server.Dispose()

@@ -10,6 +10,12 @@ spec.loader.exec_module(report)
 
 
 class GapReportTests(unittest.TestCase):
+    def test_permanently_unsupported_contract_is_verified_separately(self):
+        self.assertEqual(report.classify([
+            {"status": "passed", "kind": "expected_error", "environment": "local_server",
+             "expected_behavior": "permanently_unsupported"},
+        ]), "verified_unsupported")
+
     def test_fixture_and_expected_errors_do_not_count_as_local_success(self):
         self.assertEqual(report.classify([
             {"status": "passed", "kind": "expected_error", "environment": "local_server"},

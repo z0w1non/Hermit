@@ -6,6 +6,7 @@ import pathlib
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 
 def main():
@@ -33,9 +34,10 @@ def main():
         part = args.destination.with_name(args.destination.name + f".part-{start}")
         if part.exists() and part.stat().st_size == end - start + 1:
             return part
-        request = urllib.request.Request(download_url, headers={**headers, "Range": f"bytes={start}-{end}"})
+        current_url = download_url
         for attempt in range(6):
             try:
+                request = urllib.request.Request(current_url, headers={**headers, "Range": f"bytes={start}-{end}"})
                 with urllib.request.urlopen(request, timeout=90) as response:
                     valid_range = response.status == 206 and response.headers.get("Content-Range") == f"bytes {start}-{end}/{size}"
                     valid_length = response.status == 200 and args.size and response.headers.get("Content-Length") == str(end - start + 1)
@@ -50,6 +52,10 @@ def main():
             except (OSError, urllib.error.URLError):
                 if attempt == 5:
                     raise
+                # Signed redirect URLs expire during large downloads. Resolve the
+                # original public URL again and bypass cached redirects.
+                separator = "&" if urllib.parse.urlsplit(args.url).query else "?"
+                current_url = f"{args.url}{separator}hermit_refresh={time.time_ns()}"
                 time.sleep(2 ** attempt)
         return part
 

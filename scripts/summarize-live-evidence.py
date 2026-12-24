@@ -5,9 +5,16 @@ import pathlib
 import re
 
 VERSIONS = {
+    "koboldcpp-authenticated-generation": "1.127 / password-protected native generation",
+    "stable-diffusion-kobold-batch-client": "1937682a / SD WebUI batch endpoint with KoboldCpp client",
     "vllm-omni-depth-outputs": "0.34.0 / Video Depth Anything Small",
     "vllm-omni-depth-da3": "0.35.0rc1 / Depth Anything 3 Small",
+    "vllm-omni-segment-variants": "0.35.0rc1 / untrained SAM3 with CUDA TorchVision",
+    "vllm-omni-segment-video-single": "0.35.0rc1 / untrained SAM3 and one-frame video",
     "ollama-catalog": "0.40.24",
+    "lm-studio-catalog": "llmster 0.1.6-1",
+    "text-generation-webui-catalog": "4.9",
+    "llama-cpp-catalog": "b13603",
     "vllm-omni-image-formats": "0.34.0 / SDXL image formats and archive",
     "vllm-omni-audio-opus-overlay": "0.35.0rc1 / untrained Stable Audio, Opus resampling correction",
     "vllm-omni-audio-formats": "0.35.0rc1 / untrained Stable Audio format checks",
@@ -37,7 +44,7 @@ VERSIONS = {
     "text-generation-webui-token-count": "4.9 / token count and completion",
     "vllm-omni-video-input-trained": "0.34.0 / trained Qwen2.5-Omni-3B, explicit KV cache budget",
     "vllm-omni-video-trained": "0.34.0 / trained Wan 2.1 T2V 1.3B Diffusers",
-    "vllm-omni-pi0-trained": "0.34.0 / trained LeRobot pi0_base",
+    "vllm-omni-pi0-trained": "0.35.0rc1 / trained LeRobot pi0_base",
     "vllm-fault-router-fixture": "0.35.0 / actual HTTP router with isolated engine fixture",
     "koboldcpp-batch-unavailable": "1.127 / dedicated batch request, route unavailable",
     "ollama-hosted-fixture": "HTTPS loopback / temporary current-user trust anchor and synthetic credential",
@@ -118,6 +125,9 @@ VERSIONS = {
 # These probes deliberately change an upstream dependency or use a substitute.
 # Keep that provenance visible even when the Hermit command succeeds.
 ENVIRONMENT = {
+    "stable-diffusion-kobold-batch-client": "alternate_backend_server",
+    "vllm-omni-segment-variants": "server_with_untrained_model",
+    "vllm-omni-segment-video-single": "server_with_untrained_model",
     "vllm-omni-audio-opus-overlay": "patched_server_with_untrained_model",
     "vllm-omni-audio-formats": "server_with_untrained_model",
     "vllm-omni-segment-tracker": "patched_server_with_untrained_model",
@@ -174,7 +184,6 @@ def main():
                       "vllm-omni-segment" if group_name == "vllm-omni-segment-native" else
                       "vllm-omni-edit" if group_name == "vllm-omni-edit-trained" else
                       "vllm-omni-haru" if group_name == "vllm-omni-haru-native" else
-                      "vllm-omni-pi0" if group_name == "vllm-omni-pi0-trained" else
                       "vllm-omni-video" if group_name == "vllm-omni-video-trained" else
                       "dll-live-models" if group_name.endswith("-dll-models") else
                       "dll-live-chat" if group_name.endswith("-dll-chat") else group_name)
@@ -211,6 +220,8 @@ def main():
                 evidence = {"backend": backend, "version": VERSIONS[backend],
                     "environment": ENVIRONMENT.get(backend, "local_server"),
                     "kind": kind, "status": "passed" if result["valid"] else "failed"}
+                if case.get("expected_behavior"):
+                    evidence["expected_behavior"] = case["expected_behavior"]
                 if backend == "koboldcpp-utilities" and result.get("check", case.get("check", "")).startswith("kobold_mcp_"):
                     evidence["environment"] = "server_with_upstream_fixture"
                 if generic:

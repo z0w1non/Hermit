@@ -18,11 +18,13 @@ param(
     [switch]$DllChat,
     [switch]$TextGenImages,
     [switch]$TextGenTokenCount,
+    [switch]$TextGenCatalog,
     [switch]$ComfyAssets,
     [switch]$FimModel,
     [switch]$RerankModel,
     [switch]$LlamaTools,
     [switch]$LlamaMetrics,
+    [switch]$LlamaCatalog,
     [switch]$LlamaAliases,
     [switch]$LlamaTtsAlias,
     [switch]$LlamaAudioAlias,
@@ -45,6 +47,7 @@ param(
     [switch]$LlamaDownloadInterrupt,
     [switch]$LlamaSidecar,
     [switch]$StableDiffusionUi,
+    [switch]$StableDiffusionKoboldBatchClient,
     [switch]$StableDiffusionOptionsMethods,
     [switch]$StableDiffusionGradio,
     [switch]$StableDiffusionExtension,
@@ -66,6 +69,7 @@ param(
     [switch]$OllamaHead,
     [switch]$OllamaAudio,
     [switch]$KoboldUtilities,
+    [switch]$KoboldAuthenticatedGeneration,
     [switch]$KoboldMcpReal,
     [switch]$KoboldAliases,
     [switch]$KoboldModelAliases,
@@ -100,6 +104,8 @@ $hermit = Join-Path $build 'hermit.exe'
 if (!(Test-Path -LiteralPath $hermit -PathType Leaf)) { throw 'Build Hermit with build.ps1 first.' }
 $msys = Join-Path $root '.tools/msys64'
 $runtimePath = (Join-Path $msys 'ucrt64/bin') + ';' + (Join-Path $msys 'usr/bin') + ';' + $env:PATH
+$oldKcppPassword = $env:HERMIT_LIVE_KCPP_PASSWORD
+$oldKcppAdminPassword = $env:HERMIT_LIVE_KCPP_ADMINPASSWORD
 $runtime = Join-Path $root '.tools/live-backends'
 $llama = Join-Path $runtime 'llama-b13603/bin/llama-server.exe'
             $kobold = Join-Path $runtime "koboldcpp-v$KoboldVersion/koboldcpp-nocuda.exe"
@@ -252,6 +258,19 @@ foreach ($name in $Backend)
             if (!(Test-Path -LiteralPath $kobold -PathType Leaf) -or !(Test-Path -LiteralPath $modelPath -PathType Leaf)) { throw 'KoboldCpp executable or model unavailable.' }
             $model = 'hermit-live'
             $koboldArgs = @('--model', $modelPath, '--host', '127.0.0.1', '--port', "$port", '--contextsize', '2048', '--usecpu', '--threads', '4', '--skiplauncher', '--quiet')
+            if ($KoboldAuthenticatedGeneration)
+            {
+                $kcppPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+                $env:HERMIT_LIVE_KCPP_PASSWORD = $kcppPassword
+                $koboldArgs += @('--password', $kcppPassword)
+            }
+            $koboldEnvironment = @{}
+            if ($KoboldFeatures)
+            {
+                $kcppAdminPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+                $env:HERMIT_LIVE_KCPP_ADMINPASSWORD = $kcppAdminPassword
+                $koboldEnvironment.KCPP_ADMINPASSWORD = $kcppAdminPassword
+            }
             if ($KoboldMusic -or $KoboldTranscribeMusic)
             {
                 $musicDir = Join-Path $runtime 'models/kobold-music'
@@ -322,7 +341,7 @@ foreach ($name in $Backend)
                 $koboldArgs += @('--whispermodel', $whisper, '--ttsmodel', $tts, '--ttsthreads', '4')
             }
             if ($KoboldShutdown) { $koboldArgs += '--singleinstance' }
-            $server = Start-LiveProcess $kobold $koboldArgs $(if ($KoboldFeatures) { @{ KCPP_ADMINPASSWORD = 'hermit-live-admin' } } else { @{} })
+            $server = Start-LiveProcess $kobold $koboldArgs $koboldEnvironment
         }
         elseif ($name -eq 'style-bert-vits2')
         {
@@ -418,7 +437,7 @@ foreach ($name in $Backend)
         {
             $python = Join-Path $sd '.venv/Scripts/python.exe'
             $launch = Join-Path $sd 'launch.py'
-            $checkpoint = if ($StableDiffusionControls -or $StableDiffusionInterrogate -or $StableDiffusionTraining) { Join-Path $runtime 'models/checkpoints/sd15-fp16.safetensors' } else { Join-Path $models 'checkpoints/sd_xl_base_1.0.safetensors' }
+            $checkpoint = if ($StableDiffusionControls -or $StableDiffusionInterrogate -or $StableDiffusionTraining -or $StableDiffusionKoboldBatchClient) { Join-Path $runtime 'models/checkpoints/sd15-fp16.safetensors' } else { Join-Path $models 'checkpoints/sd_xl_base_1.0.safetensors' }
             if (!(Test-Path -LiteralPath $python) -or !(Test-Path -LiteralPath $checkpoint)) { throw 'Stable Diffusion environment or checkpoint unavailable.' }
             $runDir = Join-Path $runtime ('sd-run-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $runDir | Out-Null
@@ -495,12 +514,14 @@ foreach ($name in $Backend)
             if ($ComfyAssets -and $name -eq 'comfyui') { $group = @('--group', 'comfyui-assets'); $evidenceName = 'comfyui-assets' }
             if ($TextGenImages -and $name -eq 'text-generation-webui') { $group = @('--group', 'text-generation-webui-images'); $evidenceName = 'text-generation-webui-images' }
             if ($TextGenTokenCount -and $name -eq 'text-generation-webui') { $group = @('--group', 'text-generation-webui-token-count'); $evidenceName = 'text-generation-webui-token-count' }
+            if ($TextGenCatalog -and $name -eq 'text-generation-webui') { $group = @('--group', 'text-generation-webui-catalog'); $evidenceName = 'text-generation-webui-catalog' }
             if ($ComfyUsers -and $name -eq 'comfyui') { $group = @('--group', 'comfyui-users'); $evidenceName = 'comfyui-users' }
             if ($ComfyStatic -and $name -eq 'comfyui') { $group = @('--group', 'comfyui-static'); $evidenceName = 'comfyui-static' }
             if ($ComfyExtension -and $name -eq 'comfyui') { $group = @('--group', 'comfyui-extension'); $evidenceName = 'comfyui-extension' }
             if ($ComfyAgent -and $name -eq 'comfyui') { $group = @('--group', 'comfyui-agent'); $evidenceName = 'comfyui-agent' }
             if ($ComfyDeploySummary -and $name -eq 'comfyui') { $group = @('--group', 'comfyui-deploy-summary'); $evidenceName = 'comfyui-deploy-summary' }
             if ($KoboldUtilities -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-utilities'); $evidenceName = 'koboldcpp-utilities' }
+            if ($KoboldAuthenticatedGeneration -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-authenticated-generation'); $evidenceName = 'koboldcpp-authenticated-generation' }
             if ($KoboldMcpReal -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-mcp-real'); $evidenceName = 'koboldcpp-mcp-real' }
             if ($KoboldFeatures -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-features'); $evidenceName = 'koboldcpp-features' }
             if ($KoboldImages -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-images'); $evidenceName = 'koboldcpp-images' }
@@ -529,6 +550,7 @@ foreach ($name in $Backend)
             if ($LlamaSessionOffset -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-session-offset'); $evidenceName = 'llama-cpp-session-offset' }
             if ($LlamaTools -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-tools'); $evidenceName = 'llama-cpp-tools' }
             if ($LlamaMetrics -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-metrics'); $evidenceName = 'llama-cpp-metrics' }
+            if ($LlamaCatalog -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-catalog'); $evidenceName = 'llama-cpp-catalog' }
             if ($LlamaAliases -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-aliases'); $evidenceName = 'llama-cpp-aliases' }
             if ($LlamaTtsAlias -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-tts-alias'); $evidenceName = 'llama-cpp-tts-alias' }
             if ($LlamaAudioAlias -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-audio-alias'); $evidenceName = 'llama-cpp-audio-alias' }
@@ -553,6 +575,7 @@ foreach ($name in $Backend)
             if ($StableDiffusionInterrogate -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-interrogate'); $evidenceName = 'stable-diffusion-webui-interrogate' }
             if ($StableDiffusionControls -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-controls'); $evidenceName = 'stable-diffusion-webui-controls' }
             if ($StableDiffusionUi -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-ui'); $evidenceName = 'stable-diffusion-webui-ui' }
+            if ($StableDiffusionKoboldBatchClient -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-kobold-batch-client'); $evidenceName = 'stable-diffusion-kobold-batch-client' }
             if ($StableDiffusionGradio -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-gradio'); $evidenceName = 'stable-diffusion-gradio' }
             if ($StableDiffusionExtension -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-extension'); $evidenceName = 'stable-diffusion-extension' }
             if ($StableDiffusionTraining -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-training'); $evidenceName = 'stable-diffusion-training' }
@@ -653,16 +676,17 @@ foreach ($name in $Backend)
             continue
         }
         if ($name -eq 'llama-cpp' -and ($LlamaRouter -or $LlamaRouterLifecycle -or $LlamaDownload -or $LlamaDownloadEvents -or $LlamaDownloadInterrupt -or $LlamaSidecar -or $LlamaProxyPublic -or $LlamaProxyDisabled)) { Write-Output 'llama-cpp router probes complete'; continue }
-            if ($name -eq 'koboldcpp' -and ($KoboldModelAliases -or $KoboldViewAliases -or $KoboldAliases -or $KoboldAudioAlias -or $KoboldImageAliases -or $KoboldFeatures -or $KoboldEmbedding -or $KoboldShutdown -or $KoboldImages -or $KoboldBatchUnavailable -or $KoboldAudio -or $KoboldVision -or $KoboldMusic -or $KoboldTranscribeMusic)) { Write-Output 'koboldcpp feature probes complete'; continue }
+            if ($name -eq 'koboldcpp' -and ($KoboldModelAliases -or $KoboldViewAliases -or $KoboldAliases -or $KoboldAudioAlias -or $KoboldImageAliases -or $KoboldFeatures -or $KoboldEmbedding -or $KoboldShutdown -or $KoboldImages -or $KoboldBatchUnavailable -or $KoboldAudio -or $KoboldVision -or $KoboldMusic -or $KoboldTranscribeMusic -or $KoboldAuthenticatedGeneration)) { Write-Output 'koboldcpp feature probes complete'; continue }
         if ($name -eq 'ollama' -and ($OllamaCatalog -or $CurrentOllama -or $OllamaDecision -or $OllamaTools -or $OllamaCompact -or $OllamaPull -or $OllamaHead -or $OllamaAudio -or $OllamaAccountLocal -or $OllamaWebOffline)) { Write-Output 'ollama current probes complete'; continue }
         if ($name -eq 'llama-cpp' -and $RerankModel) { Write-Output 'llama-cpp rerank probes complete'; continue }
-        if ($name -eq 'llama-cpp' -and ($LlamaRerankAliases -or $LlamaTools -or $LlamaMetrics -or $LlamaAliases -or $LlamaTtsAlias -or $LlamaAudioAlias)) { Write-Output 'llama-cpp probes complete'; continue }
+        if ($name -eq 'llama-cpp' -and ($LlamaCatalog -or $LlamaRerankAliases -or $LlamaTools -or $LlamaMetrics -or $LlamaAliases -or $LlamaTtsAlias -or $LlamaAudioAlias)) { Write-Output 'llama-cpp probes complete'; continue }
         if ($name -eq 'llama-cpp' -and ($LlamaAudio -or $LlamaStreamAudio -or $LlamaTts)) { Write-Output 'llama-cpp audio probes complete'; continue }
         if ($name -eq 'text-generation-webui' -and $TextGenImages) { Write-Output 'text-generation-webui image probes complete'; continue }
         if ($name -eq 'text-generation-webui' -and $TextGenTokenCount) { Write-Output 'text-generation-webui token-count probes complete'; continue }
+        if ($name -eq 'text-generation-webui' -and $TextGenCatalog) { Write-Output 'text-generation-webui catalog probes complete'; continue }
         if ($name -eq 'stable-diffusion-webui')
         {
-            if ($StableDiffusionOptionsMethods -or $StableDiffusionUi -or $StableDiffusionGradio -or $StableDiffusionExtension -or $StableDiffusionTraining -or $StableDiffusionAuth -or $StableDiffusionControls -or $StableDiffusionStop -or $StableDiffusionKill -or $StableDiffusionRestart -or $StableDiffusionInterrogate) { Write-Output 'stable-diffusion-webui isolated probes complete'; continue }
+            if ($StableDiffusionOptionsMethods -or $StableDiffusionUi -or $StableDiffusionKoboldBatchClient -or $StableDiffusionGradio -or $StableDiffusionExtension -or $StableDiffusionTraining -or $StableDiffusionAuth -or $StableDiffusionControls -or $StableDiffusionStop -or $StableDiffusionKill -or $StableDiffusionRestart -or $StableDiffusionInterrogate) { Write-Output 'stable-diffusion-webui isolated probes complete'; continue }
             Write-Output 'stable-diffusion-webui revision=1937682a20f7f0442311a1ede68f9f0cb480163b'
             $step = 'routes'
             $null = (Invoke-LiveHermit @('stable-diffusion-api', 'routes', '--stable-diffusion-webui-host', '127.0.0.1', '--stable-diffusion-webui-port', "$port", '--config', '')) | ConvertFrom-Json
@@ -819,6 +843,8 @@ foreach ($name in $Backend)
     finally
     {
         Stop-LiveProcess $server
+        $env:HERMIT_LIVE_KCPP_PASSWORD = $oldKcppPassword
+        $env:HERMIT_LIVE_KCPP_ADMINPASSWORD = $oldKcppAdminPassword
         if ($runDir -and (Test-Path -LiteralPath $runDir))
         {
             $resolvedRunDir = (Resolve-Path -LiteralPath $runDir).Path

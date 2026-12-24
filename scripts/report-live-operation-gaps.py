@@ -8,6 +8,8 @@ import re
 
 def classify(evidence):
     passed = [item for item in evidence if item.get("status") == "passed"]
+    if any(item.get("expected_behavior") == "permanently_unsupported" for item in passed):
+        return "verified_unsupported"
     successful = [item for item in passed if item.get("kind") != "expected_error"]
     live = [item for item in successful if item.get("environment") == "local_server"]
     if live:
@@ -44,7 +46,8 @@ def main():
             environments = sorted({item["environment"] for item in evidence.get(identifier, [])})
             print(identifier, status, ",".join(environments) or "none")
     print("Inventory IDs", len(ids))
-    for status in ("local_success", "conditional_success", "expected_error_only", "no_success", "retired_duplicate"):
+    for status in ("local_success", "conditional_success", "verified_unsupported",
+                   "expected_error_only", "no_success", "retired_duplicate"):
         print(status, counts[status])
     print("Local success is evidence for at least one route, not all routes or conditions.")
 

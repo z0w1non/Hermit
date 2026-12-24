@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 300, [switch]$ProbeOperations, [switch]$DownloadProbe, [switch]$DllModels, [switch]$DllChat)
+param([int]$TimeoutSeconds = 300, [switch]$ProbeOperations, [switch]$DownloadProbe, [switch]$DllModels, [switch]$DllChat, [switch]$Catalog)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $hermit = Join-Path $root 'build-network/hermit.exe'
@@ -50,6 +50,7 @@ try
         $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
         $group = if ($DownloadProbe) { @('--group', 'lm-studio-download') } else { @() }
         $evidenceName = if ($DownloadProbe) { 'lm-studio-download' } else { 'lm-studio' }
+        if ($Catalog) { $group = @('--group', 'lm-studio-catalog'); $evidenceName = 'lm-studio-catalog' }
         if ($DllModels) { $group = @('--group', 'dll-live-models'); $evidenceName = 'lm-studio-dll-models' }
         if ($DllChat) { $group = @('--group', 'dll-live-chat'); $evidenceName = 'lm-studio-dll-chat' }
         & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') lm-studio "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidenceName-operations.json") @group

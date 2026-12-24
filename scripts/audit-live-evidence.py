@@ -17,7 +17,7 @@ def main():
                "vllm-omni-edit-trained": "vllm-omni-edit",
                "vllm-omni-haru-native": "vllm-omni-haru",
                "vllm-omni-video-trained": "vllm-omni-video",
-               "vllm-omni-pi0-trained": "vllm-omni-pi0"}
+               }
     for group in ("koboldcpp-batch-unavailable", "koboldcpp-utilities"):
         aliases[group + "-v1.127.1"] = group
     covered = set()

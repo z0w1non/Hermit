@@ -1,4 +1,29 @@
 {
+  "vllm-omni-pi0-trained": [
+    {"id":"VLLM-064","command":["robot-policy","session"],"options":["--request-json","{\"requests\":[{\"endpoint\":\"infer\",\"prompt\":\"Move the gripper\",\"state\":[0,0,0,0,0,0,0],\"images\":{\"observation.images.base_0_rgb\":{\"__ndarray__\":true,\"dtype\":\"|u1\",\"shape\":[1,1,3],\"data_base64\":\"AAAA\"}}},{\"endpoint\":\"reset\"}]}","--network-request-timeout","600"],"check":"openpi_trained_session","timeout":650}
+  ],
+  "llama-cpp-catalog": [
+    {"id":"LCP-004","command":["tokenize","encode"],"options":["--prompt","Hello"],"save_json":"roundtrip_tokens"},
+    {"id":"LCP-005","command":["tokenize","decode"],"options":["--token-ids","{roundtrip_ids}"],"check":"token_roundtrip"},
+    {"id":"LCP-003","command":["models","list"],"check":"llama_catalog"},
+    {"id":"LCP-037","command":["responses","count-tokens"],"options":["--request-json","{\"model\":\"hermit-live\",\"input\":\"Hello\"}"]},
+    {"id":"LCP-035","command":["chat-completions","count-tokens"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"]},
+    {"id":"LCP-025","command":["messages","count-tokens"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"]}
+  ],
+  "text-generation-webui-catalog": [
+    {"id":"TG-011","command":["tokenize","encode"],"options":["--prompt","Hello"],"save_json":"roundtrip_tokens"},
+    {"id":"TG-024","command":["tokenize","decode"],"options":["--token-ids","{roundtrip_ids}"],"check":"token_roundtrip"},
+    {"id":"TG-004","command":["models","openai-list"],"check":"textgen_openai_catalog"},
+    {"id":"TG-023","command":["models","openai-show"],"options":["--model","{live_model}"],"check":"textgen_openai_details"},
+    {"id":"TG-014","command":["models","info"],"check":"textgen_model_info"},
+    {"id":"TG-017","command":["models","list"],"check":"textgen_catalog"}
+  ],
+  "lm-studio-catalog": [
+    {"id":"LMS-011","command":["models","list"],"check":"lms_native_catalog"},
+    {"id":"LMS-012","command":["models","show"],"options":["--model","gemma"],"check":"lms_model_details"},
+    {"id":"LMS-003","command":["models","list"],"check":"lms_native_catalog"},
+    {"id":"LMS-016","command":["models","openai-list"],"check":"lms_openai_catalog"}
+  ],
   "dll-live-chat": [
     {"id":"TG-002","dll_request":{"backend":"text-generation-webui","operation":"chat","body":{"model":"hermit-live","messages":[{"role":"user","content":"Hello"}],"max_tokens":8}},"check":"dll_json"},
     {"id":"KC-039","dll_request":{"backend":"koboldcpp","operation":"chat","body":{"model":"hermit-live","messages":[{"role":"user","content":"Hello"}],"max_tokens":8}},"check":"dll_json"},
@@ -1741,6 +1766,10 @@
       "check": "wav"
     }
   ],
+  "koboldcpp-authenticated-generation": [
+    {"id":"KC-004","command":["native-generate","create"],"options":["--api-key","{kcpp_password}","--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_length\":8}"],"check":"nonempty","timeout":180},
+    {"id":"KC-004","command":["native-generate","create"],"options":["--request-json","{\"model\":\"hermit-live\",\"prompt\":\"Hello\",\"max_length\":8}"],"expected_http_error":401,"error_path":"/api/extra/generate/stream","error_method":"POST","diagnose_status":true}
+  ],
   "koboldcpp-music": [
     {
       "id": "KC-035",
@@ -2187,6 +2216,7 @@
         "--http-path",
         "/slots"
       ],
+      "expected_behavior": "permanently_unsupported",
       "expected_http_error": 501,
       "error_path": "/slots"
     },
@@ -5159,6 +5189,14 @@
       "diagnose_category": true
     }
   ],
+  "vllm-omni-segment-variants": [
+    {"id":"VLLM-052","command":["images","segment"],"options":["--input-image","{upscale_image}","--request-json","{\"prompt\":\"sphere\",\"score_threshold\":0.0,\"mask_format\":\"png\"}"],"check":"image_segmentation_png","timeout":650},
+    {"id":"VLLM-052","command":["images","segment"],"options":["--input-image","{upscale_image}","--request-json","{\"boxes\":[[0,0,32,32]],\"box_labels\":[1],\"score_threshold\":0.0,\"mask_format\":\"rle\"}"],"check":"image_segmentation","timeout":650}
+  ],
+  "vllm-omni-segment-video-single": [
+    {"id":"VLLM-054","command":["videos","segment"],"options":["--input-video","{segment_video_single}","--request-json","{\"prompt\":\"sphere\",\"mask_video\":true}"],"check":"video_segmentation","timeout":650},
+    {"id":"VLLM-054","command":["videos","segment"],"options":["--input-video","{segment_video_single}","--request-json","{\"prompts\":[\"sphere\",\"object\"],\"mask_video\":true}"],"check":"video_segmentation","timeout":650}
+  ],
   "vllm-omni-segment-tracker": [
     {
       "id": "VLLM-052",
@@ -5209,14 +5247,17 @@
       "diagnose_category": true
     }
   ],
+  "stable-diffusion-kobold-batch-client": [
+    {"id":"KC-024","command":["images","upscale-batch"],"options":["--input-image","{fixture_image}","--input-images","{upscale_image}","--request-json","{\"upscaling_resize\":2}","--output-file","{output_png}"],"check":"png_batch","timeout":600}
+  ],
   "vllm-omni-audio-opus-overlay": [
-    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"opus\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_opus","timeout":650}
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"opus\",\"audio_length\":0.04,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_opus","timeout":650}
   ],
   "vllm-omni-audio-formats": [
-    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"wav\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_wav","timeout":650},
-    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"mp3\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_mp3","timeout":650},
-    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"flac\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_flac","timeout":650},
-    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"pcm\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_pcm","timeout":650}
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"wav\",\"audio_length\":0.04,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_wav","audio_duration_seconds":0.04,"timeout":650},
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"mp3\",\"audio_length\":0.04,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_mp3","timeout":650},
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"flac\",\"audio_length\":0.04,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_flac","timeout":650},
+    {"id":"VLLM-050","command":["audio","generate"],"options":["--request-json","{\"input\":\"A soft tone\",\"response_format\":\"pcm\",\"audio_length\":0.04,\"num_inference_steps\":2,\"seed\":0}","--output-file","{output_wav}","--network-request-timeout","600"],"check":"audio_format_pcm","timeout":650}
   ],
   "vllm-omni-audio": [
     {
@@ -5227,7 +5268,7 @@
       ],
       "options": [
         "--request-json",
-        "{\"input\":\"A soft tone\",\"response_format\":\"wav\",\"audio_end_in_s\":0.2,\"num_inference_steps\":2}",
+        "{\"input\":\"A soft tone\",\"response_format\":\"wav\",\"audio_length\":0.04,\"num_inference_steps\":2}",
         "--output-file",
         "{output_wav}",
         "--network-request-timeout",
@@ -5945,6 +5986,7 @@
     }
   ],
   "vllm-docs-content": [
+    {"id":"VLLM-085","command":["messages","count-tokens"],"options":["--request-json","{\"model\":\"hermit-live\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"]},
     {"id":"VLLM-066","command":["server","metrics"],"check":"vllm_metrics"},
     {"id":"VLLM-013","command":["models","list"],"check":"vllm_model_catalog"},
     {"id":"VLLM-014","command":["backend-api","request"],"options":["--http-method","GET","--http-path","/openapi.json"],"check":"vllm_openapi"},
@@ -6868,7 +6910,7 @@
     }
   ],
   "koboldcpp-features": [
-    {"id":"KC-013","command":["models","admin-list"],"options":["--api-key","hermit-live-admin"],"check":"json"},
+    {"id":"KC-013","command":["models","admin-list"],"options":["--api-key","{kcpp_admin_password}"],"check":"json"},
     {
       "id": "KC-067",
       "command": [
@@ -6877,7 +6919,7 @@
       ],
       "options": [
         "--api-key",
-        "hermit-live-admin",
+        "{kcpp_admin_password}",
         "--koboldcpp-config-filename",
         "initial_model"
       ],
@@ -6891,7 +6933,7 @@
       ],
       "options": [
         "--api-key",
-        "hermit-live-admin"
+        "{kcpp_admin_password}"
       ],
       "check": "json"
     },
@@ -6903,7 +6945,7 @@
       ],
       "options": [
         "--api-key",
-        "hermit-live-admin",
+        "{kcpp_admin_password}",
         "--request-json",
         "{\"slot\":1}"
       ],
@@ -6917,7 +6959,7 @@
       ],
       "options": [
         "--api-key",
-        "hermit-live-admin",
+        "{kcpp_admin_password}",
         "--request-json",
         "{\"slot\":1}"
       ],
@@ -6931,7 +6973,7 @@
       ],
       "options": [
         "--api-key",
-        "hermit-live-admin"
+        "{kcpp_admin_password}"
       ],
       "check": "json"
     },

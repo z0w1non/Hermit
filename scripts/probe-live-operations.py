@@ -157,6 +157,12 @@ def validate_numeric_response(command, value):
         return (isinstance(items, list) and bool(items)
                 and all(type(item) in (int, float) and math.isfinite(item) for item in items))
 
+    if command[:2] in (["messages", "count-tokens"], ["chat-completions", "count-tokens"], ["responses", "count-tokens"]):
+        if not isinstance(value, dict) or value.get("error"):
+            return False
+        payload = value.get("response", value)
+        return isinstance(payload, dict) and type(payload.get("input_tokens")) is int and payload["input_tokens"] >= 0
+
     if command[:2] == ["tokenize", "encode"]:
         if not isinstance(value, dict) or value.get("error"):
             return False
@@ -228,6 +234,10 @@ def main():
     results = []
     values = {}
     values["live_model"] = os.environ.get("HERMIT_LIVE_MODEL", "hermit-live")
+    if args.group == "koboldcpp-authenticated-generation":
+        values["kcpp_password"] = os.environ["HERMIT_LIVE_KCPP_PASSWORD"]
+    if args.group == "koboldcpp-features":
+        values["kcpp_admin_password"] = os.environ["HERMIT_LIVE_KCPP_ADMINPASSWORD"]
     values["session_id"] = "hermit-live-" + uuid.uuid4().hex
     if args.group == "ollama-registry-push":
         registry_port = int(os.environ["HERMIT_LIVE_REGISTRY_PORT"])
@@ -311,20 +321,31 @@ def main():
     values["output_wav"] = str(fixture.resolve().with_name(fixture.stem + "-output.wav")).replace("\\", "/")
     values["image_format_base"] = str(fixture.resolve().with_name(fixture.stem + "-format")).replace("\\", "/")
     values["depth_video"] = str((root / ".tools/live-backends/fixtures/depth-input.mp4").resolve()).replace("\\", "/")
+    values["segment_video_single"] = os.environ.get("HERMIT_LIVE_SEGMENT_VIDEO", values["depth_video"])
     values["depth_output"] = str(fixture.with_name(fixture.stem + "-depth").resolve()).replace("\\", "/")
     values["output_video"] = str(fixture.resolve().with_name(fixture.stem + "-output.mp4")).replace("\\", "/")
     values["music_fixture"] = str((root / ".tools/live-backends/fixtures/kobold-music.wav").resolve()).replace("\\", "/")
     if args.group == "koboldcpp-music":
         pathlib.Path(values["music_fixture"]).parent.mkdir(parents=True, exist_ok=True)
-    if args.group == "koboldcpp-music-transcribe" and not pathlib.Path(values["music_fixture"]).exists():
-        import math
-        music_path = pathlib.Path(values["music_fixture"])
-        music_path.parent.mkdir(parents=True, exist_ok=True)
-        with wave.open(str(music_path), "wb") as audio:
-            audio.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
-            for frequency in (261.63, 329.63, 392.0, 523.25):
-                audio.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * frequency * i / 24000)))
-                                           for i in range(12000)))
+    if args.group == "koboldcpp-music-transcribe":
+        music_path = pathlib.Path(os.environ.get("HERMIT_LIVE_MUSIC_FIXTURE", values["music_fixture"]))
+        if not music_path.is_file():
+            raise FileNotFoundError("A reviewed music transcription fixture is required.")
+        values["music_fixture"] = str(music_path.resolve()).replace("\\", "/")
+        with wave.open(str(music_path), "rb") as audio:
+            valid_format = (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 2, 24000)
+        if not valid_format:
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                raise FileNotFoundError("ffmpeg is required to resample the existing music fixture.")
+            resampled = fixture.with_name(fixture.stem + "-music-transcription.wav")
+            subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(music_path),
+                            "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(resampled)],
+                           check=True, capture_output=True, timeout=60)
+            values["music_fixture"] = str(resampled.resolve()).replace("\\", "/")
+            with wave.open(str(resampled), "rb") as audio:
+                if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, 24000):
+                    raise ValueError("Resampled music fixture has an unexpected format.")
     values["voice_sample"] = values["output_wav"]
     values["speech_text"] = "Hello world."
     negative_prompt = fixture.with_suffix(".txt")
@@ -447,12 +468,17 @@ def main():
                   ["--stable-diffusion-webui-host", "127.0.0.1", "--stable-diffusion-webui-port", str(args.port), "--config", ""]
                   if args.backend == "stable-diffusion-webui" else
                   ["--backend", "style-bert-vits2" if args.backend == "style-bert-vits2-editor" else args.backend, "--backend-host", "127.0.0.1", "--backend-port", str(args.port), "--config", ""])
+        if args.group == "stable-diffusion-kobold-batch-client":
+            common = ["--backend", "koboldcpp", "--backend-host", "127.0.0.1", "--backend-port", str(args.port), "--config", ""]
         def expand(value):
             for key, replacement in values.items():
                 value = value.replace("{" + key + "}", replacement)
             return value
 
         options = list(map(expand, case.get("options", [])))
+        if "{roundtrip_ids}" in case.get("options", []):
+            index = case["options"].index("{roundtrip_ids}")
+            options[index:index + 1] = values["roundtrip_ids"].split(",")
         if args.group == "stable-diffusion-webui-ui" and (case.get("check", "").startswith("gradio_") or case["id"] == "SD-033"):
             options += ["--http-headers", json.dumps({"Cookie": values["gradio_cookie"]})]
         if args.group == "vllm-omni-haru":
@@ -1461,6 +1487,13 @@ def main():
                             for frame in frames)
             elif valid and check == "nonempty":
                 valid = bool(output)
+            elif valid and check == "image_segmentation_png":
+                response = json.loads(output)
+                instances = response.get("data", [])
+                valid = (response.get("mask_format") == "png" and bool(instances) and all(
+                    isinstance(item.get("mask"), str) and
+                    base64.b64decode(item["mask"], validate=True).startswith(b"\x89PNG\r\n\x1a\n")
+                    for item in instances))
             elif valid and check in ("image_segmentation", "video_segmentation"):
                 response = json.loads(output)
                 if check == "image_segmentation":
@@ -1524,6 +1557,56 @@ def main():
             elif valid and check == "music_transcript":
                 transcript = json.loads(output)
                 valid = isinstance(transcript.get("text"), str) and isinstance(transcript.get("abc"), str) and bool(transcript["abc"].strip())
+            elif valid and check == "token_roundtrip":
+                value = json.loads(output)
+                valid = any(isinstance(value.get(key), str) and
+                            (value[key].strip() == "Hello" or
+                             args.backend == "text-generation-webui" and value[key].endswith("Hello"))
+                            for key in ("content", "text", "prompt", "result"))
+                if not valid:
+                    print(case["id"], "roundtrip fields", sorted(value),
+                          "text lengths", {key: len(value[key]) for key in ("content", "text", "prompt", "result")
+                                           if isinstance(value.get(key), str)},
+                          "contains input", any("Hello" in value[key] for key in ("content", "text", "prompt", "result")
+                                                if isinstance(value.get(key), str)), flush=True)
+            elif valid and check == "llama_catalog":
+                value = json.loads(output)
+                entries = value.get("data")
+                valid = (value.get("object") == "list" and isinstance(entries, list) and any(
+                    isinstance(m, dict) and m.get("id") == "hermit-live" for m in entries))
+            elif valid and check in ("textgen_openai_catalog", "textgen_openai_details", "textgen_model_info", "textgen_catalog"):
+                value = json.loads(output)
+                if check == "textgen_openai_catalog":
+                    entries = value.get("data")
+                    valid = value.get("object") == "list" and isinstance(entries, list) and any(
+                        isinstance(m, dict) and bool(m.get("id")) for m in entries)
+                elif check == "textgen_openai_details":
+                    valid = value.get("object") == "model" and isinstance(value.get("id"), str) and bool(value["id"])
+                elif check == "textgen_catalog":
+                    entries = value.get("model_names")
+                    valid = isinstance(entries, list) and any(isinstance(m, str) and m for m in entries)
+                else:
+                    valid = isinstance(value, dict) and bool(value) and not value.get("error")
+                if not valid:
+                    print(case["id"], "response keys", sorted(value) if isinstance(value, dict) else type(value).__name__, flush=True)
+            elif valid and check in ("lms_native_catalog", "lms_openai_catalog", "lms_model_details"):
+                value = json.loads(output)
+                if check == "lms_native_catalog":
+                    models = value.get("models")
+                    valid = isinstance(models, list) and any(isinstance(m, dict)
+                        and isinstance(m.get("key"), str) and any(
+                            isinstance(instance, dict) and instance.get("id") == "hermit-live"
+                            for instance in m.get("loaded_instances", [])) for m in models)
+                elif check == "lms_openai_catalog":
+                    models = value.get("data")
+                    valid = value.get("object") == "list" and isinstance(models, list) and any(
+                        isinstance(m, dict) and m.get("id") == "hermit-live" for m in models)
+                else:
+                    valid = isinstance(value, dict) and any(k in value for k in ("id", "key", "model", "model_info"))
+                if not valid:
+                    print(case["id"], "response keys", sorted(value) if isinstance(value, dict) else type(value).__name__,
+                          "model keys", [sorted(m) for m in value.get("models", [])[:1] if isinstance(m, dict)]
+                          if isinstance(value, dict) else [], flush=True)
             elif valid and check in ("vllm_metrics", "llama_metrics"):
                 prefix = b"vllm:" if check == "vllm_metrics" else b"llamacpp:"
                 valid = any(line.startswith(prefix) and b" " in line for line in result.stdout.splitlines())
@@ -1567,6 +1650,9 @@ def main():
                     try:
                         with wave.open(io.BytesIO(data)) as audio:
                             valid = audio.getnframes() > 0 and audio.getframerate() > 0 and bool(audio.readframes(1))
+                            if valid and "audio_duration_seconds" in case:
+                                duration = audio.getnframes() / audio.getframerate()
+                                valid = abs(duration - case["audio_duration_seconds"]) <= 0.01
                     except (wave.Error, EOFError):
                         valid = False
                 elif fmt == "mp3":
@@ -1607,11 +1693,12 @@ def main():
                 valid = response.get("schema_version") == 1 and response.get("total_engines", 0) > 0 and bool(response.get("engines"))
             elif valid and check == "fault_ack":
                 valid = json.loads(output).get("request_id") == "hermit-live-retry"
-            elif valid and check == "openpi_session":
+            elif valid and check in ("openpi_session", "openpi_trained_session"):
                 events = [json.loads(line) for line in output.splitlines() if line.strip()]
+                shape = [50, 32] if check == "openpi_trained_session" else [4, 8]
                 valid = (len(events) == 3 and events[0].get("type") == "policy_server_config"
                          and events[1].get("endpoint") == "infer" and events[2].get("endpoint") == "reset"
-                         and events[1].get("result", {}).get("shape") == [4, 8]
+                         and events[1].get("result", {}).get("shape") == shape
                          and events[2].get("result", {}).get("status") == "reset successful")
             elif valid and check == "completed":
                 valid = json.loads(output).get("status") == "completed"
@@ -1737,7 +1824,10 @@ def main():
                 else:
                     valid = False
             if valid and "save_json" in case:
-                values[case["save_json"]] = json.dumps(json.loads(output), ensure_ascii=False, separators=(",", ":"))
+                saved = json.loads(output)
+                values[case["save_json"]] = json.dumps(saved, ensure_ascii=False, separators=(",", ":"))
+                if case["save_json"] == "roundtrip_tokens":
+                    values["roundtrip_ids"] = ",".join(map(str, saved["tokens"]))
             entry = {"id": case["id"], "case_index": case_index, "exit": result.returncode, "valid": valid,
                      "command": case["command"]}
             if check == "json" and case.get("command", [])[:2] in (
@@ -1817,6 +1907,7 @@ def main():
         shutil.rmtree(log_dir)
     pcm.unlink(missing_ok=True)
     negative_prompt.unlink(missing_ok=True)
+    fixture.with_name(fixture.stem + "-music-transcription.wav").unlink(missing_ok=True)
     pathlib.Path(values["output_wav"]).unlink(missing_ok=True)
     pathlib.Path(values["output_png"]).unlink(missing_ok=True)
     for path in fixture.parent.glob(fixture.stem + "-batch-*.wav"):

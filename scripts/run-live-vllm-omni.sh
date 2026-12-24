@@ -21,7 +21,10 @@ fi
 if [[ ${4:-image} == pi0 || ${4:-image} == pi0-native ]]; then extra+=(--deploy-config "$model/deploy.yaml"); fi
 if [[ ${4:-image} == pi0-trained ]]; then
     root=$(cd "$(dirname "$0")/.." && pwd)
-    extra+=(--deploy-config "$root/scripts/fixtures/pi0-trained.yaml" --served-model-name pi0 --stage-init-timeout 600 --init-timeout 900)
+    export PYTHONPATH=/opt/hermit-live-profiles/omni-035-rc1
+    export DIFFUSION_ATTENTION_BACKEND=TORCH_SDPA USE_HUB_KERNELS=NO
+    exec /opt/hermit-venv/bin/python -m vllm_omni.entrypoints.cli.main serve "$model" --omni --host 127.0.0.1 --port "$port" \
+      --enforce-eager --deploy-config "$root/scripts/fixtures/pi0-trained.yaml" --served-model-name pi0 --stage-init-timeout 600 --init-timeout 900
 fi
 if [[ ${4:-image} == haru ]]; then
     root=$(cd "$(dirname "$0")/.." && pwd)
@@ -44,6 +47,11 @@ if [[ ${4:-image} == audio-opus-overlay ]]; then
     export PYTHONPATH=/opt/hermit-live-profiles/omni-035-opus:/opt/hermit-live-profiles/omni-035-rc1
     export DIFFUSION_ATTENTION_BACKEND=TORCH_SDPA USE_HUB_KERNELS=NO
     exec /opt/hermit-venv/bin/python -m vllm_omni.entrypoints.cli.main serve "$model" --omni --host 127.0.0.1 --port "$port" --enforce-eager
+fi
+if [[ ${4:-image} == segment-variants ]]; then
+  export PYTHONPATH=/opt/hermit-live-profiles/torchvision-cu130:/opt/hermit-live-profiles/omni-035-rc1
+  export DIFFUSION_ATTENTION_BACKEND=TORCH_SDPA USE_HUB_KERNELS=NO
+  exec /opt/hermit-venv/bin/python -m vllm_omni.entrypoints.cli.main serve "$model" --omni --host 127.0.0.1 --port "$port" --enforce-eager
 fi
 if [[ ${4:-image} == segment-tracker ]]; then
     export PYTHONPATH=/opt/hermit-live-profiles/omni-035-sam3-tracker:/opt/hermit-live-profiles/omni-035-rc1
