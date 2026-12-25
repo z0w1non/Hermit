@@ -22,6 +22,11 @@ for (const name of ["DLL_API_REFERENCE.md", "DLL_OPERATION_GUIDE.md", "DLL_OPERA
 process.argv.push("--check");
 require("./generate_dll_operation_reference.cjs");
 require("./generate_dll_actions.cjs");
+require("./check_sdk_example_coverage.cjs");
+const { execFileSync } = require("node:child_process");
+for (const [script, args] of [["generate_sdk_contracts.cjs", ["--check"]], ["check_sdk_contracts.cjs", []],
+    ["generate_sdk_reference.cjs", ["--check"]], ["check_sdk_compatibility.cjs", []], ["test_sdk_compatibility.cjs", []]])
+    execFileSync(process.execPath, [path.join(__dirname, script), ...args], { stdio: "inherit" });
 
 const abi = fs.readFileSync(path.join(root, "library/include/hermit/abi.h"), "utf8");
 const cpp = fs.readFileSync(path.join(root, "library/include/hermit/library.hpp"), "utf8");

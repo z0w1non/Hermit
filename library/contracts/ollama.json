@@ -1,0 +1,1428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/request"
+    }
+  ],
+  "oneOf": [
+    {
+      "description": "Ollama account の情報 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "account"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Ollama account の balance JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "balance"
+        },
+        "parameters": {
+          "type": "object",
+          "maxProperties": 0
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.digest に digest。存在確認を行う。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "blob-check"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "chat"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Ollama cloud 接続状態 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "cloud-status"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に Responses の圧縮入力。圧縮結果 JSON。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "compact"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "count-message-tokens"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "data_base64 に非空の bytes。digest を指定して upload。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "create-blob"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Ollama account の disconnect を実行します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "disconnect"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt、inputs または body。結果は backend の JSON。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "embeddings"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model、prompt または body。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "generate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model に ID を指定。OpenAI 互換 model JSON。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "get-model"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の health endpoint の応答を返します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "health"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model、messages、max_tokens。stream:true は callback。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "messages"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action を指定。load/unload/delete は model、download は backend に応じ body が必要。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "model"
+        },
+        "action": {
+          "enum": [
+            "copy",
+            "create",
+            "delete",
+            "pull",
+            "push"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "create"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "model"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "delete"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "model"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "pull"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "model"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "push"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "model"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "copy"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "source",
+                  "destination"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "destination": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "description": "モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に Responses 入力。stream:true は callback。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "ollama-response"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Ollama のモデル推奨一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "recommendations"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "request"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に input と model。stream:true には callback。Responses JSON または stream。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "responses"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "稼働中のモデル一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "running-models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model に名前を指定。モデル詳細 JSON。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "show-model"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Ollama account の signout を実行します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "signout"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に音声生成設定。音声 bytes を返す。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "speech"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と callback が必要。callback が false を返すと取消。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "stream"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に backend の systemone 入力。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "systemone"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "state",
+            "questions"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "array"
+                }
+              ]
+            },
+            "questions": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "noul",
+                      "choice",
+                      "score"
+                    ]
+                  },
+                  "instructions": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "transcribe"
+        }
+      },
+      "required": [
+        "data_base64"
+      ]
+    },
+    {
+      "description": "media に音声、parameters.audio と body にモデル設定。転写 JSON または callback。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "translate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "usage"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "usage_range": {
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ]
+            },
+            "usage_scope": {
+              "enum": [
+                "self",
+                "team"
+              ]
+            },
+            "usage_group_by": {
+              "enum": [
+                "",
+                "model"
+              ]
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Ollama server の version JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "version"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.url に取得 URL。取得結果 JSON。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "web-fetch"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "web_target": {
+              "enum": [
+                "local",
+                "hosted"
+              ]
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[hH][tT][tT][pP][sS]?://[^/\\s?#]+"
+            }
+          },
+          "required": [
+            "url"
+          ]
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "web_target": {
+                    "const": "local"
+                  }
+                },
+                "required": [
+                  "web_target"
+                ]
+              }
+            },
+            "required": [
+              "parameters"
+            ]
+          },
+          "then": {
+            "properties": {
+              "api_key": {
+                "const": ""
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "api_key",
+              "host"
+            ],
+            "properties": {
+              "api_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "host": {
+                "type": "string",
+                "pattern": "^https://"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "parameters.query と任意の max_results。検索 JSON。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "web-search"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "web_target": {
+              "enum": [
+                "local",
+                "hosted"
+              ]
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "max_results": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      },
+      "required": [
+        "parameters"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "parameters": {
+                "properties": {
+                  "web_target": {
+                    "const": "local"
+                  }
+                },
+                "required": [
+                  "web_target"
+                ]
+              }
+            },
+            "required": [
+              "parameters"
+            ]
+          },
+          "then": {
+            "properties": {
+              "api_key": {
+                "const": ""
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "api_key",
+              "host"
+            ],
+            "properties": {
+              "api_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "host": {
+                "type": "string",
+                "pattern": "^https://"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "path と messages、receive_count。callback で text/binary_base64 の JSON を受信。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "websocket"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path を指定。WebSocket handshake を検証。",
+      "properties": {
+        "backend": {
+          "const": "ollama"
+        },
+        "operation": {
+          "const": "websocket-handshake"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

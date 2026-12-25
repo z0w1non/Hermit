@@ -18,3 +18,13 @@ operation の対応は [操作リファレンス](DLL_OPERATION_REFERENCE.md)を
 4. 新 ABI に移行する際は対応 getter を明示的に選択します。旧 result は生成元 DLL で解放してから unload してください。
 
 廃止や変更がある場合は公開契約と移行手順をリリース資料に記録します。現時点で複数 ABI の同時提供や過去の全 backend 版との互換性は保証していません。
+
+公開済みの `contracts` directory を保存し、repository の `node tools/check_sdk_compatibility.cjs <公開版の契約 directory>` で現行版との差を検査できます。構造変更の検出はレビューの入口です。意味、既定値、wire mapping、ABI の変更は公開 header と回帰 test でも確認してください。
+
+backend の操作定義は operation 名で照合するため、定義順の変更や新しい操作の追加は互換性違反になりません。検査自体の回帰は `node tools/test_sdk_compatibility.cjs` で確認できます。
+
+`abi-v1.json` は C header の型、field 順、status、callback と getter の宣言を記録します。比較は同じ ABI version の宣言差分を検出します。platform ごとの構造体サイズや呼出し規約の実測は別途 consumer test で確認してください。header を変更した場合は `node tools/sdk_abi_contract.cjs` で再生成します。
+
+repository 履歴の C/C++ header が利用できる場合、package test はその header で consumer をビルドし、現行 DLL の getter、無効入力、結果解放を確認します。履歴がない環境では対応する検査を省略します。履歴上の比較は公開済み配布物との互換性保証を意味しません。
+
+応答 schema の比較では必須 field の緩和、列挙値の追加、値域や件数の拡大も検出します。利用側が受理できる応答の範囲を確認し、変更の影響をレビューしてください。

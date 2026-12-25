@@ -3,6 +3,7 @@ import argparse
 import json
 import pathlib
 import re
+from live_evidence_groups import dll_group
 
 VERSIONS = {
     "koboldcpp-authenticated-generation": "1.127 / password-protected native generation",
@@ -12,9 +13,15 @@ VERSIONS = {
     "vllm-omni-segment-variants": "0.35.0rc1 / untrained SAM3 with CUDA TorchVision",
     "vllm-omni-segment-video-single": "0.35.0rc1 / untrained SAM3 and one-frame video",
     "ollama-catalog": "0.40.24",
+    "ollama-dll-catalog": "0.40.24",
     "lm-studio-catalog": "llmster 0.1.6-1",
+    "lm-studio-dll-catalog": "llmster 0.1.6-1",
+    "lm-studio-dll-responses": "llmster 0.1.6-1",
+    "lm-studio-dll-decisions": "llmster 0.1.6-1",
     "text-generation-webui-catalog": "4.9",
+    "text-generation-webui-dll-core": "4.9",
     "llama-cpp-catalog": "b13603",
+    "llama-cpp-dll-core": "b13603",
     "vllm-omni-image-formats": "0.34.0 / SDXL image formats and archive",
     "vllm-omni-audio-opus-overlay": "0.35.0rc1 / untrained Stable Audio, Opus resampling correction",
     "vllm-omni-audio-formats": "0.35.0rc1 / untrained Stable Audio format checks",
@@ -48,6 +55,10 @@ VERSIONS = {
     "vllm-fault-router-fixture": "0.35.0 / actual HTTP router with isolated engine fixture",
     "koboldcpp-batch-unavailable": "1.127 / dedicated batch request, route unavailable",
     "ollama-hosted-fixture": "HTTPS loopback / temporary current-user trust anchor and synthetic credential",
+    "ollama-hosted-dll-fixture": "HTTPS loopback / existing trusted certificate",
+    "ollama-local-web-dll-fixture": "Ollama local experimental web routes / isolated HTTP fixture",
+    "ollama-dll-proxy": "0.40.24 / real local proxy with isolated upstream fixture",
+    "comfyui-dll-bundle": "dd235f0d / real local route with isolated builder fixture",
     "ollama-account-fixture": "0.40.24 / isolated account URL overlay and upstream fixture",
     "comfyui-bundle-fixture": "dd235f0d / real local route with isolated builder fixture",
     "ollama-proxy-fixture": "0.40.24 / real local proxy with isolated upstream fixture",
@@ -137,6 +148,10 @@ ENVIRONMENT = {
     "vllm-omni-edit-trained": "local_server",
     "vllm-omni-haru-native": "local_server",
     "ollama-hosted-fixture": "loopback_fixture",
+    "ollama-hosted-dll-fixture": "loopback_fixture",
+    "ollama-local-web-dll-fixture": "loopback_fixture",
+    "ollama-dll-proxy": "server_with_upstream_fixture",
+    "comfyui-dll-bundle": "server_with_upstream_fixture",
     "ollama-account-fixture": "patched_server_with_fixture",
     "ollama-proxy-fixture": "server_with_upstream_fixture",
     "ollama-pprof-source": "patched_server",
@@ -185,8 +200,15 @@ def main():
                       "vllm-omni-edit" if group_name == "vllm-omni-edit-trained" else
                       "vllm-omni-haru" if group_name == "vllm-omni-haru-native" else
                       "vllm-omni-video" if group_name == "vllm-omni-video-trained" else
+                      "dll-live-ollama-catalog" if group_name == "ollama-dll-catalog" else
+                      "dll-live-lms-catalog" if group_name == "lm-studio-dll-catalog" else
+                      "dll-live-lms-responses" if group_name == "lm-studio-dll-responses" else
+                      "dll-live-lms-decisions" if group_name == "lm-studio-dll-decisions" else
+                      "dll-live-llama-core" if group_name == "llama-cpp-dll-core" else
+                      "dll-live-textgen-core" if group_name == "text-generation-webui-dll-core" else
                       "dll-live-models" if group_name.endswith("-dll-models") else
                       "dll-live-chat" if group_name.endswith("-dll-chat") else group_name)
+        case_group = dll_group(group_name, data["backend"], data["results"], groups) or case_group
         for result_index, result in enumerate(data["results"]):
             if result["id"] in rows:
                 group_cases = {case["id"]: case for case in groups.get(case_group, [])}
@@ -217,6 +239,15 @@ def main():
                     kind = "hermit_transport"
                 if backend == "ollama-hosted-fixture":
                     kind = "hermit_operation"
+                if backend in ("ollama-hosted-dll-fixture", "ollama-local-web-dll-fixture"):
+                    kind = "dll_operation"
+                if backend == "ollama-dll-proxy":
+                    kind = "dll_transport"
+                if group_name == "comfyui-dll-bundle":
+                    backend = group_name
+                    kind = "dll_operation"
+                if result.get("check", "").startswith("sdk_transport_response_"):
+                    kind = "dll_transport"
                 evidence = {"backend": backend, "version": VERSIONS[backend],
                     "environment": ENVIRONMENT.get(backend, "local_server"),
                     "kind": kind, "status": "passed" if result["valid"] else "failed"}
@@ -283,7 +314,14 @@ def main():
                     evidence["format"] = "sse"
                 if "websocket" in command:
                     evidence["format"] = "websocket"
-                rows[result["id"]].append(evidence)
+                related = set(result.get("related_ids", [])) | set(case.get("related_ids", []))
+                if result.get("decode_id"):
+                    related.add(result["decode_id"])
+                if result.get("delete_id"):
+                    related.add(result["delete_id"])
+                for identifier in related | {result["id"]}:
+                    if identifier in rows:
+                        rows[identifier].append(dict(evidence))
     for file in sorted(args.evidence.glob("*-readonly.json")):
         data = json.loads(file.read_text(encoding="utf-8-sig"))
         backend = data["backend"]

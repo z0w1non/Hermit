@@ -1,0 +1,56 @@
+# C++ DLL クイックスタート
+
+## 配布物
+
+配布された header、DLL、runtime 依存、CMake 設定を使用します。
+DLL と header は同じ配布物を使用してください。[SDK guide](../SDK_GUIDE.md) を参照してください。
+
+## consumer の構成
+
+```cmake
+find_package(Hermit CONFIG REQUIRED)
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE hermit::cpp)
+```
+
+configure 時に `CMAKE_PREFIX_PATH` に install prefix を指定します。Boost filesystem の package も検出できる必要があります。実行時に DLL と依存 runtime をロードできる場所に配置し、DLL の path を引数で渡します。
+
+```cpp
+#include <hermit/library.hpp>
+#include <iostream>
+
+int main(int argc, char** argv)
+{
+    if (argc != 2) return 2;
+    try
+    {
+        hermit::Library library{ argv[1] };
+        hermit::LibraryRequest request;
+        request.backend = "ollama";
+        request.operation = "models";
+        auto result = library.Execute(request);
+        if (result.status != HERMIT_OK)
+        {
+            std::cerr << result.data;
+            return 1;
+        }
+        std::cout << result.data;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what();
+        return 1;
+    }
+}
+```
+
+Ollama の既定接続先を使用します。別の接続先は request.host と request.port で指定します。接続失敗時は [操作ガイド](DLL_OPERATION_GUIDE.md) を参照してください。streaming と WebSocket の例は [配布 examples](../examples/) にあります。stream の例は DLL path に続けて任意の引数を渡すと最初の chunk で取消します。
+
+consumer の build 後、DLL の絶対 path を渡して実行します。モデル名は利用可能なモデルに合わせてください。認証が必要な場合は `request.api_key` にキーを設定します。キーをソースやログに保存しないでください。
+
+## 次に読む資料
+
+- [実行サンプル](DLL_EXAMPLES.md)
+- [API リファレンス](DLL_API_REFERENCE.md) は型、関数、所有権を説明します。
+- [操作リファレンス](DLL_OPERATION_REFERENCE.md) は backend と操作の対応を示します。
+- [互換性と移行](DLL_COMPATIBILITY.md) は DLL 更新時の確認手順を示します。

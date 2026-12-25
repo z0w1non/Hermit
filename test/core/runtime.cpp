@@ -424,7 +424,7 @@ TEST(runtime, legacy_no_writer_overload_uses_default_tcp_for_comfyui)
     ASSERT_EQ(received_targets.size(), 3U);
     EXPECT_EQ(received_targets[0], "/prompt");
     EXPECT_EQ(received_targets[1], "/history/prompt-1");
-    EXPECT_THAT(received_targets[2], testing::StartsWith("/?filename=generated.png"));
+    EXPECT_THAT(received_targets[2], testing::StartsWith("/view?filename=generated.png"));
     EXPECT_EQ(hermit::filesystem::ReadFileToString(base_path / "images/generated.png", std::ios::binary), "image-bytes");
 }
 

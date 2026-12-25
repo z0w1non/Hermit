@@ -97,36 +97,44 @@ namespace hermit
             return name;
         }
 
+        struct LocationScopeGuard::Impl
+        {
+            boost::log::core_ptr core{ boost::log::core::get() };
+            boost::log::attribute_set::iterator file_iterator, line_iterator, function_iterator;
+            bool file_added{}, line_added{}, function_added{};
+            void RemoveAttributes() noexcept;
+        };
+
         LocationScopeGuard::LocationScopeGuard(const char* file, int line, const char* function)
-            : core(boost::log::core::get())
+            : impl_(std::make_unique<Impl>())
         {
             try
             {
-                auto file_result{ core->add_thread_attribute("File", boost::log::attributes::make_constant(SourceFileName(file))) };
-                file_iterator = file_result.first;
-                file_added = file_result.second;
-                auto line_result{ core->add_thread_attribute("Line", boost::log::attributes::make_constant(line)) };
-                line_iterator = line_result.first;
-                line_added = line_result.second;
-                auto function_result{ core->add_thread_attribute("Function", boost::log::attributes::make_constant(function)) };
-                function_iterator = function_result.first;
-                function_added = function_result.second;
+                auto file_result{ impl_->core->add_thread_attribute("File", boost::log::attributes::make_constant(SourceFileName(file))) };
+                impl_->file_iterator = file_result.first;
+                impl_->file_added = file_result.second;
+                auto line_result{ impl_->core->add_thread_attribute("Line", boost::log::attributes::make_constant(line)) };
+                impl_->line_iterator = line_result.first;
+                impl_->line_added = line_result.second;
+                auto function_result{ impl_->core->add_thread_attribute("Function", boost::log::attributes::make_constant(function)) };
+                impl_->function_iterator = function_result.first;
+                impl_->function_added = function_result.second;
             }
             catch (...)
             {
-                RemoveAttributes();
+                impl_->RemoveAttributes();
                 throw;
             }
         }
 
-        void LocationScopeGuard::RemoveAttributes() noexcept
+        void LocationScopeGuard::Impl::RemoveAttributes() noexcept
         {
             try { if (function_added) core->remove_thread_attribute(function_iterator); } catch (...) {}
             try { if (line_added) core->remove_thread_attribute(line_iterator); } catch (...) {}
             try { if (file_added) core->remove_thread_attribute(file_iterator); } catch (...) {}
         }
 
-        LocationScopeGuard::~LocationScopeGuard() noexcept { RemoveAttributes(); }
+        LocationScopeGuard::~LocationScopeGuard() noexcept { impl_->RemoveAttributes(); }
 #endif
 
         template<typename Sink>

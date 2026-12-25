@@ -92,6 +92,17 @@ The benchmark also compares fixed-field lookup, JSON lookup, request ownership,
 and LRU cycles. Lookup and ownership comparisons verify matching checksums or
 payloads. The counting allocator covers string storage only.
 
+For URL validation and fragmented stream framing, use
+`.\build.ps1 benchmark -BenchmarkGroup transport`. SDK contract, example,
+reference and compatibility checks run through
+`node tools/check_dll_documentation.cjs`. Compare a saved release contract with
+`node tools/check_sdk_compatibility.cjs <contracts-directory>`.
+
+  `.\build.ps1 test-package` also exercises all SDK examples against
+  rejecting loopback endpoints. It checks request dispatch, with two expected
+  preflight rejections for authenticated HTTPS-only Ollama cloud operations.
+  This check does not validate successful responses or live backend behavior.
+
 The `measure-stream-test-memory.ps1` script also accepts `stream-cancel`,
 `stream-failure`, `video`, and `openpi` scenarios. Build the test targets first.
 Short tests can finish between samples. Use `report-test-timings.ps1 -SelfTest`

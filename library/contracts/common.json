@@ -1,0 +1,525 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string"
+        },
+        "mask": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "string"
+        },
+        "video": {
+          "type": "string"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "uploads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "video_id": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        },
+        "voice": {
+          "type": "string"
+        },
+        "consent": {
+          "type": "string"
+        },
+        "reference_text": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "sample_rate": {
+          "type": "integer"
+        },
+        "slot_id": {
+          "type": "integer"
+        },
+        "slot_file": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "http_path": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "prompt_id": {
+          "type": "string"
+        },
+        "asset_id": {
+          "type": "string"
+        },
+        "asset_hash": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "export_name": {
+          "type": "string"
+        },
+        "node_class": {
+          "type": "string"
+        },
+        "model_folder": {
+          "type": "string"
+        },
+        "model_file": {
+          "type": "string"
+        },
+        "model_path_index": {
+          "type": "string"
+        },
+        "metadata_folder": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "setting_id": {
+          "type": "string"
+        },
+        "subgraph_id": {
+          "type": "string"
+        },
+        "userdata_path": {
+          "type": "string"
+        },
+        "userdata_destination": {
+          "type": "string"
+        },
+        "template_path": {
+          "type": "string"
+        },
+        "client_id": {
+          "type": "string"
+        },
+        "upload": {
+          "type": "string"
+        },
+        "fail_on_no_slot": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        },
+        "audio_path": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "integer"
+        },
+        "speaker_id": {
+          "type": "integer"
+        },
+        "speaker_name": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "assist_text": {
+          "type": "string"
+        },
+        "assist_text_weight": {
+          "type": "number"
+        },
+        "style": {
+          "type": "string"
+        },
+        "style_weight": {
+          "type": "number"
+        },
+        "sdp_ratio": {
+          "type": "number"
+        },
+        "noise": {
+          "type": "number"
+        },
+        "noisew": {
+          "type": "number"
+        },
+        "length": {
+          "type": "number"
+        },
+        "auto_split": {
+          "type": "boolean"
+        },
+        "split_interval": {
+          "type": "number"
+        },
+        "reference_audio_path": {
+          "type": "string"
+        },
+        "prompt_target": {
+          "type": "string"
+        },
+        "upload_target": {
+          "type": "string"
+        },
+        "frames": {
+          "type": "string"
+        },
+        "intrinsics": {
+          "type": "string"
+        },
+        "negative_prompt": {
+          "type": "string"
+        },
+        "events_file": {
+          "type": "string"
+        },
+        "controls_file": {
+          "type": "string"
+        },
+        "response_count": {
+          "type": "integer"
+        },
+        "resume_session_id": {
+          "type": "string"
+        },
+        "resume_token": {
+          "type": "string"
+        },
+        "last_received_server_event_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resume_mode": {
+          "type": "boolean"
+        },
+        "query": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "max_results": {
+          "type": "integer"
+        },
+        "web_target": {
+          "type": "string"
+        },
+        "usage_range": {
+          "type": "string"
+        },
+        "usage_scope": {
+          "type": "string"
+        },
+        "usage_group_by": {
+          "type": "string"
+        },
+        "account_key": {
+          "type": "string"
+        },
+        "config_filename": {
+          "type": "string"
+        },
+        "pause_mode": {
+          "type": "string"
+        },
+        "checkpoint_mode": {
+          "type": "string"
+        },
+        "sleep_mode": {
+          "type": "string"
+        },
+        "sleep_level": {
+          "type": "integer"
+        },
+        "sleep_reset_connector": {
+          "type": "boolean"
+        },
+        "reset_running_requests": {
+          "type": "boolean"
+        },
+        "reset_external_cache": {
+          "type": "boolean"
+        },
+        "world_size_include_dp": {
+          "type": "boolean"
+        },
+        "wake_up_tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abort_request_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gradio_fn_index": {
+          "type": "integer"
+        },
+        "gradio_api_name": {
+          "type": "string"
+        },
+        "gradio_files": {},
+        "gradio_session_hash": {
+          "type": "string"
+        },
+        "gradio_path_prefix": {
+          "type": "string"
+        },
+        "gradio_output": {
+          "type": "boolean"
+        },
+        "reload": {
+          "type": "boolean"
+        },
+        "billing_start_date": {
+          "type": "string"
+        },
+        "billing_end_date": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "pattern": "^[A-Za-z0-9+/]*={0,2}(?![\\s\\S])",
+        "minLength": 4
+      }
+    },
+    "message": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "binary_base64"
+          ],
+          "properties": {
+            "binary_base64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "pattern": "^[A-Za-z0-9+/]*={0,2}(?![\\s\\S])"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "backend",
+        "operation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x20\\x7f]+(?![\\s\\S])"
+        },
+        "port": {
+          "type": "string",
+          "pattern": "^(?=[0-9]{1,5}$)(?=.*[1-9])(?:[0-5][0-9]{4}|[0-9]{1,4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "body": {},
+        "body_json": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "headers_json": {
+          "type": "string"
+        },
+        "api_key": {
+          "type": "string"
+        },
+        "connect_timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483
+        },
+        "request_timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inputs_json": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "tokens_json": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "content_type": {
+          "type": "string"
+        },
+        "data_base64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]*={0,2}(?![\\s\\S])",
+          "minLength": 4
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])"
+        },
+        "media": {
+          "$ref": "#/$defs/media"
+        },
+        "parameters": {
+          "$ref": "#/$defs/parameters"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/message"
+          }
+        },
+        "receive_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
+              "headers",
+              "headers_json"
+            ]
+          },
+          {
+            "required": [
+              "inputs",
+              "inputs_json"
+            ]
+          },
+          {
+            "required": [
+              "tokens",
+              "tokens_json"
+            ]
+          }
+        ]
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "status",
+        "http_status",
+        "data"
+      ],
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "http_status": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 599
+        },
+        "data": {
+          "type": "string",
+          "description": "Result bytes; encoding depends on the operation."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

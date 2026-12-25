@@ -1,5 +1,17 @@
 # Build and runtime profiling
 
+## 翻訳単位の GCC 測定
+
+`scripts/measure-translation-units.ps1` は既存 CMake の core flags を使い、ccache を経由せず隔離出力へコンパイルします。2026-12-24 の Windows x64/GCC Release 単回測定は次の結果でした。
+
+| 翻訳単位 | 秒 | 子プロセスを含む単一プロセス最大 working set |
+| --- | ---: | ---: |
+| lru.cpp | 2.44 | 378,257,408 bytes |
+| log.cpp | 6.37 | 1,072,705,536 bytes |
+| parser.cpp | 11.56 | 1,583,529,984 bytes |
+
+50 ms 間隔のプロセスツリー観測による値です。同時稼働プロセスの合計メモリや変更前後の比較を示しません。cache、並列 build、他の翻訳単位への一般化には追加測定が必要です。
+
 ## JSON escape と検証時間（2026-12-22）
 
 Windows x64/MSYS2/GCC Release で 64 KiB 入力の escape benchmark を各3回実行した。出力長を事前計算して確保する変更により、制御文字のみの各回中央値は変更前 80.2～84.5 ms、変更後 51.1～55.7 ms となった。引用符のみは変更前 51.5～55.0 ms、変更後 45.6～52.6 ms。通常文字のみは変更前 10.4～11.1 ms、変更後 13.1～13.6 ms で、事前走査を通らない経路にも測定変動がある。実アプリ全体の高速化率は未測定。出力 checksum は一致した。
@@ -571,3 +583,8 @@ Moved vLLM batch chat, rerank, pooling, classification, score/generative-score, 
 ### CLI help, KoboldCpp image, and vLLM task splits: clean Release build（2026-12-10）
 
 Fresh build tree `build-profile-output/gcc-refactor-full-20261210r` completed the production build and linked `hermit.exe` after the CLI help renderer, KoboldCpp image API, and vLLM task API splits. The project launcher applied its seven-job cap; `hermit.exe` and `libhermit_core.a` were present at completion. Focused parser/backend/loopback checks for each split are recorded above. CTest was not run in the fresh tree. This run's exact wall time and ccache state were not retained, and per-translation-unit compile-time comparisons remain unmeasured.
+# Git 基準版との翻訳単位比較
+
+Windows x64/MSYS2/GCC の `scripts/compare-header-builds.ps1` は Git の指定 revision の Hermit source を一時展開し、現行の CMake flags と同じ依存 header で単一翻訳単位を compile します。例として `-Source Hermit/iteration.cpp` を指定できます。測定後に一時展開と object を削除します。
+
+HEAD と作業ツリーを交互に3回測定しました。`iteration.cpp` の基準版は 5.96 / 5.78 / 5.82 秒、現行版は 5.79 / 5.77 / 5.68 秒でした。`llm.cpp` の基準版は 7.86 / 11.35 / 13.82 秒、現行版は 7.61 / 7.52 / 7.94 秒でした。直接 GCC を起動し、並列 build と cache は使用していません。source 全体の変更を含み、基準版の測定にも大きなばらつきがあるため header 変更だけの短縮率は確定できません。

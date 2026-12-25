@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
+const encodedJson = value => Buffer.from(JSON.stringify(value)).toString("base64");
 const read = name => fs.readFileSync(path.join(root, name), "utf8").replace(/\r\n/g, "\n");
 const reference = read("docs/DLL_OPERATION_REFERENCE.md");
 const recipes = [];
@@ -45,22 +46,23 @@ const bodies = {
     "count-response-tokens": { model: "MODEL", input: "Hello" },
     "count-chat-tokens": { model: "MODEL", messages: [{ role: "user", content: "Hello" }] },
     "apply-template": { messages: [{ role: "user", content: "Hello" }] },
-    "vertex-predict": { instances: [{ content: "Hello" }] },
+    "vertex-predict": { instances: [{ "@requestFormat": "chat", content: "Hello" }] },
     rerank: { model: "MODEL", query: "Hello", documents: ["Hello", "World"] },
     pooling: { model: "MODEL", input: "Hello" }, classify: { model: "MODEL", input: "Hello" },
-    score: { model: "MODEL", text_1: "Hello", text_2: "World" },
-    "generative-score": { model: "MODEL", query: "Hello", items: ["World"] },
+    score: { model: "MODEL", queries: "Hello", documents: ["World"] },
+    "generative-score": { model: "MODEL", query: "Hello", items: ["World"], label_token_ids: [1] },
     "batch-chat": { model: "MODEL", messages: [[{ role: "user", content: "Hello" }]] },
     render: { model: "MODEL", messages: [{ role: "user", content: "Hello" }] },
-    derender: { model: "MODEL", tokens: [1, 2] },
-    "token-generation": { model: "MODEL", prompt: "Hello" },
+    derender: { generate_responses: [{ choices: [{ token_ids: [1, 2] }] }] },
+    "token-generation": { model: "MODEL", token_ids: [1, 2], sampling_params: {} },
     "cohere-chat": { model: "MODEL", messages: [{ role: "user", content: "Hello" }] },
     "cohere-chat-stream": { model: "MODEL", messages: [{ role: "user", content: "Hello" }], stream: true },
     "cohere-embed": { model: "MODEL", texts: ["Hello"] },
-    "systemone": { model: "MODEL", input: "Hello" }, decision: { model: "MODEL", input: "Hello" },
+    "systemone": { model: "MODEL", state: "Hello", questions: { question: { type: "noul", instructions: "Continue" } } },
+    decision: { model: "MODEL", input: "Hello", questions: [{ type: "predicate", instructions: "Is it a greeting?" }] },
     moderations: { model: "MODEL", input: "Hello" }, logits: { prompt: "Hello" },
     "chat-prompt": { messages: [{ role: "user", content: "Hello" }] },
-    "tg-image": { prompt: "A landscape" }, "json-to-grammar": { type: "object" },
+    "tg-image": { prompt: "A landscape" }, "json-to-grammar": { schema: { type: "object" } },
     mcp: { jsonrpc: "2.0", id: 1, method: "tools/list" },
     "stream-control": { id: "ID", action: "reasoning_end" }, "stream-lookup": { conversation_ids: ["ID"] }
 };
@@ -70,6 +72,11 @@ function make(backend, operation) {
     if (operation === "embeddings") { r.model = "MODEL"; r.prompt = "Hello"; }
     if (operation === "tokenize") r.prompt = "Hello";
     if (operation === "detokenize") r.tokens = [1, 2];
+    if (operation === "info" && backend === "koboldcpp") r.action = "info";
+    if (operation === "health" && backend === "vllm") r.action = "check";
+    if (operation === "health" && backend === "ollama") r.method = "GET";
+    if (operation === "chat" && backend === "lm-studio") r.body = { model: "MODEL", input: "Hello", stream: false };
+    if (operation === "disconnect") r.parameters = { account_key: "REPLACE_KEY_ID" };
     if (["model", "lora", "slot", "server-action", "admin-state", "server-feature", "kc-generation",
         "kc-generation-stream", "comfy", "stable-diffusion-api", "gradio"].includes(operation)) {
         const action = {
@@ -141,16 +148,27 @@ function make(backend, operation) {
         r.media = { "input.png": "@file:image" }; r.parameters = operation === "image-upscale-batch" ?
             { images: ["input.png"] } : { image: "input.png" }; r.body = { model: "MODEL", prompt: "Hello" };
     }
+    if (operation === "image-interrogate") r.body = { model: "clip" };
+    if (operation === "image-upscale" || operation === "image-upscale-batch") {
+        delete r.body;
+        if (operation === "image-upscale-batch") {
+            r.media["second.png"] = "@file:image";
+            r.parameters.images = ["input.png", "second.png"];
+        }
+    }
+    if (operation === "image-result") r.body = { genkey: "REPLACE_KEY" };
+    if (operation === "render") r.path = "/v1/chat/completions/render";
+    if (operation === "derender") r.path = "/v1/completions/derender";
     if (["image", "video", "video-sync", "music", "music-prepare"].includes(operation)) r.body = { model: "MODEL", prompt: "Hello" };
     if (operation === "music-prepare") r.body = { prompt: "A short melody" };
     if (["video-download", "video-get", "video-delete"].includes(operation)) r.parameters = { video_id: "ID" };
     if (["video-segment", "video-depth", "video-bodies", "video-stream", "video-stream-output"].includes(operation)) {
         r.media = { "input.mp4": "@file:video" }; r.parameters = { video: "input.mp4" };
         if (operation === "video-depth" || operation === "video-bodies") {
-            delete r.parameters.video;
-            r.parameters.frames = "input.mp4";
             if (operation === "video-bodies") {
-                r.media["intrinsics.json"] = "@file:intrinsics";
+                r.media["frames.json"] = encodedJson([{ frame_index: 0, instances: [{ id: 0, box: [0, 0, 10, 10] }] }]);
+                r.parameters.frames = "frames.json";
+                r.media["intrinsics.json"] = encodedJson([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
                 r.parameters.intrinsics = "intrinsics.json";
             }
         }
@@ -159,9 +177,12 @@ function make(backend, operation) {
             delete r.media["input.mp4"];
             const events = operation === "video-stream";
             const name = events ? "events.json" : "controls.json";
-            r.media[name] = events ? "@file:events" : "@file:controls";
+            r.media[name] = events ? encodedJson([{ type: "video.frame", data: "YQ==" },
+                { type: "video.query", text: "Describe this frame" }]) : encodedJson([]);
             r.parameters[events ? "events_file" : "controls_file"] = name;
         }
+        if (operation === "video-segment") r.body = { prompt: "person" };
+        if (operation === "video-stream-output") r.body = { prompt: "A landscape" };
     }
     if (operation === "voice-upload") {
         r.media = { "input.wav": "@file:audio" }; r.parameters = { audio: "input.wav", voice: "VOICE", consent: "CONSENT" };
@@ -176,8 +197,13 @@ function make(backend, operation) {
     if (operation === "speech-stream") { delete r.body; r.prompt = "Hello"; r.model = "MODEL"; }
     if (operation === "speech-batch") r.body = { items: [{ input: "Hello", voice: "VOICE" }] };
     if (operation === "kc-generation" || operation === "kc-generation-stream") {
-        delete r.action;
-        r.body = { prompt: "Hello" };
+        if (operation === "kc-generation-stream") {
+            delete r.action;
+            r.body = { prompt: "Hello" };
+        } else {
+            delete r.body;
+            r.action = "check";
+        }
     }
     if (operation === "stream-resume") r.parameters.offset = 0;
     if (operation === "music") { r.media = { "input.wav": "@file:audio" }; r.parameters = { audio: "input.wav" }; }
@@ -205,9 +231,34 @@ for (const line of reference.split(/\r?\n/)) {
             rows.push({ category: category(operation), request: make(backend, operation) });
     }
 }
+for (const [operation, paths] of Object.entries({
+    models: ["/api/v0/models", "/v1/models"],
+    embeddings: ["/api/v0/embeddings"],
+    generate: ["/api/v0/completions"],
+    chat: ["/v1/chat/completions", "/api/v0/chat/completions"]
+})) {
+    for (const http_path of paths) {
+        const request = make("lm-studio", operation);
+        request.parameters = { http_path };
+        if (operation === "chat") request.body = bodies.chat;
+        rows.push({ category: category(operation), request });
+    }
+}
+rows.push({ category: "query", request: { backend: "text-generation-webui", operation: "models",
+    parameters: { http_path: "/v1/models" } } });
 // Additional modes share the same operation and backend as the primary example.
 rows.push({ category: "text", request: { backend: "ollama", operation: "generate",
     body: { model: "MODEL", prompt: "Hello", stream: true } } });
+// Include a callback example for each supported streaming variant. Audio inputs
+// retain their file markers and are supplied through --file by the consumer.
+for (const { request } of [...rows]) {
+    const { backend, operation } = request;
+    if (!["generate", "chat", "completion", "infill", "responses", "ollama-response", "messages", "transcribe", "translate"].includes(operation)) continue;
+    if (operation === "generate" && backend === "ollama") continue;
+    if (["transcribe", "translate"].includes(operation) && !["ollama", "vllm"].includes(backend)) continue;
+    const body = { ...(request.body || {}), stream: true };
+    rows.push({ category: category(operation), request: { ...request, body } });
+}
 for (const request of [
     ...["create", "delete", "push"].map(action => ({ backend: "ollama", operation: "model", action, body: { model: "MODEL" } })),
     { backend: "ollama", operation: "model", action: "copy", body: { source: "MODEL", destination: "COPY" } },
@@ -225,6 +276,25 @@ for (const request of [
     { backend: "koboldcpp", operation: "admin-state", action: "save", body: { slot: 0 } },
     { backend: "koboldcpp", operation: "kc-generation", action: "abort" }
 ]) rows.push({ category: "management", request });
+for (const request of [
+    ...["load", "sagemaker-load", "sagemaker-unload"].map(action => ({
+        backend: "vllm", operation: "lora", action, body: { lora_name: "adapter", lora_path: "/server/adapter" }
+    })).slice(1),
+    ...["load", "clear"].map(action => ({
+        backend: "koboldcpp", operation: "admin-state", action, ...(action === "load" ? { body: { slot: 0 } } : {})
+    })),
+    { backend: "koboldcpp", operation: "kc-generation", action: "logprobs" },
+    ...["shared-story-get", "server-saves-list", "server-shutdown"].map(action => ({
+        backend: "koboldcpp", operation: "server-feature", action
+    })),
+    { backend: "koboldcpp", operation: "server-feature", action: "shared-story-set",
+        body: { full_update: true, sender: "example", data_format: "text", data: "Hello" } },
+    { backend: "koboldcpp", operation: "server-feature", action: "server-saves-load", body: { slot: "example" } },
+    { backend: "koboldcpp", operation: "server-feature", action: "server-saves-save",
+        body: { slot: "example", format: "json", title: "Example", data: "{}" } },
+    { backend: "stable-diffusion-webui", operation: "gradio", action: "gradio", body: ["Hello"],
+        parameters: { gradio_api_name: "predict" } }
+]) rows.push({ category: "management", request });
 const serverActions = ["version", "load", "metrics", "kv-event-sources", "tokenizer-info", "info", "resume", "world-size",
     "is-paused", "weight-info", "is-sleeping", "wake-up", "reset-mm-cache", "reset-encoder-cache",
     "checkpoint-status", "checkpoint-restore", "invocations", "run", "scale-elastic-ep", "is-scaling-elastic-ep",
@@ -236,6 +306,15 @@ const serverActions = ["version", "load", "metrics", "kv-event-sources", "tokeni
 for (const action of serverActions) {
     const request = { backend: "vllm", operation: "server-action", action };
     if (action === "abort-requests" || action === "abort-token-requests") request.parameters = { abort_request_ids: ["REPLACE_ID"] };
+    const bodies = {
+        invocations: {}, run: { stage_input: {} }, "scale-elastic-ep": { new_data_parallel_size: 1 },
+        "fault-tolerance-apply": { instruction: "retry", request_id: "REPLACE_ID" },
+        "weight-checker": { action: "checksum" }, "init-weight-transfer": { init_info: {} },
+        "update-weights": { update_info: {} }, "set-weight-version": { new_version: "example" },
+        "collective-rpc": { method: "example" }, "omni-sleep": { stage_ids: [0], level: 1 },
+        "omni-wake-up": { stage_ids: [0] }
+    };
+    if (bodies[action]) request.body = bodies[action];
     rows.push({ category: "management", request });
 }
 const id = "00000000-0000-0000-0000-000000000000";
@@ -253,10 +332,10 @@ const comfyActions = {
     "asset-update": { parameters: { asset_id: id }, body: { name: "Example" } },
     "asset-tags-add": { parameters: { asset_id: id }, body: { tags: ["example"] } },
     "asset-tags-remove": { parameters: { asset_id: id }, body: { tags: ["example"] } },
-    "asset-upload": { media: { "input.png": "@file:image" }, parameters: { upload: "input.png" }, body: { name: "Example" } },
+    "asset-upload": { media: { "input.png": "@file:image" }, parameters: { upload: "input.png" }, body: { name: "Example", tags: ["input"] } },
     "asset-create-from-hash": { body: { hash: "blake3:" + "0".repeat(64) } },
     "asset-export": { body: { asset_ids: [id] } },
-    "asset-export-status": { parameters: { task_id: "REPLACE_TASK_ID" } },
+    "asset-export-status": { parameters: { task_id: id } },
     "asset-export-url": { parameters: { export_name: "example.zip" } },
     "asset-export-download": { parameters: { export_name: "example.zip" } },
     view: { body: { filename: "example.png", type: "output" } },

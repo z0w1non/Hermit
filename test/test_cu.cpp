@@ -1107,6 +1107,7 @@ TEST(cu, generated_files_use_injected_storage_and_preserve_subdirectories)
     const hermit::Tcp::RequestExecutor executor{ [](std::string_view, std::string_view, const hermit::Tcp::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_THAT(request.target(), testing::StartsWith("/view?"));
         EXPECT_THAT(request.target(), testing::HasSubstr("filename=image.png"));
         EXPECT_THAT(request.target(), testing::HasSubstr("subfolder=nested/folder"));
         hermit::Tcp::Response response{ boost::beast::http::status::ok, 6 };

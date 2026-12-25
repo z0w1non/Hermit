@@ -1,5 +1,33 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOnly, [switch]$DevMode, [switch]$ScaleOut, [switch]$ScoreAlias, [switch]$RerankAliases, [switch]$DllModels, [switch]$DllChat, [switch]$DllResponses,
+param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOnly, [switch]$DevMode, [switch]$ScaleOut, [switch]$ScoreAlias, [switch]$RerankAliases, [switch]$DllModels, [switch]$DllChat, [switch]$DllStream, [switch]$DllTokenization, [switch]$DllMessages, [switch]$DllTokenCounts, [switch]$DllGeneration, [switch]$DllGenerationStream, [switch]$DllResponses,
+    [switch]$DllSystemOne,
+    [switch]$DllPooling,
+    [switch]$DllDecisions,
+    [switch]$DllScore,
+    [switch]$DllGenerativeScore,
+    [switch]$DllCohere,
+    [switch]$DllWhisper,
+    [switch]$DllRealtime,
+    [switch]$DllServerCatalog,
+    [switch]$DllBatchChat,
+    [switch]$DllRerank,
+    [switch]$DllDerender,
+    [switch]$DllServerActions,
+    [switch]$DllSleepLifecycle,
+    [switch]$DllPauseLifecycle,
+    [switch]$DllAdapters,
+    [switch]$DllScoreAliases,
+    [switch]$DllRerankAliases,
+    [switch]$DllRender,
+    [switch]$DllWeightChecker,
+    [switch]$DllScaleOut,
+    [switch]$DllControls,
+    [switch]$DllBasic,
+    [switch]$DllDocs,
+    [switch]$DllControlExtras,
+    [switch]$DllCheckpoint,
+    [switch]$DllWeightControl,
+    [switch]$DllPlugin,
     [ValidateSet('nixl_ep', 'mooncake_ep')][string]$FaultBackend = 'nixl_ep',
     [ValidateSet('generation', 'responses', 'responses-json', 'embedding', 'rerank', 'whisper', 'controls', 'adapters', 'weight-control', 'weight-checker', 'weight-checker-reset', 'sleep-lifecycle', 'pause-lifecycle', 'draft-control', 'plugin', 'realtime', 'generative-score', 'derender', 'cohere', 'docs-head', 'docs-content', 'decisions', 'abort', 'abort-legacy', 'checkpoint', 'fault', 'fault-disabled', 'kv-sources')][string]$Task = 'generation')
 $ErrorActionPreference = 'Stop'
@@ -42,7 +70,20 @@ if ($Task -eq 'fault')
     $peerOut = $peer.StandardOutput.ReadToEndAsync()
     $peerErr = $peer.StandardError.ReadToEndAsync()
 }
-$launchArgs = @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm.sh", "$port", $linuxModel, $pidFile, "$DevMode", "$ScaleOut", $Task)
+$launchTask = if ($DllResponses -and $Task -eq 'generation') { 'responses' } else { $Task }
+if ($DllSleepLifecycle -and $Task -ne 'sleep-lifecycle') { throw 'DllSleepLifecycle requires the sleep-lifecycle task.' }
+if ($DllPauseLifecycle -and $Task -ne 'pause-lifecycle') { throw 'DllPauseLifecycle requires the pause-lifecycle task.' }
+if ($DllAdapters -and $Task -ne 'adapters') { throw 'DllAdapters requires the adapters task.' }
+if (($DllScoreAliases -or $DllRerankAliases) -and $Task -ne 'rerank') { throw 'Score and rerank aliases require the rerank task.' }
+if ($DllRender -and (!$ScaleOut -or $Task -ne 'generation')) { throw 'DllRender requires the generation task with ScaleOut.' }
+if ($DllWeightChecker -and $Task -ne 'weight-checker-reset') { throw 'DllWeightChecker requires the isolated weight-checker-reset task.' }
+if ($DllScaleOut -and (!$ScaleOut -or $Task -ne 'generation')) { throw 'DllScaleOut requires the generation task with ScaleOut.' }
+if ($DllControls -and $Task -ne 'controls') { throw 'DllControls requires the isolated controls task.' }
+if ($DllControlExtras -and $Task -ne 'controls') { throw 'DllControlExtras requires the isolated controls task.' }
+if ($DllWeightControl -and $Task -ne 'weight-control') { throw 'DllWeightControl requires the isolated weight-control task.' }
+if ($DllCheckpoint -and $Task -ne 'checkpoint') { throw 'DllCheckpoint requires the isolated checkpoint task.' }
+if ($DllPlugin -and $Task -ne 'plugin') { throw 'DllPlugin requires the isolated plugin task.' }
+$launchArgs = @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm.sh", "$port", $linuxModel, $pidFile, "$DevMode", "$ScaleOut", $launchTask)
 if ($Task -eq 'fault') { $launchArgs += @('0', "$rpcPort", $FaultBackend) }
 foreach ($arg in $launchArgs) { $info.ArgumentList.Add($arg) }
 $server = [Diagnostics.Process]::Start($info)
@@ -94,6 +135,61 @@ try
             if ($RerankAliases) { $group = @('--group', 'vllm-rerank-aliases'); $evidence = 'vllm-rerank-aliases-operations.json' }
             if ($DllModels) { $group = @('--group', 'dll-live-models'); $evidence = 'vllm-dll-models-operations.json' }
             if ($DllChat) { $group = @('--group', 'dll-live-chat'); $evidence = 'vllm-dll-chat-operations.json' }
+            if ($DllStream) { $group = @('--group', 'dll-live-stream'); $evidence = 'vllm-dll-stream-operations.json' }
+            if ($DllTokenization) { $group = @('--group', 'dll-live-tokenization'); $evidence = 'vllm-dll-tokenization-operations.json' }
+            if ($DllMessages) { $group = @('--group', 'dll-live-messages'); $evidence = 'vllm-dll-messages-operations.json' }
+            if ($DllTokenCounts) { $group = @('--group', 'dll-live-token-counts'); $evidence = 'vllm-dll-token-counts-operations.json' }
+            if ($DllGeneration) { $group = @('--group', 'dll-live-generation'); $evidence = 'vllm-dll-generation-operations.json' }
+            if ($DllGenerationStream) { $group = @('--group', 'dll-live-generation-stream'); $evidence = 'vllm-dll-generation-stream-operations.json' }
+            if ($DllSystemOne) { $group = @('--group', 'dll-live-systemone'); $evidence = 'vllm-dll-systemone-operations.json' }
+            if ($DllPooling) {
+                if ($Task -ne 'embedding') { throw 'DllPooling requires the embedding task.' }
+                $group = @('--group', 'dll-live-vllm-pooling'); $evidence = 'vllm-dll-pooling-operations.json'
+            }
+            if ($DllDecisions) {
+                if ($Task -ne 'decisions') { throw 'DllDecisions requires the decisions task.' }
+                $group = @('--group', 'dll-live-vllm-decisions'); $evidence = 'vllm-dll-decisions-operations.json'
+            }
+            if ($DllScore) {
+                if ($Task -ne 'rerank') { throw 'DllScore requires the rerank task.' }
+                $group = @('--group', 'dll-live-vllm-score'); $evidence = 'vllm-dll-score-operations.json'
+            }
+            if ($DllGenerativeScore) {
+                if ($Task -ne 'generative-score') { throw 'DllGenerativeScore requires the generative-score task.' }
+                $group = @('--group', 'dll-live-vllm-generative-score'); $evidence = 'vllm-dll-generative-score-operations.json'
+            }
+            if ($DllCohere) {
+                if ($Task -ne 'cohere') { throw 'DllCohere requires the cohere task.' }
+                $group = @('--group', 'dll-live-vllm-cohere'); $evidence = 'vllm-dll-cohere-operations.json'
+            }
+            if ($DllWhisper) {
+                if ($Task -ne 'whisper') { throw 'DllWhisper requires the whisper task.' }
+                $group = @('--group', 'dll-live-vllm-whisper'); $evidence = 'vllm-dll-whisper-operations.json'
+            }
+            if ($DllRealtime) {
+                if ($Task -ne 'realtime') { throw 'DllRealtime requires the realtime task.' }
+                $group = @('--group', 'dll-live-vllm-realtime'); $evidence = 'vllm-dll-realtime-operations.json'
+            }
+            if ($DllServerCatalog) { $group = @('--group', 'dll-live-server-catalog'); $evidence = 'vllm-dll-server-catalog-operations.json' }
+            if ($DllBatchChat) { $group = @('--group', 'dll-live-batch-chat'); $evidence = 'vllm-dll-batch-chat-operations.json' }
+            if ($DllRerank) { $group = @('--group', 'dll-live-rerank'); $evidence = 'vllm-dll-rerank-operations.json' }
+            if ($DllServerActions) { $group = @('--group', 'dll-live-server-actions'); $evidence = 'vllm-dll-server-actions-operations.json' }
+            if ($DllBasic) { $group = @('--group', 'dll-live-vllm-basic'); $evidence = 'vllm-dll-basic-operations.json' }
+if ($DllDocs) { $group = @('--group', 'dll-live-vllm-docs'); $evidence = 'vllm-dll-docs-operations.json' }
+if ($DllControlExtras) { $group = @('--group', 'dll-live-vllm-control-extras'); $evidence = 'vllm-dll-control-extras-operations.json' }
+if ($DllWeightControl) { $group = @('--group', 'dll-live-vllm-weight-control'); $evidence = 'vllm-dll-weight-control-operations.json' }
+if ($DllCheckpoint) { $group = @('--group', 'dll-live-vllm-checkpoint'); $evidence = 'vllm-dll-checkpoint-operations.json' }
+if ($DllPlugin) { $group = @('--group', 'dll-live-vllm-plugin'); $evidence = 'vllm-dll-plugin-operations.json' }
+            if ($DllSleepLifecycle) { $group = @('--group', 'dll-live-vllm-sleep-lifecycle'); $evidence = 'vllm-dll-sleep-lifecycle-operations.json' }
+            if ($DllPauseLifecycle) { $group = @('--group', 'dll-live-vllm-pause-lifecycle'); $evidence = 'vllm-dll-pause-lifecycle-operations.json' }
+            if ($DllAdapters) { $group = @('--group', 'dll-live-vllm-adapters'); $evidence = 'vllm-dll-adapters-operations.json' }
+            if ($DllScoreAliases) { $group = @('--group', 'dll-live-vllm-score-aliases'); $evidence = 'vllm-dll-score-aliases-operations.json' }
+            if ($DllRerankAliases) { $group = @('--group', 'dll-live-vllm-rerank-aliases'); $evidence = 'vllm-dll-rerank-aliases-operations.json' }
+            if ($DllRender) { $group = @('--group', 'dll-live-vllm-render'); $evidence = 'vllm-dll-render-operations.json' }
+            if ($DllWeightChecker) { $group = @('--group', 'dll-live-vllm-weight-checker'); $evidence = 'vllm-dll-weight-checker-operations.json' }
+            if ($DllScaleOut) { $group = @('--group', 'dll-live-vllm-scale-out'); $evidence = 'vllm-dll-scale-out-operations.json' }
+            if ($DllControls) { $group = @('--group', 'dll-live-vllm-controls'); $evidence = 'vllm-dll-controls-operations.json' }
+            if ($DllDerender) { $group = @('--group', 'dll-live-derender'); $evidence = 'vllm-dll-derender-operations.json' }
             if ($DllResponses) { $group = @('--group', 'vllm-dll-responses'); $evidence = 'vllm-dll-responses-operations.json' }
             & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidence") @group
             if ($LASTEXITCODE) { throw 'vLLM operation probes failed.' }

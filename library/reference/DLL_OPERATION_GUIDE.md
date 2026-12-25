@@ -1,0 +1,81 @@
+# DLL 操作ガイド
+
+実行可能な C/C++ 例と用途別入力は [SDK 実行サンプル](DLL_EXAMPLES.md) を参照してください。
+
+全 operation と backend の対応は CPP_LIBRARY.md を参照してください。JSON overload は UTF-8 JSON object を受け取ります。以下の例は request の内容です。
+
+## 認証と HTTP
+
+`api_key` は backend の認証に使用します。追加 header は `headers` object、C++ 構造体では `headers_json` に指定します。Authorization header と api_key の重複は避けてください。HTTPS の接続先は `host` に `https://` を付け、port を文字列で指定します。
+
+```json
+{"backend":"ollama","operation":"request","host":"localhost","method":"GET","path":"/api/tags"}
+```
+
+HTTP の結果は status と http_status を確認し、成功時の data を byte 数で扱います。JSON を期待する場合は利用側の JSON parser で解析してください。
+
+## 生成と埋め込み
+
+| operation | 入力 | 結果 |
+| --- | --- | --- |
+| generate | backend、model、prompt。追加 option は body。 | backend の JSON。stream:true の場合は callback で受信。 |
+| embeddings | backend、model、prompt または inputs。 | backend の埋め込み JSON。 |
+| tokenize | 対応 backend と prompt。 | token ID を含む JSON。 |
+
+```json
+{"backend":"ollama","operation":"generate","model":"llama3.2","prompt":"Hello","body":{"stream":false}}
+```
+
+generate と responses の body に model または prompt/input を重複指定する場合、値が異なると入力エラーになります。backend 固有の field は上流 API の契約に従います。認証には api_key または headers を使用します。秘密値をログへ記録しないでください。
+
+JSON の body は操作により object または配列です。省略できる field の server default は上流に従います。操作固有の parameters は 操作一覧と入力指定 にまとめています。未対応の backend と operation の組合せは入力エラーです。
+
+## ストリーミングと WebSocket
+
+streaming では handler を渡します。false を返すと取消します。WebSocket の messages は text または binary_base64 のフレーム配列です。受信 callback は JSON envelope を受け取ります。
+
+`generate` と `chat` の非 Ollama 共通経路では handler を渡すと `stream:true` を設定します。Ollama の generate/chat は handler 使用時、body の `stream:false` で非 streaming を選択できます。chunk は HTTP 境界で分割される場合があるため、JSON や SSE の一行として扱わず、必要に応じて蓄積してください。
+
+```json
+{"backend":"vllm","operation":"websocket","path":"/v1/realtime","receive_count":1,"messages":[{"text":"{\"type\":\"ping\"}"}]}
+```
+
+## メディアと管理
+
+transcribe は data_base64 に音声を指定します。llama-cpp では content_type に multipart boundary を含めた body を使用します。画像や動画を参照する操作では media に名前と base64 を格納し、parameters で名前を指定します。
+
+model 操作では action を指定します。削除や停止などの操作は server の状態を変更するため、利用側で対象を確認してください。server 側の権限や起動設定によって利用できない場合があります。
+
+## 入出力の例と制約
+
+| 操作 | 必須入力 | 出力・制約 |
+| --- | --- | --- |
+| request | path、必要に応じて method、body または data_base64 | 応答 bytes。body と data_base64 は併用不可。 |
+| stream | path、callback | chunk を順次通知。取消時は HERMIT_CANCELLED。 |
+| websocket | path、messages、receive_count | callback に text または binary_base64 の JSON object。 |
+| model | action、操作に応じて model または body | backend の管理応答。対応 action は backend に依存。 |
+| slot | action、parameters.slot_id | save/restore には parameters.slot_file が必要。server 側のファイル名を指定。 |
+| comfy-generate | workflow object の body | name、data_base64 を持つ object の配列。 |
+| sd-generate | prompt、必要に応じて body | 生成画像の bytes。negative_prompt は parameters で指定。 |
+| transcribe | data_base64、必要に応じて model、filename | 転写 JSON。llama-cpp は multipart body と content_type を指定。 |
+| router-model-events | callback、llama-cpp | SSE bytes。購読を終了する場合は false を返す。 |
+
+```json
+{"backend":"llama-cpp","operation":"slot","action":"save","parameters":{"slot_id":0,"slot_file":"cache.bin"}}
+```
+
+media は basename をキー、base64 を値とする object です。画像入力には parameters.image、複数画像には parameters.images の配列を指定します。出力が binary の操作では result.data の長さを使ってください。
+
+## 共通の検証と既定値
+
+JSON request は最大 128 MiB です。重複キー、未知の最上位 field と未知の parameters は拒否します。port は文字列の 1〜65535、timeout は秒単位の正整数です。media と filename は英数字、点、ハイフン、アンダースコアからなる 128文字以内の basename を使用します。空データは指定できません。
+
+WebSocket の receive_count は 1〜10000 です。messages の text を binary_base64 より先に指定します。callback は同期実行され、false を返した後は結果を HERMIT_CANCELLED として扱います。通信先が切断した場合は backend error になります。
+
+Style-Bert-VITS2 の model_id と speaker_id は 0、language は JP、assist_text_weight は 1、auto_split は true が既定です。slot_id は明示指定が必要です。vLLM の server-action で pause_mode は abort、checkpoint_mode は wait、sleep_level は 1 が既定です。
+
+モデルや API の版によって利用可能な option が異なります。body の backend 固有 field は上流の仕様に従い、省略時は server の既定値を使用します。入力エラーと backend 応答検証の失敗は status と http_status を併せて判定してください。
+
+## 障害診断
+
+status が HERMIT_OK であることを確認し、失敗時は http_status と診断文を確認します。HTTP status が 0 の場合は取得できていません。通信失敗では接続先、TLS、認証、timeout、backend の起動条件を確認してください。callback の取消は HERMIT_CANCELLED で判定します。

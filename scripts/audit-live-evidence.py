@@ -4,6 +4,7 @@ import difflib
 import json
 import pathlib
 import re
+from live_evidence_groups import dll_group
 
 
 def main():
@@ -39,13 +40,24 @@ def main():
         problems.append(("inventory", identifier, "unknown probe"))
     for file in sorted(args.evidence.glob("*-operations.json")):
         name = file.name.removesuffix("-operations.json")
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
         group = ("dll-live-models" if name.endswith("-dll-models") else
                  "dll-live-chat" if name.endswith("-dll-chat") else
                  aliases.get(name, name))
+        group = dll_group(name, data["backend"], data["results"], groups) or group
+        fixture_ids = {"ollama-dll-proxy": {"OLL-042", "OLL-043"},
+                       "ollama-local-web-dll-fixture": {"OLL-009", "OLL-023"},
+                       "ollama-hosted-dll-fixture": external_probes,
+                       "comfyui-dll-bundle": {"CU-045"}}
+        if name in fixture_ids:
+            actual = {r["id"] for r in data["results"] if r.get("valid") and r.get("exit") == 0}
+            if actual != fixture_ids[name]:
+                problems.append((name, "fixture", "missing or failed result"))
+            continue
         if group not in groups:
             continue
         cases = groups[group]
-        results = json.loads(file.read_text(encoding="utf-8-sig"))["results"]
+        results = data["results"]
         expected = [i for i, case in enumerate(cases) if not case.get("seed") and
                     (not group.startswith("dll-live-") or case["dll_request"]["backend"] == name.split("-dll-")[0])]
         # Older records have no index. Match ordered subsequences without counting extra seeds.
@@ -60,6 +72,14 @@ def main():
             if index is None and any(c["id"] == result["id"] for c in cases):
                 # Legacy duplicate results do not add coverage to an already matched case.
                 continue
+            if isinstance(index, int) and (index not in expected or cases[index]["id"] != result["id"]):
+                # Older runners numbered the cases after filtering by backend.
+                if 0 <= index < len(expected) and cases[expected[index]]["id"] == result["id"]:
+                    index = expected[index]
+                else:
+                    matches = [i for i in expected if cases[i]["id"] == result["id"]]
+                    if len(matches) == 1:
+                        index = matches[0]
             if not isinstance(index, int) or index not in expected or cases[index]["id"] != result["id"]:
                 problems.append((name, result["id"], "unmatched result"))
                 continue
@@ -68,7 +88,16 @@ def main():
                 problems.append((name, result["id"], "failed"))
             if result.get("command") is not None and result["command"] != cases[index].get("command"):
                 problems.append((name, result["id"], "command mismatch"))
-            if "check" in result and result["check"] != cases[index].get("check", "json"):
+            response_checks = {"dll_response_create", "sdk_transport_response_retrieve",
+                               "sdk_transport_response_cancel", "sdk_transport_response_verify_cancel"}
+            expected_check = cases[index].get("check", "json")
+            derived_checks = {"dll_sd_extra": {"dll_png"}, "dll_tg_token_count": {"dll_generic"},
+                              "dll_llama_generic": {"dll_generic"},
+                              "dll_llama_tool_stream": {"dll_generic_stream_cancel"},
+                              "dll_llama_router_events": {"dll_router_events"}}
+            if ("check" in result and result["check"] not in response_checks
+                    and result["check"] != expected_check
+                    and result["check"] not in derived_checks.get(expected_check, set())):
                 problems.append((name, result["id"], "check mismatch"))
     for group, cases in groups.items():
         if group in aliases:

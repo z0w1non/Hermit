@@ -177,7 +177,7 @@ function describe(name) {
         return "body に生成設定。必要な入力は media と parameters の名前で指定。結果形式は操作に依存します。";
     if (["translate", "phonemes", "web-search", "web-fetch", "create-blob", "json-to-grammar"].includes(name))
         return "音声・検索等の入力を data_base64、prompt、body または parameters で指定。結果は backend 応答。";
-    if (["stream-control", "stream-lookup", "stream-resume"].includes(name))
+    if (["stream-cancel", "stream-resume"].includes(name))
         return "parameters.conversation_id と必要に応じ offset を指定。resume は callback 必須。";
     return "backend の JSON を body に指定。結果は JSON。未対応 field と入力制約は backend の契約に従います。";
 }
@@ -239,6 +239,7 @@ output.push("## parameters の field", "",
         ["offset", "unsigned integer、0", "stream 再開位置"],
         ["fail_on_no_slot", "boolean、false", "slot 一覧の query"],
         ["http_path", "string、空", "対応操作の route 選択"],
+        ["billing_start_date, billing_end_date", "string、空", "TextGen 課金照会の YYYY-MM-DD 暦日"],
         ["prefix", "string、legacy", "ComfyUI API prefix"],
         ["prompt_id, asset_id, asset_hash, task_id, export_name, node_class", "string、空", "ComfyUI 対象 ID"],
         ["model_folder, model_file, model_path_index, metadata_folder", "string、空", "ComfyUI model 選択"],
@@ -272,7 +273,7 @@ output.push("## parameters の field", "",
         ["reload", "boolean、false", "llama-cpp router models"]
     ].map(row => "| " + row.join(" | ") + " |"), "",
     "## 管理 action", "",
-    "llama-cpp model は load、unload、download、delete。download は body に model と任意の sidecars、delete は model と任意の body.sidecar を指定します。sidecar は mmproj、mtp、dflash、eagle3、dspark です。", "",
+    "llama-cpp model は load、unload、download、delete。load と unload は model を指定し body を省略します。download は body に model と任意の sidecars を指定し、トップレベルの model は省略します。delete は model と任意の body.sidecar を指定します。sidecar は mmproj、mtp、dflash、eagle3、dspark です。", "",
     "slot は save、restore、erase。save と restore は slot_file が必要です。stream-lookup は body.conversation_ids の配列を指定します。", "",
     "vllm server-action の action は version、load、metrics、kv-event-sources、tokenizer-info、info、resume、is-paused、weight-info、is-sleeping、wake-up、reset-mm-cache、reset-encoder-cache、checkpoint-status、checkpoint-restore、ping、invocations、run、scale-elastic-ep、is-scaling-elastic-ep、fault-tolerance-apply、fault-tolerance-status、weight-checker、start-profile、stop-profile、init-weight-transfer、start-weight-update、start-draft-weight-update、update-weights、finish-weight-update、set-weight-version、shutdown-weight-transfer、abort-requests、abort-token-requests、collective-rpc、pause、sleep、release-kv-cache、reset-prefix-cache、checkpoint-prepare、omni-sleep、omni-wake-up です。上流の起動条件に依存します。", "");
 const parameterSection = implementation.split("const std::vector<std::string> parameter_names{")[1].split("};")[0];

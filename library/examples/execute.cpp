@@ -159,13 +159,14 @@ int main(int argc, char** argv)
             {
                 received = true;
                 destination.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                destination.flush();
                 return bool(destination) && !cancel;
             }) : library.Execute(request) };
         if (result.status == HERMIT_OK && !result.data.empty())
             destination.write(result.data.data(), static_cast<std::streamsize>(result.data.size()));
         if (!destination) throw std::runtime_error{ "Cannot write output" };
         if (cancel && result.status == HERMIT_CANCELLED) return 0;
-        if (cancel && !received) throw std::runtime_error{ "No callback received for cancellation" };
+        if (cancel) throw std::runtime_error{ received ? "Stream did not report cancellation" : "No callback received for cancellation" };
         if (result.status != HERMIT_OK)
         {
             std::cerr << "Hermit status " << result.status << ", HTTP " << result.http_status << '\n';

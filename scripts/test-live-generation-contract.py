@@ -12,6 +12,23 @@ spec.loader.exec_module(probe)
 
 
 class GenerationContractTests(unittest.TestCase):
+    def test_sdk_stream_terminators(self):
+        chat = {"backend": "vllm", "operation": "chat"}
+        chunk = b'data: {"choices":[{"delta":{"content":"x"}}]}\n\n'
+        self.assertTrue(probe.validate_sdk_stream(chat, chunk + b"data: [DONE]\n\n"))
+        self.assertFalse(probe.validate_sdk_stream(chat, chunk))
+        self.assertFalse(probe.validate_sdk_stream(chat, b"data: [DONE]\n\n" + chunk))
+        native = {"backend": "llama-cpp", "operation": "completion"}
+        self.assertTrue(probe.validate_sdk_stream(native, b'data: {"content":"x","stop":true}\n', True))
+        self.assertFalse(probe.validate_sdk_stream(native, b'data: {"content":"x","stop":false}\n', True))
+        ollama = {"backend": "ollama", "operation": "generate"}
+        self.assertTrue(probe.validate_sdk_stream(ollama, b'{"response":"x","done":true}\n', True))
+        self.assertFalse(probe.validate_sdk_stream(ollama, b'{"response":"x","done":true}\n{"done":false}\n', True))
+        lm = {"backend": "lm-studio", "operation": "chat"}
+        self.assertTrue(probe.validate_sdk_stream(lm,
+            b'data: {"type":"chat.start"}\ndata: {"type":"chat.end","result":{}}\n'))
+        self.assertFalse(probe.validate_sdk_stream(lm, b'data: {"type":"chat.end","result":{}}\n'))
+
     def test_depth_archive_requires_matching_npy_shape(self):
         def archive(shape, payload=b"1234"):
             header = repr({"descr": "<f2", "fortran_order": False, "shape": shape}).encode() + b"\n"

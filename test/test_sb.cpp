@@ -129,7 +129,7 @@ TEST(sb, injects_read_only_model_status_and_phoneme_requests)
     cfg.sb.host = "sb.example";
     cfg.sb.port = "5001";
     const std::string model_info{ R"({"0":{"config_path":"models/model/config.json","model_path":"models/model/G_1000.pth","device":"cuda:0","spk2id":{"speaker":0},"id2spk":{"0":"speaker"},"style2id":{"Neutral":0},"loader":"future"}})" };
-    const std::string status{ R"({"devices":["cpu","cuda:0"],"cpu_percent":15.2,"memory_total":16000,"memory_available":8000,"memory_used":8000,"memory_percent":50.0,"gpu":[{"gpu_id":0,"gpu_load":0.5,"gpu_memory":{"total":8192,"used":1024,"free":7168}}],"vendor_extension":{"active":true}})" };
+    const std::string status{ R"({"devices":["cpu","cuda:0"],"cpu_percent":15.2,"memory_total":16000,"memory_available":8000,"memory_used":8000,"memory_percent":50.0,"gpu":[{"gpu_id":0,"gpu_load":0.5,"gpu_memory":{"total":8192.0,"used":1024.5,"free":7167.5}}],"vendor_extension":{"active":true}})" };
     const std::string phonemes{ R"([["コ",0],["ン",1],["ニ",1],["チ",1],["ハ",0]])" };
     std::vector<hermit::public_api::HttpRequestData> requests;
     const hermit::public_api::HttpExecutor executor{ [&requests, &model_info, &status, &phonemes](const hermit::public_api::HttpRequestData& request)
@@ -142,7 +142,7 @@ TEST(sb, injects_read_only_model_status_and_phoneme_requests)
 
     EXPECT_EQ(hermit::sb::GetModelsInfo(cfg, executor).at("0").at("spk2id").at("speaker"), 0);
     const nlohmann::json status_result = hermit::sb::GetStatus(cfg, executor) ;
-    EXPECT_EQ(status_result.at("gpu").at(0).at("gpu_memory").at("free"), 7168);
+    EXPECT_EQ(status_result.at("gpu").at(0).at("gpu_memory").at("free"), 7167.5);
     EXPECT_EQ(status_result.at("vendor_extension").at("active"), true);
     EXPECT_EQ(hermit::sb::GetPhonemes(cfg, "こんにちは 世界", executor), nlohmann::json::parse(phonemes));
 

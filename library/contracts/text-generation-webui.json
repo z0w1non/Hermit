@@ -1,0 +1,801 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/request"
+    }
+  ],
+  "oneOf": [
+    {
+      "description": "text-generation-webui の billing usage JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "billing"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "billing_start_date": {
+              "type": "string"
+            },
+            "billing_end_date": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "chat"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に chat messages。整形された prompt の JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "chat-prompt"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "count-message-tokens"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "tokens または tokens_json の整数配列。結果は JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "detokenize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt、inputs または body。結果は backend の JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "embeddings"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model、prompt または body。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "generate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model に ID を指定。OpenAI 互換 model JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "get-model"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の health endpoint の応答を返します。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "health"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に text-generation-webui の logits 入力。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "logits"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "lora"
+        },
+        "action": {
+          "enum": [
+            "load",
+            "unload"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の LoRA 一覧 JSON。llama-cpp では model による router 選択が可能。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "loras"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model、messages、max_tokens。stream:true は callback。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "messages"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action を指定。load/unload/delete は model、download は backend に応じ body が必要。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "model"
+        },
+        "action": {
+          "enum": [
+            "load",
+            "unload"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "load"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "model_name"
+                ],
+                "properties": {
+                  "model_name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "description": "text-generation-webui のモデル情報 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "model-info"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "models"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "http_path": {
+              "enum": [
+                "/v1/models",
+                "/v1/internal/model/list"
+              ]
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model と input。moderation JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "moderations"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "request"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "text-generation-webui の生成を停止します。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "stop"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と callback が必要。callback が false を返すと取消。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "stream"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に画像生成 JSON。生成結果 JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "tg-image"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt または body。結果は token JSON。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "tokenize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "transcribe"
+        }
+      },
+      "required": [
+        "data_base64"
+      ]
+    },
+    {
+      "description": "path と messages、receive_count。callback で text/binary_base64 の JSON を受信。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "websocket"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path を指定。WebSocket handshake を検証。",
+      "properties": {
+        "backend": {
+          "const": "text-generation-webui"
+        },
+        "operation": {
+          "const": "websocket-handshake"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

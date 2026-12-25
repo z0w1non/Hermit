@@ -72,7 +72,7 @@ namespace hermit
                 relative_file_path /= filename;
 
                 boost::urls::url target;
-                target.set_path("/");
+                target.set_path("/view");
                 UrlParamsSetter{ target }
                     ("filename", file_info.filename)
                     ("subfolder", file_info.subfolder)

@@ -257,10 +257,16 @@ namespace hermit::llm
             std::string_view path, const nlohmann::json& body, bool (*validate)(const nlohmann::json&),
             std::string_view operation)
         {
+            if (cfg.ollama.web_target != "local" && cfg.ollama.web_target != "hosted")
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama web target must be local or hosted" });
             const bool use_local_server{ cfg.ollama.web_target == "local" };
             if (use_local_server && cfg.llm.backend_name != "ollama")
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama local web APIs require the ollama backend" });
+            if (use_local_server && !cfg.backend_connection.api_key.empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama local web APIs do not accept an API key" });
             if (!use_local_server && (cfg.backend_connection.api_key.empty() || !cfg.backend_connection.host.starts_with("https://")))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama hosted web APIs require --api-key and an https:// host" });

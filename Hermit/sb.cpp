@@ -150,8 +150,8 @@ namespace hermit
                     RequireObject(gpu.at("gpu_memory"), "/status", "gpu[].gpu_memory");
                     for (const std::string_view field : { "total", "used", "free" })
                     {
-                        if (!gpu.at("gpu_memory").contains(field) || !IsNonNegativeInteger(gpu.at("gpu_memory").at(field)))
-                            throw std::invalid_argument{ "Style-Bert-VITS2 /status gpu_memory requires non-negative integer '" + std::string{ field } + "'" };
+                        if (!gpu.at("gpu_memory").contains(field) || !IsNonNegativeNumber(gpu.at("gpu_memory").at(field)))
+                            throw std::invalid_argument{ "Style-Bert-VITS2 /status gpu_memory requires non-negative number '" + std::string{ field } + "'" };
                     }
                 }
                 return status;

@@ -1,0 +1,1667 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/request"
+    }
+  ],
+  "oneOf": [
+    {
+      "description": "KoboldCpp の管理 option 一覧を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "admin-options"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action に管理操作名。body は操作固有。状態変更を伴う。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "admin-state"
+        },
+        "action": {
+          "enum": [
+            "check",
+            "clear",
+            "load",
+            "save"
+          ]
+        },
+        "api_key": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "action",
+        "api_key"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "save"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "load"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "properties": {
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "chat"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "count-message-tokens"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "tokens または tokens_json の整数配列。結果は JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "detokenize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt、inputs または body。結果は backend の JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "embeddings"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "http_path": {
+              "enum": [
+                "/api/extra/embeddings",
+                "/v1/embeddings",
+                "/api/embed"
+              ]
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model、prompt または body。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "generate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の health endpoint の応答を返します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "health"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に生成設定。backend により画像 bytes または base64 配列。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media に画像、parameters.image と任意の mask、body に生成設定。画像結果。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-edit"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.image を指定。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-interrogate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の latent upscale mode 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-latent-upscale-modes"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像 LoRA 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-loras"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像モデル一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像生成設定 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-options"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像生成進捗 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-progress"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像生成結果を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-result"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "required": [],
+          "properties": {
+            "body": {
+              "type": "object",
+              "required": [
+                "genkey"
+              ],
+              "properties": {
+                "genkey": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "maxProperties": 1
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "body"
+              ]
+            },
+            {
+              "required": [
+                "body_json"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "KoboldCpp の画像 sampler 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-samplers"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像 scheduler 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-schedulers"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.image を指定。画像 bytes。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-upscale"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.images を指定。画像配列。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-upscale-batch"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp の画像 upscaler 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "image-upscalers"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "KoboldCpp server 情報 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "info"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に JSON schema。KoboldCpp の grammar 応答。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "json-to-grammar"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "schema"
+          ],
+          "properties": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に文字列 prompt。KoboldCpp 生成 JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "kc-generation"
+        },
+        "action": {
+          "enum": [
+            "abort",
+            "check",
+            "logprobs"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "const": "check"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "genkey"
+                ],
+                "properties": {
+                  "genkey": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "const": "logprobs"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "genkey"
+                ],
+                "properties": {
+                  "genkey": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "body に文字列 prompt。callback 必須。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "kc-generation-stream"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の LoRA 一覧 JSON。llama-cpp では model による router 選択が可能。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "loras"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に JSON-RPC request。MCP JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "mcp"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model、messages、max_tokens。stream:true は callback。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "messages"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body と media の音声入力。音声 bytes。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "music"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "required": [],
+          "properties": {
+            "body": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "use_mp3": {
+                  "type": "boolean"
+                },
+                "response_format": {
+                  "enum": [
+                    "wav",
+                    "mp3"
+                  ]
+                }
+              }
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "body"
+              ]
+            },
+            {
+              "required": [
+                "body_json"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に music 準備設定。backend の JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "music-prepare"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "required": [],
+          "properties": {
+            "body": {
+              "type": "object",
+              "minProperties": 1
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "body"
+              ]
+            },
+            {
+              "required": [
+                "body_json"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "media と parameters.audio を指定。転写 JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "music-transcribe"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の server properties JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "properties"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.config_filename を指定。server 設定を再読込。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "reload-config"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "request"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に input と model。stream:true には callback。Responses JSON または stream。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "responses"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "稼働中のモデル一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "running-models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action に KoboldCpp の機能名。body は操作固有。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "server-feature"
+        },
+        "action": {
+          "enum": [
+            "server-saves-list",
+            "server-saves-load",
+            "server-saves-save",
+            "server-shutdown",
+            "shared-story-get",
+            "shared-story-set",
+            "shared-story-status"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model に名前を指定。モデル詳細 JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "show-model"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と callback が必要。callback が false を返すと取消。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "stream"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt または body。結果は token JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "tokenize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "transcribe"
+        }
+      },
+      "required": [
+        "data_base64"
+      ]
+    },
+    {
+      "description": "backend の音声設定を body に指定。音声 bytes を返す。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "tts"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の利用可能な voice 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "voices"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.query と任意の max_results。検索 JSON。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "web-search"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と messages、receive_count。callback で text/binary_base64 の JSON を受信。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "websocket"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path を指定。WebSocket handshake を検証。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "websocket-handshake"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

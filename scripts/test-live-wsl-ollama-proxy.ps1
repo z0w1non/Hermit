@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 90, [switch]$Account)
+param([int]$TimeoutSeconds = 90, [switch]$Account, [switch]$Dll)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -37,7 +37,16 @@ try
     {
         $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
         $group = if ($Account) { 'ollama-account-fixture' } else { 'ollama-proxy-fixture' }
-        & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$port" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$group-operations.json") --group $group
+        $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
+        if ($Dll)
+        {
+            if ($Account) { throw 'DLL proxy probes do not include account operations.' }
+            & $python (Join-Path $PSScriptRoot 'test-live-ollama-dll-proxy.py') "$port"
+        }
+        else
+        {
+            & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$port" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$group-operations.json") --group $group
+        }
         if ($LASTEXITCODE) { throw 'Ollama proxy fixture probes failed.' }
     }
     finally { $env:PATH = $oldPath }

@@ -14,7 +14,6 @@
 #include "cu_generation_api.hpp"
 #include "cu_websocket_api.hpp"
 #include "json_object_keys_internal.hpp"
-#include "log.hpp"
 #include "path_segment_internal.hpp"
 #include "public_http_adapter.hpp"
 #include "tcp.hpp"
@@ -47,7 +46,6 @@ namespace hermit
             json["prompt"] = prompt_json;
 
             const std::string request_body{ json.dump() };
-            HERMIT_LOG(debug) << "Sending HTTP request body (" << request_body.size() << " bytes)";
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -57,14 +55,11 @@ namespace hermit
             AddComfyApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            HERMIT_LOG(debug) << "Received HTTP response body (" << response.body.size() << " bytes)";
 
             const nlohmann::json response_json = hermit::internal::ParseJsonWithUniqueKeys(response.body);
             const std::string prompt_id{ response_json.at("prompt_id").get<std::string>() };
-            HERMIT_LOG(info) << "Queued successfully";
 
             const std::vector<GeneratedFileInfo> target_files{ ReceiveGeneratedFileInfo(cfg, prompt_id, executor) };
-            HERMIT_LOG(info) << "Generation complete";
 
             if (storage)
             {

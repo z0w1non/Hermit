@@ -23,6 +23,7 @@
 #include "cu_websocket_api.hpp"
 #include "errors.hpp"
 #include "http_target_internal.hpp"
+#include "iso_calendar_date_internal.hpp"
 #include "json_object_keys_internal.hpp"
 #include "llm_api.hpp"
 #include "platform/platform_http_adapter.hpp"
@@ -124,6 +125,8 @@ namespace
         else if (backend == "text-generation-webui") cfg.llm.models_target = "/v1/internal/model/list";
         else cfg.llm.models_target = "/v1/models";
         const auto operation{ input.at("operation").get<std::string>() };
+        if (operation == "health" && !input.contains("action"))
+            cfg.llm.model_action = "check";
         if (operation == "router-models" && backend == "llama-cpp")
             cfg.llm.models_target = input.contains("parameters") && input.at("parameters").value("reload", false) ? "/models?reload=1" : "/models";
         if (operation == "router-model-events" && backend == "llama-cpp")
@@ -135,7 +138,8 @@ namespace
         cfg.ollama.model_info_target = "/api/show";
         if (backend == "lm-studio") cfg.llm.models_target = "/api/v1/models";
         if (input.contains("body") && input.contains("body_json")) throw std::invalid_argument{ "body" };
-        if (input.contains("data_base64") && (input.contains("body") || input.contains("body_json")))
+        if (input.contains("data_base64") && input.at("operation") != "transcribe"
+            && (input.contains("body") || input.contains("body_json")))
             throw std::invalid_argument{ "body" };
         if (input.contains("headers") && input.contains("headers_json")) throw std::invalid_argument{ "headers" };
         cfg.llm.api_options = input.contains("body_json") ? input.at("body_json").get<std::string>()
@@ -158,8 +162,20 @@ namespace
             cfg.http_headers = headers.dump();
         }
         cfg.llm.api_method = input.value("method", std::string{ "POST" });
+        if (operation == "health" && !input.contains("method")) cfg.llm.api_method = "GET";
         cfg.llm.api_path = input.value("path", std::string{});
         cfg.llm.api_content_type = input.value("content_type", std::string{});
+        if (operation == "vertex-predict")
+        {
+            if (!input.contains("path")) cfg.llm.api_path = "/predict";
+            if (!input.contains("content_type")) cfg.llm.api_content_type = "application/json";
+        }
+        if (backend == "vllm" && !input.contains("path"))
+        {
+            if (operation == "render") cfg.llm.api_path = "/v1/chat/completions/render";
+            if (operation == "derender") cfg.llm.api_path = "/v1/completions/derender";
+            if (operation == "video-stream" || operation == "video-stream-output") cfg.llm.api_path = "/";
+        }
         cfg.stable_diffusion.host = cfg.cu.host = cfg.backend_connection.host;
         cfg.stable_diffusion.port = cfg.cu.port = cfg.backend_connection.port;
         cfg.stable_diffusion.api_method = cfg.cu.api_method = cfg.llm.api_method;
@@ -180,6 +196,7 @@ namespace
             Config cfg{};
             Configure(input, cfg);
             const std::string& operation{ input.at("operation").get_ref<const std::string&>() };
+            if (operation == "json-to-grammar") cfg.kc.json_to_grammar_options = cfg.llm.api_options;
             if (operation == "generate" || operation == "responses")
             {
                 Json body = cfg.llm.api_options.empty() ? Json::object()
@@ -254,7 +271,7 @@ namespace
                 "pause_mode", "checkpoint_mode", "sleep_mode", "sleep_level", "sleep_reset_connector",
                 "reset_running_requests", "reset_external_cache", "world_size_include_dp", "wake_up_tags",
                 "abort_request_ids", "gradio_fn_index", "gradio_api_name", "gradio_files", "gradio_session_hash",
-                "gradio_path_prefix", "gradio_output", "reload" };
+                "gradio_path_prefix", "gradio_output", "reload", "billing_start_date", "billing_end_date" };
             for (const auto& [name, value] : parameters.items())
             {
                 static_cast<void>(value);
@@ -301,6 +318,55 @@ namespace
             cfg.llama_cpp.stream_offset = parameters.value("offset", std::uint64_t{});
             cfg.llama_cpp.fail_on_no_slot = parameters.value("fail_on_no_slot", false);
             if (parameters.contains("http_path")) cfg.llm.api_path = parameters.at("http_path").get<std::string>();
+            else if (cfg.llm.backend_name == "lm-studio" && (operation == "generate" || operation == "chat"))
+                cfg.llm.api_path.clear();
+            if (cfg.llm.backend_name == "text-generation-webui" && operation == "models" && parameters.contains("http_path"))
+            {
+                if (cfg.llm.api_path != "/v1/models" && cfg.llm.api_path != "/v1/internal/model/list")
+                    throw std::invalid_argument{ "models path" };
+                cfg.llm.models_target = cfg.llm.api_path;
+            }
+            if (cfg.llm.backend_name == "ollama" && operation == "embeddings" && parameters.contains("http_path"))
+            {
+                const auto& path{ cfg.llm.api_path };
+                if (path != "/api/embed" && path != "/api/embeddings")
+                    throw std::invalid_argument{ "embeddings path" };
+                cfg.llm.embedding_target = path;
+            }
+            if (cfg.llm.backend_name == "llama-cpp" && operation == "embeddings" && parameters.contains("http_path"))
+            {
+                const auto& path{ cfg.llm.api_path };
+                if (path != "/v1/embeddings" && path != "/embeddings" && path != "/embedding")
+                    throw std::invalid_argument{ "embeddings path" };
+                cfg.llm.embedding_target = path;
+            }
+            if (cfg.llm.backend_name == "koboldcpp" && operation == "embeddings" && parameters.contains("http_path"))
+            {
+                const auto& path{ cfg.llm.api_path };
+                if (path != "/api/extra/embeddings" && path != "/v1/embeddings" && path != "/api/embed")
+                    throw std::invalid_argument{ "embeddings path" };
+                cfg.llm.embedding_target = path;
+            }
+            if (cfg.llm.backend_name == "lm-studio" && parameters.contains("http_path"))
+            {
+                const auto& path{ cfg.llm.api_path };
+                if (operation == "models")
+                {
+                    if (path != "/api/v1/models" && path != "/api/v0/models" && path != "/v1/models")
+                        throw std::invalid_argument{ "models path" };
+                    cfg.llm.models_target = path;
+                }
+                else if (operation == "embeddings")
+                {
+                    if (path != "/v1/embeddings" && path != "/api/v0/embeddings")
+                        throw std::invalid_argument{ "embeddings path" };
+                    cfg.llm.embedding_target = path;
+                }
+                else if (operation == "generate" && path != "/v1/completions" && path != "/api/v0/completions")
+                    throw std::invalid_argument{ "completion path" };
+                else if (operation == "chat" && path != "/v1/chat/completions" && path != "/api/v0/chat/completions" && path != "/api/v1/chat")
+                    throw std::invalid_argument{ "chat path" };
+            }
             cfg.llm.web_query = parameters.value("query", std::string{});
             cfg.ollama.web_url = parameters.value("url", std::string{});
             cfg.ollama.blob_digest = parameters.value("digest", std::string{});
@@ -309,6 +375,14 @@ namespace
             cfg.ollama.usage_range = parameters.value("usage_range", std::string{ "7d" });
             cfg.ollama.usage_scope = parameters.value("usage_scope", std::string{ "self" });
             cfg.ollama.usage_group_by = parameters.value("usage_group_by", std::string{});
+            if (cfg.llm.backend_name == "text-generation-webui" && operation == "billing")
+            {
+                cfg.tg.billing_start_date = parameters.value("billing_start_date", std::string{});
+                cfg.tg.billing_end_date = parameters.value("billing_end_date", std::string{});
+                if ((!cfg.tg.billing_start_date.empty() && !internal::IsIsoCalendarDate(cfg.tg.billing_start_date))
+                    || (!cfg.tg.billing_end_date.empty() && !internal::IsIsoCalendarDate(cfg.tg.billing_end_date)))
+                    throw std::invalid_argument{ "billing date" };
+            }
             cfg.ollama.account_encoded_key = parameters.value("account_key", std::string{});
             cfg.kc.config_filename = parameters.value("config_filename", std::string{});
             cfg.vllm.pause_mode = parameters.value("pause_mode", std::string{ "abort" });
@@ -463,16 +537,17 @@ namespace
             } };
             const filesystem::FileReader no_files{ [&](const std::filesystem::path& path, std::ios_base::openmode) -> std::string
             {
-                if (has_data && (path == std::filesystem::path{ "input.bin" }
-                    || (!cfg.llm.audio_file.empty() && path == std::filesystem::path{ cfg.llm.audio_file })))
+                const auto normalized = path.lexically_normal();
+                if (has_data && (normalized == filesystem::StringToPathByConfig("input.bin", cfg).lexically_normal()
+                    || (!cfg.llm.audio_file.empty() && normalized == filesystem::StringToPathByConfig(cfg.llm.audio_file, cfg).lexically_normal())))
                     return binary;
-                const auto name{ path.generic_string() };
-                if (media.contains(name)) return media.at(name);
+                for (const auto& [name, bytes] : media)
+                    if (normalized == filesystem::StringToPathByConfig(name, cfg).lexically_normal()) return bytes;
                 throw std::invalid_argument{ "file access unavailable" };
             } };
             const auto& backend{ cfg.llm.backend_name };
             if ((operation == "generate" && backend != "ollama") || (operation == "chat" && backend != "ollama"
-                && backend != "lm-studio"))
+                && (backend != "lm-studio" || cfg.llm.api_path == "/v1/chat/completions" || cfg.llm.api_path == "/api/v0/chat/completions")))
             {
                 if (!FindTextBackend(backend)) throw std::invalid_argument{ "backend" };
                 auto body = cfg.llm.api_options.empty() ? Json::object() : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
@@ -491,11 +566,13 @@ namespace
                 if (!body.contains(operation == "chat" ? "messages" : "prompt"))
                     throw std::invalid_argument{ "input" };
                 cfg.llm.api_options = body.dump();
-                cfg.llm.api_path = operation == "chat" ? "/v1/chat/completions"
+                cfg.llm.api_path = backend == "lm-studio" && !cfg.llm.api_path.empty() ? cfg.llm.api_path
+                    : operation == "chat" ? "/v1/chat/completions"
                     : backend == "koboldcpp" ? "/api/v1/generate" : "/v1/completions";
                 cfg.llm.api_method = "POST";
                 if (chunk)
                 {
+                    cfg.llm.api_content_type = "application/json";
                     cfg.llm.api_options = [&] { body["stream"] = true; return body.dump(); }();
                     const auto response{ llm::StreamApiRequest(cfg, stream, handler, no_files) };
                     return Result({}, cancelled ? HERMIT_CANCELLED : HERMIT_OK, response.status_code);
@@ -743,8 +820,13 @@ namespace
                 const auto websocket{ public_api::MakeWebsocketSessionExecutor() };
                 try
                 {
-                    if (backend == "llama-cpp") llm::TranscribeLlamaCppRealtime(cfg, websocket, no_files, handler);
-                    else llm::TranscribeVllmRealtime(cfg, websocket, no_files, handler);
+                    const public_api::HttpStreamHandler realtime_handler{ [&](std::string_view bytes)
+                    {
+                        if (!handler(bytes)) throw CallbackCancelled{};
+                        return true;
+                    } };
+                    if (backend == "llama-cpp") llm::TranscribeLlamaCppRealtime(cfg, websocket, no_files, realtime_handler);
+                    else llm::TranscribeVllmRealtime(cfg, websocket, no_files, realtime_handler);
                 }
                 catch (const CallbackCancelled&) {}
                 return Result({}, cancelled ? HERMIT_CANCELLED : HERMIT_OK);
@@ -753,6 +835,13 @@ namespace
             {
                 if (chunk)
                 {
+                    if (backend == "vllm")
+                    {
+                        auto body = cfg.llm.api_options.empty() ? Json::object() : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                        if (!body.is_object()) throw std::invalid_argument{ "body" };
+                        body["stream"] = true;
+                        cfg.llm.api_options = body.dump();
+                    }
                     if (backend == "ollama") llm::TranslateOllamaAudio(cfg, executor, stream, no_files, handler);
                     else llm::TranslateVllmAudio(cfg, executor, stream, no_files, handler);
                     return Result({}, cancelled ? HERMIT_CANCELLED : HERMIT_OK, last_status);
@@ -763,6 +852,13 @@ namespace
             }
             if (operation == "transcribe" && chunk && (backend == "ollama" || backend == "vllm"))
             {
+                if (backend == "vllm")
+                {
+                    auto body = cfg.llm.api_options.empty() ? Json::object() : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                    if (!body.is_object()) throw std::invalid_argument{ "body" };
+                    body["stream"] = true;
+                    cfg.llm.api_options = body.dump();
+                }
                 if (backend == "ollama") llm::TranscribeOllamaAudio(cfg, executor, stream, no_files, handler);
                 else llm::TranscribeVllmAudio(cfg, executor, stream, no_files, handler);
                 return Result({}, cancelled ? HERMIT_CANCELLED : HERMIT_OK, last_status);
@@ -798,7 +894,8 @@ namespace
             if (!FindTextBackend(backend)) throw std::invalid_argument{ "operation" };
             std::string output;
             if (operation == "models" || (operation == "router-models" && backend == "llama-cpp"))
-                output = llm::ListModels(cfg, executor);
+                output = (backend == "lm-studio" || backend == "text-generation-webui") && cfg.llm.models_target == "/v1/models"
+                    ? llm::ListOpenaiModels(cfg, executor) : llm::ListModels(cfg, executor);
             else if (operation == "image" && backend == "vllm")
             {
                 const auto responses{ llm::CreateVllmOmniImageGeneration(cfg, executor) };
@@ -814,6 +911,18 @@ namespace
             {
                 cfg.llm.embedding_options = cfg.llm.api_options;
                 output = llm::CreateEmbeddings(cfg, executor);
+            }
+            else if (operation == "tokenize" && backend == "text-generation-webui")
+            {
+                output = llm::EncodeTgTokens(cfg, executor);
+            }
+            else if (operation == "detokenize" && backend == "text-generation-webui")
+            {
+                if (input.contains("tokens") && input.contains("tokens_json")) throw std::invalid_argument{ "tokens" };
+                cfg.llm.token_ids = input.contains("tokens_json")
+                    ? internal::ParseJsonWithUniqueKeys(input.at("tokens_json").get<std::string>()).get<std::vector<int>>()
+                    : input.at("tokens").get<std::vector<int>>();
+                output = llm::DecodeTgTokens(cfg, executor);
             }
             else if (operation == "tokenize")
             {
@@ -834,7 +943,7 @@ namespace
                 output = chunk ? llm::CreateOllamaGenerate(cfg, executor, stream, handler) : llm::CreateOllamaGenerate(cfg, executor);
             else if (operation == "chat" && backend == "ollama")
                 output = chunk ? llm::CreateOllamaChat(cfg, executor, stream, handler) : llm::CreateOllamaChat(cfg, executor);
-            else if (operation == "responses" && (backend == "ollama" || backend == "llama-cpp" || backend == "koboldcpp" || backend == "vllm"))
+            else if (operation == "responses" && (backend == "ollama" || backend == "llama-cpp" || backend == "koboldcpp" || backend == "vllm" || backend == "lm-studio"))
                 output = chunk ? llm::CreateOpenAiResponse(cfg, executor, stream, handler) : llm::CreateOpenAiResponse(cfg, executor);
             else if (operation == "model" && backend == "ollama")
             {
@@ -845,6 +954,11 @@ namespace
             else if (operation == "model" && (backend == "llama-cpp" || backend == "lm-studio" || backend == "text-generation-webui"))
             {
                 cfg.llm.model_action = input.at("action").get<std::string>();
+                if (backend == "llama-cpp" && (cfg.llm.model_action == "load" || cfg.llm.model_action == "unload")
+                    && (input.contains("body") || input.contains("body_json")))
+                    throw std::invalid_argument{ "model action body" };
+                if (backend == "llama-cpp" && cfg.llm.model_action == "download" && !cfg.llm.model.empty())
+                    throw std::invalid_argument{ "model" };
                 cfg.llm.model_action_options = cfg.llm.api_options;
                 if (backend == "llama-cpp" && cfg.llm.model_action == "download")
                     output = llm::DownloadLlamaCppModel(cfg, executor);

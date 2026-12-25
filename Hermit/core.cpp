@@ -3,13 +3,10 @@
 
 #include "core.hpp"
 #include "templates.hpp"
-#include "lru_impl.hpp"
 #include "text_backend_catalog.hpp"
 
 namespace hermit
 {
-    template struct LruCache<1000>;
-
     Exception::Exception()
     {
         *this << error_info::Stacktrace{ boost::stacktrace::stacktrace() };

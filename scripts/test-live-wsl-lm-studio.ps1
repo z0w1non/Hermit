@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 300, [switch]$ProbeOperations, [switch]$DownloadProbe, [switch]$DllModels, [switch]$DllChat, [switch]$Catalog)
+param([int]$TimeoutSeconds = 300, [switch]$ProbeOperations, [switch]$DownloadProbe, [switch]$DllDownload, [switch]$DllDownloadJob, [switch]$DllOpenAiChat, [switch]$DllModels, [switch]$DllChat, [switch]$DllStream, [switch]$DllMessages, [switch]$DllGeneration, [switch]$DllGenerationStream, [switch]$DllLifecycle, [switch]$Catalog, [switch]$DllCatalog, [switch]$DllResponses, [switch]$DllDecisions, [switch]$DllLegacy, [switch]$DllLegacyStream)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $hermit = Join-Path $root 'build-network/hermit.exe'
@@ -41,6 +41,10 @@ try
     $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
     if ($ProbeOperations)
     {
+        if ($DllLegacy)
+        {
+            $null = Invoke-LiveLms @('load', 'text-embedding-nomic-embed-text-v1.5', '--gpu', 'off', '--context-length', '512', '--identifier', 'hermit-embedding', '-y')
+        }
         $decisionFile = Join-Path $root '.tools/live-backends/models/transformers/d3-mini-Artemis-Q5_K_S.gguf'
         if (Test-Path -LiteralPath $decisionFile)
         {
@@ -50,9 +54,22 @@ try
         $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
         $group = if ($DownloadProbe) { @('--group', 'lm-studio-download') } else { @() }
         $evidenceName = if ($DownloadProbe) { 'lm-studio-download' } else { 'lm-studio' }
+        if ($DllDownload) { $group = @('--group', 'dll-live-lms-download'); $evidenceName = 'lm-studio-dll-download' }
+        if ($DllDownloadJob) { $group = @('--group', 'dll-live-lms-download-job'); $evidenceName = 'lm-studio-dll-download-job' }
+        if ($DllOpenAiChat) { $group = @('--group', 'dll-live-lms-openai-chat'); $evidenceName = 'lm-studio-dll-openai-chat' }
         if ($Catalog) { $group = @('--group', 'lm-studio-catalog'); $evidenceName = 'lm-studio-catalog' }
+        if ($DllCatalog) { $group = @('--group', 'dll-live-lms-catalog'); $evidenceName = 'lm-studio-dll-catalog' }
+        if ($DllResponses) { $group = @('--group', 'dll-live-lms-responses'); $evidenceName = 'lm-studio-dll-responses' }
+        if ($DllDecisions) { $group = @('--group', 'dll-live-lms-decisions'); $evidenceName = 'lm-studio-dll-decisions' }
+        if ($DllLegacy) { $group = @('--group', 'dll-live-lms-legacy'); $evidenceName = 'lm-studio-dll-legacy' }
+        if ($DllLegacyStream) { $group = @('--group', 'dll-live-lms-legacy-stream'); $evidenceName = 'lm-studio-dll-legacy-stream' }
         if ($DllModels) { $group = @('--group', 'dll-live-models'); $evidenceName = 'lm-studio-dll-models' }
         if ($DllChat) { $group = @('--group', 'dll-live-chat'); $evidenceName = 'lm-studio-dll-chat' }
+        if ($DllStream) { $group = @('--group', 'dll-live-stream'); $evidenceName = 'lm-studio-dll-stream' }
+        if ($DllMessages) { $group = @('--group', 'dll-live-messages'); $evidenceName = 'lm-studio-dll-messages' }
+        if ($DllGeneration) { $group = @('--group', 'dll-live-generation'); $evidenceName = 'lm-studio-dll-generation' }
+        if ($DllGenerationStream) { $group = @('--group', 'dll-live-generation-stream'); $evidenceName = 'lm-studio-dll-generation-stream' }
+        if ($DllLifecycle) { $group = @('--group', 'dll-live-lm-model-lifecycle'); $evidenceName = 'lm-studio-dll-lm-model-lifecycle' }
         & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') lm-studio "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidenceName-operations.json") @group
         if ($LASTEXITCODE) { throw 'LM Studio operation probes failed.' }
     }
@@ -86,7 +103,7 @@ finally
         $remaining = Invoke-LiveLms @('ps', '--json') | ConvertFrom-Json
         foreach ($item in @($remaining))
         {
-            if ($item.identifier -in @('hermit-live', 'hermit-decision', 'text-embedding-nomic-embed-text-v1.5'))
+            if ($item.identifier -in @('hermit-live', 'hermit-decision', 'hermit-embedding', 'text-embedding-nomic-embed-text-v1.5'))
             { $null = Invoke-LiveLms @('unload', $item.identifier) }
         }
     }

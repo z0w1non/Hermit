@@ -24,6 +24,5 @@
 #include "media_config.hpp"
 #include "lru.hpp"
 #include "templates.hpp"
-#include "lru_impl.hpp"
 
 #endif

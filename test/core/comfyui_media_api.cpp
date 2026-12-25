@@ -41,7 +41,6 @@
 #include "llm.hpp"
 #include "llm_types.hpp"
 #include "lru.hpp"
-#include "lru_impl.hpp"
 #include "log.hpp"
 #include "media_config.hpp"
 #include "parser.hpp"
@@ -839,7 +838,7 @@ TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
         else
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::get);
-            EXPECT_THAT(request.target(), testing::StartsWith("/?filename=generated.png&subfolder=nested/folder&type=output"));
+            EXPECT_THAT(request.target(), testing::StartsWith("/view?filename=generated.png&subfolder=nested/folder&type=output"));
             response.body() = image_bytes;
         }
         return response;
@@ -856,7 +855,7 @@ TEST(ExceptionSafeMain, generates_comfyui_workflow_from_cli_and_saves_output)
     EXPECT_EQ(request_targets[0], "/custom/upload/image");
     EXPECT_EQ(request_targets[1], "/custom/prompt");
     EXPECT_EQ(request_targets[2], "/history/prompt-1");
-    EXPECT_THAT(request_targets[3], testing::StartsWith("/?filename=generated.png"));
+    EXPECT_THAT(request_targets[3], testing::StartsWith("/view?filename=generated.png"));
     const std::filesystem::path image_path{ output_root / "renders" / "nested" / "folder" / "generated.png" };
     std::ifstream image{ image_path, std::ios::binary };
     ASSERT_TRUE(image.is_open()) << image_path;
@@ -882,7 +881,7 @@ TEST(ExceptionSafeMain, maps_comfyui_inline_prompt_to_cli_request)
             EXPECT_EQ(body.at("prompt").at("1").at("inputs").at("text"), "Line 1\nLine 2 and \"quoted\"");
             response.body() = R"({"prompt_id":"inline-prompt"})";
         }
-        else if (request.target().starts_with("/?filename=inline.png"))
+        else if (request.target().starts_with("/view?filename=inline.png"))
         {
             EXPECT_EQ(request.method(), boost::beast::http::verb::get);
             response.set(boost::beast::http::field::content_type, "image/png");
@@ -907,7 +906,7 @@ TEST(ExceptionSafeMain, maps_comfyui_inline_prompt_to_cli_request)
     ASSERT_EQ(request_targets.size(), 3U);
     EXPECT_EQ(request_targets[0], "/prompt");
     EXPECT_EQ(request_targets[1], "/history/inline-prompt");
-    EXPECT_THAT(request_targets[2], testing::StartsWith("/?filename=inline.png"));
+    EXPECT_THAT(request_targets[2], testing::StartsWith("/view?filename=inline.png"));
     std::ifstream image{ output_root / "renders" / "inline.png", std::ios::binary };
     ASSERT_TRUE(image.is_open());
     EXPECT_EQ((std::string{ std::istreambuf_iterator<char>{ image }, std::istreambuf_iterator<char>{} }), image_bytes);
@@ -1545,9 +1544,9 @@ TEST(ExceptionSafeMain, maps_vllm_audio_transcription_and_translation_to_cli_req
             "data: [DONE]\n\n" },
         { "translate", "/v1/audio/translations", "vllm-translation-model",
             R"({"language":"it","stream":true,"stream_include_usage":true})", true,
-            "data: {\"id\":\"translation-cli\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n"
-            "data: {\"id\":\"translation-cli\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
-            "data: {\"id\":\"translation-cli\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6}}\n\n"
+            "data: {\"id\":\"translation-cli\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n"
+            "data: {\"id\":\"translation-cli\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+            "data: {\"id\":\"translation-cli\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"vllm-translation-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6}}\n\n"
             "data: [DONE]\n\n" }
     };
     std::size_t request_index{};

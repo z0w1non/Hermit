@@ -19,7 +19,7 @@ The root project license, CMake link configuration, toolchain bootstrap package 
 | WinHTTP and Windows system libraries | CMake links Windows-provided system libraries; no vendored copies appear in the project configuration. | System-provided |
 | Build and test tools | Google Test is linked only to test targets. CMake, Make, compiler, and bootstrap packages run as separate tools. | Outside application runtime notices |
 
-**Release packaging:** this repository has build/test workflows but no binary packaging or upload workflow. Before any future binary redistribution, inspect its resolved runtime dependencies and TLS backend and include all notices required for the libraries actually shipped, following `THIRD_PARTY_NOTICES.md`. This does not change Hermit's MIT license.
+**Release packaging:** the CMake SDK install places the project license, third-party notices and `LICENSES` under `${CMAKE_INSTALL_DATADIR}/licenses/Hermit`. There is no automated binary release packaging or upload workflow. Before binary redistribution, inspect the resolved runtime dependencies and TLS backend and include all notices required for the libraries actually shipped, following `THIRD_PARTY_NOTICES.md`. This does not change Hermit's MIT license.
 
 ## Components linked or included by the application
 

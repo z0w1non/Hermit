@@ -5,10 +5,14 @@ const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const [consumer, dll, requestsFile] = process.argv.slice(2);
 if (!consumer || !dll || !requestsFile) throw new Error("Expected consumer directory, DLL and requests file");
+const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
 const requests = fs.readFileSync(requestsFile, "utf8").trim().split(/\r?\n/).map(JSON.parse);
 let sawAuth = false;
 let sawAudio = false;
 let expectedAudio;
+let chatStreamRequests = 0;
+let responseStreamRequests = 0;
+let streamFault = "";
 const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", data => chunks.push(data));
@@ -28,7 +32,61 @@ const server = http.createServer((req, res) => {
             }
             result = { model: "m", created_at: "now", response: "hello", done: true }; break;
         }
-        case "/api/chat": result = { model: "m", created_at: "now", message: { role: "assistant", content: "hello" }, done: true }; break;
+        case "/api/chat": {
+            const input = JSON.parse(body);
+            if (input.stream) {
+                res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+                res.end('{"model":"m","created_at":"now","message":{"role":"assistant","content":"hello"},"done":true}\n');
+                return;
+            }
+            result = { model: "m", created_at: "now", message: { role: "assistant", content: "hello" }, done: true }; break;
+        }
+        case "/api/v1/chat": {
+            const input = JSON.parse(body);
+            if (req.method !== "POST" || !input.model || !input.input || !input.stream) {
+                res.writeHead(400); res.end(); return;
+            }
+            const result = { model_instance_id: "m", output: [{ type: "message", content: "hello" }],
+                stats: { input_tokens: 1, total_output_tokens: 1, reasoning_output_tokens: 0,
+                    tokens_per_second: 1, time_to_first_token_seconds: 0 } };
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            for (const [type, fields] of [["chat.start", { model_instance_id: "m" }],
+                ["message.delta", { content: "hello" }], ["chat.end", { result }]])
+                res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
+            res.end(); return;
+        }
+        case "/v1/chat/completions":
+        case "/api/v0/chat/completions": {
+            const input = JSON.parse(body);
+            if (req.method !== "POST" || !input.stream || !Array.isArray(input.messages)
+                || req.headers["content-type"] !== "application/json") {
+                res.writeHead(400); res.end(); return;
+            }
+            ++chatStreamRequests;
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            if (streamFault === "chat") {
+                res.end('data: {"choices":[{"index":0,"delta":{"content":"hello"}}]}\n\n');
+                return;
+            }
+            res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"hello"}}]}\n\n');
+            res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+            return;
+        }
+        case "/v1/responses": {
+            const input = JSON.parse(body);
+            if (req.method !== "POST" || !input.stream || !input.model || !input.input) {
+                res.writeHead(400); res.end(); return;
+            }
+            ++responseStreamRequests;
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            if (streamFault === "responses") {
+                res.end('event: response.created\ndata: {"type":"response.created","response":{"id":"r"}}\n\n');
+                return;
+            }
+            res.write('event: response.created\ndata: {"type":"response.created","response":{"id":"r"}}\n\n');
+            res.end('event: response.completed\ndata: {"type":"response.completed","response":{"id":"r","output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}]}}\n\n');
+            return;
+        }
         case "/api/embed": result = { model: "m", embeddings: [[1, 2]] }; break;
         case "/v1/audio/transcriptions":
             sawAudio = req.headers["content-type"]?.startsWith("multipart/form-data;")
@@ -115,9 +173,49 @@ server.listen(0, "127.0.0.1", async () => {
             throw new Error("comfy");
         const streamLine = requests.findIndex(r => r.backend === "ollama" && r.operation === "generate" && r.body?.stream) + 1;
         if (!streamLine) throw new Error("Missing stream fixture");
-        if (!(await run("hermit_execute_example", [...base, String(streamLine), ...options, "--stream"], 0)).toString().includes("hello"))
+        const nativeGenerate = await run("hermit_execute_example", [...base, String(streamLine), ...options, "--stream"], 0);
+        if (!nativeGenerate.toString().includes("hello") || !checkStream(requests[streamLine - 1], nativeGenerate))
             throw new Error("stream");
+        const nativeChatLine = requests.findIndex(r => r.backend === "ollama" && r.operation === "chat" && r.body?.stream) + 1;
+        if (!nativeChatLine) throw new Error("Missing native chat stream");
+        const nativeChat = await run("hermit_execute_example", [...base, String(nativeChatLine), ...options, "--stream"], 0);
+        if (!checkStream(requests[nativeChatLine - 1], nativeChat)) throw new Error("Native chat stream contract");
+        const lmChatLine = requests.findIndex(r => r.backend === "lm-studio" && r.operation === "chat"
+            && r.body?.stream && !r.parameters?.http_path) + 1;
+        if (!lmChatLine) throw new Error("Missing LM Studio native chat stream");
+        const lmChat = await run("hermit_execute_example", [...base, String(lmChatLine), ...options, "--stream"], 0);
+        if (!checkStream(requests[lmChatLine - 1], lmChat)) throw new Error("LM Studio native chat contract");
+        await run("hermit_execute_example", [...base, String(lmChatLine), ...options, "--cancel"], 0);
         await run("hermit_execute_example", [...base, String(streamLine), ...options, "--cancel"], 0);
+        const chatExamples = requests.map((request, index) => ({ request, line: index + 1 })).filter(({ request }) =>
+            request.operation === "chat" && request.backend !== "ollama" && request.body?.stream === true
+            && (!request.parameters?.http_path || ["/v1/chat/completions", "/api/v0/chat/completions"].includes(request.parameters.http_path))
+            && Array.isArray(request.body.messages));
+        if (chatExamples.length !== 6) throw new Error("Missing OpenAI chat stream examples");
+        for (const { line: number } of chatExamples) {
+            const args = [...base, String(number), ...options];
+            const stream = await run("hermit_execute_example", [...args, "--stream"], 0);
+            if (!stream.toString().includes("[DONE]") || !checkStream(requests[number - 1], stream))
+                throw new Error("Chat stream contract at line " + number);
+            await run("hermit_execute_example", [...args, "--cancel"], 0);
+        }
+        if (chatStreamRequests !== chatExamples.length * 2) throw new Error("Chat stream dispatch count");
+        const responseExamples = requests.map((request, index) => ({ request, line: index + 1 })).filter(({ request }) =>
+            ["responses", "ollama-response"].includes(request.operation) && request.body?.stream === true);
+        if (responseExamples.length !== 6) throw new Error("Missing Responses stream examples");
+        for (const { line: number } of responseExamples) {
+            const args = [...base, String(number), ...options];
+            const stream = await run("hermit_execute_example", [...args, "--stream"], 0);
+            if (!stream.toString().includes("response.completed") || !checkStream(requests[number - 1], stream))
+                throw new Error("Responses stream contract at line " + number);
+            await run("hermit_execute_example", [...args, "--cancel"], 0);
+        }
+        if (responseStreamRequests !== responseExamples.length * 2) throw new Error("Responses stream dispatch count");
+        for (const [fault, example] of [["chat", chatExamples[0]], ["responses", responseExamples[0]]]) {
+            streamFault = fault;
+            await run("hermit_execute_example", [...base, String(example.line), ...options, "--stream"], 1, undefined, "Hermit status 2");
+        }
+        streamFault = "";
         const ws = await execute("vllm", "websocket", ["--stream"]);
         if (JSON.parse(ws).text !== "pong") throw new Error("websocket");
         const streamArgs = [dll, "127.0.0.1", port];

@@ -353,7 +353,7 @@ namespace hermit
             internal::AddApiHeaders(cfg, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            if (cfg.llm.backend_name == "text-generation-webui")
+            if (cfg.llm.backend_name == "text-generation-webui" && cfg.llm.models_target == "/v1/internal/model/list")
             {
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("model_names") || !response_json.at("model_names").is_array()

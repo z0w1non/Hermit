@@ -33,7 +33,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | --- | --- |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文。 |
 | [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 現行段階、次の作業、依存順、検証ゲート、要求別の進捗の正本。 |
-| [LIVE_BACKEND_TESTING.md](LIVE_BACKEND_TESTING.md) | project-local の実 backend 環境の保存場所、再利用、検証手順と結果。 |
+| [LIVE_BACKEND_GUIDE.md](LIVE_BACKEND_GUIDE.md) | project-local の実 backend 環境の保存場所、再利用、検証手順と結果。 |
 | [DEVELOPMENT_PLAN_HISTORY.md](DEVELOPMENT_PLAN_HISTORY.md) | 過去の計画、採否の根拠、当時の検証結果。 |
 | [ISSUES.md](ISSUES.md) | 欠陥・リスク・阻害要因の優先度、状態、根拠、次アクション、最新検証。 |
 | [ISSUE_HISTORY.md](ISSUE_HISTORY.md) | 課題単位の詳細な進捗・解決履歴。現在の状態は `ISSUES.md` を参照します。 |

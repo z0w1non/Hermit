@@ -27,6 +27,8 @@
 #include "llm_video_types.hpp"
 #include "lru.hpp"
 #include "public_http_api.hpp"
+#include "http_target_internal.hpp"
+#include "stream_buffer_internal.hpp"
 
 namespace
 {
@@ -285,7 +287,48 @@ namespace
 int main(int argc, char** argv)
 {
     const std::string_view group{ argc == 1 ? "all" : argv[1] };
-    if (argc > 2 || (group != "all" && group != "media" && group != "escape" && group != "lookup")) return 2;
+    if (argc > 2 || (group != "all" && group != "media" && group != "escape" && group != "lookup" && group != "transport")) return 2;
+    if (group == "all" || group == "transport")
+    {
+        const std::array<std::string_view, 5> targets{
+            "/models", "/v1/models?limit=20", "/files/a%20b", "/files/%252e%252e/secret", "/files/%00" };
+        const std::array<bool, 5> expected{ true, true, true, false, false };
+        for (std::size_t i{}; i < targets.size(); ++i)
+            if (hermit::internal::IsSafeLocalHttpTarget(targets[i]) != expected[i]) return 1;
+        MeasurePayload("local target validation", [&]
+        {
+            std::size_t count{};
+            for (int i{}; i < 1000; ++i)
+                for (auto target : targets) count += hermit::internal::IsSafeLocalHttpTarget(target);
+            return count;
+        });
+        for (const std::size_t chunk_size : { 1U, 64U, 4096U })
+        {
+            std::string input;
+            for (int i{}; i < 1024; ++i) input += "data: hello\r\n\r\n";
+            MeasurePayload("stream chunk " + std::to_string(chunk_size), [&]
+            {
+                std::string pending;
+                std::size_t scanned{}, count{};
+                for (std::size_t offset{}; offset < input.size(); offset += chunk_size)
+                {
+                    hermit::llm::internal::FeedStreamChunks(pending,
+                        std::string_view{ input }.substr(offset, chunk_size), [&](std::size_t previous)
+                    {
+                        hermit::llm::internal::NormalizeAppendedStreamLineEndings(pending, previous, &scanned);
+                        hermit::llm::internal::ConsumeStreamFrames(pending, scanned, [&](std::string_view frame)
+                        {
+                            if (frame != "data: hello") std::abort();
+                            ++count;
+                        });
+                        return true;
+                    });
+                }
+                if (count != 1024 || !pending.empty()) std::abort();
+                return count;
+            });
+        }
+    }
     if (group == "all" || group == "media")
     {
         for (const std::size_t size : { 64U, 4U * 1024U * 1024U })

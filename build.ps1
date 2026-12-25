@@ -9,7 +9,7 @@ param(
     [switch]$Compact,
     [switch]$Record,
     [switch]$Measure,
-    [ValidateSet('all', 'media', 'escape', 'lookup')]
+    [ValidateSet('all', 'media', 'escape', 'lookup', 'transport')]
     [string]$BenchmarkGroup = 'all'
 )
 $ErrorActionPreference = 'Stop'

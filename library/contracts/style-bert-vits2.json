@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/request"
+    }
+  ],
+  "oneOf": [
+    {
+      "description": "parameters.audio_path に server 側 path。音声 bytes を返す。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "audio-get"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt にテキストを指定。音素 JSON。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "phonemes"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "request"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Style-Bert-VITS2 のモデル情報 JSON。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "sb-models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Style-Bert-VITS2 のモデルを再読込し JSON を返す。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "sb-refresh"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "Style-Bert-VITS2 の状態 JSON。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "sb-status"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と callback が必要。callback が false を返すと取消。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "stream"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt と parameters の音声設定。音声 bytes を返す。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "synthesize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と messages、receive_count。callback で text/binary_base64 の JSON を受信。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "websocket"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path を指定。WebSocket handshake を検証。",
+      "properties": {
+        "backend": {
+          "const": "style-bert-vits2"
+        },
+        "operation": {
+          "const": "websocket-handshake"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

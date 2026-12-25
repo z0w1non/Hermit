@@ -1,49 +1,28 @@
 [CmdletBinding()]
-param()
+param(
+    [Parameter(Mandatory = $true)][string]$CertificatePem,
+    [Parameter(Mandatory = $true)][string]$PrivateKeyPem,
+    [switch]$Dll
+)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$runtime = Join-Path $root '.tools/live-backends'
-$run = Join-Path $runtime ('tls-fixture-' + [guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path $run
-$store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
-$cert = $null
-$added = $false
+$certificatePath = (Resolve-Path -LiteralPath $CertificatePem).Path
+$keyPath = (Resolve-Path -LiteralPath $PrivateKeyPem).Path
+# Require an already trusted localhost certificate. Never modify an OS trust store.
+$certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($certificatePath)
+$chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
 try
 {
-    $openssl = Join-Path $root '.tools/msys64/ucrt64/bin/openssl.exe'
-    $oldPath = $env:PATH
-    $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
-    $pem = Join-Path $run 'localhost.pem'
-    $key = Join-Path $run 'localhost.key'
-    $der = Join-Path $run 'localhost.cer'
-    & $openssl req -x509 -newkey rsa:2048 -nodes -keyout $key -out $pem -days 1 -subj '/CN=Hermit isolated localhost fixture' -addext 'subjectAltName=DNS:localhost' -addext 'basicConstraints=critical,CA:TRUE' -addext 'extendedKeyUsage=serverAuth' 2>$null
-    if ($LASTEXITCODE) { throw 'Certificate creation failed.' }
-    & $openssl x509 -in $pem -outform DER -out $der
-    if ($LASTEXITCODE) { throw 'Certificate conversion failed.' }
-    $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($der)
-    $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-    $store.Add($cert)
-    $added = $true
-    & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'test-live-ollama-hosted-fixture.py') $pem $key
+    $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    $chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.1'))
+    if (!$chain.Build($certificate)) { throw 'The fixture certificate must already have a trusted server authentication chain.' }
+    $probeArguments = @((Join-Path $PSScriptRoot 'test-live-ollama-hosted-fixture.py'), $certificatePath, $keyPath)
+    if ($Dll) { $probeArguments += '--dll' }
+    & (Join-Path $root '.tools/live-backends/python/cpython-3.12-local/python.exe') @probeArguments
     if ($LASTEXITCODE) { throw 'Hosted fixture probes failed.' }
 }
 finally
 {
-    try
-    {
-        if ($added)
-        {
-            & certutil.exe -user -f -delstore Root $cert.Thumbprint | Out-Null
-            if ($LASTEXITCODE) { throw 'Fixture certificate removal failed.' }
-        }
-    }
-    finally
-    {
-        $store.Dispose()
-        if ($null -ne $cert) { $cert.Dispose() }
-        if ($null -ne $oldPath) { $env:PATH = $oldPath }
-        $resolved = (Resolve-Path -LiteralPath $run).Path
-        if (!$resolved.StartsWith($runtime + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected fixture directory.' }
-        Remove-Item -LiteralPath $resolved -Recurse -Force
-    }
+    $chain.Dispose()
+    $certificate.Dispose()
 }

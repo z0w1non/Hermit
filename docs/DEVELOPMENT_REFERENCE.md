@@ -93,7 +93,6 @@ Visual Studio solution、MSVC project files、`.vsconfig`、および MSVC proje
 | `Hermit/runtime_vllm_omni_video_dispatch.hpp` | vLLM-Omni video CLI dispatch の内部関数宣言。`Config` を前方宣言し、HTTP executor 型だけを公開する。 |
 | `Hermit/core.hpp` | コマンド・モード変換、`ValueToString` / `ValueReferenceToString`、基盤処理の公開宣言。 |
 | `Hermit/lru.hpp` | トークン数のプロセス内 LRU キャッシュ型 `LruCache` と `GetTokens` API。 |
-| `Hermit/lru_impl.hpp` | LRU のインメモリテンプレート実装。 |
 | `Hermit/templates.hpp` | 乱数、unwrap、値変換、variant 取得の共通テンプレート。 |
 | `Hermit/templates_core.hpp` | parser など軽量な翻訳単位が利用する unwrap／型特性の最小テンプレート。重いログ・変換依存を持たない。 |
 | `Hermit/parser_types.hpp` | Boost.Spirit parser の式 AST 型と kPascalCase 演算子 enum、Fusion 適応定義。 |
@@ -350,8 +349,7 @@ CMake target は toolchain の既定設定を使用します。compiler 固有�
 types.hpp: errors.hpp value.hpp context.hpp
 context.hpp: errors.hpp value.hpp boost/variant.hpp
 errors.hpp: <filesystem> <exception> <string> boost/system/error_code.hpp boost/current_function.hpp boost/exception/all.hpp boost/stacktrace.hpp
-lru.hpp: context.hpp <string> <string_view> boost/multi_index_container.hpp boost/multi_index/hashed_index.hpp boost/multi_index/sequenced_index.hpp
-lru_impl.hpp: lru.hpp <string> <string_view>
+lru.hpp: <cstddef> <functional> <memory> <string_view>
 templates.hpp: context.hpp templates_core.hpp errors.hpp log.hpp boost/lexical_cast.hpp boost/variant/get.hpp
 llm_types.hpp: nlohmann/json.hpp boost/describe.hpp
 llm_config.hpp: llm_types.hpp <cstdint> <string> <vector>
@@ -432,7 +430,7 @@ runtime.hpp: config.hpp filesystem.hpp public_http_adapter.hpp tcp.hpp <string> 
 platform.hpp: boost/predef.h
 platform/platform_http_adapter.hpp: public_types.hpp
 platform/windows/windows_api.hpp: Windows.h tlhelp32.h
-Hermit.hpp: types.hpp llm_types.hpp command_line.hpp string_utils.hpp filesystem.hpp llm_config.hpp stable_diffusion_config.hpp tg_kc_config.hpp config.hpp app_types.hpp media_config.hpp lru.hpp templates.hpp lru_impl.hpp builtin.hpp http.hpp llm.hpp generation.hpp log.hpp runtime.hpp tcp.hpp core.hpp parser_types.hpp parser.hpp boost/spirit/include/qi.hpp
+Hermit.hpp: types.hpp llm_types.hpp command_line.hpp string_utils.hpp filesystem.hpp llm_config.hpp stable_diffusion_config.hpp tg_kc_config.hpp config.hpp app_types.hpp media_config.hpp lru.hpp templates.hpp builtin.hpp http.hpp llm.hpp generation.hpp log.hpp runtime.hpp tcp.hpp core.hpp parser_types.hpp parser.hpp boost/spirit/include/qi.hpp
 ```
 
 各 C++ source の直接 `#include` を1行ずつ列挙します。推移依存とは区別し、include の追加・削除・移動時にこの一覧を同期します。依存関係は Make 記法の `ターゲット: 依存先` で表記します。
@@ -473,7 +471,7 @@ cli/command_line_vllm_server_options.cpp: <cmath> <string> <string_view> <vector
 cli/command_line_vllm_video_options.cpp: <string> <string_view> <vector> boost/program_options.hpp config.hpp command_line_vllm_video_options_internal.hpp
 cli/command_line.cpp: <algorithm> <charconv> <cmath> <filesystem> <fstream> <memory> <optional> <string> <string_view> <utility> <vector> boost/nowide/iostream.hpp boost/program_options.hpp nlohmann/json.hpp command_line.hpp command_line_help_internal.hpp cli/command_line_api_options_internal.hpp cli/command_line_generation_internal.hpp cli/command_line_backend_api_internal.hpp cli/command_line_backend_management_internal.hpp cli/command_line_comfyui_internal.hpp cli/command_line_llm_task_internal.hpp cli/command_line_media_internal.hpp cli/command_line_models_internal.hpp cli/command_line_ollama_service_internal.hpp cli/command_line_sb_editor_internal.hpp cli/command_line_server_internal.hpp cli/command_line_stable_diffusion_api_internal.hpp cli/command_line_text_api_internal.hpp cli/command_line_text_generation_internal.hpp config.hpp filesystem.hpp log.hpp string_utils.hpp text_backend_catalog.hpp
 cli/request_json_input.cpp: <algorithm> <array> <charconv> <cstdint> <filesystem> <fstream> <istream> <new> <stdexcept> <string> <string_view> <utility> <vector> boost/nowide/iostream.hpp boost/nowide/fstream.hpp nlohmann/json.hpp config.hpp filesystem.hpp json_object_keys_internal.hpp cli/request_json_input_internal.hpp
-core.cpp: <algorithm> <string> core.hpp templates.hpp lru_impl.hpp text_backend_catalog.hpp
+core.cpp: <algorithm> <string> core.hpp templates.hpp text_backend_catalog.hpp
 cu_asset_api.cpp: <algorithm> <cctype> <stdexcept> <string> <string_view> <utility> <vector> nlohmann/json.hpp cu_asset_api_internal.hpp cu_manage_validation_internal.hpp
 cu_generation.cpp: <chrono> <string> <string_view> <thread> <vector> boost/url.hpp nlohmann/json.hpp errors.hpp config.hpp cu_generation_api.hpp cu_websocket_api.hpp log.hpp public_http_adapter.hpp tcp.hpp
 cu_manage_api_response.cpp: <stdexcept> <string> nlohmann/json.hpp config.hpp cu_asset_api_internal.hpp cu_manage_api_internal.hpp public_http_api.hpp
@@ -587,7 +585,8 @@ tcp.cpp: tcp.hpp errors.hpp log.hpp <array> <stdexcept> boost/beast/version.hpp
 | `command_line_sb_editor.cpp` | `command_line_sb_editor_internal.hpp`, `config.hpp`, `filesystem.hpp`, Boost.Program_options, nlohmann/json | Style-Bert-VITS2 Editor version/text/synthesis/dictionary operation を method・path・body・port 設定へ変換する。Editor 固有 request rules と汎用 CLI routing を分離する。 |
 | `command_line_server.cpp` | `command_line_server_internal.hpp`, `config.hpp`, Boost.Program_options | llama.cpp server status、vLLM action の option validation と port・command mode 設定を担当する。 |
 | `command_line_stable_diffusion_api.cpp` | `command_line_stable_diffusion_api_internal.hpp`, `config.hpp`, Boost.Nowide, Boost.Program_options, nlohmann/json | Stable Diffusion API action allowlist、option compatibility、request/body validation と command mode dispatch を担当する。 |
-| `core.cpp` | `core.hpp`, `templates.hpp`, `lru_impl.hpp` | 基盤 API、コンテキスト、値変換、モード変換を実装。LRU のインメモリテンプレート実体を参照する。 |
+| `core.cpp` | `core.hpp`, `templates.hpp` | 基盤 API、コンテキスト、値変換、モード変換を実装。 |
+| `lru.cpp` | `lru.hpp`, `context.hpp`, `value.hpp`, Boost.MultiIndex | token cache の索引と順序、コピー、容量制御を実装。容量テンプレートは軽量な header に保持する。 |
 | `parser.cpp` | 標準ヘッダー + `parser.hpp` + `parser_internal.hpp` + `parser_grammar_impl.hpp` + `parser_evaluation_internal.hpp` + builtin/errors/log API | Spirit grammar 構築と非テンプレート AST 評価境界を参照する。評価 visitor 実装は別翻訳単位へ分離。 |
 | `parser_visitors.cpp` | `parser_visitor_types.hpp`, `parser_evaluation_internal.hpp`, `builtin.hpp`, `log.hpp` | AST node・placeholder・macro evaluation visitor。演算子 template 実装を include せず、真偽評価と operator dispatch は専用 TU に委譲する。`templates_core.hpp` は visitor type header の内部依存。 |
 | `parser_expression_operators.cpp` | `parser_visitor_impl.hpp`, `parser_evaluation_internal.hpp`, `<limits>`, `<vector>` | 代入・論理・比較・算術・prefix/suffix operator の式評価と Boost.Variant visitor instantiation、および visitor が共有する operator implementation を所有する。 |

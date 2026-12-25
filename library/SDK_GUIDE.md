@@ -1,0 +1,75 @@
+# Hermit SDK
+
+Use the installed C header `hermit/abi.h` or the C++20 header `hermit/library.hpp`. Load the shared library with the C++ wrapper, or import the `hermit_get_api_v1` alias with Boost.DLL. Keep the library loaded until all calls and results are released.
+
+```cpp
+#include <hermit/library.hpp>
+#include <iostream>
+
+int main(int argc, char** argv)
+{
+    if (argc != 3) return 2;
+    hermit::Library library{ argv[1] };
+    hermit::LibraryRequest request;
+    request.backend = "ollama";
+    request.operation = "models";
+    request.host = "127.0.0.1";
+    request.port = argv[2];
+    const auto result = library.Execute(request);
+    if (result.status != HERMIT_OK) return 1;
+    std::cout << result.data;
+}
+```
+
+Run this example with the library path and the local Ollama port, for example
+`consumer hermit_library.dll 11434`.
+
+Configure a CMake consumer with `find_package(Hermit CONFIG REQUIRED)` and link `hermit::cpp`. Set `CMAKE_PREFIX_PATH` to the installation prefix and make the runtime DLL dependencies available. The C interface needs the ABI header and the imported function table. Verify version 1, table size, and non-null function pointers before use.
+
+## Requests
+
+Pass UTF-8 JSON to `execute` with its byte length, up to 128 MiB. The C++ string overload accepts the same JSON. The structured overload serializes its fields into the same envelope. Start with `{"backend":"ollama","operation":"models"}`. The default host is localhost, the port is backend-specific, and timeouts are 10 and 300 seconds. Explicit timeouts must be positive.
+
+The installed `share/Hermit/contracts/common.json` defines the envelope, parameter types and mutually exclusive fields. Select the matching backend JSON in the same directory for operation and action constraints. Keep the files together so relative references resolve. The schemas describe Hermit fields and selected validation rules. Backend-specific `body` values and response bytes can depend on the server version, model and extensions. Consult the backend's API documentation and the installed reference for these fields. Schema validation does not guarantee server support or replace runtime validation.
+
+The installed `contracts/index.json` lists routes, actions and one-based line numbers in `examples/requests.jsonl`. Replace example model names, IDs and file markers before execution. Examples for authenticated operations require a runtime credential. The `reference` directory contains the operation and migration references.
+
+With Node.js, validate a request from standard input using `node validate.cjs` in the installed Hermit data directory. Exit codes are 0 for accepted, 1 for rejected and 2 for invalid input or a validator error. Structured and JSON-string bodies receive the same schema checks. The SDK performs additional parsing and runtime checks, including rejection of duplicate JSON keys. To validate a JSON response, use `node validate.cjs --response <backend> <operation> [action]`. Binary and callback results require separate checks. The module also exports `check`, `load` and `valid` for use from JavaScript.
+
+Use `node validate.cjs --result` with an object containing `request` and `response` to check both the response schema and supported relationships. These include embedding dimensions and counts, batch chat indices, rerank indices and speech batch totals. For vLLM server actions, the validator also checks fault-tolerance request IDs, weight version acknowledgments and the requested weight-checker result. The exported `checkResult` returns null when no JSON response schema is available. These checks do not assess generated content quality.
+
+For complete captured chat, Responses, or llama.cpp native completion and infill streams, use `node validate.cjs --stream` with `request` and `data_base64`, or call `checkStream(request, bytes)` from JavaScript. Concatenate callback bytes before validation. The validator checks NDJSON or SSE framing, terminal events, OpenAI chat deltas and usage counts, and LM Studio native chat event ordering and results. It returns null for other operations. Runtime validation remains authoritative for backend-specific event fields. Cancelled or truncated streams are not complete streams and fail this check.
+
+Some index entries include a `response_schema` for successful JSON results. These schemas describe the default route and format unless their description states otherwise. Endpoint overrides, streaming and binary results require operation-specific checks. The schemas do not enforce relationships between request and response, such as matching result counts.
+
+When a route includes `path_response_schemas`, `checkResult` selects the schema using `request.parameters.http_path`. LM Studio models and chat support this selection. The `--response` command checks the default schema.
+
+For operations with action-specific responses, look up the selected action in `action_response_schemas` when present. Actions without a schema may return text, binary data, an empty result, or a backend-dependent response. Check the backend documentation and the operation guide before parsing.
+
+When `action_response_forms` contains the selected action, use that format in place of the route-level `response`. A `server_bytes` value preserves the backend response body without assuming JSON.
+
+The index's `response` distinguishes raw media bytes, base64 file arrays, named file arrays, audio arrays and structured video results. For raw media, consume the result as bytes using the reported length. For encoded results, parse JSON and decode the base64 fields. Callback data remains valid only during the callback.
+
+The index's `effects` and optional `action_effects` describe known server state changes. An `operation_dependent` value requires checking the selected backend route. Even read-only requests may consume compute resources. Do not automatically retry state-changing operations after a timeout without checking server state.
+
+The index's `retry_advice` and `action_retry_advice` distinguish `retry_if_still_needed` from `inspect_state_before_retry`. A timeout or cancellation can occur after the server accepted a request. Check the selected action and server state before retrying a state-changing or operation-dependent request. These fields provide guidance to the caller.
+
+The index's `callback` indicates whether a streaming callback is required, unused, or depends on the selected operation and request. For `operation_dependent`, consult the operation reference and backend contract. Supply a callback for streaming requests and return false to cancel. Callback bytes may be split across transport chunks.
+
+The installed `examples` directory is a standalone CMake consumer project. Configure it with the installation prefix in `CMAKE_PREFIX_PATH`, then build it with a compatible toolchain and Boost. Run `hermit_c_example <dll> --check` or `hermit_consumer <dll> --check` for local ABI checks. The execute example accepts a DLL path, the request file, a one-based line number and optional host, port, key environment variable, media files, streaming and output arguments. Run it without arguments for usage.
+
+The adjacent `invalid-requests.jsonl` contains rejection examples. Execute a line with the same tool to observe the invalid-request status before connecting to a backend.
+
+Start with `reference/DLL_QUICKSTART.md`, then use `reference/DLL_OPERATION_GUIDE.md` and `reference/DLL_EXAMPLES.md` for request patterns. The source-tree paths in those documents refer to the source distribution. In the installed package, use the adjacent `examples` directory and the commands above.
+
+Specify `body` or `body_json`, never both. The same rule applies to headers, inputs and tokens and their JSON-string forms. Binary input uses base64. Media entries map safe basenames to base64. Replace `@file:` placeholders in the example requests with actual base64 before validation or execution. For authentication, supply `api_key` securely at runtime. For generic HTTP or WebSocket operations, specify a local path. WebSocket messages contain either text or binary_base64, with text frames first. For generate and responses, nonempty top-level model and prompt values must agree with corresponding body fields when present.
+
+## Results and lifetime
+
+Check status and HTTP status separately. Status 0 is success, 1 invalid request, 2 backend error, 3 internal error, and 4 cancellation. HTTP status is zero when unavailable. Data may contain arbitrary bytes and is not NUL-terminated. Release every C result with the originating table's release function. The C++ wrapper releases it automatically.
+
+For streaming, supply a callback. The data pointer or view remains valid only during that callback. Return zero from C or false from C++ to cancel. Cancellation does not guarantee that the server stops work. C++ callback exceptions are rethrown after result release. Do not throw across the C boundary.
+
+## Compatibility
+
+The ABI version identifies the Hermit table, independently of the backend API version. Check the operation against the installed backend schema and the server's supported version. Rebuild C++ consumers against updated headers and keep the DLL and its headers from the same distribution. See the installed reference for operation and action details and migration guidance.

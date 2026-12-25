@@ -1,0 +1,3203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/request"
+    }
+  ],
+  "oneOf": [
+    {
+      "description": "body と必要に応じ media を指定。音声 bytes。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "audio-generate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model と messages の会話配列。stream、tools、beam search は不可。n は 1。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "batch-chat"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "chat"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model と input。分類結果の JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "classify"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "input": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1
+                }
+              ]
+            },
+            "user": {
+              "type": "string"
+            },
+            "truncate_prompt_tokens": {
+              "type": "integer",
+              "minimum": -1
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に model と messages。Cohere chat JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "cohere-chat"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に Cohere chat 入力。callback 必須。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "cohere-chat-stream"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model と texts。Cohere embedding JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "cohere-embed"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "count-message-tokens"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に backend の decision 入力。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "decision"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "input",
+            "questions"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "input": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "role",
+                      "content"
+                    ],
+                    "properties": {
+                      "role": {
+                        "const": "user"
+                      },
+                      "content": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "type",
+                                "text"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "const": "input_text"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "safety_identifier": {
+              "type": "string"
+            },
+            "joint": {
+              "type": "boolean"
+            },
+            "questions": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "instructions"
+                ],
+                "properties": {
+                  "instructions": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "text"
+                          ],
+                          "properties": {
+                            "type": {
+                              "const": "input_text"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "predicate",
+                      "choice",
+                      "score"
+                    ]
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "const": "choice"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "choices"
+                      ],
+                      "properties": {
+                        "choices": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 255,
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "value"
+                            ],
+                            "properties": {
+                              "value": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "const": "score"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "levels"
+                      ],
+                      "properties": {
+                        "levels": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 10,
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "label"
+                            ],
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に model と token ID。derender JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "derender"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "tokens または tokens_json の整数配列。結果は JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "detokenize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "messages に client event、parameters に response_count 等、callback 必須。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "duplex"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt、inputs または body。結果は backend の JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "embeddings"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "model、prompt または body。stream:true には callback を指定。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "generate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model、query、items。score JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "generative-score"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "query",
+            "items",
+            "label_token_ids"
+          ],
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "label_token_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "model": {
+              "type": "string"
+            },
+            "item_first": {
+              "type": "boolean"
+            },
+            "apply_softmax": {
+              "type": "boolean"
+            },
+            "cache_salt": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "backend の health endpoint の応答を返します。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "health"
+        },
+        "action": {
+          "enum": [
+            "check",
+            "ready"
+          ]
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に生成設定。backend により画像 bytes または base64 配列。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "image"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media に画像、parameters.image と任意の mask、body に生成設定。画像結果。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "image-edit"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.image、body に segment 設定。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "image-segment"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "lora"
+        },
+        "action": {
+          "enum": [
+            "load",
+            "sagemaker-load",
+            "sagemaker-unload",
+            "unload"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "load"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "lora_name"
+                ],
+                "properties": {
+                  "lora_name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "unload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "lora_name"
+                ],
+                "properties": {
+                  "lora_name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "sagemaker-load"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "lora_name"
+                ],
+                "properties": {
+                  "lora_name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "sagemaker-unload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "lora_name"
+                ],
+                "properties": {
+                  "lora_name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "load"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "required": [
+                  "lora_path"
+                ],
+                "properties": {
+                  "lora_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "load_inplace": {
+                    "type": "boolean"
+                  },
+                  "is_3d_lora_weight": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "sagemaker-load"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "required": [
+                  "lora_path"
+                ],
+                "properties": {
+                  "lora_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "load_inplace": {
+                    "type": "boolean"
+                  },
+                  "is_3d_lora_weight": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "unload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "load_inplace": {
+                    "type": "boolean"
+                  },
+                  "is_3d_lora_weight": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "sagemaker-unload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "load_inplace": {
+                    "type": "boolean"
+                  },
+                  "is_3d_lora_weight": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "sagemaker-unload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "lora_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^(?!.*(?:^|/)[.]{1,2}(?:/|$))[^\\\\\\x00-\\x1f\\x7f]+(?![\\s\\S])"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "backend の LoRA 一覧 JSON。llama-cpp では model による router 選択が可能。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "loras"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model、messages、max_tokens。stream:true は callback。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "messages"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "models"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "messages と callback を指定。WebSocket event を通知。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "openpi-session"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model と input。pooling 結果の JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "pooling"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "input": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1
+                },
+                {
+                  "type": "object"
+                }
+              ]
+            },
+            "task": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に model と入力。rendered prompt JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "render"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "request"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に query と documents、model。結果は順位と score の JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "rerank"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "query",
+            "documents"
+          ],
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "query": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1
+                },
+                {
+                  "type": "object"
+                }
+              ]
+            },
+            "documents": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1
+                },
+                {
+                  "type": "object"
+                }
+              ]
+            },
+            "top_n": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "return_documents": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に input と model。stream:true には callback。Responses JSON または stream。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "responses"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に model と text_1/text_2 または queries/documents。score JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "score"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "queries",
+            "documents"
+          ],
+          "properties": {
+            "queries": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1
+                }
+              ]
+            },
+            "documents": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1
+                }
+              ]
+            },
+            "truncate_prompt_tokens": {
+              "type": "integer",
+              "minimum": -1
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "action に server 操作名、parameters に pause_mode 等、body に操作固有 JSON。ping は既定 GET。操作名は末尾の一覧を参照。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "server-action"
+        },
+        "action": {
+          "enum": [
+            "abort-requests",
+            "abort-token-requests",
+            "checkpoint-prepare",
+            "checkpoint-restore",
+            "checkpoint-status",
+            "collective-rpc",
+            "fault-tolerance-apply",
+            "fault-tolerance-status",
+            "finish-weight-update",
+            "info",
+            "init-weight-transfer",
+            "invocations",
+            "is-paused",
+            "is-scaling-elastic-ep",
+            "is-sleeping",
+            "kv-event-sources",
+            "load",
+            "metrics",
+            "omni-sleep",
+            "omni-wake-up",
+            "pause",
+            "ping",
+            "release-kv-cache",
+            "reset-encoder-cache",
+            "reset-mm-cache",
+            "reset-prefix-cache",
+            "resume",
+            "run",
+            "scale-elastic-ep",
+            "set-weight-version",
+            "shutdown-weight-transfer",
+            "sleep",
+            "start-draft-weight-update",
+            "start-profile",
+            "start-weight-update",
+            "stop-profile",
+            "tokenizer-info",
+            "update-weights",
+            "version",
+            "wake-up",
+            "weight-checker",
+            "weight-info",
+            "world-size"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "invocations"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "run"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "stage_input"
+                ],
+                "properties": {
+                  "stage_input": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "scale-elastic-ep"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "new_data_parallel_size"
+                ],
+                "properties": {
+                  "new_data_parallel_size": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "init-weight-transfer"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "init_info"
+                ],
+                "properties": {
+                  "init_info": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "update-weights"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "update_info"
+                ],
+                "properties": {
+                  "update_info": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "set-weight-version"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "new_version"
+                ],
+                "properties": {
+                  "new_version": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "collective-rpc"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "method"
+                ],
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "weight-checker"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "checksum",
+                      "reset",
+                      "compare"
+                    ]
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "fault-tolerance-apply"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "instruction"
+                ],
+                "properties": {
+                  "instruction": {
+                    "enum": [
+                      "retry",
+                      "scale_down"
+                    ]
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "omni-sleep"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "stage_ids"
+                ],
+                "properties": {
+                  "stage_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "omni-wake-up"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "stage_ids"
+                ],
+                "properties": {
+                  "stage_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "run"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "properties": {
+                  "replica_id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "scale-elastic-ep"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "properties": {
+                  "drain_timeout": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "fault-tolerance-apply"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "required": [
+                  "request_id"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "abort": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "collective-rpc"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "properties": {
+                  "args": {
+                    "type": "array"
+                  },
+                  "kwargs": {
+                    "type": "object"
+                  },
+                  "timeout": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "weight-checker"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "compare"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "baseline"
+                  ],
+                  "properties": {
+                    "baseline": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "pattern": "^[0-9a-fA-F]{64}(?![\\s\\S])"
+                      }
+                    }
+                  }
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "baseline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "finish-weight-update"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "weight_version": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "description": "body に音声生成設定。音声 bytes を返す。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "speech"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に batch 設定。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "speech-batch"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に音声生成設定。結果は音声 base64 の配列。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "speech-stream"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と callback が必要。callback が false を返すと取消。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "stream"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に backend の systemone 入力。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "systemone"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "state",
+            "questions"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "array"
+                }
+              ]
+            },
+            "questions": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "noul",
+                      "choice",
+                      "score"
+                    ]
+                  },
+                  "instructions": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "body に model と prompt。token 生成 JSON または callback。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "token-generation"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "token_ids",
+            "sampling_params"
+          ],
+          "properties": {
+            "token_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "sampling_params": {
+              "type": "object"
+            },
+            "output_mode": {
+              "enum": [
+                "tokens",
+                "text",
+                "derender"
+              ]
+            },
+            "stream": {
+              "const": false
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "prompt または body。結果は token JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "tokenize"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "transcribe"
+        }
+      },
+      "required": [
+        "data_base64"
+      ]
+    },
+    {
+      "description": "media に音声、parameters.audio と sample_rate、callback。WebSocket でイベントを通知。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "transcribe-realtime"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media に音声、parameters.audio と body にモデル設定。転写 JSON または callback。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "translate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body に生成設定、media と parameters.uploads に入力。job JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.frames、intrinsics。metadata、vertices_base64 の JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-bodies"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.video_id に job ID。server の job を削除する。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-delete"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.frames または video。metadata、video_base64、depth_base64 の JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-depth"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.video_id と variant。動画 bytes。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-download"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.video_id に job ID。job JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-get"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "vLLM の動画 job 一覧 JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-list"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.video に動画。segment JSON。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-segment"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.events_file、callback を指定。イベントを通知。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-stream"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media と parameters.controls_file、callback。動画 chunk を通知。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-stream-output"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "body と media に生成入力。動画 bytes。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "video-sync"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "parameters.voice に削除対象名。server の voice を削除する。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "voice-delete"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "media に音声、parameters.audio、voice、consent を指定。JSON 応答。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "voice-upload"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "backend の利用可能な voice 一覧 JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "voices"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と messages、receive_count。callback で text/binary_base64 の JSON を受信。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "websocket"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path を指定。WebSocket handshake を検証。",
+      "properties": {
+        "backend": {
+          "const": "vllm"
+        },
+        "operation": {
+          "const": "websocket-handshake"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 90)
+param([int]$TimeoutSeconds = 90, [switch]$DllPprof)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -30,7 +30,9 @@ try
     try
     {
         $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
-        & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$port" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime 'evidence/ollama-pprof-source-operations.json') --group ollama-pprof-source
+        $group = if ($DllPprof) { 'dll-live-ollama-pprof' } else { 'ollama-pprof-source' }
+        $evidence = if ($DllPprof) { 'ollama-dll-pprof-operations.json' } else { 'ollama-pprof-source-operations.json' }
+        & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$port" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidence") --group $group
         if ($LASTEXITCODE) { throw 'Ollama source pprof probes failed.' }
     }
     finally { $env:PATH = $oldPath }

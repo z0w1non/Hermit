@@ -47,7 +47,7 @@ function Get-ValidationPlan
             $full = $true
             $reasons.Add('SDK ABI contract changed')
         }
-        if ($normalized -match '^tools/(check_dll_documentation|generate_dll_.*)\.cjs$|^docs/DLL_.*\.md$')
+        if ($normalized -match '^tools/(check_dll_documentation|generate_dll_.*|check_sdk_.*|generate_sdk_.*)\.cjs$|^docs/DLL_.*\.md$|^library/(contracts/|reference/|SDK_GUIDE\.md|examples/requests\.jsonl)')
         { [void]$commands.Add('node tools/check_dll_documentation.cjs'); $reasons.Add('SDK documentation changed') }
         if ($normalized -in @('build.ps1', 'Makefile', 'CMakeLists.txt', 'bootstrap-toolchain.ps1') -or
             $normalized -match '^scripts/check_.*\.cmake$')

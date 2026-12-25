@@ -558,6 +558,15 @@ TEST(llm_backend_parameters, searches_and_fetches_ollama_hosted_web_content)
         return hermit::public_api::HttpResponseData{ 200, fetch_response, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::FetchOllamaWeb(cfg, local_fetch_executor), fetch_response);
+    cfg.backend_connection.api_key = "fixture-key";
+    const hermit::public_api::HttpExecutor reject_key_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "Local web request with an API key reached the executor";
+        return hermit::public_api::HttpResponseData{ 200, "{}", "application/json" };
+    } };
+    EXPECT_THROW(hermit::llm::SearchOllamaWeb(cfg, reject_key_executor), hermit::CommandLineException);
+    EXPECT_THROW(hermit::llm::FetchOllamaWeb(cfg, reject_key_executor), hermit::CommandLineException);
+    cfg.backend_connection.api_key.clear();
     const hermit::public_api::HttpExecutor invalid_fetch_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"title":"Ollama","content":"site","links":[1]})", "application/json" };

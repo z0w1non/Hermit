@@ -17,7 +17,7 @@ Hermit は CLI と共通の backend 実装を共有ライブラリとして提�
 
 Windows x64/MSYS2/GCC で `.\build.ps1 build-library` を実行すると `build-network/hermit_library.dll` を生成します。CMake の `HERMIT_BUILD_SHARED` は既定で ON です。Linux/macOS の共有ライブラリ構成は保持していますが実行検証は未実施です。
 
-CMake の `cmake --install <build-directory> --prefix <prefix>` で header、共有ライブラリ、CMake package を配置できます。利用側は Boost の filesystem を検出できる環境で `find_package(Hermit CONFIG REQUIRED)` を呼び、`hermit::cpp` に link します。インストール先は `CMAKE_PREFIX_PATH` に指定できます。独立した利用例は [library/examples](../library/examples) にあります。DLL と依存する runtime DLL を読み込めるよう配置してください。依存と再配布条件は [DEPENDENCIES.md](DEPENDENCIES.md) と [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) を参照してください。
+CMake の `cmake --install <build-directory> --prefix <prefix>` で header、共有ライブラリ、CMake package とライセンス通知を配置できます。通知の配置先は既定で `share/licenses/Hermit` です。利用側は Boost の filesystem を検出できる環境で `find_package(Hermit CONFIG REQUIRED)` を呼び、`hermit::cpp` に link します。インストール先は `CMAKE_PREFIX_PATH` に指定できます。独立した利用例は [library/examples](../library/examples) にあります。DLL と依存する runtime DLL を読み込めるよう配置してください。依存と再配布条件は [DEPENDENCIES.md](DEPENDENCIES.md) と [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) を参照してください。
 
 ```cpp
 #include <hermit/library.hpp>
@@ -70,9 +70,9 @@ int main()
 | models, embeddings | text-generation-webui、koboldcpp、lm-studio、llama-cpp、vllm、ollama |
 | router-models, router-model-events | llama-cpp。前者は parameters.reload で再読込、後者は callback 必須の SSE |
 | tokenize, detokenize | text-generation-webui、koboldcpp、llama-cpp、vllm |
-| generate, chat | text backend。Ollama は native API、LM Studio の chat は native API |
+| generate, chat | text backend。Ollama は native API、LM Studio の chat は既定で native API |
 | completion, infill, apply-template, vertex-predict | llama-cpp |
-| responses | ollama、llama-cpp、koboldcpp、vllm |
+| responses | ollama、llama-cpp、koboldcpp、vllm、lm-studio |
 | ollama-response, compact | ollama |
 | messages, count-message-tokens | 6 種の text backend |
 | count-response-tokens, count-chat-tokens | llama-cpp |
@@ -122,6 +122,9 @@ int main()
 | 動画 job | video_id、variant。 |
 | 音声と voice | sample_rate、voice、consent、reference_text、description。 |
 | slot と stream | slot_id、slot_file、conversation_id、offset、fail_on_no_slot。slot_file は server 側の名前。 |
+| LM Studio の API 経路 | http_path。models は /api/v1/models、/api/v0/models、/v1/models。embeddings は /v1/embeddings、/api/v0/embeddings。generate は /v1/completions、/api/v0/completions。chat は /api/v1/chat、/v1/chat/completions、/api/v0/chat/completions。省略時は各操作の既定経路。 |
+| TextGen のモデル一覧 | http_path に /v1/internal/model/list または /v1/models を指定します。前者は model_names、後者は object と data を返します。 |
+| TextGen の課金照会 | billing_start_date、billing_end_date。省略または空文字で送信しません。指定時は YYYY-MM-DD の有効な暦日を使用します。 |
 | ComfyUI | prefix、prompt_id、asset_id、asset_hash、task_id、export_name、node_class、model_folder、model_file、model_path_index、metadata_folder、user_id、setting_id、subgraph_id、userdata_path、userdata_destination、template_path、client_id、prompt_target、upload_target。 |
 | Style-Bert-VITS2 | target、audio_path、model_id、speaker_id、speaker_name、language、assist_text、assist_text_weight、style、style_weight、sdp_ratio、noise、noisew、length、auto_split、split_interval、reference_audio_path。 |
 | SD | negative_prompt。生成 option は body で上書きできます。 |
@@ -130,9 +133,17 @@ int main()
 | server 管理 | config_filename、pause_mode、checkpoint_mode、sleep_mode、sleep_level、sleep_reset_connector、reset_running_requests、reset_external_cache、world_size_include_dp、wake_up_tags、abort_request_ids。 |
 | vLLM session | events_file、controls_file は media の JSON データを参照します。duplex は response_count、resume_mode、resume_session_id、resume_token、last_received_server_event_seq を使用します。 |
 
+Ollama の web-search・web-fetch は `parameters.web_target` に `hosted`（既定）または `local` を指定します。local では `api_key` を指定できません。hosted は HTTPS の host と API key が必要です。web-search の max_results は1〜10です。
+
 comfy-generate の body は workflow object です。結果は name と data_base64 の配列です。vLLM image と image-edit は content_type と data_base64 の配列、sd-generate、speech、tts、synthesize、audio-get はバイト列を返します。speech-stream は音声の base64 配列を返します。video-depth と video-bodies は metadata と base64 メディアを含む object を返します。
 
-llama.cpp の transcribe は multipart 全体を data_base64 と content_type で渡します。その他の transcribe は音声データを data_base64 で渡します。translate と realtime transcription には media に音声を置き、parameters.audio を指定します。
+llama.cpp の transcribe は multipart 全体を data_base64 と content_type で渡します。その他の transcribe は音声データを data_base64 で渡します。transcribe には音声と併せて body または body_json で追加の送信項目を指定できます。translate と realtime transcription には media に音声を置き、parameters.audio を指定します。vLLM の transcribe・translate は callback 指定時に stream を有効にします。
+
+llama.cpp の embeddings は `parameters.http_path` で `/v1/embeddings`、`/embeddings`、`/embedding` を選択できます。後二者は native の配列応答を返します。pooling 設定によって各 embedding がベクトルまたはベクトルの配列になります。
+
+llama.cpp の model load・unload はトップレベルの `model` を指定し、body を省略します。download は body の `model` と任意の `sidecars` を指定します。delete はトップレベルの `model` と任意の body の `sidecar` を指定します。
+
+LM Studio の native chat は body に model と input、OpenAI 互換 chat は model と messages を指定します。応答形式は経路によって異なります。
 
 WebSocket の messages は [{"text":"{\"type\":\"ping\"}"},{"binary_base64":"YQBi"}] の形式です。text は JSON object を表す文字列で、binary は text の後に指定します。受信 callback は text または binary_base64 を持つ JSON object を受け取ります。duplex は messages に client event の text を指定します。video-stream-output の callback はイベント JSON と video_chunk_base64 の object を受け取ります。
 

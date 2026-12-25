@@ -11,6 +11,7 @@
 #include "command_line.hpp"
 #include "config.hpp"
 #include "json_object_keys_internal.hpp"
+#include "iso_calendar_date_internal.hpp"
 #include "text_backend_catalog.hpp"
 
 namespace hermit::command_line::text_generation
@@ -22,23 +23,7 @@ namespace hermit::command_line::text_generation
 
     bool IsIsoCalendarDate(std::string_view value)
     {
-        if (value.size() != 10 || value[4] != '-' || value[7] != '-') return false;
-        int year{};
-        unsigned int month{};
-        unsigned int day{};
-        for (std::size_t index{}; index < value.size(); ++index)
-        {
-            if (index == 4 || index == 7) continue;
-            const char character{ value[index] };
-            if (character < '0' || character > '9') return false;
-            const unsigned int digit{ static_cast<unsigned int>(character - '0') };
-            if (index < 4) year = year * 10 + static_cast<int>(digit);
-            else if (index < 7) month = month * 10 + digit;
-            else day = day * 10 + digit;
-        }
-        if (year < 1) return false;
-        return std::chrono::year_month_day{ std::chrono::year{ year }, std::chrono::month{ month },
-            std::chrono::day{ day } }.ok();
+        return internal::IsIsoCalendarDate(value);
     }
 
     static std::string GetOpenAiCompatibleTextPort(std::string_view backend_name)

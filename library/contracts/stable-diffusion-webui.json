@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/request"
+    }
+  ],
+  "oneOf": [
+    {
+      "description": "action=gradio/gradio-call、body に入力配列、parameters に Gradio 設定。callback 必須。",
+      "properties": {
+        "backend": {
+          "const": "stable-diffusion-webui"
+        },
+        "operation": {
+          "const": "gradio"
+        },
+        "action": {
+          "enum": [
+            "gradio",
+            "gradio-call"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
+      "properties": {
+        "backend": {
+          "const": "stable-diffusion-webui"
+        },
+        "operation": {
+          "const": "request"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "prompt と任意の body、parameters.negative_prompt。画像 bytes を返す。",
+      "properties": {
+        "backend": {
+          "const": "stable-diffusion-webui"
+        },
+        "operation": {
+          "const": "sd-generate"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "action と必要な body を指定。応答形式は action に依存。",
+      "properties": {
+        "backend": {
+          "const": "stable-diffusion-webui"
+        },
+        "operation": {
+          "const": "stable-diffusion-api"
+        },
+        "action": {
+          "enum": [
+            "cmd-flags",
+            "create-embedding",
+            "create-hypernetwork",
+            "embeddings",
+            "extensions",
+            "extra-batch-images",
+            "extra-single-image",
+            "face-restorers",
+            "gradio-info",
+            "gradio-queue-status",
+            "gradio-reset",
+            "gradio-startup-events",
+            "hypernetworks",
+            "internal-progress",
+            "interrogate",
+            "interrupt",
+            "latent-upscale-modes",
+            "memory",
+            "options",
+            "options-set",
+            "pending-tasks",
+            "ping",
+            "png-info",
+            "profile-startup",
+            "progress",
+            "prompt-styles",
+            "quicksettings-hint",
+            "realesrgan-models",
+            "refresh-checkpoints",
+            "refresh-embeddings",
+            "refresh-vae",
+            "reload-checkpoint",
+            "routes",
+            "samplers",
+            "schedulers",
+            "script-info",
+            "scripts",
+            "server-kill",
+            "server-restart",
+            "server-stop",
+            "skip",
+            "stable-diffusion-webui-models",
+            "stable-diffusion-webui-vae",
+            "sysinfo",
+            "sysinfo-download",
+            "train-embedding",
+            "train-hypernetwork",
+            "unload-checkpoint",
+            "upscalers"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と callback が必要。callback が false を返すと取消。",
+      "properties": {
+        "backend": {
+          "const": "stable-diffusion-webui"
+        },
+        "operation": {
+          "const": "stream"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "description": "path と messages、receive_count。callback で text/binary_base64 の JSON を受信。",
+      "properties": {
+        "backend": {
+          "const": "stable-diffusion-webui"
+        },
+        "operation": {
+          "const": "websocket"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

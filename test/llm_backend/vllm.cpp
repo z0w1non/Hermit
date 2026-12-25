@@ -648,7 +648,7 @@ TEST(llm_backend_parameters, builds_vllm_audio_transcription_and_translation_mul
     EXPECT_THROW(hermit::llm::TranscribeVllmAudio(cfg, transcription_executor, reader), std::invalid_argument);
 }
 
-TEST(llm_backend_parameters, streams_vllm_audio_translation_as_chat_completion_sse)
+TEST(llm_backend_parameters, streams_vllm_audio_translation_sse)
 {
     hermit::Config cfg;
     cfg.llm.backend_name = "vllm";
@@ -664,9 +664,9 @@ TEST(llm_backend_parameters, streams_vllm_audio_translation_as_chat_completion_s
         EXPECT_EQ(mode, std::ios::binary);
         return std::string{ "audio-bytes" };
     } };
-    const std::string content_chunk{ "data: {\"id\":\"tr-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"whisper-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\r\n\r\n" };
-    const std::string finish_chunk{ "data: {\"id\":\"tr-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"whisper-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" };
-    const std::string usage_chunk{ "data: {\"id\":\"tr-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"whisper-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6}}\n\n" };
+    const std::string content_chunk{ "data: {\"id\":\"tr-1\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"whisper-model\",\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\r\n\r\n" };
+    const std::string finish_chunk{ "data: {\"id\":\"tr-1\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"whisper-model\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" };
+    const std::string usage_chunk{ "data: {\"id\":\"tr-1\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"whisper-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6}}\n\n" };
     const std::string done{ "data: [DONE]\n\n" };
     std::string received;
     const hermit::public_api::HttpExecutor http_executor{ [](const hermit::public_api::HttpRequestData&)

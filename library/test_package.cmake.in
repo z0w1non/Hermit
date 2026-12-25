@@ -1,6 +1,6 @@
 set(build_dir [==[@CMAKE_CURRENT_BINARY_DIR@]==])
 set(prefix "${build_dir}/library-package-test/install")
-set(consumer "${build_dir}/library-package-test/consumer")
+set(consumer "${build_dir}/library-package-test/installed-consumer")
 set(cmake [==[@CMAKE_COMMAND@]==])
 
 function(run_checked)
@@ -11,7 +11,54 @@ function(run_checked)
 endfunction()
 
 run_checked("${cmake}" --install "${build_dir}" --prefix "${prefix}" --config Release)
-run_checked("${cmake}" -S [==[@CMAKE_CURRENT_SOURCE_DIR@/library/examples]==] -B "${consumer}"
+set(notice_dir "${prefix}/@CMAKE_INSTALL_DATADIR@/licenses/Hermit")
+foreach(notice LICENSE THIRD_PARTY_NOTICES.md)
+    if(NOT EXISTS "${notice_dir}/${notice}")
+        message(FATAL_ERROR "Missing installed notice: ${notice}")
+    endif()
+    file(SHA256 "@CMAKE_CURRENT_SOURCE_DIR@/${notice}" source_hash)
+    file(SHA256 "${notice_dir}/${notice}" installed_hash)
+    if(NOT source_hash STREQUAL installed_hash)
+        message(FATAL_ERROR "Installed notice differs: ${notice}")
+    endif()
+endforeach()
+foreach(reference SDK_GUIDE.md validate.cjs examples/requests.jsonl reference/DLL_API_REFERENCE.md
+    reference/DLL_OPERATION_REFERENCE.md reference/DLL_ACTION_REFERENCE.md reference/DLL_MODEL_ACTIONS.md
+    reference/DLL_BACKEND_CONTRACTS.md reference/DLL_COMPATIBILITY.md reference/DLL_QUICKSTART.md
+    reference/DLL_OPERATION_GUIDE.md reference/DLL_EXAMPLES.md reference/DLL_EXAMPLE_INDEX.md)
+    if(NOT EXISTS "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/${reference}")
+        message(FATAL_ERROR "Missing installed SDK reference: ${reference}")
+    endif()
+endforeach()
+file(SHA256 "@CMAKE_CURRENT_SOURCE_DIR@/library/validate.cjs" validator_source_hash)
+file(SHA256 "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs" validator_installed_hash)
+if(NOT validator_source_hash STREQUAL validator_installed_hash)
+    message(FATAL_ERROR "Installed validator differs")
+endif()
+foreach(contract common index abi-v1 ollama llama-cpp vllm lm-studio text-generation-webui koboldcpp style-bert-vits2 stable-diffusion-webui comfyui)
+    set(contract_file "library/contracts/${contract}.json")
+    set(installed_contract "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/contracts/${contract}.json")
+    if(NOT EXISTS "${installed_contract}")
+        message(FATAL_ERROR "Missing installed contract: ${contract}")
+    endif()
+    file(SHA256 "@CMAKE_CURRENT_SOURCE_DIR@/${contract_file}" source_hash)
+    file(SHA256 "${installed_contract}" installed_hash)
+    if(NOT source_hash STREQUAL installed_hash)
+        message(FATAL_ERROR "Installed contract differs: ${contract}")
+    endif()
+endforeach()
+file(GLOB_RECURSE license_files RELATIVE [==[@CMAKE_CURRENT_SOURCE_DIR@/LICENSES]==] [==[@CMAKE_CURRENT_SOURCE_DIR@/LICENSES/*]==])
+foreach(notice IN LISTS license_files)
+    if(NOT EXISTS "${notice_dir}/LICENSES/${notice}")
+        message(FATAL_ERROR "Missing installed license: ${notice}")
+    endif()
+    file(SHA256 "@CMAKE_CURRENT_SOURCE_DIR@/LICENSES/${notice}" source_hash)
+    file(SHA256 "${notice_dir}/LICENSES/${notice}" installed_hash)
+    if(NOT source_hash STREQUAL installed_hash)
+        message(FATAL_ERROR "Installed license differs: ${notice}")
+    endif()
+endforeach()
+run_checked("${cmake}" -S "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples" -B "${consumer}"
     -G [==[@CMAKE_GENERATOR@]==]
     "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@"
     "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@"
@@ -23,11 +70,135 @@ run_checked("${consumer}/hermit_consumer@CMAKE_EXECUTABLE_SUFFIX@"
     "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@" --check)
 run_checked("${consumer}/hermit_c_example@CMAKE_EXECUTABLE_SUFFIX@"
     "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@" --check)
+# Historical source compatibility is checked when the repository history is available.
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" show a738d8f:library/include/hermit/abi.h
+        WORKING_DIRECTORY "@CMAKE_CURRENT_SOURCE_DIR@" RESULT_VARIABLE old_header_status
+        OUTPUT_VARIABLE old_header ERROR_QUIET)
+    if(old_header_status EQUAL 0)
+        set(abi_source "${build_dir}/library-package-test/historical-abi-source")
+        set(abi_build "${build_dir}/library-package-test/historical-abi-build")
+        file(MAKE_DIRECTORY "${abi_source}/hermit")
+        file(WRITE "${abi_source}/hermit/abi.h" "${old_header}")
+        file(WRITE "${abi_source}/CMakeLists.txt"
+            "cmake_minimum_required(VERSION 3.20)\nproject(HistoricalAbi LANGUAGES C)\n"
+            "add_executable(historical_abi \"@CMAKE_CURRENT_SOURCE_DIR@/library/examples/abi_compatibility.c\")\n"
+            "target_include_directories(historical_abi PRIVATE \"\${CMAKE_CURRENT_SOURCE_DIR}\")\n"
+            "target_link_libraries(historical_abi PRIVATE \${CMAKE_DL_LIBS})\n")
+        run_checked("${cmake}" -S "${abi_source}" -B "${abi_build}"
+            -G [==[@CMAKE_GENERATOR@]==] "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@"
+            "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@")
+        run_checked("${cmake}" --build "${abi_build}" --config Release)
+        run_checked("${abi_build}/historical_abi@CMAKE_EXECUTABLE_SUFFIX@"
+            "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" show a738d8f:library/include/hermit/library.hpp
+            WORKING_DIRECTORY "@CMAKE_CURRENT_SOURCE_DIR@" RESULT_VARIABLE old_cpp_status
+            OUTPUT_VARIABLE old_cpp ERROR_QUIET)
+        if(old_cpp_status EQUAL 0)
+            file(WRITE "${abi_source}/hermit/library.hpp" "${old_cpp}")
+            file(APPEND "${abi_source}/CMakeLists.txt"
+                "enable_language(CXX)\nfind_package(Boost REQUIRED COMPONENTS filesystem)\n"
+                "add_executable(historical_cpp \"@CMAKE_CURRENT_SOURCE_DIR@/library/examples/cpp_compatibility.cpp\")\n"
+                "target_compile_features(historical_cpp PRIVATE cxx_std_20)\n"
+                "target_include_directories(historical_cpp PRIVATE \"\${CMAKE_CURRENT_SOURCE_DIR}\" \${Boost_INCLUDE_DIRS})\n"
+                "if(WIN32)\n target_link_libraries(historical_cpp PRIVATE ws2_32 mswsock)\nendif()\n"
+                "target_link_libraries(historical_cpp PRIVATE Boost::filesystem \${CMAKE_DL_LIBS})\n")
+            run_checked("${cmake}" -S "${abi_source}" -B "${abi_build}"
+                "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@" "-DBoost_ROOT=@Boost_ROOT@")
+            run_checked("${cmake}" --build "${abi_build}" --config Release)
+            run_checked("${abi_build}/historical_cpp@CMAKE_EXECUTABLE_SUFFIX@"
+                "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+        else()
+            message(STATUS "Historical C++ header unavailable; historical C++ consumer check skipped")
+        endif()
+    else()
+        message(STATUS "Historical ABI header unavailable; historical consumer check skipped")
+    endif()
+endif()
+# Compile the introductory code exactly as distributed, in a separate consumer.
+set(guide_source "${build_dir}/library-package-test/guide-source")
+set(guide_build "${build_dir}/library-package-test/guide-build")
+file(READ "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/SDK_GUIDE.md" guide)
+string(FIND "${guide}" "```cpp" guide_start)
+if(guide_start LESS 0)
+    message(FATAL_ERROR "Missing SDK guide C++ example")
+endif()
+math(EXPR guide_start "${guide_start} + 6")
+string(SUBSTRING "${guide}" ${guide_start} -1 guide_tail)
+string(FIND "${guide_tail}" "```" guide_end)
+if(guide_end LESS 0)
+    message(FATAL_ERROR "Unterminated SDK guide C++ example")
+endif()
+string(SUBSTRING "${guide_tail}" 0 ${guide_end} guide_example)
+file(MAKE_DIRECTORY "${guide_source}")
+file(WRITE "${guide_source}/main.cpp" "${guide_example}")
+file(WRITE "${guide_source}/CMakeLists.txt" [=[cmake_minimum_required(VERSION 3.20)
+project(HermitGuide LANGUAGES CXX)
+find_package(Hermit CONFIG REQUIRED)
+add_executable(guide main.cpp)
+target_link_libraries(guide PRIVATE hermit::cpp)
+]=])
+run_checked("${cmake}" -S "${guide_source}" -B "${guide_build}" -G [==[@CMAKE_GENERATOR@]==]
+    "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@" "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@"
+    "-DCMAKE_PREFIX_PATH=${prefix}" "-DBoost_ROOT=@Boost_ROOT@")
+run_checked("${cmake}" --build "${guide_build}" --config Release)
 set(node [==[@HERMIT_NODE_EXECUTABLE@]==])
 if(node AND EXISTS "${node}")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_guide.cjs]==]
+        "${guide_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
+        "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/check_sdk_distribution.cjs]==]
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_invalid_examples.cjs]==]
+        "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/invalid-requests.jsonl")
+    set(validator "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs")
+    set(validation_input "${build_dir}/library-package-test/validation-input.json")
+    file(WRITE "${validation_input}" [=[{"backend":"ollama","operation":"models"}]=])
+    execute_process(COMMAND "${node}" "${validator}" INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 0)
+        message(FATAL_ERROR "Installed request validator rejected a valid request")
+    endif()
+    file(WRITE "${validation_input}" [=[{"backend":"ollama","operation":"unknown"}]=])
+    execute_process(COMMAND "${node}" "${validator}" INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 1)
+        message(FATAL_ERROR "Installed request validator accepted an invalid request")
+    endif()
+    file(WRITE "${validation_input}" [=[{"backend":"comfyui","operation":"comfy","action":"user-create","body_json":"{\"username\":\"\"}"}]=])
+    execute_process(COMMAND "${node}" "${validator}" INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 1)
+        message(FATAL_ERROR "Installed request validator accepted an invalid JSON body")
+    endif()
+    file(WRITE "${validation_input}" [=[{"models":[]}]=])
+    execute_process(COMMAND "${node}" "${validator}" --response ollama models
+        INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 0)
+        message(FATAL_ERROR "Installed response validator rejected a valid response")
+    endif()
+    file(WRITE "${validation_input}" [=[{"success":false}]=])
+    execute_process(COMMAND "${node}" "${validator}" --response llama-cpp model load
+        INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 1)
+        message(FATAL_ERROR "Installed action response validator accepted an invalid response")
+    endif()
+    execute_process(COMMAND "${node}" "${validator}" --response llama-cpp model unknown
+        INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 2)
+        message(FATAL_ERROR "Installed response validator accepted an unknown action")
+    endif()
+    file(WRITE "${validation_input}" [=[{"request":{"backend":"ollama","operation":"embeddings","inputs":["a","b"]},"response":{"model":"m","embeddings":[[1]]}}]=])
+    execute_process(COMMAND "${node}" "${validator}" --result
+        INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
+    if(NOT validation_status EQUAL 1)
+        message(FATAL_ERROR "Installed result validator accepted a mismatched embedding count")
+    endif()
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_examples.cjs]==] "${consumer}"
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
-        [==[@CMAKE_CURRENT_SOURCE_DIR@/library/examples/requests.jsonl]==])
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/probe_sdk_routes.cjs]==] "${consumer}"
+        "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
 else()
     message(STATUS "Node.js unavailable; SDK example loopback checks skipped")
 endif()

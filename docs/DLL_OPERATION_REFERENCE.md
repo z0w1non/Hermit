@@ -16,7 +16,7 @@
 | `infill` | llama-cpp | body に input_prefix、input_suffix と生成設定。stream:true は callback。 |
 | `apply-template` | llama-cpp | body に messages 配列。prompt JSON を返す。 |
 | `vertex-predict` | llama-cpp | body に instances 配列。predictions JSON を返す。 |
-| `responses` | ollama、llama-cpp、koboldcpp、vllm | body に input と model。stream:true には callback。Responses JSON または stream。 |
+| `responses` | ollama、llama-cpp、koboldcpp、vllm、lm-studio | body に input と model。stream:true には callback。Responses JSON または stream。 |
 | `ollama-response` | ollama | body に Responses 入力。stream:true は callback。 |
 | `compact` | ollama | body に Responses の圧縮入力。圧縮結果 JSON。 |
 | `messages` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body に model、messages、max_tokens。stream:true は callback。 |
@@ -167,6 +167,7 @@ body と body_json、headers と headers_json、inputs と inputs_json、tokens 
 | offset | unsigned integer、0 | stream 再開位置 |
 | fail_on_no_slot | boolean、false | slot 一覧の query |
 | http_path | string、空 | 対応操作の route 選択 |
+| billing_start_date, billing_end_date | string、空 | TextGen 課金照会の YYYY-MM-DD 暦日 |
 | prefix | string、legacy | ComfyUI API prefix |
 | prompt_id, asset_id, asset_hash, task_id, export_name, node_class | string、空 | ComfyUI 対象 ID |
 | model_folder, model_file, model_path_index, metadata_folder | string、空 | ComfyUI model 選択 |
@@ -201,7 +202,7 @@ body と body_json、headers と headers_json、inputs と inputs_json、tokens 
 
 ## 管理 action
 
-llama-cpp model は load、unload、download、delete。download は body に model と任意の sidecars、delete は model と任意の body.sidecar を指定します。sidecar は mmproj、mtp、dflash、eagle3、dspark です。
+llama-cpp model は load、unload、download、delete。load と unload は model を指定し body を省略します。download は body に model と任意の sidecars を指定し、トップレベルの model は省略します。delete は model と任意の body.sidecar を指定します。sidecar は mmproj、mtp、dflash、eagle3、dspark です。
 
 slot は save、restore、erase。save と restore は slot_file が必要です。stream-lookup は body.conversation_ids の配列を指定します。
 

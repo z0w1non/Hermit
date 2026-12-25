@@ -92,6 +92,18 @@ if(HERMIT_BUILD_SHARED)
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(DIRECTORY library/include/hermit DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(DIRECTORY library/contracts DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit")
+    install(FILES library/SDK_GUIDE.md library/validate.cjs DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit")
+    install(FILES library/examples/requests.jsonl library/examples/invalid-requests.jsonl
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
+    install(FILES library/examples/CMakeLists.txt library/examples/abi_example.c library/examples/main.cpp
+        library/examples/execute.cpp library/examples/stream.cpp library/examples/websocket.cpp
+        library/examples/example_errors.hpp DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
+    install(DIRECTORY library/reference DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit")
+    install(FILES LICENSE THIRD_PARTY_NOTICES.md
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/Hermit")
+    install(DIRECTORY LICENSES
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/Hermit")
     install(EXPORT HermitTargets NAMESPACE hermit:: DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Hermit")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/HermitConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/HermitConfigVersion.cmake"
@@ -113,6 +125,8 @@ if(HERMIT_BUILD_TESTS)
     if(HERMIT_NODE_EXECUTABLE)
         add_test(NAME hermit_sdk_example_inventory
             COMMAND "${HERMIT_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_sdk_examples.cjs" --check)
+        add_test(NAME hermit_sdk_contracts
+            COMMAND "${HERMIT_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_dll_documentation.cjs")
     endif()
     find_package(GTest REQUIRED)
 

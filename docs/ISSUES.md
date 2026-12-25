@@ -19,11 +19,11 @@
 ### ISS-030
 
 - **課題・影響:** 対象9 backend の API 操作は台帳化済み。実環境では版、モデル、起動設定、外部サービスにより利用可能な操作が異なる。
-- **状態メモ:** 全9 backend の代表経路を実測し、操作別の結果を [LIVE_OPERATION_EVIDENCE.json](LIVE_OPERATION_EVIDENCE.json) に記録した。545 ID 中 539 ID に成功経路の証拠があり、うち 439 ID は専用 CLI または DLL 操作。実サーバー成功は 517 ID、条件付き成功は 22 ID。仕様上の恒久非対応確認 1 ID、期待エラーのみ 2 ID、退役重複 3 ID。ソースビルドと隔離 upstream fixture の成功を含む。全経路の完了数ではない。VLLM-064 の学習済み π0 推論と reset を確認した。
+- **状態メモ:** [実測証拠](LIVE_OPERATION_EVIDENCE.json) の現行542 ID のうち、535 ID に専用 CLI または DLL 操作の検証証拠があり、456 ID に DLL 専用操作の検証証拠がある。期待エラーの確認を含む。汎用転送による成功、期待エラー、条件付き成功は別に記録する。専用操作の証拠がない7 ID のうち、vLLM Responses の取得・取消は汎用転送、Ollama hosted の balance・usage は CLI fixture で確認した。Ollama ローカル cloud proxy の balance・usage は DLL 汎用転送と隔離 upstream で確認した。KoboldCpp の一部は期待エラーまたは汎用転送、ComfyUI Agent の所有権移譲・購読は認証環境待ち。Ollama のローカル Web 検索・取得は DLL の隔離 HTTP fixture で確認した。hosted の DLL 成功には信頼済み HTTPS fixture が必要で、UDEC-033 に従い trust store は変更しない。学習済み π0 推論と reset は確認済み。全派生経路の完了数ではない。
 - **対応方針・完了条件:** 未検証操作を対応モデル・起動条件・安全に利用できる外部環境ごとに確認する。経路、alias、stream の各条件を区別し、実測結果と未検証理由を記録する。既決の保留は明示的な再開指示がある場合に対応する。認証や分散環境を要する操作は利用条件を明示し、全操作を確認するまで実環境検証完了としない。
-- **根拠・依存:** [API 対応台帳](BACKEND_WEB_API_COVERAGE.md)、[実 backend 検証](LIVE_BACKEND_TESTING.md)。実測には対象版・モデル・起動条件が必要。
+- **根拠・依存:** [API 対応台帳](BACKEND_WEB_API_COVERAGE.md)、[実 backend 検証](LIVE_BACKEND_GUIDE.md)。実測には対象版・モデル・起動条件が必要。
 - **次アクション:** 操作別証拠と台帳を照合し、利用可能な専用モデル・設定で未検証操作を確認する。
-- **直近検証:** Windows Hermit から Windows および WSL2 上の backend を検証。実測条件と結果は [実 backend 検証](LIVE_BACKEND_TESTING.md) を参照。
+- **直近検証:** Windows Hermit から Windows および WSL2 上の backend を検証。実測条件と結果は [実 backend 検証](LIVE_BACKEND_GUIDE.md) を参照。
 - **更新日:** 2026-12-23
 
 ### ISS-040

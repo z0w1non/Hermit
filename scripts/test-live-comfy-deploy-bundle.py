@@ -97,6 +97,14 @@ def main():
                        "--config", "", "--comfyui-api-method", "POST", "--comfyui-api-path", "/api/deploy/bundle",
                        "--http-headers", json.dumps({"X-API-Key": KEY}), "--comfyui-api-options",
                        json.dumps({"name": "hermit-live", "workflow": {"nodes": []}})]
+            if "--dll" in sys.argv:
+                build = ROOT / "build-network"
+                request_file = run / "request.jsonl"
+                request_file.write_text(json.dumps({"backend": "comfyui", "operation": "request", "method": "POST",
+                    "path": "/api/deploy/bundle", "headers": {"X-API-Key": KEY},
+                    "body": {"name": "hermit-live", "workflow": {"nodes": []}}}) + "\n", encoding="utf-8")
+                command = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
+                    str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1", "--port", str(port)]
             result = subprocess.run(command, capture_output=True, timeout=90, env=env)
             try:
                 response = json.loads(result.stdout)
@@ -105,8 +113,8 @@ def main():
                          and bool(response.get("expires_at")))
             except (ValueError, AttributeError):
                 valid = False
-            evidence = {"backend": "comfyui-bundle-fixture", "results": [{"id": "CU-045", "exit": result.returncode, "valid": valid}]}
-            (RUNTIME / "evidence/comfyui-bundle-fixture-operations.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+            evidence = {"backend": "comfyui" if "--dll" in sys.argv else "comfyui-bundle-fixture", "results": [{"id": "CU-045", "exit": result.returncode, "valid": valid, **({"check": "dll_comfy_bundle"} if "--dll" in sys.argv else {})}]}
+            (RUNTIME / "evidence" / ("comfyui-dll-bundle-operations.json" if "--dll" in sys.argv else "comfyui-bundle-fixture-operations.json")).write_text(json.dumps(evidence, indent=2), encoding="utf-8")
             if not valid:
                 raise RuntimeError("ComfyUI bundle probe failed")
             print("CU-045 passed with isolated builder fixture")

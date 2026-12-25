@@ -30,7 +30,6 @@ namespace hermit::llm
     using internal::BuildApiRequestData;
     using internal::BuildAudioRequestData;
     using internal::IsJsonResponseContentType;
-    using internal::StreamOpenAiChatCompletionRequest;
     using internal::ValidateAudioJsonResponse;
     using internal::ValidateVllmTranscriptionEvent;
     using internal::VllmTranscriptionEventResult;
@@ -161,7 +160,8 @@ namespace hermit::llm
             ? VllmTranscriptionEventResult::kCompleted : VllmTranscriptionEventResult::kIgnored;
     }
 
-    static VllmTranscriptionEventResult ValidateVllmTranscriptionChunk(std::string_view event_block)
+    static VllmTranscriptionEventResult ValidateVllmTranscriptionChunk(std::string_view event_block, bool translation = false,
+        bool* final_usage = nullptr, bool include_usage = false, bool continuous_usage = false)
     {
         std::string data;
         std::size_t line_start{};
@@ -181,19 +181,26 @@ namespace hermit::llm
             line_start = line_end + 1;
         }
         if (data.empty()) return VllmTranscriptionEventResult::kIgnored;
-        if (data == "[DONE]") return VllmTranscriptionEventResult::kTerminated;
+        if (data == "[DONE]")
+        {
+            if (include_usage && final_usage && !*final_usage)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM translation stream requires final usage" });
+            return VllmTranscriptionEventResult::kTerminated;
+        }
 
         const nlohmann::json chunk = internal::ParseStreamJson(data);
         if (chunk.contains("error")) return VllmTranscriptionEventResult::kError;
         if (!chunk.is_object() || !chunk.contains("id") || !chunk.at("id").is_string()
             || chunk.at("id").get_ref<const std::string&>().empty() || !chunk.contains("object")
-            || !chunk.at("object").is_string() || chunk.at("object") != "transcription.chunk"
+            || !chunk.at("object").is_string() || chunk.at("object") != (translation ? "translation.chunk" : "transcription.chunk")
             || !chunk.contains("created") || !chunk.at("created").is_number_integer()
             || !chunk.contains("model") || !chunk.at("model").is_string()
             || !chunk.contains("choices") || !chunk.at("choices").is_array())
         {
             hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM transcription chunk must contain id, transcription.chunk object, integer created, model, and choices" });
+                translation ? "vLLM translation chunk must contain id, translation.chunk object, integer created, model, and choices"
+                    : "vLLM transcription chunk must contain id, transcription.chunk object, integer created, model, and choices" });
         }
         for (const nlohmann::json& choice : chunk.at("choices"))
         {
@@ -214,7 +221,11 @@ namespace hermit::llm
                     "vLLM transcription chunk delta content and role must be strings when present" });
             }
         }
-        if (chunk.contains("usage"))
+        const bool has_usage{ chunk.contains("usage") && !chunk.at("usage").is_null() };
+        if (translation && ((final_usage && *final_usage) || (continuous_usage && !has_usage)))
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "vLLM translation stream usage sequence is invalid" });
+        if (has_usage)
         {
             const nlohmann::json& usage{ chunk.at("usage") };
             bool valid{};
@@ -230,6 +241,7 @@ namespace hermit::llm
                     "vLLM transcription chunk usage requires non-negative token counts with a consistent total" });
             }
         }
+        if (final_usage && has_usage && chunk.at("choices").size() == 0) *final_usage = true;
         return VllmTranscriptionEventResult::kCompleted;
     }
 
@@ -444,9 +456,9 @@ namespace hermit::llm
         return response.body;
     }
 
-    bool TranscribeVllmAudio(const Config& cfg, const public_api::HttpExecutor& executor,
+    static bool StreamVllmSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
         const public_api::HttpStreamExecutor& stream_executor, const filesystem::FileReader& reader,
-        const public_api::HttpStreamHandler& handler)
+        const public_api::HttpStreamHandler& handler, bool translation)
     {
         if (!executor || !stream_executor || !handler)
             throw std::invalid_argument{ "vLLM transcription HTTP executors and stream handler are required" };
@@ -457,25 +469,33 @@ namespace hermit::llm
             throw std::invalid_argument{ "vLLM transcription stream option must be a boolean" };
         if (!options.contains("stream") || !options.at("stream").get<bool>())
         {
-            const std::string response{ TranscribeVllmAudio(cfg, executor, reader) };
+            const std::string response{ translation ? TranslateVllmAudio(cfg, executor, reader) : TranscribeVllmAudio(cfg, executor, reader) };
             handler(response);
             return false;
         }
         if (options.contains("response_format") && !options.at("response_format").is_string())
             throw std::invalid_argument{ "vLLM transcription response_format must be a string" };
         const std::string response_format{ options.value("response_format", std::string{ "json" }) };
-        if (response_format != "diarized_json" && response_format != "json")
+        if ((!translation && response_format != "diarized_json" && response_format != "json")
+            || (translation && response_format != "json"))
             throw std::invalid_argument{ "vLLM transcription streaming supports response_format json or diarized_json" };
         const bool diarized{ response_format == "diarized_json" };
+        for (const char* name : { "stream_include_usage", "stream_continuous_usage_stats" })
+            if (options.contains(name) && !options.at(name).is_boolean())
+                throw std::invalid_argument{ "vLLM speech stream usage options must be booleans" };
 
-        const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, "/v1/audio/transcriptions") };
+        const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader,
+            translation ? "/v1/audio/translations" : "/v1/audio/transcriptions") };
         std::string event_buffer;
         std::size_t scanned{};
         bool saw_done_event{};
         bool saw_done_terminator{};
         bool saw_chunk{};
+        bool final_usage{};
+        const bool include_usage{ options.value("stream_include_usage", false) };
+        const bool continuous_usage{ options.value("stream_continuous_usage_stats", false) };
         const public_api::HttpStreamHandler validating_handler{ [&handler, &event_buffer, &scanned, &saw_done_event,
-            &saw_done_terminator, &saw_chunk, diarized](std::string_view chunk)
+            &saw_done_terminator, &saw_chunk, &final_usage, include_usage, continuous_usage, diarized, translation](std::string_view chunk)
         {
             internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t previous_size)
             {
@@ -486,7 +506,8 @@ namespace hermit::llm
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "vLLM transcription stream contains data after its terminal event" });
                     const VllmTranscriptionEventResult event_status{ diarized
-                        ? ValidateVllmTranscriptionEvent(frame, true) : ValidateVllmTranscriptionChunk(frame) };
+                        ? ValidateVllmTranscriptionEvent(frame, true) : ValidateVllmTranscriptionChunk(frame, translation,
+                            &final_usage, include_usage, continuous_usage) };
                     if (event_status == VllmTranscriptionEventResult::kError)
                         hermit::ThrowException(CommandLineException{} << error_info::Description{
                             "vLLM transcription stream returned an error event" });
@@ -510,7 +531,8 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM transcription stream contains data after its terminal event" });
             const VllmTranscriptionEventResult event_status{ diarized
-                ? ValidateVllmTranscriptionEvent(event_buffer, true) : ValidateVllmTranscriptionChunk(event_buffer) };
+                ? ValidateVllmTranscriptionEvent(event_buffer, true) : ValidateVllmTranscriptionChunk(event_buffer, translation,
+                    &final_usage, include_usage, continuous_usage) };
             if (event_status == VllmTranscriptionEventResult::kError)
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM transcription stream returned an error event" });
@@ -531,33 +553,18 @@ namespace hermit::llm
         return CreateAudioRequest(cfg, executor, reader, "/v1/audio/translations");
     }
 
+    bool TranscribeVllmAudio(const Config& cfg, const public_api::HttpExecutor& executor,
+        const public_api::HttpStreamExecutor& stream_executor, const filesystem::FileReader& reader,
+        const public_api::HttpStreamHandler& handler)
+    {
+        return StreamVllmSpeech(cfg, executor, stream_executor, reader, handler, false);
+    }
+
     bool TranslateVllmAudio(const Config& cfg, const public_api::HttpExecutor& executor,
         const public_api::HttpStreamExecutor& stream_executor, const filesystem::FileReader& reader,
         const public_api::HttpStreamHandler& handler)
     {
-        if (!executor || !stream_executor || !handler)
-            throw std::invalid_argument{ "vLLM translation HTTP executors and stream handler are required" };
-        const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
-        if (!options.is_object())
-            throw std::invalid_argument{ "vLLM translation --request-json must be a JSON object" };
-        if (options.contains("stream") && !options.at("stream").is_boolean())
-            throw std::invalid_argument{ "vLLM translation stream option must be a boolean" };
-        if (!options.value("stream", false))
-        {
-            const std::string response{ TranslateVllmAudio(cfg, executor, reader) };
-            handler(response);
-            return false;
-        }
-        for (const char* option_name : { "stream_include_usage", "stream_continuous_usage_stats" })
-        {
-            if (options.contains(option_name) && !options.at(option_name).is_boolean())
-                throw std::invalid_argument{ "vLLM translation stream usage options must be booleans" };
-        }
-        const bool include_usage{ options.value("stream_include_usage", false) };
-        const bool continuous_usage_stats{ options.value("stream_continuous_usage_stats", false) };
-        const public_api::HttpRequestData request{ BuildAudioRequestData(cfg, reader, "/v1/audio/translations") };
-        StreamOpenAiChatCompletionRequest(request, stream_executor, handler, include_usage, continuous_usage_stats);
-        return true;
+        return StreamVllmSpeech(cfg, executor, stream_executor, reader, handler, true);
     }
 
     std::string CreateLlamaCppTranscription(const Config& cfg, const public_api::HttpExecutor& executor,

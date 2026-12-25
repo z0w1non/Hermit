@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 1200)
+param([int]$TimeoutSeconds = 1200, [switch]$Dll)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -69,7 +69,9 @@ try
     if (!$ready) { throw 'Local registry or Ollama did not become ready.' }
     $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
     $env:HERMIT_LIVE_REGISTRY_PORT = "$registryPort"
-    & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$ollamaPort" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime 'evidence/ollama-registry-push-operations.json') --group ollama-registry-push
+    $group = if ($Dll) { 'dll-live-ollama-push' } else { 'ollama-registry-push' }
+    $evidence = if ($Dll) { 'ollama-dll-push-operations.json' } else { 'ollama-registry-push-operations.json' }
+    & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$ollamaPort" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidence") --group $group
     if ($LASTEXITCODE)
     {
         throw 'Ollama registry push probe failed.'

@@ -12,8 +12,6 @@
 #include "log_types.hpp"
 
 #if defined(HERMIT_LOGGING_SOURCE_LOCATION)
-#include <boost/log/core.hpp>
-#include <boost/log/attributes/attribute_set.hpp>
 #include <boost/current_function.hpp>
 #endif
 
@@ -32,10 +30,8 @@ namespace hermit
             LocationScopeGuard& operator=(const LocationScopeGuard&) = delete;
 
         private:
-            boost::log::core_ptr core;
-            boost::log::attribute_set::iterator file_iterator, line_iterator, function_iterator;
-            bool file_added{}, line_added{}, function_added{};
-            void RemoveAttributes() noexcept;
+            struct Impl;
+            std::unique_ptr<Impl> impl_;
         };
 #endif
 

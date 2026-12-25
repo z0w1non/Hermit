@@ -24,9 +24,9 @@ TEST(llm_backend_parameters, streams_vllm_translation_at_every_split)
         return std::string{ "audio-bytes" };
     } };
     const std::string events{
-        "data: {\"id\":\"tr-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"whisper-model\","
+        "data: {\"id\":\"tr-1\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"whisper-model\","
         "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\r\n\r\n"
-        "data: {\"id\":\"tr-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"whisper-model\","
+        "data: {\"id\":\"tr-1\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"whisper-model\","
         "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
         "data: [DONE]\n\n" };
     const hermit::public_api::HttpExecutor http{ [](const auto&)
