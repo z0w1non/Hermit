@@ -10,8 +10,8 @@ extra=()
 if [[ -f $model/model_index.json ]]; then extra+=(--enforce-eager); fi
 if [[ ${4:-image} == controls ]]; then extra+=(--enable-sleep-mode); fi
 if [[ ${4:-image} == depth || ${4:-image} == depth-outputs ]]; then extra+=(--enforce-eager); fi
-if [[ ${4:-image} == video || ${4:-image} == video-trained ]]; then extra+=(--enforce-eager --diffusion-streaming-output); fi
-if [[ ${4:-image} == video-trained ]]; then extra+=(--stage-init-timeout 900 --init-timeout 1200); fi
+if [[ ${4:-image} == video || ${4:-image} == video-trained || ${4:-image} == video-output ]]; then extra+=(--enforce-eager --diffusion-streaming-output); fi
+if [[ ${4:-image} == video-trained || ${4:-image} == video-output ]]; then extra+=(--stage-init-timeout 900 --init-timeout 1200); fi
 if [[ ${4:-image} == audio ]]; then extra+=(--enforce-eager); fi
 if [[ ${4:-image} == segment ]]; then extra+=(--enforce-eager); fi
 if [[ ${4:-image} == edit ]]; then extra+=(--enforce-eager --dtype float32 --diffusion-attention-backend TORCH_SDPA); fi

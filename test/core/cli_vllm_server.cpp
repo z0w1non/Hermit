@@ -301,6 +301,19 @@ TEST(ParseCommandLine, rejects_invalid_vllm_server_sleep_mode)
         hermit::command_line::ParseResult::kProgramOptionsError);
 }
 
+TEST(ParseCommandLine, configures_vllm_server_info_format)
+{
+    for (const std::string format : { "json", "text", "invalid" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "server", "info", "--backend", "vllm", "--vllm-server-info-format", format };
+        hermit::Config cfg{};
+        const auto result{ hermit::command_line::Parse(args.argc(), args.argv(), cfg) };
+        EXPECT_EQ(result, format == "invalid" ? hermit::command_line::ParseResult::kProgramOptionsError
+            : hermit::command_line::ParseResult::kSuccess);
+        if (format != "invalid") EXPECT_EQ(cfg.vllm.server_info_format, format);
+    }
+}
+
 TEST(ParseCommandLine, configures_vllm_server_pause_mode_from_ini)
 {
     hermit::Config cfg;

@@ -3,9 +3,50 @@ import argparse
 import json
 import pathlib
 import re
-from live_evidence_groups import dll_group
+from live_evidence_groups import dll_group, inventory_get_path, matches_case_fingerprint, matches_inventory_path, superseded_result
 
 VERSIONS = {
+    "koboldcpp-dll-native-routes": "1.127 / native API transport",
+    "koboldcpp-dll-responses-alias": "1.127 / Responses alias",
+    "koboldcpp-dll-batch-unavailable": "1.127 / batch route unavailable",
+    "vllm-dll-fault-router": "0.35.0 / isolated engine fixture",
+    "ollama-dll-account-local": "0.40.24 / signed out",
+    "ollama-dll-account-fixture": "0.40.24 / isolated account URL overlay and upstream fixture",
+    "koboldcpp-dll-mcp-real": "1.127 / MCP server-everything 1.0.0",
+    "koboldcpp-dll-shutdown": "1.127 / isolated server",
+    "koboldcpp-dll-native-stream": "1.127",
+    "vllm-omni-duplex-dll": "0.34.0 / Haru 4B duplex configuration",
+    "vllm-dll-draft-control": "0.35.0 / speculative draft model",
+    "stable-diffusion-webui-dll-interrogate": "1937682a / CLIP",
+    "stable-diffusion-webui-dll-gradio-status": "1937682a / Gradio",
+    "gradio-modern-dll": "Gradio 5.49.1",
+    "koboldcpp-dll-audio-aliases": "1.127",
+    "koboldcpp-dll-music": "1.127 / ACE Step",
+    "koboldcpp-dll-music-transcribe": "1.127 / music transcription",
+    "koboldcpp-dll-vision": "1.127 / vision model",
+    "koboldcpp-dll-admin-options": "1.127 / isolated admin server",
+    "koboldcpp-dll-web": "1.127",
+    "stable-diffusion-webui-dll-gradio-stream": "1937682a / extension fixture",
+    "stable-diffusion-webui-dll-gradio-legacy": "1937682a / Gradio",
+    "vllm-omni-controls-dll": "0.34.0 / SDXL sleep-enabled",
+    "vllm-omni-run-dll": "0.34.0 / SDXL independent stage",
+    "vllm-omni-pi0-trained-dll": "0.35.0rc1 / trained pi0",
+    "vllm-omni-video-input-dll": "0.34.0 / Qwen2.5 Omni 3B",
+    "vllm-omni-video-output-dll": "0.34.0 / trained Wan 2.1 T2V 1.3B",
+    "koboldcpp-dll-metadata": "1.127",
+    "stable-diffusion-webui-dll-sd-png-info": "1937682a",
+    "stable-diffusion-webui-dll-sd-training": "1937682a / isolated one-step training",
+    "stable-diffusion-webui-dll-sd-stop": "1937682a / isolated server stop",
+    "stable-diffusion-webui-dll-sd-kill": "1937682a / isolated server kill",
+    "stable-diffusion-webui-dll-sd-restart": "1937682a / isolated server restart",
+    "vllm-dll-classify": "0.35.0 / MiniLM classification",
+    "ollama-dll-openai-embedding": "0.40.24",
+    "vllm-omni-audio-dll": "0.34.0 / untrained Stable Audio fixture",
+    "vllm-omni-tts-dll": "0.34.0 / Qwen3 TTS CustomVoice",
+    "vllm-omni-voices-dll": "0.34.0 / Qwen3 TTS CustomVoice",
+    "vllm-omni-edit-trained-dll": "0.34.0 / trained FLUX.2 Klein 4B",
+    "vllm-omni-image-formats-dll": "0.34.0 / SDXL image formats and archive",
+    "vllm-omni-video-trained-dll": "0.34.0 / trained Wan 2.1 T2V 1.3B Diffusers",
     "koboldcpp-authenticated-generation": "1.127 / password-protected native generation",
     "stable-diffusion-kobold-batch-client": "1937682a / SD WebUI batch endpoint with KoboldCpp client",
     "vllm-omni-depth-outputs": "0.34.0 / Video Depth Anything Small",
@@ -136,6 +177,11 @@ VERSIONS = {
 # These probes deliberately change an upstream dependency or use a substitute.
 # Keep that provenance visible even when the Hermit command succeeds.
 ENVIRONMENT = {
+    "vllm-omni-edit-trained-dll": "local_server",
+    "vllm-omni-duplex-dll": "server_with_patched_deploy_config",
+    "gradio-modern-dll": "local_gradio_fixture",
+    "vllm-omni-image-formats-dll": "local_server",
+    "vllm-omni-video-trained-dll": "local_server",
     "stable-diffusion-kobold-batch-client": "alternate_backend_server",
     "vllm-omni-segment-variants": "server_with_untrained_model",
     "vllm-omni-segment-video-single": "server_with_untrained_model",
@@ -176,6 +222,8 @@ def main():
     parser.add_argument("evidence", type=pathlib.Path)
     parser.add_argument("inventory", type=pathlib.Path)
     parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument("--verify-tracked", type=pathlib.Path,
+                        help="Compare IDs with dedicated DLL evidence against the tracked ledger")
     args = parser.parse_args()
     rows = {}
     get_paths = {}
@@ -186,15 +234,81 @@ def main():
         match = re.match(r"^\| ([A-Z]+-\d{3}) \|", line)
         if match:
             rows.setdefault(match[1], [])
-            cells = line.split("|")
-            route = re.match(r"GET(?:/POST)? `([^`]+)`", cells[3].strip())
+            route = inventory_get_path(line)
             if route:
-                get_paths[match[1]] = route[1]
+                get_paths[match[1]] = route
     for file in sorted(args.evidence.glob("*-operations.json")):
         data = json.loads(file.read_text(encoding="utf-8-sig"))
         group_name = file.name.removesuffix("-operations.json")
         backend = group_name if group_name in VERSIONS else data["backend"]
-        case_group = (group_name.removesuffix("-v1.127.1") if group_name.endswith("-v1.127.1") else
+        if group_name == "dll-live-vllm-omni-video-lifecycle":
+            backend = "vllm-omni-video"
+        if group_name == "dll-live-vllm-omni-edit":
+            backend = "vllm-omni-edit"
+        if group_name == "vllm-dll-classify":
+            backend = group_name
+        if group_name in ("ollama-dll-openai-embedding", "vllm-omni-audio-dll"):
+            backend = group_name
+        if group_name in ("vllm-omni-tts-dll", "vllm-omni-voices-dll"):
+            backend = group_name
+        if group_name == "vllm-omni-controls-dll":
+            backend = group_name
+        if group_name == "vllm-omni-run-dll":
+            backend = group_name
+        if group_name == "vllm-omni-pi0-trained-dll":
+            backend = group_name
+        if group_name == "vllm-omni-video-input-dll":
+            backend = group_name
+        if group_name == "vllm-omni-video-output-dll":
+            backend = group_name
+        if group_name == "vllm-omni-duplex-dll":
+            backend = group_name
+        if group_name == "stable-diffusion-webui-dll-sd-png-info":
+            backend = group_name
+        if group_name == "stable-diffusion-webui-dll-sd-training":
+            backend = group_name
+        if group_name == "stable-diffusion-webui-dll-sd-stop":
+            backend = group_name
+        if group_name in ("stable-diffusion-webui-dll-sd-kill", "stable-diffusion-webui-dll-sd-restart"):
+            backend = group_name
+        if group_name == "dll-live-vllm-omni-image-formats":
+            backend = "vllm-omni-image-formats-dll"
+        if group_name == "vllm-omni-video-trained-dll":
+            backend = group_name
+        if group_name in ("dll-live-vllm-omni-segment-variants", "dll-live-vllm-omni-segment-video-single", "dll-live-vllm-omni-depth-da3", "dll-live-vllm-omni-bodies"):
+            backend = group_name.removeprefix("dll-live-")
+        case_group = ("dll-live-vllm-omni-video-lifecycle" if group_name == "vllm-omni-video-trained-dll" else
+                      "dll-live-vllm-draft-control" if group_name == "vllm-dll-draft-control" else
+                      "dll-live-sd-interrogate" if group_name == "stable-diffusion-webui-dll-interrogate" else
+                      "dll-live-sd-gradio-status" if group_name == "stable-diffusion-webui-dll-gradio-status" else
+                      "dll-live-gradio-modern" if group_name == "gradio-modern-dll" else
+                      "dll-live-kobold-music" if group_name == "koboldcpp-dll-music" else
+                      "dll-live-kobold-music-transcribe" if group_name == "koboldcpp-dll-music-transcribe" else
+                      "dll-live-kobold-vision" if group_name == "koboldcpp-dll-vision" else
+                      "dll-live-kobold-admin-options" if group_name == "koboldcpp-dll-admin-options" else
+                      "dll-live-kobold-web" if group_name == "koboldcpp-dll-web" else
+                      "dll-live-sd-gradio-legacy" if group_name == "stable-diffusion-webui-dll-gradio-legacy" else
+                      "dll-live-sd-gradio-stream" if group_name == "stable-diffusion-webui-dll-gradio-stream" else
+                      "dll-live-kobold-audio-aliases" if group_name == "koboldcpp-dll-audio-aliases" else
+                      "dll-live-vllm-omni-duplex" if group_name == "vllm-omni-duplex-dll" else
+                      "dll-live-vllm-omni-controls" if group_name == "vllm-omni-controls-dll" else
+                      "dll-live-vllm-omni-run" if group_name == "vllm-omni-run-dll" else
+                      "dll-live-vllm-omni-pi0" if group_name == "vllm-omni-pi0-trained-dll" else
+                      "dll-live-vllm-omni-video-input" if group_name == "vllm-omni-video-input-dll" else
+                      "dll-live-vllm-omni-video-output" if group_name == "vllm-omni-video-output-dll" else
+                      "dll-live-vllm-omni-tts" if group_name == "vllm-omni-tts-dll" else
+                      "dll-live-vllm-omni-voices" if group_name == "vllm-omni-voices-dll" else
+                      "dll-live-ollama-openai-embedding" if group_name == "ollama-dll-openai-embedding" else
+                      "dll-live-vllm-omni-audio" if group_name == "vllm-omni-audio-dll" else
+                      "dll-live-sd-kill" if group_name == "stable-diffusion-webui-dll-sd-kill" else
+                      "dll-live-sd-restart" if group_name == "stable-diffusion-webui-dll-sd-restart" else
+                      "dll-live-sd-stop" if group_name == "stable-diffusion-webui-dll-sd-stop" else
+                      "dll-live-sd-training" if group_name == "stable-diffusion-webui-dll-sd-training" else
+                      "dll-live-sd-png-info" if group_name == "stable-diffusion-webui-dll-sd-png-info" else
+                      "dll-live-vllm-classify" if group_name == "vllm-dll-classify" else
+                      "dll-live-vllm-omni-edit" if group_name == "vllm-omni-edit-trained-dll" else
+                      group_name.removesuffix("-v1.127.1") if group_name.endswith("-v1.127.1") else
+                      "dll-live-vllm-omni-video-lifecycle" if group_name == "dll-live-vllm-omni-video-lifecycle" else
                       "vllm-omni-audio" if group_name == "vllm-omni-audio-native" else
                       "vllm-omni-segment" if group_name == "vllm-omni-segment-native" else
                       "vllm-omni-edit" if group_name == "vllm-omni-edit-trained" else
@@ -210,6 +324,8 @@ def main():
                       "dll-live-chat" if group_name.endswith("-dll-chat") else group_name)
         case_group = dll_group(group_name, data["backend"], data["results"], groups) or case_group
         for result_index, result in enumerate(data["results"]):
+            if not result.get("valid") and superseded_result(args.evidence, group_name, result, groups):
+                continue
             if result["id"] in rows:
                 group_cases = {case["id"]: case for case in groups.get(case_group, [])}
                 group_list = groups.get(case_group, [])
@@ -220,6 +336,8 @@ def main():
                         visible_cases[result_index] if result_index < len(visible_cases)
                         and visible_cases[result_index]["id"] == result["id"]
                         else group_cases.get(result["id"], cases.get(result["id"], {})))
+                if not matches_case_fingerprint(result, case):
+                    continue
                 command = result.get("command", case.get("command", []))
                 generic = command[:1] == ["backend-api"] or command[:2] in (
                     ["stable-diffusion-api", "request"], ["stable-diffusion-api", "stream"],
@@ -229,10 +347,20 @@ def main():
                     kind = "hermit_operation"
                 if case.get("dll_request"):
                     kind = "dll_operation"
-                if case.get("response_step") in ("retrieve", "cancel", "verify_cancel"):
-                    kind = "hermit_transport"
+                if result.get("check") in ("dll_video_lifecycle", "dll_video_sync"):
+                    kind = "dll_operation"
+                if case.get("response_step") in ("retrieve", "cancel", "verify_cancel", "stream"):
+                    kind = "dll_operation" if case.get("sdk_response") else "hermit_operation"
+                if case.get("response_step") == "create_stream" and case.get("sdk_response"):
+                    kind = "dll_operation"
                 if case.get("expected_http_error") or case.get("expected_error_response"):
                     kind = "expected_error"
+                if result.get("check") == "dll_image_stream_single_stage_rejection":
+                    kind = "expected_error"
+                if result.get("check") == "dll_kobold_batch_unavailable":
+                    kind = "expected_error"
+                if result.get("check") in ("dll_kobold_native_route", "dll_kobold_legacy_voice"):
+                    kind = "dll_transport"
                 if backend in ("ollama-hosted-auth", "comfyui-local-subscribe"):
                     kind = "expected_error"
                 if backend == "comfyui-bundle-fixture":
@@ -242,9 +370,20 @@ def main():
                 if backend in ("ollama-hosted-dll-fixture", "ollama-local-web-dll-fixture"):
                     kind = "dll_operation"
                 if backend == "ollama-dll-proxy":
-                    kind = "dll_transport"
+                    kind = "dll_operation" if result["id"] in ("OLL-019", "OLL-026") else "dll_transport"
+                if group_name == "ollama-dll-account-fixture":
+                    backend = group_name
+                    kind = "dll_operation"
+                if group_name == "vllm-dll-fault-router":
+                    backend = group_name
                 if group_name == "comfyui-dll-bundle":
                     backend = group_name
+                    kind = "dll_operation"
+                if group_name in ("koboldcpp-dll-mcp-real", "koboldcpp-dll-shutdown"):
+                    backend = group_name
+                if group_name == "koboldcpp-dll-native-routes":
+                    backend = group_name
+                if group_name == "koboldcpp-dll-mcp-real":
                     kind = "dll_operation"
                 if result.get("check", "").startswith("sdk_transport_response_"):
                     kind = "dll_transport"
@@ -253,7 +392,19 @@ def main():
                     "kind": kind, "status": "passed" if result["valid"] else "failed"}
                 if case.get("expected_behavior"):
                     evidence["expected_behavior"] = case["expected_behavior"]
+                if result.get("check") == "dll_image_stream_single_stage_rejection":
+                    evidence["expected_behavior"] = "HTTP 400 for streaming with a single-stage image editing pipeline"
+                if result.get("check") == "dll_vllm_image" and backend == "vllm-omni-image-formats-dll":
+                    evidence["check"] = "dll_vllm_image_" + (
+                        "zip" if case["dll_request"]["body"].get("response_format") == "file"
+                        else case["dll_request"]["body"].get("output_format", "png"))
                 if backend == "koboldcpp-utilities" and result.get("check", case.get("check", "")).startswith("kobold_mcp_"):
+                    evidence["environment"] = "server_with_upstream_fixture"
+                if backend == "koboldcpp-dll-mcp-real":
+                    evidence["environment"] = "server_with_upstream_fixture"
+                if backend == "ollama-dll-account-fixture":
+                    evidence["environment"] = "patched_server_with_fixture"
+                if backend == "vllm-dll-fault-router":
                     evidence["environment"] = "server_with_upstream_fixture"
                 if generic:
                     route_options = result.get("route_options")
@@ -273,7 +424,7 @@ def main():
                     evidence["path"] = options[options.index("--http-path") + 1]
                 if case.get("response_step"):
                     step = case["response_step"]
-                    evidence["path"] = ("/v1/responses" if step == "create" else
+                    evidence["path"] = ("/v1/responses" if step in ("create", "create_stream") else
                                         "/v1/responses/{response_id}" + ("/cancel" if step == "cancel" else ""))
                 if case.get("abort_path"):
                     evidence["path"] = case["abort_path"]
@@ -332,12 +483,24 @@ def main():
             if not ok or result.get("valid_body") is False:
                 continue
             for identifier in result["ids"]:
-                if identifier in rows and get_paths.get(identifier) in (result["path"], result["path"].split("?", 1)[0]):
+                inventory_path = get_paths.get(identifier, "")
+                if identifier in rows and matches_inventory_path(result["path"], inventory_path):
                     rows[identifier].append({"backend": backend, "version": VERSIONS[backend],
                         "environment": ENVIRONMENT.get(backend, "local_server"),
                         "kind": "read_only_transport", "path": result["path"],
                         "status": "passed" if ok else "failed"})
     output = [{"id": key, "evidence": value} for key, value in rows.items() if value]
+    if args.verify_tracked:
+        tracked = json.loads(args.verify_tracked.read_text(encoding="utf-8-sig"))
+        def dll_ids(items):
+            return {row["id"] for row in items if any(e["kind"] == "dll_operation"
+                    and e["status"] == "passed" for e in row["evidence"])}
+        actual, recorded = dll_ids(output), dll_ids(tracked)
+        if actual != recorded:
+            print("Only generated:", sorted(actual - recorded))
+            print("Only tracked:", sorted(recorded - actual))
+            raise SystemExit(1)
+        print(f"{len(actual)} dedicated DLL IDs match the tracked ledger")
     lines = ["["] + ["  " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) +
                      ("," if index + 1 < len(output) else "") for index, row in enumerate(output)] + ["]"]
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")

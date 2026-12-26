@@ -17,6 +17,7 @@
 #include "stream_buffer_internal.hpp"
 #include "public_http_api.hpp"
 #include "result_index_internal.hpp"
+#include "vllm_cache_salt_internal.hpp"
 
 namespace hermit
 {
@@ -281,7 +282,7 @@ namespace hermit
                 || (body.contains("model") && !body.at("model").is_string())
                 || (body.contains("item_first") && !body.at("item_first").is_boolean())
                 || (body.contains("apply_softmax") && !body.at("apply_softmax").is_boolean())
-                || (body.contains("cache_salt") && !body.at("cache_salt").is_string()))
+                || (body.contains("cache_salt") && !internal::IsValidVllmCacheSalt(body.at("cache_salt"))))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM generative scoring requires query, non-empty string items, and non-empty non-negative label_token_ids" });

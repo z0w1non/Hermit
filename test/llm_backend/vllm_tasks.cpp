@@ -194,26 +194,95 @@ TEST(llm_backend_parameters, sends_vllm_systemone_request_and_validates_answers)
         EXPECT_EQ(sent.at("questions").size(), 3U);
         EXPECT_FALSE(sent.at("joint").get<bool>());
         return hermit::public_api::HttpResponseData{ 200,
-            R"({"answers":{"team":{"type":"choice","choice":"billing","probabilities":{"billing":0.97,"shipping":0.03},"confidence":0.90},"urgent":{"type":"noul","noul":0.02},"tone":{"type":"score","score":0.6,"legend":{"0":"calm","1":"annoyed","2":"furious"}}},"usage":{"input_tokens":24,"output_tokens":3}})" };
+            R"({"id":"d","object":"structured_decision","created":1,"model":"m","answers":{"team":{"type":"choice","choice":"billing","probabilities":{"billing":0.97,"shipping":0.03},"confidence":0.90},"urgent":{"type":"noul","noul":0.02,"probabilities":{"yes":0.02,"no":0.98},"confidence":0.98},"tone":{"type":"score","score":0.6,"legend":{"0":"calm","1":"annoyed","2":"furious"},"probabilities":{"0":0.2,"1":0.6,"2":0.2},"confidence":0.6}},"usage":{"input_tokens":24,"output_tokens":3},"diagnostics":{"team":{"label_mass":0.9,"argmax_is_label":true},"urgent":{"label_mass":1,"argmax_is_label":true},"tone":{"label_mass":0.6,"argmax_is_label":true}}})" };
     } };
     EXPECT_NE(hermit::llm::CreateVllmSystemOne(cfg, executor).find("urgent"), std::string::npos);
+    for (const int fault : { 0, 1, 2 })
+    {
+        const hermit::public_api::HttpExecutor invalid{ [&executor, fault](const auto& request)
+        {
+            auto response = executor(request);
+            auto result = nlohmann::json::parse(response.body);
+            if (fault == 0) result["answers"]["team"]["choice"] = "unknown";
+            if (fault == 1) result["answers"]["urgent"]["probabilities"].erase("no");
+            if (fault == 2) result["answers"]["tone"]["legend"]["0"] = "wrong";
+            response.body = result.dump();
+            return response;
+        } };
+        EXPECT_THROW(hermit::llm::CreateVllmSystemOne(cfg, invalid), hermit::CommandLineException);
+    }
 
     const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         ADD_FAILURE() << "invalid vLLM System One request must be rejected before transport";
         return hermit::public_api::HttpResponseData{ 200, R"({"answers":{}})" };
     } };
+    for (const std::string salt : { std::string{}, std::string(129, 'x'), std::string("a/b"),
+        std::string("a@b"), std::string("a\\b"), std::string("a\0b", 3) })
+    {
+        auto options = nlohmann::json::parse(R"({"state":"x","questions":{"q":{"type":"noul"}}})");
+        options["cache_salt"] = salt;
+        cfg.llm.api_options = options.dump();
+        EXPECT_THROW(hermit::llm::CreateVllmSystemOne(cfg, unused_executor), hermit::CommandLineException);
+    }
     for (const std::string options : { R"({"model":"m","questions":{"q":{"type":"noul"}}})",
         R"({"model":"m","state":"x","questions":[]})",
         R"({"model":"m","state":"x","joint":"yes","questions":{"q":{"type":"noul"}}})",
         R"({"model":"m","state":"x","questions":{"q":{"type":"choice","criteria":{}}}})",
         R"({"model":"m","state":"x","questions":{"q":{"type":"score","criteria":["only"]}}})",
-        R"({"model":"m","state":"x","questions":{"q":{"type":"noul","criteria":{"maybe":"bad"}}}})" })
+        R"({"model":"m","state":"x","questions":{"q":{"type":"noul","criteria":{"maybe":"bad"}}}})",
+        R"({"state":"x","questions":{"q":{"type":"noul"}},"images":[1]})",
+        R"({"state":"x","questions":{"q":{"type":"noul","unknown":1}}})",
+        R"({"state":"x","questions":{"q":{"type":"noul"}},"unknown":1})" })
     {
         cfg.llm.api_options = options;
         EXPECT_THROW(hermit::llm::CreateVllmSystemOne(cfg, unused_executor), hermit::CommandLineException) << options;
     }
+    {
+        nlohmann::json options{ { "state", "x" }, { "questions", nlohmann::json::object() },
+            { "images", nullptr }, { "cache_salt", nullptr }, { "priority", 1 }, { "request_id", "test" } };
+        for (int i = 0; i < 100; ++i) options["questions"][std::to_string(i)] = { { "type", "noul" } };
+        cfg.llm.api_options = options.dump();
+        const hermit::public_api::HttpExecutor accepted{ [](const hermit::public_api::HttpRequestData& request)
+        {
+            const auto sent = nlohmann::json::parse(request.body);
+            EXPECT_FALSE(sent.contains("model"));
+            EXPECT_EQ(sent.at("questions").size(), 100U);
+            auto answers = nlohmann::json::object();
+            auto diagnostics = nlohmann::json::object();
+            for (int i = 0; i < 100; ++i)
+            {
+                answers[std::to_string(i)] = { { "type", "noul" }, { "noul", 1 }, { "probabilities", { { "yes", 1 }, { "no", 0 } } }, { "confidence", 1 } };
+                diagnostics[std::to_string(i)] = { { "label_mass", 1 }, { "argmax_is_label", true } };
+            }
+            return hermit::public_api::HttpResponseData{ 200, nlohmann::json{ { "id", "d" }, { "object", "structured_decision" },
+                { "created", 1 }, { "model", "m" }, { "answers", answers }, { "diagnostics", diagnostics },
+                { "usage", { { "input_tokens", 1 }, { "output_tokens", 0 } } } }.dump() };
+        } };
+        EXPECT_FALSE(hermit::llm::CreateVllmSystemOne(cfg, accepted).empty());
+    }
+    cfg.llm.api_options = R"({"state":"x","questions":{"z":{"type":"noul"},"a":{"type":"choice","criteria":{"zebra":null,"apple":null}}}})";
+    const hermit::public_api::HttpExecutor ordered{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        const auto sent = nlohmann::ordered_json::parse(request.body);
+        EXPECT_EQ(sent.at("questions").begin().key(), "z");
+        EXPECT_EQ(sent.at("questions").at("a").at("criteria").begin().key(), "zebra");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"d","object":"structured_decision","created":1,"model":"m","answers":{"z":{"type":"noul","noul":1,"probabilities":{"yes":1,"no":0},"confidence":1},"a":{"type":"choice","choice":"zebra","probabilities":{"zebra":1,"apple":0},"confidence":1}},"usage":{"input_tokens":1,"output_tokens":0},"diagnostics":{"z":{"label_mass":1,"argmax_is_label":true},"a":{"label_mass":1,"argmax_is_label":true}}})" };
+    } };
+    EXPECT_FALSE(hermit::llm::CreateVllmSystemOne(cfg, ordered).empty());
     cfg.llm.api_options = R"({"model":"m","state":"x","questions":{"q":{"type":"noul"}}})";
+    for (const std::string joint : { R"({"canvases":[{"questions":["q"],"width":1,"slots":[]}]})",
+        R"({"canvases":[{"questions":["unknown"],"width":1,"slots":[0]}]})", R"({"canvases":false})" })
+    {
+        const hermit::public_api::HttpExecutor malformed{ [&joint](const auto&)
+        {
+            auto result = nlohmann::json::parse(R"({"id":"d","object":"structured_decision","created":1,"model":"m","answers":{"q":{"type":"noul","noul":1,"probabilities":{"yes":1,"no":0},"confidence":1}},"usage":{"input_tokens":1,"output_tokens":0},"diagnostics":{"q":{"label_mass":1,"argmax_is_label":true}}})");
+            result["joint"] = nlohmann::json::parse(joint);
+            return hermit::public_api::HttpResponseData{ 200, result.dump() };
+        } };
+        EXPECT_THROW(hermit::llm::CreateVllmSystemOne(cfg, malformed), hermit::CommandLineException);
+    }
     const hermit::public_api::HttpExecutor missing_answer_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"answers":{}})" };

@@ -84,7 +84,7 @@ int main(int argc, char** argv)
     if (argc < 4)
     {
         std::cerr << "Usage: hermit_execute <dll> <requests.jsonl> <line> [--host H] [--port P] "
-            "[--key-env NAME] [--file NAME=PATH] [--stream] [--cancel] [--output FILE]\n";
+            "[--key-env NAME] [--file NAME=PATH] [--stream] [--cancel] [--json-lines] [--output FILE]\n";
         return 2;
     }
     try
@@ -95,12 +95,14 @@ int main(int argc, char** argv)
         const auto line{ std::stoul(line_arg) };
         if (!line) throw std::runtime_error{ "Line numbers start at 1" };
         auto request{ ReadRequest(argv[2], line) };
-        bool stream{}, cancel{};
+        bool stream{}, cancel{}, discard_chunks{}, json_lines{};
         std::filesystem::path output;
         for (int i = 4; i < argc; ++i)
         {
             const std::string_view option{ argv[i] };
             if (option == "--stream") { stream = true; continue; }
+            if (option == "--json-lines") { stream = json_lines = true; continue; }
+            if (option == "--discard-chunks") { stream = discard_chunks = true; continue; }
             if (option == "--cancel") { stream = cancel = true; continue; }
             if (++i >= argc) throw std::runtime_error{ "Missing option value" };
             const std::string value{ argv[i] };
@@ -158,8 +160,12 @@ int main(int argc, char** argv)
         const auto result{ stream ? library.Execute(request, [&](std::string_view chunk)
             {
                 received = true;
-                destination.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                destination.flush();
+                if (!discard_chunks)
+                {
+                    destination.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                    if (json_lines && (chunk.empty() || chunk.back() != '\n')) destination.put('\n');
+                    destination.flush();
+                }
                 return bool(destination) && !cancel;
             }) : library.Execute(request) };
         if (result.status == HERMIT_OK && !result.data.empty())

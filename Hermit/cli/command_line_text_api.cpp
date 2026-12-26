@@ -81,9 +81,11 @@ namespace hermit::command_line::internal
             const bool create_response{ action == "create" };
             const bool compact_response{ action == "compact" && backend_name == "ollama" };
             const bool count_response_tokens{ action == "count-tokens" && backend_name == "llama-cpp" };
-            if (!create_response && !compact_response && !count_response_tokens)
+            const bool get_response{ action == "get" && backend_name == "vllm" };
+            const bool cancel_response{ action == "cancel" && backend_name == "vllm" };
+            if (!create_response && !compact_response && !count_response_tokens && !get_response && !cancel_response)
             {
-                boost::nowide::cerr << "responses create は koboldcpp、lm-studio、llama-cpp、vllm、ollama に、compact は ollama に、count-tokens は llama-cpp に対応します。\n";
+                boost::nowide::cerr << "responses create は koboldcpp、lm-studio、llama-cpp、vllm、ollama に、compact は ollama に、count-tokens は llama-cpp に、get/cancel は vllm に対応します。\n";
                 return ParseResult::kProgramOptionsError;
             }
             const bool valid_api_path{ cfg.llm.api_path == "/"
@@ -116,6 +118,7 @@ namespace hermit::command_line::internal
             cfg.backend_connection.port = vm.at("backend-port").defaulted() ? default_port : cfg.backend_connection.port;
             cfg.command_mode = compact_response ? CommandMode::kCompactOllamaResponse
                 : count_response_tokens ? CommandMode::kCountOpenAiResponseInputTokens
+                : get_response ? CommandMode::kGetVllmResponse : cancel_response ? CommandMode::kCancelVllmResponse
                 : is_ollama ? CommandMode::kCreateOllamaResponse : CommandMode::kCreateOpenAiResponse;
             return ParseResult::kSuccess;
         }

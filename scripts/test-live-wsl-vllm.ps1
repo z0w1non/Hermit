@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOnly, [switch]$DevMode, [switch]$ScaleOut, [switch]$ScoreAlias, [switch]$RerankAliases, [switch]$DllModels, [switch]$DllChat, [switch]$DllStream, [switch]$DllTokenization, [switch]$DllMessages, [switch]$DllTokenCounts, [switch]$DllGeneration, [switch]$DllGenerationStream, [switch]$DllResponses,
+    [switch]$CaptureOpenApi,
     [switch]$DllSystemOne,
     [switch]$DllPooling,
     [switch]$DllDecisions,
@@ -18,6 +19,7 @@ param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOn
     [switch]$DllAdapters,
     [switch]$DllScoreAliases,
     [switch]$DllRerankAliases,
+    [switch]$DllClassify,
     [switch]$DllRender,
     [switch]$DllWeightChecker,
     [switch]$DllScaleOut,
@@ -26,6 +28,7 @@ param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOn
     [switch]$DllDocs,
     [switch]$DllControlExtras,
     [switch]$DllCheckpoint,
+    [switch]$DllDraftControl,
     [switch]$DllWeightControl,
     [switch]$DllPlugin,
     [ValidateSet('nixl_ep', 'mooncake_ep')][string]$FaultBackend = 'nixl_ep',
@@ -39,7 +42,7 @@ if ($Task -eq 'embedding') { $model = Join-Path $runtime 'models/transformers/bg
 if ($Task -eq 'rerank') { $model = Join-Path $runtime 'models/transformers/ms-marco-MiniLM-L-6-v2' }
 if ($Task -eq 'whisper') { $model = Join-Path $runtime 'models/transformers/whisper-tiny' }
 if ($Task -eq 'realtime') { $model = Join-Path $runtime 'models/transformers/qwen3-asr' }
-if ($Task -eq 'decisions') { $model = Join-Path $runtime 'models/transformers/qwen3-0.6b' }
+if ($Task -eq 'decisions' -or ($DllSystemOne -and $Task -eq 'generation')) { $model = Join-Path $runtime 'models/transformers/qwen3-0.6b' }
 if ($Task -eq 'fault') { $model = Join-Path $runtime 'models/transformers/tiny-moe-fixture' }
 if (!(Test-Path -LiteralPath "$model/config.json") -or !(Test-Path -LiteralPath $hermit)) { throw 'Model or Hermit build missing.' }
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -70,11 +73,13 @@ if ($Task -eq 'fault')
     $peerOut = $peer.StandardOutput.ReadToEndAsync()
     $peerErr = $peer.StandardError.ReadToEndAsync()
 }
-$launchTask = if ($DllResponses -and $Task -eq 'generation') { 'responses' } else { $Task }
+$launchTask = if ($DllSystemOne -and $Task -eq 'generation') { 'decisions' }
+    elseif ($DllResponses -and $Task -eq 'generation') { 'responses' } else { $Task }
 if ($DllSleepLifecycle -and $Task -ne 'sleep-lifecycle') { throw 'DllSleepLifecycle requires the sleep-lifecycle task.' }
 if ($DllPauseLifecycle -and $Task -ne 'pause-lifecycle') { throw 'DllPauseLifecycle requires the pause-lifecycle task.' }
 if ($DllAdapters -and $Task -ne 'adapters') { throw 'DllAdapters requires the adapters task.' }
 if (($DllScoreAliases -or $DllRerankAliases) -and $Task -ne 'rerank') { throw 'Score and rerank aliases require the rerank task.' }
+if ($DllClassify -and $Task -ne 'rerank') { throw 'DllClassify requires the rerank task.' }
 if ($DllRender -and (!$ScaleOut -or $Task -ne 'generation')) { throw 'DllRender requires the generation task with ScaleOut.' }
 if ($DllWeightChecker -and $Task -ne 'weight-checker-reset') { throw 'DllWeightChecker requires the isolated weight-checker-reset task.' }
 if ($DllScaleOut -and (!$ScaleOut -or $Task -ne 'generation')) { throw 'DllScaleOut requires the generation task with ScaleOut.' }
@@ -82,6 +87,7 @@ if ($DllControls -and $Task -ne 'controls') { throw 'DllControls requires the is
 if ($DllControlExtras -and $Task -ne 'controls') { throw 'DllControlExtras requires the isolated controls task.' }
 if ($DllWeightControl -and $Task -ne 'weight-control') { throw 'DllWeightControl requires the isolated weight-control task.' }
 if ($DllCheckpoint -and $Task -ne 'checkpoint') { throw 'DllCheckpoint requires the isolated checkpoint task.' }
+if ($DllDraftControl -and $Task -ne 'draft-control') { throw 'DllDraftControl requires the isolated draft-control task.' }
 if ($DllPlugin -and $Task -ne 'plugin') { throw 'DllPlugin requires the isolated plugin task.' }
 $launchArgs = @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm.sh", "$port", $linuxModel, $pidFile, "$DevMode", "$ScaleOut", $launchTask)
 if ($Task -eq 'fault') { $launchArgs += @('0', "$rpcPort", $FaultBackend) }
@@ -113,6 +119,10 @@ try
             throw "vLLM exited before readiness (exit $($server.ExitCode); categories: $($categories -join ', '); locations: $($locations -join ', '); errors: $($safeErrors -join ' / '))."
         }
         throw 'vLLM readiness timed out.'
+    }
+    if ($CaptureOpenApi)
+    {
+        & (Join-Path $PSScriptRoot 'capture-live-openapi.ps1') -Backend vllm -Port $port
     }
     $oldPath = $env:PATH
     try
@@ -179,12 +189,14 @@ if ($DllDocs) { $group = @('--group', 'dll-live-vllm-docs'); $evidence = 'vllm-d
 if ($DllControlExtras) { $group = @('--group', 'dll-live-vllm-control-extras'); $evidence = 'vllm-dll-control-extras-operations.json' }
 if ($DllWeightControl) { $group = @('--group', 'dll-live-vllm-weight-control'); $evidence = 'vllm-dll-weight-control-operations.json' }
 if ($DllCheckpoint) { $group = @('--group', 'dll-live-vllm-checkpoint'); $evidence = 'vllm-dll-checkpoint-operations.json' }
+if ($DllDraftControl) { $group = @('--group', 'dll-live-vllm-draft-control'); $evidence = 'vllm-dll-draft-control-operations.json' }
 if ($DllPlugin) { $group = @('--group', 'dll-live-vllm-plugin'); $evidence = 'vllm-dll-plugin-operations.json' }
             if ($DllSleepLifecycle) { $group = @('--group', 'dll-live-vllm-sleep-lifecycle'); $evidence = 'vllm-dll-sleep-lifecycle-operations.json' }
             if ($DllPauseLifecycle) { $group = @('--group', 'dll-live-vllm-pause-lifecycle'); $evidence = 'vllm-dll-pause-lifecycle-operations.json' }
             if ($DllAdapters) { $group = @('--group', 'dll-live-vllm-adapters'); $evidence = 'vllm-dll-adapters-operations.json' }
             if ($DllScoreAliases) { $group = @('--group', 'dll-live-vllm-score-aliases'); $evidence = 'vllm-dll-score-aliases-operations.json' }
             if ($DllRerankAliases) { $group = @('--group', 'dll-live-vllm-rerank-aliases'); $evidence = 'vllm-dll-rerank-aliases-operations.json' }
+            if ($DllClassify) { $group = @('--group', 'dll-live-vllm-classify'); $evidence = 'vllm-dll-classify-operations.json' }
             if ($DllRender) { $group = @('--group', 'dll-live-vllm-render'); $evidence = 'vllm-dll-render-operations.json' }
             if ($DllWeightChecker) { $group = @('--group', 'dll-live-vllm-weight-checker'); $evidence = 'vllm-dll-weight-checker-operations.json' }
             if ($DllScaleOut) { $group = @('--group', 'dll-live-vllm-scale-out'); $evidence = 'vllm-dll-scale-out-operations.json' }

@@ -14,6 +14,76 @@ function isBase64(value) {
     }
     return true;
 }
+function hasMaskSignature(value, format) {
+    if (!isBase64(value)) return false;
+    const prefix = Buffer.from(value.slice(0, 16), "base64");
+    return format === "png" ? prefix.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+        : prefix.length >= 12 && prefix.toString("ascii", 4, 8) === "ftyp";
+}
+function isZipArchive(value) {
+    return isBase64(value) && /^PK(?:\x03\x04|\x05\x06|\x07\x08)/.test(
+        Buffer.from(value.slice(0, 8), "base64").toString("latin1"));
+}
+function hasImageArchiveCount(value, expected, format) {
+    if (!isZipArchive(value)) return false;
+    const bytes = Buffer.from(value, "base64");
+    if (bytes.length < 22) return false;
+    const first = Math.max(0, bytes.length - 65557);
+    let end = bytes.length - 22;
+    while (end >= first && (bytes.readUInt32LE(end) !== 0x06054b50 ||
+        bytes.readUInt16LE(end + 20) !== bytes.length - end - 22)) --end;
+    if (end < first || bytes.readUInt16LE(end + 4) || bytes.readUInt16LE(end + 6)) return false;
+    const count = bytes.readUInt16LE(end + 10);
+    const size = bytes.readUInt32LE(end + 12);
+    let cursor = bytes.readUInt32LE(end + 16);
+    if (count === 0xffff || bytes.readUInt16LE(end + 8) !== count || cursor > end || size !== end - cursor) return false;
+    const directory = cursor;
+    const names = new Set();
+    let images = 0;
+    for (let index = 0; index < count; ++index) {
+        if (cursor > end || end - cursor < 46 || bytes.readUInt32LE(cursor) !== 0x02014b50) return false;
+        const nameSize = bytes.readUInt16LE(cursor + 28);
+        const recordSize = 46 + nameSize + bytes.readUInt16LE(cursor + 30) + bytes.readUInt16LE(cursor + 32);
+        const local = bytes.readUInt32LE(cursor + 42);
+        if (recordSize > end - cursor || bytes.readUInt16LE(cursor + 34) || local > directory ||
+            directory - local < 30 || bytes.readUInt32LE(local) !== 0x04034b50) return false;
+        const name = bytes.subarray(cursor + 46, cursor + 46 + nameSize);
+        const localNameSize = bytes.readUInt16LE(local + 26);
+        const dataStart = local + 30 + localNameSize + bytes.readUInt16LE(local + 28);
+        const key = name.toString("hex");
+        if (localNameSize !== nameSize || dataStart > directory ||
+            !bytes.subarray(local + 30, local + 30 + localNameSize).equals(name) ||
+            bytes.readUInt32LE(cursor + 20) > directory - dataStart || names.has(key)) return false;
+        names.add(key);
+        const lower = name.toString("latin1").toLowerCase();
+        if (format === "png" && lower.endsWith(".png") ||
+            format === "jpeg" && (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) ||
+            format === "webp" && lower.endsWith(".webp")) ++images;
+        cursor += recordSize;
+    }
+    return cursor === end && images === expected;
+}
+function hasImageSignature(value, format) {
+    if (!isBase64(value)) return false;
+    const bytes = Buffer.from(value.slice(0, 16), "base64");
+    if (format === "png") return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    if (format === "jpeg") return bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    return format === "webp" && bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF"
+        && bytes.toString("ascii", 8, 12) === "WEBP";
+}
+function validSegmentationInstance(instance, width, height, format) {
+    const box = instance.box;
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)
+        || box[0] < 0 || box[1] < 0 || box[2] > width || box[3] > height
+        || box[0] > box[2] || box[1] > box[3]) return false;
+    if (format === "png") return hasMaskSignature(instance.mask, "png");
+    const mask = instance.mask;
+    if (!mask || !Array.isArray(mask.size) || mask.size.length !== 2
+        || mask.size[0] !== height || mask.size[1] !== width || !Array.isArray(mask.counts)
+        || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+        || !mask.counts.every(count => Number.isSafeInteger(count) && count >= 0)) return false;
+    return mask.counts.reduce((sum, count) => sum + BigInt(count), 0n) === BigInt(width) * BigInt(height);
+}
 // JSON.parse accepts duplicate object keys, while the DLL rejects them.
 function parseUnique(text) {
     const value = JSON.parse(text);
@@ -50,6 +120,7 @@ function load(name) {
 }
 // Validate the JSON Schema keywords used by the generated contracts.
 function valid(value, rule, document) {
+    if (typeof rule === "boolean") return rule;
     if (rule.$ref) {
         const [file, fragment] = rule.$ref.split("#");
         const target = file ? load(file) : document;
@@ -70,10 +141,14 @@ function valid(value, rule, document) {
     const object = value !== null && typeof value === "object" && !Array.isArray(value);
     if (rule.type && !(rule.type === "null" ? value === null : rule.type === "object" ? object : rule.type === "array" ? Array.isArray(value)
         : rule.type === "integer" ? Number.isInteger(value) : typeof value === rule.type)) return false;
-    if (typeof value === "string" && (value.length < (rule.minLength || 0)
-        || value.length > (rule.maxLength ?? Infinity) || (rule.pattern && !new RegExp(rule.pattern).test(value))
+    let stringLength = 0;
+    if (typeof value === "string" && (rule.minLength || rule.maxLength !== undefined))
+        for (const character of value) ++stringLength;
+    if (typeof value === "string" && (stringLength < (rule.minLength || 0)
+        || stringLength > (rule.maxLength ?? Infinity) || (rule.pattern && !new RegExp(rule.pattern).test(value))
         || (rule.contentEncoding === "base64" && !isBase64(value)))) return false;
-    if (typeof value === "number" && (value < (rule.minimum ?? -Infinity) || value > (rule.maximum ?? Infinity))) return false;
+    if (typeof value === "number" && (!Number.isFinite(value)
+        || value < (rule.minimum ?? -Infinity) || value > (rule.maximum ?? Infinity))) return false;
     if (Array.isArray(value) && (value.length < (rule.minItems || 0) || value.length > (rule.maxItems ?? Infinity)
         || (rule.prefixItems && !rule.prefixItems.every((r, i) => i >= value.length || valid(value[i], r, document)))
         || (rule.items === false && value.length > (rule.prefixItems || []).length)
@@ -115,6 +190,80 @@ function check(request) {
     if (Object.hasOwn(request, "data_base64") && !["request", "stream", "transcribe", "create-blob"].includes(request.operation)
         && !(request.operation === "tts" && request.backend === "llama-cpp")) return false;
     const parameters = request.parameters || {};
+    if (request.backend === "stable-diffusion-webui" && request.operation === "sd-generate" && normalized.body) {
+        if (normalized.body.send_images !== undefined && normalized.body.send_images !== true) return false;
+        if (Object.hasOwn(normalized.body, "init_images") || Object.hasOwn(normalized.body, "mask")) return false;
+    }
+    if (request.backend === "stable-diffusion-webui" && request.operation === "sd-generate"
+        && parameters.mask && !parameters.image) return false;
+    if (request.backend === "vllm" && request.operation === "responses") {
+        const body = normalized.body || {};
+        if (request.prompt && Object.hasOwn(body, "input") && body.input !== request.prompt) return false;
+        if (request.model && Object.hasOwn(body, "model") && body.model !== request.model) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "tokenize") {
+        const options = normalized.body;
+        if (options !== undefined) {
+            if (!options || Array.isArray(options) || typeof options !== "object"
+                || Object.hasOwn(options, "prompt") || Object.hasOwn(options, "model")) return false;
+            for (const field of ["add_special_tokens", "return_token_strs"])
+                if (Object.hasOwn(options, field) && typeof options[field] !== "boolean") return false;
+            if (Object.hasOwn(options, "messages") && (request.prompt || !Array.isArray(options.messages)
+                || !options.messages.length || !options.messages.every(message => message && typeof message === "object"
+                    && !Array.isArray(message) && typeof message.role === "string"))) return false;
+        }
+    }
+    if (request.backend === "vllm" && request.operation === "image-segment") {
+        const b = normalized.body || {};
+        if ((!b.prompt && !b.boxes?.length) || Object.hasOwn(b, "image") || Object.hasOwn(b, "image[]")
+            || (b.box_labels !== undefined && (!b.boxes || b.box_labels.length !== b.boxes.length))) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "image-edit") {
+        const b = normalized.body || {};
+        const files = Number(Boolean(parameters.image)) + (parameters.images?.length || 0);
+        if ((!files && b.url === undefined) || (files && b.url !== undefined)
+            || (parameters.mask && b.mask_image !== undefined)) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "video-segment") {
+        const b = normalized.body || {};
+        const prompts = new Set([...(b.prompt ? [b.prompt] : []), ...(b.prompts || [])]);
+        if (!prompts.size || prompts.size > 16) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "video-depth") {
+        const b = normalized.body || {};
+        if ((b.input_size !== undefined && b.input_size % 14 !== 0)
+            || (b.max_res !== undefined && b.max_res !== -1 && b.max_res <= 0)) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "video-bodies") {
+        const b = normalized.body || {};
+        if ((b.frames !== undefined && parameters.frames !== undefined)
+            || (b.intrinsics !== undefined && parameters.intrinsics !== undefined)
+            || (b.frames === undefined && parameters.frames === undefined)) return false;
+        if (b.frames) {
+            const frames = new Set();
+            let count = 0;
+            for (const frame of b.frames) {
+                if (frames.has(frame.frame_index)) return false;
+                frames.add(frame.frame_index);
+                const ids = new Set();
+                for (const item of frame.instances) {
+                    const [x0, y0, x1, y1] = item.box;
+                    if (ids.has(item.id) || x0 < 0 || y0 < 0 || x0 > x1 || y0 > y1) return false;
+                    ids.add(item.id);
+                    ++count;
+                }
+            }
+            if (count > (b.return_vertices ? 1024 : 4096)) return false;
+        }
+    }
+    if (Object.hasOwn(parameters, "pause_clear_cache")
+        && (request.backend !== "vllm" || request.operation !== "server-action" || request.action !== "pause")) return false;
+    if (Object.hasOwn(parameters, "server_info_format")
+        && (request.backend !== "vllm" || request.operation !== "server-action" || request.action !== "info")) return false;
+    if (Object.hasOwn(parameters, "encoding")
+        && (request.backend !== "style-bert-vits2" || request.operation !== "synthesize")) return false;
+    if (Object.hasOwn(parameters, "model_name")
+        && (request.backend !== "style-bert-vits2" || request.operation !== "synthesize")) return false;
     if (request.backend === "ollama" && ["web-search", "web-fetch"].includes(request.operation)
         && parameters.web_target === "local" && request.api_key) return false;
     if (request.backend === "lm-studio" && request.operation === "model" && request.action === "download-status") {
@@ -147,6 +296,12 @@ function check(request) {
             if (request[field] && body && Object.hasOwn(body, key) && body[key] !== request[field]) return false;
         }
     }
+    if (request.backend === "vllm" && request.operation === "decision" && Array.isArray(normalized.body?.questions)) {
+        for (const question of normalized.body.questions) {
+            if (question.type === "choice" && new Set(question.choices.map(choice => choice.value)).size !== question.choices.length)
+                return false;
+        }
+    }
     if (Array.isArray(request.messages)) {
         let binarySeen = false;
         for (const message of request.messages) {
@@ -170,12 +325,14 @@ function checkStream(request, bytes) {
     const { backend, operation } = request;
     if (!load("index.json").routes.some(r => r.backend === backend && r.operation === operation)) return null;
     const ndjson = backend === "ollama" && ["chat", "generate"].includes(operation);
-    const responses = ["responses", "ollama-response"].includes(operation);
+    const responses = ["responses", "ollama-response"].includes(operation)
+        || (backend === "vllm" && operation === "response-get");
     const chat = operation === "chat";
+    const completion = ["vllm", "text-generation-webui"].includes(backend) && operation === "generate";
     const nativeCompletion = backend === "llama-cpp" && ["completion", "infill"].includes(operation);
     const nativeLm = backend === "lm-studio" && chat
         && [undefined, "/api/v1/chat"].includes(request.parameters?.http_path);
-    if (!ndjson && !responses && !chat && !nativeCompletion) return null;
+    if (!ndjson && !responses && !chat && !completion && !nativeCompletion) return null;
     if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
     let text;
     try {
@@ -203,6 +360,9 @@ function checkStream(request, bytes) {
             let usage = false;
             let started = false;
             let responseId;
+            let responseSequence;
+            const finishedChoices = new Set();
+            const seenChoices = new Set();
             let body = request.body;
             if (body === undefined && request.body_json) body = parseUnique(request.body_json);
             const options = body?.stream_options;
@@ -286,11 +446,21 @@ function checkStream(request, bytes) {
                 }
                 if (!responses && !nativeLm && data === "[DONE]") {
                     if (options?.include_usage && !usage) return false;
+                    if (["vllm", "text-generation-webui"].includes(backend) && (chat || completion)
+                        && (seenChoices.size === 0 || finishedChoices.size !== seenChoices.size
+                            || [...seenChoices].some(index => index >= seenChoices.size)
+                            || (Number.isSafeInteger(body?.n) && body.n > 0 && seenChoices.size !== body.n))) return false;
                     terminal = true; continue;
                 }
                 const record = parseUnique(data);
                 if (responses) {
                     if (!record || typeof record.type !== "string" || !record.type || (event && event !== record.type)) return false;
+                    if (backend === "vllm" && record.sequence_number !== undefined) {
+                        if (!Number.isSafeInteger(record.sequence_number) || record.sequence_number < 0
+                            || (responseSequence !== undefined && record.sequence_number <= responseSequence)) return false;
+                        responseSequence = record.sequence_number;
+                    }
+                    if (backend === "vllm" && record.type.endsWith(".delta") && typeof record.delta !== "string") return false;
                     terminal = ["response.completed", "response.incomplete"].includes(record.type);
                     if (["response.failed", "error"].includes(record.type)) return false;
                     if (record.response?.id !== undefined) {
@@ -298,7 +468,10 @@ function checkStream(request, bytes) {
                             || (responseId !== undefined && responseId !== record.response.id)) return false;
                         responseId = record.response.id;
                     }
-                    if (terminal && checkResult(request, record.response) !== true) return false;
+                    if (terminal && (operation === "response-get"
+                        ? record.response?.id !== body?.response_id
+                            || checkResult({ backend, operation: "responses" }, record.response) !== true
+                        : checkResult(request, record.response) !== true)) return false;
                 } else {
                     if (!Array.isArray(record?.choices) || usage || (!record.choices.length && record.usage == null)) return false;
                     if (record.usage != null) {
@@ -310,8 +483,13 @@ function checkStream(request, bytes) {
                     const indexes = new Set();
                     for (const choice of record.choices) {
                         if (!Number.isInteger(choice.index) || choice.index < 0 || indexes.has(choice.index)
-                            || !chatDelta(choice.delta)
+                            || (completion ? typeof choice.text !== "string" : !chatDelta(choice.delta))
                             || (choice.finish_reason != null && typeof choice.finish_reason !== "string")) return false;
+                        if (["vllm", "text-generation-webui"].includes(backend) && (chat || completion)) {
+                            if (finishedChoices.has(choice.index)) return false;
+                            seenChoices.add(choice.index);
+                            if (choice.finish_reason != null) finishedChoices.add(choice.index);
+                        }
                         indexes.add(choice.index);
                     }
                 }
@@ -334,6 +512,108 @@ function checkResult(request, response) {
             && ["text", "srt", "vtt"].includes(body?.response_format)) return null;
     }
     if (!valid(response, rule, rule)) return false;
+    if (request.backend === "vllm" && ["image", "image-edit"].includes(request.operation)) {
+        const format = body?.output_format === "jpg" ? "jpeg" : body?.output_format ?? "png";
+        const count = body?.n ?? 1;
+        const mime = "image/" + format;
+        if (!Array.isArray(response) || !Number.isInteger(count) || count < 1) return false;
+        if (request.operation === "image" && body?.response_format === "file" && count > 1)
+            return response.length === 1 && response[0].content_type === "application/zip"
+                && hasImageArchiveCount(response[0].data_base64, count, format);
+        if (response.length !== count) return false;
+        return response.every(item => item.content_type === mime && hasImageSignature(item.data_base64, format));
+    }
+    if (request.backend === "vllm" && request.operation === "video-get"
+        && response.id !== request.parameters?.video_id) return false;
+    if (request.backend === "vllm" && request.operation === "classify") {
+        const input = body?.input;
+        const count = Array.isArray(input) && input.length && !Number.isInteger(input[0]) ? input.length : 1;
+        if (response.data.length !== count || new Set(response.data.map(item => item.index)).size !== count ||
+            response.data.some(item => item.index >= count || item.probs.length !== item.num_classes)) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "image-segment") {
+        if (response.mask_format !== (body?.mask_format ?? "png")
+            || !response.data.every(item => validSegmentationInstance(item, response.width, response.height, response.mask_format))) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "video-segment") {
+        if (response.fps <= 0 || response.frames.length !== response.num_frames) return false;
+        const ids = new Set(response.objects.map(object => object.id));
+        if (ids.size !== response.objects.length || response.objects.some(object =>
+            object.mask_video === null ? body?.mask_video === true : !hasMaskSignature(object.mask_video, "mp4"))) return false;
+        const indices = new Set();
+        for (const frame of response.frames) {
+            if (frame.frame_index >= response.num_frames || indices.has(frame.frame_index)
+                || !frame.instances.every(item => ids.has(item.id)
+                    && validSegmentationInstance(item, response.width, response.height, "rle"))) return false;
+            indices.add(frame.frame_index);
+        }
+    }
+    if (request.backend === "vllm" && request.operation === "video-depth") {
+        const m = response.metadata;
+        if ((m.fps !== null && m.fps <= 0) || m.depth_min > m.depth_max
+            || !hasMaskSignature(response.video_base64, "mp4")) return false;
+        const depth = response.depth_base64;
+        if (depth ? !isZipArchive(depth) : body?.return_depth === true) return false;
+        if (m.frame_indices !== undefined && (m.frame_indices.length !== m.num_frames
+            || m.frame_indices.some((index, i) => index >= 2048 || (i > 0 && index <= m.frame_indices[i - 1])
+                || (body?.frame_stride !== undefined && index !== i * body.frame_stride)))) return false;
+        if (body?.frame_stride !== undefined && !Array.isArray(m.frame_indices)) return false;
+        if (m.cameras != null && (m.cameras.intrinsics.length !== m.num_frames
+            || m.cameras.extrinsics.length !== m.num_frames)) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "video-bodies") {
+        const m = response.metadata;
+        if ((m.fps !== null && m.fps <= 0) || (body?.return_vertices === true
+            ? !isZipArchive(response.vertices_base64) : response.vertices_base64 !== "")) return false;
+        let frames = body?.frames;
+        const framesFile = request.parameters?.frames;
+        if (frames === undefined && typeof framesFile === "string") {
+            const encoded = request.media?.[framesFile];
+            if (!isBase64(encoded)) return false;
+            try { frames = parseUnique(Buffer.from(encoded, "base64").toString("utf8")); } catch { return false; }
+        }
+        if (frames !== undefined && (!Array.isArray(frames) || !frames.every(f => f && Array.isArray(f.instances)
+            && f.instances.every(i => i && Number.isInteger(i.id))))) return false;
+        const requested = Array.isArray(frames) ? new Map(frames.map(f =>
+            [f.frame_index, new Set(f.instances.map(i => i.id))])) : null;
+        const seen = new Set();
+        if (requested && requested.size !== m.frames.length) return false;
+        for (const frame of m.frames) {
+            if (seen.has(frame.frame_index) || frame.frame_index >= m.num_frames) return false;
+            seen.add(frame.frame_index);
+            const ids = requested?.get(frame.frame_index);
+            if (requested && (!ids || ids.size !== frame.bodies.length)) return false;
+            const bodyIds = new Set();
+            for (const item of frame.bodies) {
+                const box = item.box;
+                if (item.id < -2147483648 || item.id > 2147483647 || bodyIds.has(item.id)
+                    || (ids && !ids.has(item.id)) || item.focal_length <= 0
+                    || box[0] < 0 || box[1] < 0 || box[0] > box[2] || box[1] > box[3]
+                    || box[2] > m.width || box[3] > m.height) return false;
+                bodyIds.add(item.id);
+            }
+        }
+    }
+    if (["vllm", "text-generation-webui"].includes(request.backend)
+        && ["chat", "generate"].includes(request.operation)) {
+        const choices = response.choices;
+        const indices = choices.map(choice => choice.index);
+        if (indices.some(index => index !== undefined)
+            && (indices.some(index => !Number.isSafeInteger(index) || index < 0 || index >= choices.length)
+                || new Set(indices).size !== choices.length)) return false;
+        if (Number.isSafeInteger(body?.n) && body.n > 0 && choices.length !== body.n) return false;
+        const usage = response.usage;
+        if (usage && ["prompt_tokens", "completion_tokens", "total_tokens"].every(key => Number.isSafeInteger(usage[key]))
+            && usage.total_tokens !== usage.prompt_tokens + usage.completion_tokens) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "tokenize") {
+        if (response.count !== response.tokens.length || (response.token_strs != null
+            && response.token_strs.length !== response.tokens.length)
+            || (body?.return_token_strs === true && !Array.isArray(response.token_strs))) return false;
+    }
+    if (request.backend === "vllm" && ["response-get", "response-cancel"].includes(request.operation)
+        && (response.id !== body?.response_id
+            || (request.operation === "response-cancel" && response.status !== "cancelled"))) return false;
     if (request.backend === "ollama" && request.operation === "usage") {
         const range = request.parameters?.usage_range || "7d";
         const scope = request.parameters?.usage_scope || "self";
@@ -344,6 +624,8 @@ function checkResult(request, response) {
             || !response.buckets.every(bucket => Array.isArray(bucket.groups)))) return false;
     }
     if (request.backend === "vllm" && request.operation === "server-action") {
+        if (request.action === "info" && ((request.parameters?.server_info_format || "json") === "text")
+            !== (typeof response.vllm_config === "string")) return false;
         if (request.action === "fault-tolerance-apply" && body?.request_id !== undefined
             && response.request_id !== body.request_id) return false;
         if (request.action === "set-weight-version" && body?.new_version !== undefined
@@ -386,7 +668,8 @@ function checkResult(request, response) {
         const count = Array.isArray(inputs) ? inputs.length
             : Array.isArray(body?.input) ? body.input.length
                 : typeof request.prompt === "string" || typeof body?.input === "string" ? 1 : undefined;
-        if (request.backend === "ollama" || (request.backend === "koboldcpp" && request.parameters?.http_path === "/api/embed")) {
+        if ((request.backend === "ollama" && request.parameters?.http_path !== "/v1/embeddings")
+            || (request.backend === "koboldcpp" && request.parameters?.http_path === "/api/embed")) {
             if (request.parameters?.http_path === "/api/embeddings")
                 return Array.isArray(response.embedding) && response.embedding.length > 0
                     && response.embedding.every(Number.isFinite) && count === 1;
@@ -433,10 +716,41 @@ function checkResult(request, response) {
     }
     if (request.operation === "systemone" && body?.questions && typeof body.questions === "object") {
         if (!Object.keys(body.questions).every(key => Object.hasOwn(response.answers, key))) return false;
+        if (request.backend === "vllm" && Object.entries(body.questions).some(([key, question]) =>
+            response.answers[key]?.type !== question.type || !Object.hasOwn(response.diagnostics, key))) return false;
+        if (request.backend === "vllm") for (const [key, question] of Object.entries(body.questions)) {
+            const answer = response.answers[key];
+            const probabilities = answer.probabilities;
+            if (question.type === "noul" && (Object.keys(probabilities).length !== 2
+                || !Object.hasOwn(probabilities, "yes") || !Object.hasOwn(probabilities, "no"))) return false;
+            if (question.type === "choice" && (Object.keys(probabilities).length !== Object.keys(question.criteria).length
+                || Object.keys(question.criteria).some(option => !Object.hasOwn(probabilities, option))
+                || !Object.hasOwn(question.criteria, answer.choice))) return false;
+            if (question.type === "score" && (Object.keys(probabilities).length !== question.criteria.length
+                || Object.keys(answer.legend).length !== question.criteria.length || question.criteria.some((label, index) =>
+                    !Object.hasOwn(probabilities, String(index)) || !Object.hasOwn(answer.legend, String(index))
+                    || typeof label === "string" && answer.legend[index] !== label))) return false;
+        }
+        if (request.backend === "vllm" && response.joint?.canvases?.some(canvas =>
+            canvas.questions.length !== canvas.slots.length || canvas.questions.some(key => !Object.hasOwn(body.questions, key)))) return false;
         if (request.backend === "ollama" && body.model && response.model !== body.model) return false;
     }
     if (request.operation === "decision" && Array.isArray(body?.questions)
         && response.answers.length !== body.questions.length) return false;
+    if (request.backend === "vllm" && request.operation === "decision" && Array.isArray(body?.questions)
+        && response.answers.some((answer, index) => (answer.type !== undefined
+            && answer.type !== body.questions[index]?.type) || (answer.name ?? null) !== (body.questions[index]?.name ?? null))) return false;
+    if (request.backend === "vllm" && request.operation === "decision" && Array.isArray(body?.questions)) {
+        for (const [index, question] of body.questions.entries()) {
+            const answer = response.answers[index];
+            if (question.type === "predicate") continue;
+            const options = question.type === "choice" ? question.choices : question.levels;
+            if (answer.probabilities.length !== options.length || answer.probabilities.some((item, option) =>
+                question.type === "choice" ? item.value !== options[option].value
+                    : item.value !== option || item.label !== options[option].label)) return false;
+            if (question.type === "choice" && !options.some(option => option.value === answer.choice)) return false;
+        }
+    }
     if (request.operation === "rerank" && Array.isArray(body?.documents)) {
         const items = Array.isArray(response) ? response : response.results;
         return indexed(items, body.documents.length, false);
@@ -445,6 +759,11 @@ function checkResult(request, response) {
         const results = response.results;
         if (!Array.isArray(results) || !indexed(results, response.total, true)) return false;
         if (Array.isArray(body?.items) && results.length !== body.items.length) return false;
+        if (results.some((item, index) => item.index !== index || (item.status === "success"
+            && (!isBase64(item.audio_data) || !item.audio_data.length || !item.media_type.startsWith("audio/")
+                || item.usage.total_tokens !== item.usage.input_tokens + item.usage.output_tokens
+                || item.usage.input_token_details.text_tokens + item.usage.input_token_details.audio_tokens !== item.usage.input_tokens))))
+            return false;
         return response.succeeded === results.filter(item => item.status === "success").length
             && response.failed === results.filter(item => item.status === "error").length
             && response.succeeded + response.failed === response.total;

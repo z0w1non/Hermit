@@ -53,6 +53,20 @@
 
 #include "core/loopback_http_server.hpp"
 
+TEST(ParseCommandLine, rejects_invalid_vllm_cache_salt_in_typed_text_operations)
+{
+    for (const auto& [command, body] : std::vector<std::pair<std::string, std::string>>{
+        { "responses", R"({"model":"m","input":"hello","cache_salt":"bad/salt"})" },
+        { "completions", R"({"model":"m","prompt":"hello","cache_salt":"bad@salt"})" },
+        { "chat-completions", R"({"model":"m","messages":[{"role":"user","content":"hello"}],"cache_salt":""})" } })
+    {
+        CommandLineArgs args{ "hermit.exe", command.c_str(), "create", "--backend", "vllm", "--request-json", body.c_str() };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg),
+            hermit::command_line::ParseResult::kProgramOptionsError) << command;
+    }
+}
+
 TEST(ParseCommandLine, configures_lmstudio_responses_create)
 {
     CommandLineArgs args{ "Hermit.exe", "responses", "create", "--backend", "lm-studio",
@@ -124,6 +138,17 @@ TEST(ParseCommandLine, configures_lmstudio_responses_create)
     EXPECT_EQ(hermit::command_line::Parse(vllm_args.argc(), vllm_args.argv(), vllm_cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(vllm_cfg.command_mode, hermit::CommandMode::kCreateOpenAiResponse);
     EXPECT_EQ(vllm_cfg.backend_connection.port, "8000");
+
+    for (const auto& [action, mode] : std::vector<std::pair<std::string, hermit::CommandMode>>{
+        { "get", hermit::CommandMode::kGetVllmResponse }, { "cancel", hermit::CommandMode::kCancelVllmResponse } })
+    {
+        CommandLineArgs args{ "Hermit.exe", "responses", action, "--backend", "vllm",
+            "--request-json", R"({"response_id":"resp_123"})" };
+        hermit::Config cfg;
+        EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        EXPECT_EQ(cfg.command_mode, mode);
+        EXPECT_EQ(cfg.backend_connection.port, "8000");
+    }
 
     CommandLineArgs wrong_backend{ "Hermit.exe", "responses", "create", "--backend", "text-generation-webui", "--request-json", "{}" };
     hermit::Config wrong_backend_cfg;

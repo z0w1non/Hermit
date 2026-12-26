@@ -19,8 +19,13 @@ namespace hermit
             {
                 namespace po = boost::program_options;
                 po::options_description vllm_pause_options("vLLM server pause");
+                po::options_description vllm_info_options("vLLM server information");
+                vllm_info_options.add_options()
+                    ("vllm-server-info-format", po::value(&cfg.vllm.server_info_format)->default_value("json"), "vLLM server configuration format: text or json")
+                    ;
                 vllm_pause_options.add_options()
                     ("vllm-server-pause-mode", po::value(&cfg.vllm.pause_mode)->default_value("abort"), "vLLM server pause handling for in-flight requests: abort, wait, or keep")
+                    ("vllm-server-pause-clear-cache", po::value(&cfg.vllm.pause_clear_cache)->default_value(true)->implicit_value(true), "Clear vLLM cache when pausing generation")
                     ;
                 po::options_description vllm_checkpoint_options("vLLM server checkpoint");
                 vllm_checkpoint_options.add_options()
@@ -86,7 +91,7 @@ namespace hermit
     
                 if (all_options)
                 {
-                    options_description.add(vllm_pause_options).add(vllm_checkpoint_options).add(vllm_sleep_options)
+                    options_description.add(vllm_pause_options).add(vllm_info_options).add(vllm_checkpoint_options).add(vllm_sleep_options)
                         .add(vllm_sleep_reset_connector_options).add(vllm_cache_options).add(vllm_profile_options)
                         .add(vllm_elastic_ep_options).add(vllm_weight_transfer_options).add(vllm_collective_rpc_options)
                         .add(vllm_weight_checker_options).add(vllm_wake_up_options).add(vllm_abort_options)
@@ -95,6 +100,7 @@ namespace hermit
                 }
                 if (command == "server")
                 {
+                    if (action == "info") options_description.add(vllm_info_options);
                     if (action == "pause") options_description.add(vllm_pause_options);
                     if (action == "checkpoint-prepare") options_description.add(vllm_checkpoint_options);
                     if (action == "sleep") options_description.add(vllm_sleep_options).add(vllm_sleep_reset_connector_options);

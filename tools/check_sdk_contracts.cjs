@@ -2,6 +2,131 @@ const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const { valid, load, check, checkResult, checkStream } = require("../library/validate.cjs");
+const tokenizeRequest = { backend: "vllm", operation: "tokenize", prompt: "hello" };
+const vllmSystemRequest = { backend: "vllm", operation: "systemone", body: { state: "hello", questions: {
+    q: { type: "noul" }, c: { type: "choice", criteria: { yes: null } }, s: { type: "score", criteria: ["a", "b"] } } } };
+const vllmSystemResult = { id: "d", object: "structured_decision", created: 1, model: "m", answers: {
+    q: { type: "noul", noul: 0.8, probabilities: { yes: 0.8, no: 0.2 }, confidence: 0.8 },
+    c: { type: "choice", choice: "yes", probabilities: { yes: 1 }, confidence: 1 },
+    s: { type: "score", score: 0.5, legend: { 0: "a", 1: "b" }, probabilities: { 0: 0.5, 1: 0.5 }, confidence: 0.5 } },
+    usage: { input_tokens: 2, output_tokens: 0 }, diagnostics: Object.fromEntries(["q", "c", "s"].map(k =>
+        [k, { label_mass: 0.9, argmax_is_label: true }])), joint: null };
+if (!check(vllmSystemRequest) || !checkResult(vllmSystemRequest, vllmSystemResult)
+    || !checkResult(vllmSystemRequest, { ...vllmSystemResult, joint: { canvases: [{ questions: ["q", "c"], width: 2, slots: [0, 1] }] } })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, joint: { canvases: [{ questions: ["unknown"], width: 1, slots: [0] }] } })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, joint: { canvases: [{ questions: ["q"], width: 1, slots: [] }] } })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, diagnostics: {} })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, answers: { ...vllmSystemResult.answers,
+        c: { ...vllmSystemResult.answers.c, choice: "unknown" } } })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, answers: { ...vllmSystemResult.answers,
+        q: { ...vllmSystemResult.answers.q, probabilities: { yes: 1 } } } })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, answers: { ...vllmSystemResult.answers,
+        s: { ...vllmSystemResult.answers.s, legend: { 0: "b", 1: "a" } } } })
+    || checkResult(vllmSystemRequest, { ...vllmSystemResult, answers: { ...vllmSystemResult.answers,
+        q: { ...vllmSystemResult.answers.q, noul: "0.8" } } })
+    || !check({ ...vllmSystemRequest, body: { ...vllmSystemRequest.body, model: null, images: null,
+        questions: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [String(i), { type: "noul" }])) } })
+    || check({ ...vllmSystemRequest, body: { ...vllmSystemRequest.body, images: [1] } })
+    || check({ ...vllmSystemRequest, body: { ...vllmSystemRequest.body, questions: { q: { type: "score", criteria: ["a"] } } } }))
+    throw new Error("vLLM System One contract failed");
+const vllmDecisionRequest = { backend: "vllm", operation: "decision", body: { model: "m", input: "hello",
+    questions: [{ type: "predicate", instructions: "Is it a greeting?" },
+        { type: "choice", name: "choice", instructions: "Choose", choices: [{ value: "a" }, { value: "b" }] },
+        { type: "score", instructions: "Score", levels: [{ label: "low" }, { label: "high" }] }] } };
+const decisionResult = { model: "m", answers: [
+    { type: "predicate", name: null, probability: 0.8 },
+    { type: "choice", name: "choice", choice: "a", probabilities: [{ value: "a", probability: 0.8 }, { value: "b", probability: 0.2 }], confidence: 0.8 },
+    { type: "score", name: null, score: 0.7, probabilities: [{ value: 0, label: "low", probability: 0.3 },
+        { value: 1, label: "high", probability: 0.7 }], confidence: 0.7 }],
+    usage: { input_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens: 1,
+        output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 3 } };
+const decisionBody = vllmDecisionRequest.body;
+for (const cache_salt of ["", "x".repeat(129), "a/b", "a@b", "a\\b", "a\0b"]) {
+    if (check({ ...vllmDecisionRequest, body: { ...decisionBody, cache_salt } })
+        || check({ ...vllmSystemRequest, body: { ...vllmSystemRequest.body, cache_salt } })
+        || check({ backend: "vllm", operation: "responses", body: { input: "hello", cache_salt } })
+        || check({ backend: "vllm", operation: "generate", prompt: "hello", body: { cache_salt } })
+        || check({ backend: "vllm", operation: "chat", body: { messages: [{ role: "user", content: "hi" }], cache_salt } }))
+        throw new Error("vLLM cache salt boundary failed");
+}
+if (!check({ ...vllmDecisionRequest, body: { ...decisionBody, cache_salt: "😀".repeat(128) } }))
+    throw new Error("vLLM cache salt Unicode boundary failed");
+if (!check({ ...vllmDecisionRequest, body: { ...decisionBody, questions: Array(200).fill(decisionBody.questions[0]),
+    safety_identifier: "😀".repeat(128), cache_salt: "salt" } })
+    || check({ ...vllmDecisionRequest, body: { ...decisionBody, questions: Array(201).fill(decisionBody.questions[0]) } })
+    || check({ ...vllmDecisionRequest, body: { ...decisionBody, safety_identifier: "😀".repeat(129) } })
+    || check({ ...vllmDecisionRequest, body: { ...decisionBody, cache_salt: "" } })
+    || check({ ...vllmDecisionRequest, body: { ...decisionBody, questions: [{ type: "choice", instructions: "q", choices: [{ value: "a" }, { value: "a" }] }] } })
+    || check({ ...vllmDecisionRequest, body: { ...decisionBody, questions: [{ type: "predicate", instructions: "q", name: null }] } })
+    || check({ ...vllmDecisionRequest, body: { ...decisionBody, unknown: true } })
+    || !check({ ...vllmDecisionRequest, body: { ...decisionBody, cache_salt: null, safety_identifier: null } }))
+    throw new Error("vLLM decision input boundaries failed");
+if (!checkResult(vllmDecisionRequest, decisionResult)
+    || checkResult(vllmDecisionRequest, { ...decisionResult, model: null })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [
+        { ...decisionResult.answers[0], type: "choice" }, ...decisionResult.answers.slice(1)] })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, usage: {} })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, usage: { ...decisionResult.usage, input_tokens_details: { cached_tokens: "0" } } })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [{ name: null, probability: "0.8" }, ...decisionResult.answers.slice(1)] })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [decisionResult.answers[0],
+        { ...decisionResult.answers[1], probabilities: [{ value: 1, probability: 0.8 }] }, decisionResult.answers[2]] })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [decisionResult.answers[0],
+        { ...decisionResult.answers[1], choice: "unknown" }, decisionResult.answers[2]] })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [decisionResult.answers[0],
+        decisionResult.answers[1], { ...decisionResult.answers[2], probabilities: [
+            { value: 0, label: "high", probability: 0.3 }, { value: 1, label: "low", probability: 0.7 }] }] })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [decisionResult.answers[0], decisionResult.answers[1],
+        { ...decisionResult.answers[2], probabilities: [{ value: 2, probability: 0.7 }] }] })
+    || checkResult(vllmDecisionRequest, { ...decisionResult, answers: [] }))
+    throw new Error("vLLM decision response contract failed");
+const sdRequest = { backend: "stable-diffusion-webui", operation: "sd-generate", prompt: "hello" };
+if (!check({ ...sdRequest, body: { steps: 2, cfg_scale: 7, send_images: true } })
+    || !check({ ...sdRequest, media: { "image.png": "YQ==", "mask.png": "YQ==" }, parameters: { image: "image.png", mask: "mask.png" } })
+    || check({ ...sdRequest, body: { send_images: false } }) || check({ ...sdRequest, body: { steps: "2" } })
+    || check({ ...sdRequest, parameters: { mask: "mask.png" } }) || check({ ...sdRequest, body: { init_images: ["a"] } })
+    || check({ ...sdRequest, body_json: '{"mask":"a"}' }))
+    throw new Error("Stable Diffusion generation contract failed");
+const textgenChat = { backend: "text-generation-webui", operation: "chat", body: { messages: [{ role: "user", content: "hello" }] } };
+if (!check({ ...textgenChat, body: { ...textgenChat.body, do_sample: true, min_p: 0.1, sampler_priority: ["temperature"] } })
+    || check({ ...textgenChat, body: { ...textgenChat.body, do_sample: "true" } })
+    || check({ ...textgenChat, body: { ...textgenChat.body, top_k: 1.5 } }))
+    throw new Error("TextGen sampler input contract failed");
+const vllmChat = { backend: "vllm", operation: "chat", body: { messages: [{ role: "user", content: "hello" }] } };
+const vllmChatResult = { model: "m", usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+    choices: [{ index: 0, message: { role: "assistant", content: "hello", reasoning: null } }] };
+if (!checkResult(vllmChat, vllmChatResult)
+    || checkResult(vllmChat, { ...vllmChatResult, choices: [{ index: 0, message: { role: "assistant", reasoning: 1 } }] })
+    || checkResult(vllmChat, { ...vllmChatResult, usage: { prompt_tokens: -1 } })
+    || !checkResult(vllmChat, { ...vllmChatResult, prompt_token_ids: [1], prompt_text: null, metrics: { queue_time_ms: 1 } })
+    || checkResult(vllmChat, { ...vllmChatResult, prompt_token_ids: ["1"] })
+    || checkResult(vllmChat, { ...vllmChatResult, choices: [{ index: 0, message: { role: "assistant" },
+        logprobs: { content: [{ token: "a", logprob: "bad" }] } }] })
+    || checkResult(vllmChat, { ...vllmChatResult, metrics: { queue_time_ms: "1" } }))
+    throw new Error("vLLM nullable reasoning response failed");
+if (!check({ ...vllmChat, body: { ...vllmChat.body, temperature: 0.5, reasoning_effort: "low" } })
+    || check({ ...vllmChat, body: { ...vllmChat.body, temperature: "hot" } })
+    || check({ ...vllmChat, body: { ...vllmChat.body, presence_penalty: 3 } })
+    || check({ ...vllmChat, body: { ...vllmChat.body, structured_outputs: { choice: [1] } } })
+    || check({ backend: "vllm", operation: "chat", body: { temperature: 0.5 } })
+    || !check({ backend: "vllm", operation: "generate", body: { prompt: [1, 2] } })
+    || !check({ backend: "vllm", operation: "generate", prompt: "hello", body: { max_tokens: 4 } }))
+    throw new Error("vLLM generation input contract failed");
+const tokenizeResult = { count: 1, max_model_len: 32, tokens: [1], token_strs: ["a"] };
+if (!checkResult(tokenizeRequest, tokenizeResult)
+    || checkResult(tokenizeRequest, { ...tokenizeResult, count: 2 })
+    || checkResult(tokenizeRequest, { ...tokenizeResult, token_strs: [] })
+    || checkResult({ ...tokenizeRequest, body: { return_token_strs: true } }, { count: 1, max_model_len: 32, tokens: [1] }))
+    throw new Error("vLLM tokenizer result alignment failed");
+if (!check({ ...tokenizeRequest, body: { return_token_strs: true } })
+    || check({ ...tokenizeRequest, body: { return_token_strs: "yes" } })
+    || check({ ...tokenizeRequest, body: { messages: [{ role: "user", content: "hello" }] } })
+    || !check({ backend: "vllm", operation: "tokenize", body: { messages: [{ role: "user", content: "hello" }] } }))
+    throw new Error("vLLM tokenizer input contract failed");
+const styleSynthesis = { backend: "style-bert-vits2", operation: "synthesize", prompt: "hello",
+    parameters: { model_name: "voice-model", encoding: "utf-8" } };
+if (!check(styleSynthesis) || check({ ...styleSynthesis, operation: "sb-status" })
+    || check({ ...styleSynthesis, backend: "ollama", operation: "generate" }))
+    throw new Error("Style-Bert-VITS2 synthesis parameter scope failed");
 module.exports = { valid, load, check };
 if (require.main === module) {
 const examples = fs.readFileSync(path.join(root, "library/examples/requests.jsonl"), "utf8").trim().split(/\r?\n/).map(JSON.parse);
@@ -10,6 +135,33 @@ const invalidExamples = fs.readFileSync(path.join(root, "library/examples/invali
 for (const [index, request] of invalidExamples.entries())
     if (check(request)) throw new Error("Invalid example accepted at line " + (index + 1));
 const embeddingRequest = { backend: "ollama", operation: "embeddings", inputs: ["a", "b"] };
+const openaiEmbeddingRequest = { ...embeddingRequest, parameters: { http_path: "/v1/embeddings" } };
+const openaiEmbeddingResult = { object: "list", model: "m", usage: { prompt_tokens: 2, total_tokens: 2 },
+    data: [{ object: "embedding", index: 0, embedding: [1, 2] }, { object: "embedding", index: 1, embedding: [3, 4] }] };
+if (!checkResult(openaiEmbeddingRequest, openaiEmbeddingResult) ||
+    checkResult(openaiEmbeddingRequest, { model: "m", embeddings: [[1, 2], [3, 4]] }) ||
+    checkResult(openaiEmbeddingRequest, { ...openaiEmbeddingResult, data: [openaiEmbeddingResult.data[0]] }))
+    throw new Error("Invalid OpenAI embedding response validation");
+if (check({ backend: "vllm", operation: "server-action", action: "version", parameters: { server_info_format: "text" } })
+    || check({ backend: "vllm", operation: "server-action", action: "info", parameters: { pause_clear_cache: false } }))
+    throw new Error("vLLM server parameter scope contract failed");
+for (const format of ["json", "text"]) {
+    const request = { backend: "vllm", operation: "server-action", action: "info", parameters: { server_info_format: format } };
+    const response = { vllm_config: format === "text" ? "config" : {}, vllm_env: {}, system_env: {} };
+    if (!check(request) || check({ ...request, parameters: { server_info_format: "other" } })
+        || !checkResult(request, response) || checkResult(request, { ...response, vllm_config: format === "text" ? {} : "config" }))
+        throw new Error("vLLM server info format contract failed");
+}
+for (const operation of ["response-get", "response-cancel"]) {
+    const request = { backend: "vllm", operation, body: { response_id: "resp_123" } };
+    const response = { id: "resp_123", output: [], status: "cancelled" };
+    if (!check(request) || check({ ...request, body: { response_id: "../x" } })
+        || check({ ...request, body: { response_id: "" } }) || !checkResult(request, response)
+        || check({ ...request, model: "m" }) || check({ ...request, path: "/other" })
+        || checkResult(request, { ...response, id: "other" })
+        || (operation === "response-cancel" && checkResult(request, { ...response, status: "completed" })))
+        throw new Error("vLLM response access contract failed");
+}
 const lookup = { backend: "llama-cpp", operation: "stream-lookup", body: { conversation_ids: ["a"] } };
 const control = { backend: "llama-cpp", operation: "stream-control", body: { id: "a", action: "reasoning_end" } };
 if (!check(control) || check({ ...control, body: { ...control.body, id: "" } })
@@ -34,9 +186,46 @@ if (!check(lookup) || !check({ backend: lookup.backend, operation: lookup.operat
     || checkResult(lookup, [{ ...session, conversation_id: "b" }]))
     throw new Error("llama.cpp stream lookup contract failed");
 const chatStream = { backend: "vllm", operation: "chat" };
-const chatBytes = 'data: {"choices":[{"index":0,"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n';
+if (!check({ ...chatStream, body: { messages: [{ role: "user", content: "hello" }],
+    tool_choice: { type: "function", function: { name: "lookup" } } } })
+    || check({ ...chatStream, body: { messages: [{ role: "user" }], tool_choice: { function: {} } } })
+    || check({ backend: "vllm", operation: "responses", body: { input: "hello", tool_choice: { type: "function" } } })
+    || !check({ backend: "vllm", operation: "responses", body: { input: "hello", tool_choice: { type: "function", name: "lookup" } } }))
+    throw new Error("vLLM tool choice contract failed");
+const completionStream = { backend: "vllm", operation: "generate" };
+const completionBytes = 'data: {"choices":[{"index":0,"text":"hello","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+if (!checkStream(completionStream, completionBytes)
+    || checkStream(completionStream, completionBytes.replace('"text":"hello"', '"text":1'))
+    || checkStream(completionStream, completionBytes.replace('data: [DONE]', '')))
+    throw new Error("Completion stream contract failed");
+const chatBytes = 'data: {"choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+if (checkStream(chatStream, chatBytes.replace('"finish_reason":"stop"', '"finish_reason":null'))
+    || checkStream(chatStream, chatBytes.replace('"index":0', '"index":2'))
+    || checkStream(chatStream, chatBytes.replace('data: [DONE]',
+        'data: {"choices":[{"index":0,"delta":{"content":"late"}}]}\n\ndata: [DONE]'))
+    || checkStream({ ...chatStream, body: { n: 2 } }, chatBytes))
+    throw new Error("Chat stream choice termination failed");
 const responseStream = { backend: "llama-cpp", operation: "responses" };
 const responseBytes = 'event: response.completed\ndata: {"type":"response.completed","response":{"id":"r","output":[]}}\n\n';
+const vllmResponseStream = { backend: "vllm", operation: "response-get", body: { response_id: "r", stream: true } };
+const vllmResponse = { backend: "vllm", operation: "responses" };
+const outputMessage = { type: "message", id: "m", role: "assistant", status: "completed",
+    content: [{ type: "output_text", text: "hello", annotations: [] }] };
+if (!checkResult(vllmResponse, { id: "r", output: [outputMessage] })
+    || checkResult(vllmResponse, { id: "r", output: [{ ...outputMessage, content: [{ type: "output_text", text: 1 }] }] })
+    || checkResult(vllmResponse, { id: "r", output: [{ type: "function_call", name: "lookup" }] })
+    || !checkResult(vllmResponse, { id: "r", output: [{ type: "future_extension", value: 1 }] }))
+    throw new Error("vLLM response output contract failed");
+const vllmResponseBytes = [
+    { type: "response.output_text.delta", sequence_number: 2, delta: "hello" },
+    { type: "response.completed", sequence_number: 3, response: { id: "r", output: [] } }
+].map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
+if (!checkStream(vllmResponseStream, vllmResponseBytes)
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"sequence_number":3', '"sequence_number":2'))
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"delta":"hello"', '"delta":2'))
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"id":"r"', '"id":"other"'))
+    || !checkStream({ ...vllmResponseStream, body: undefined, body_json: JSON.stringify(vllmResponseStream.body) }, vllmResponseBytes))
+    throw new Error("vLLM response stream sequence failed");
 const ndjson = { backend: "ollama", operation: "generate" };
 const ndjsonBytes = '{"model":"m","created_at":"now","response":"hello","done":true}\n';
 const nativeChat = { backend: "lm-studio", operation: "chat" };
@@ -72,6 +261,22 @@ for (const request of [
         throw new Error("Stream usage request contract failed");
 }
 const responseRequest = { backend: "vllm", operation: "responses" };
+for (const backend of ["vllm", "text-generation-webui"]) {
+    const request = { backend, operation: "generate", body: { n: 2 } };
+    const result = { id: "r", model: "m", usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 },
+        choices: [{ index: 0, text: "a" }, { index: 1, text: "b" }] };
+    if (!checkResult(request, result) || checkResult(request, { ...result, choices: [result.choices[0]] })
+        || checkResult(request, { ...result, choices: [result.choices[0], result.choices[0]] })
+        || checkResult(request, { ...result, usage: { ...result.usage, total_tokens: 1 } }))
+        throw new Error("Completion choice and usage alignment failed: " + backend);
+}
+if (!check({ ...responseRequest, prompt: "hello", body: { temperature: 0.5, store: true } })
+    || !check({ ...responseRequest, body: { input: [{ role: "user", content: "hello" }], stop: ["end"] } })
+    || check({ ...responseRequest, body: { input: "hello", presence_penalty: 3 } })
+    || check({ ...responseRequest, body: { input: "hello", stream: "true" } })
+    || check({ ...responseRequest, prompt: "hello", body: { input: "different" } })
+    || check({ ...responseRequest, body: { temperature: 0.5 } }))
+    throw new Error("vLLM Responses input fields failed");
 for (const [operation, accepted, rejected] of [
     ["image-models", [{ title: "m", model_name: "m", filename: "m.safetensors", hash: null }], [{ title: "m" }]],
     ["image-loras", [{ name: "l", alias: "l", path: "l", metadata: null }], [{ name: "", alias: "l", path: "l" }]],
@@ -85,7 +290,7 @@ for (const [operation, accepted, rejected] of [
         throw new Error("KoboldCpp catalog contract failed: " + operation);
 }
 const responseResult = { id: "resp_1", object: "response", status: "completed", output: [
-    { type: "message", role: "assistant", content: [{ type: "output_text", text: "hello", annotations: [], logprobs: null }] },
+    { type: "message", id: "msg_1", status: "completed", role: "assistant", content: [{ type: "output_text", text: "hello", annotations: [], logprobs: null }] },
     { type: "function_call", call_id: "call_1", name: "lookup", arguments: "{}" }
 ], usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 } };
 if (!checkResult(responseRequest, responseResult)
@@ -230,12 +435,107 @@ if (!checkResult(rankRequest, [{ index: 1, score: 0.5 }])
     || checkResult(rankRequest, [{ index: 2, score: 0.5 }])
     || checkResult(rankRequest, [{ index: 1, score: 0.5 }, { index: 1, score: 0.2 }]))
     throw new Error("Ranking relation check failed");
+const segmentImage = { backend: "vllm", operation: "image-segment" };
+const videoJob = { backend: "vllm", operation: "video-get", parameters: { video_id: "job" } };
+if (!check(videoJob) || check({ ...videoJob, parameters: { video_id: ".." } })
+    || check({ ...videoJob, parameters: {} }) || !checkResult(videoJob, { id: "job", status: "completed" })
+    || checkResult(videoJob, { id: "other", status: "completed" })
+    || !check({ backend: "vllm", operation: "video", body: { prompt: "test" } })
+    || check({ backend: "vllm", operation: "video", body: { prompt: "" } })
+    || check({ backend: "vllm", operation: "video", body: { prompt: "test", source_video: "file" } }))
+    throw new Error("Video job contract failed");
+const segmentInput = { backend: "vllm", operation: "image-segment", parameters: { image: "i.png" }, media: { "i.png": "YQ==" } };
+const videoInput = { backend: "vllm", operation: "video-segment", parameters: { video: "v.mp4" }, media: { "v.mp4": "YQ==" } };
+const depthInput = { ...videoInput, operation: "video-depth" };
+const bodiesInput = { ...videoInput, operation: "video-bodies" };
+if (!check({ ...segmentInput, body: { boxes: [[0, 0, 1, 1]], box_labels: [1] } })
+    || check({ ...segmentInput, body: { boxes: [[0, 0, 1, 1]], box_labels: [1, 0] } })
+    || check({ ...segmentInput, body: { prompt: "x", score_threshold: 2 } })
+    || check({ ...videoInput, body: { prompts: [] } })
+    || check({ ...depthInput, body: { input_size: 15 } })
+    || check({ ...depthInput, body: { max_res: 0 } })
+    || !check({ ...bodiesInput, body: { frames: [{ frame_index: 0, instances: [{ id: 1, box: [0, 0, 1, 1] }] }] } })
+    || check({ ...bodiesInput, body: { frames: [{ frame_index: 0, instances: [
+        { id: 1, box: [0, 0, 1, 1] }, { id: 1, box: [0, 0, 1, 1] }] }] } }))
+    throw new Error("Segmentation and video input correlation failed");
+const bodyRequest = { backend: "vllm", operation: "video-bodies",
+    body: { frames: [{ frame_index: 0, instances: [{ id: 5 }] }], return_vertices: true } };
+const rig = { id: 5, box: [0, 0, 2, 2], focal_length: 1, camera_translation: [0, 0, 1],
+    keypoints_3d: Array.from({ length: 70 }, () => [0, 0, 0]), keypoints_2d: Array.from({ length: 70 }, () => [0, 0]),
+    global_rotation: [0, 0, 0], body_pose: Array(133).fill(0), hand_pose: Array(108).fill(0),
+    shape: Array(45).fill(0), scale: Array(28).fill(0) };
+const bodyResponse = { metadata: { created: 1, model: "m", width: 2, height: 2, num_frames: 1, fps: null,
+    keypoint_names: Array(70).fill("point"), skeleton: [[0, 69]], convention: "mhr",
+    frames: [{ frame_index: 0, bodies: [rig] }] }, vertices_base64: Buffer.from([80, 75, 3, 4]).toString("base64") };
+if (!checkResult(bodyRequest, bodyResponse) || checkResult(bodyRequest, { ...bodyResponse, vertices_base64: "" })
+    || checkResult(bodyRequest, { ...bodyResponse, metadata: { ...bodyResponse.metadata, skeleton: [[0, 70]] } })
+    || checkResult(bodyRequest, { ...bodyResponse, metadata: { ...bodyResponse.metadata,
+        frames: [{ frame_index: 0, bodies: [{ ...rig, id: 6 }] }] } })
+    || checkResult(bodyRequest, { ...bodyResponse, metadata: { ...bodyResponse.metadata,
+        frames: [{ frame_index: 0, bodies: [{ ...rig, body_pose: [] }] }] } }))
+    throw new Error("Video bodies correlation failed");
+const fileBodyRequest = { backend: "vllm", operation: "video-bodies", parameters: { frames: "frames.json" },
+    media: { "frames.json": Buffer.from(JSON.stringify(bodyRequest.body.frames)).toString("base64") },
+    body: { return_vertices: true } };
+if (!checkResult(fileBodyRequest, bodyResponse) || checkResult(fileBodyRequest, { ...bodyResponse,
+    metadata: { ...bodyResponse.metadata, frames: [{ frame_index: 0, bodies: [{ ...rig, id: 6 }] }] } }))
+    throw new Error("Video bodies file correlation failed");
+const depthRequest = { backend: "vllm", operation: "video-depth", body: { frame_stride: 2, return_depth: true } };
+const depthResponse = { metadata: { created: 1, model: "m", width: 2, height: 2, num_frames: 2, fps: 12,
+    metric: false, depth_min: 0, depth_max: 1, frame_indices: [0, 2] },
+    video_base64: Buffer.from("0000ftyp0000").toString("base64"), depth_base64: Buffer.from([80, 75, 3, 4]).toString("base64") };
+if (!checkResult(depthRequest, depthResponse)
+    || checkResult(depthRequest, { ...depthResponse, depth_base64: "" })
+    || checkResult(depthRequest, { ...depthResponse, video_base64: "AAAA" })
+    || checkResult(depthRequest, { ...depthResponse, metadata: { ...depthResponse.metadata, frame_indices: [0, 1] } })
+    || checkResult(depthRequest, { ...depthResponse, metadata: { ...depthResponse.metadata, depth_min: 2 } })
+    || checkResult(depthRequest, { ...depthResponse, metadata: { ...depthResponse.metadata,
+        cameras: { convention: "opencv", intrinsics: [], extrinsics: [] } } }))
+    throw new Error("Video depth correlation failed");
+const pngMask = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64");
+const imageSegment = { created: 1, width: 2, height: 2, mask_format: "png",
+    data: [{ score: 0.5, box: [0, 0, 2, 2], mask: pngMask }] };
+const rleSegment = { ...imageSegment, mask_format: "rle",
+    data: [{ ...imageSegment.data[0], mask: { size: [2, 2], counts: [0, 4] } }] };
+if (!checkResult(segmentImage, imageSegment)
+    || checkResult(segmentImage, { ...imageSegment, data: [{ ...imageSegment.data[0], mask: "AAAA" }] })
+    || checkResult(segmentImage, rleSegment)
+    || !checkResult({ ...segmentImage, body: { mask_format: "rle" } }, rleSegment)
+    || checkResult({ ...segmentImage, body: { mask_format: "rle" } },
+        { ...rleSegment, data: [{ ...rleSegment.data[0], mask: { size: [2, 2], counts: [3] } }] })
+    || checkResult(segmentImage, { ...imageSegment, data: [{ ...imageSegment.data[0], box: [0, 0, 3, 2] }] }))
+    throw new Error("Image segmentation correlation failed");
+const segmentVideo = { backend: "vllm", operation: "video-segment", body: { mask_video: true } };
+const mp4Mask = Buffer.from("0000ftyp0000").toString("base64");
+const videoSegment = { created: 1, model: "m", width: 2, height: 2, num_frames: 1, fps: 1,
+    objects: [{ id: 2, prompt: "object", mask_video: mp4Mask }],
+    frames: [{ frame_index: 0, instances: [{ ...rleSegment.data[0], id: 2 }] }] };
+if (!checkResult(segmentVideo, videoSegment)
+    || checkResult(segmentVideo, { ...videoSegment, fps: 0 })
+    || checkResult(segmentVideo, { ...videoSegment, frames: [] })
+    || checkResult(segmentVideo, { ...videoSegment, objects: [{ id: 2, prompt: "object", mask_video: null }] })
+    || checkResult(segmentVideo, { ...videoSegment, objects: [...videoSegment.objects, ...videoSegment.objects] })
+    || checkResult(segmentVideo, { ...videoSegment, frames: [{ frame_index: 0,
+        instances: [{ ...videoSegment.frames[0].instances[0], id: 3 }] }] }))
+    throw new Error("Video segmentation correlation failed");
 const speechRequest = { backend: "vllm", operation: "speech-batch", body: { items: [{}] } };
 const speechResult = { id: "b", total: 1, succeeded: 0, failed: 1,
     results: [{ index: 0, status: "error", error: "failed" }] };
 if (!checkResult(speechRequest, speechResult) || checkResult(speechRequest, { ...speechResult, failed: 0 })
     || checkResult(speechRequest, { ...speechResult, total: 2 }))
     throw new Error("Speech batch relation check failed");
+const speechSuccess = { id: "b", total: 2, succeeded: 1, failed: 1, results: [
+    { index: 0, status: "success", audio_data: "YQ==", media_type: "audio/wav",
+        usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5, input_token_details: { text_tokens: 2, audio_tokens: 1 } } },
+    { index: 1, status: "error", error: "empty input" }
+] };
+const speechBatch = { ...speechRequest, body: { items: [{ input: "hello" }, { input: "" }] } };
+if (!checkResult(speechBatch, speechSuccess)
+    || checkResult(speechBatch, { ...speechSuccess, results: [...speechSuccess.results].reverse() })
+    || checkResult(speechBatch, { ...speechSuccess, results: [{ ...speechSuccess.results[0], audio_data: "invalid" }, speechSuccess.results[1]] })
+    || checkResult(speechBatch, { ...speechSuccess, results: [{ ...speechSuccess.results[0],
+        usage: { ...speechSuccess.results[0].usage, total_tokens: 4 } }, speechSuccess.results[1]] }))
+    throw new Error("Speech batch audio and usage contract failed");
 const responseForms = new Set(["operation_specific", "server_bytes", "callback_bytes", "empty", "raw_media_bytes",
     "raw_text", "base64_file_array", "base64_audio_array", "json_base64_vertices", "json_base64_video_depth",
     "status_text", "text_or_empty", "null_or_empty", "base64_named_file_array", "binary_or_operation_specific"]);
@@ -292,7 +592,7 @@ if (checkResult({ ...transcription, body: { response_format: "text" } }, "hello"
     || checkResult(transcription, { text: "hello", words: [{ word: "hello", start: 2, end: 1 }] })
     || checkResult({ ...transcription, body_json: '{"response_format":"srt"}' }, "subtitle") !== null)
     throw new Error("Transcription format or timing contract failed");
-const imageEdit = { backend: "vllm", operation: "image-edit", media: { "input.png": "YQ==" } };
+const imageEdit = { backend: "vllm", operation: "image-edit", body: { prompt: "edit" }, media: { "input.png": "YQ==" } };
 if (!check({ ...imageEdit, parameters: { image: "input.png" } })
     || check({ ...imageEdit, parameters: { image: "missing.png" } })
     || check({ ...imageEdit, parameters: { images: ["missing.png"] } })
@@ -481,7 +781,8 @@ const responseCases = [
     ["koboldcpp", "image-progress", { progress: 0.5, eta_relative: 1, state: {} }, { progress: 2, eta_relative: 1, state: {} }],
     ["koboldcpp", "reload-config", { success: true }, { success: false }],
     ["koboldcpp", "generate", { results: [{ text: "hello" }] }, { results: [{}] }],
-    ["vllm", "generate", { choices: [{ text: "hello" }] }, { choices: [] }],
+    ["vllm", "generate", { model: "m", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        choices: [{ index: 0, text: "hello" }] }, { choices: [] }],
     ["llama-cpp", "completion", { content: "hello", stop: true }, { content: 1 }],
     ["ollama", "chat", { model: "m", created_at: "now", message: { role: "assistant", content: "hello" }, done: true }, { done: true }],
     ["ollama", "generate", { model: "m", created_at: "now", response: "hello", done: true }, { model: "m", response: "hello", done: false }],
@@ -520,9 +821,9 @@ const responseCases = [
     ["vllm", "token-generation", { choices: [{ token_ids: [1] }] }, { choices: [{ token_ids: [-1] }] }],
     ["vllm", "score", { data: [{ index: 0, object: "score", score: 0.5 }] }, { data: [{ index: -1, object: "score", score: 0.5 }] }],
     ["vllm", "generative-score", { data: [{ index: 0, object: "score", score: 0 }] }, { data: [{ index: 0, object: "score", score: "0" }] }],
-    ["vllm", "decision", { answers: [{}] }, { answers: [] }],
+    ["vllm", "decision", decisionResult, { answers: [] }],
     ["lm-studio", "systemone", { answers: { q: true } }, { answers: [] }],
-    ["vllm", "systemone", { answers: { q: {} } }, { answers: { q: false } }],
+    ["vllm", "systemone", vllmSystemResult, { answers: { q: false } }],
     ["ollama", "systemone", { model: "m", answers: { q: {} }, usage: { input_tokens: 1, output_tokens: 2 } },
         { model: "m", answers: { q: {} }, usage: { input_tokens: -1, output_tokens: 2 } }],
     ["llama-cpp", "generate", { choices: [{ text: "hello" }] }, { choices: [] }],
@@ -536,7 +837,7 @@ const responseCases = [
     ["vllm", "image-segment", { created: 1, width: 2, height: 2, mask_format: "png", data: [] },
         { created: 1, width: 0, height: 2, mask_format: "png", data: [] }],
     ["vllm", "video-segment", { created: 1, model: "m", width: 2, height: 2, num_frames: 1, fps: 1,
-        objects: [], frames: [] }, { created: 1, model: "m", width: 2, height: 2, num_frames: 0, fps: 1, objects: [], frames: [] }],
+        objects: [], frames: [{ frame_index: 0, instances: [] }] }, { created: 1, model: "m", width: 2, height: 2, num_frames: 0, fps: 1, objects: [], frames: [] }],
     ["ollama", "translate", { text: "hello", words: [{ word: "hello", start: 0, end: 1 }] }, { text: 1 }],
     ["llama-cpp", "rerank", [{ index: 0, score: 0.5 }], [{ index: 0 }]],
     ["vllm", "speech-batch", { id: "b", total: 1, succeeded: 0, failed: 1,
@@ -557,12 +858,15 @@ const responseCases = [
     ["style-bert-vits2", "sb-status", { devices: ["cpu"], gpu: [], cpu_percent: 5, memory_total: 10,
         memory_available: 5, memory_used: 5, memory_percent: 50 }, { devices: [], gpu: [], cpu_percent: 101,
         memory_total: 10, memory_available: 5, memory_used: 5, memory_percent: 50 }],
-    ["vllm", "image-edit", [{ content_type: "image/png", data_base64: "AA==" }], [{ content_type: "image/png" }]],
+    ["vllm", "image-edit", [{ content_type: "image/png", data_base64: "iVBORw0KGgo=" }], [{ content_type: "image/png" }]],
     ["koboldcpp", "image-upscale-batch", [{ content_type: "image/png", data_base64: "AA==" }], [{}]],
     ["comfyui", "comfy-generate", [{ name: "image.png", data_base64: "AA==" }], [{ data_base64: "AA==" }]],
     ["vllm", "speech-stream", ["AA=="], [{ data_base64: "AA==" }]],
-    ["vllm", "video-depth", { metadata: {}, video_base64: "AA==", depth_base64: "AA==" }, { metadata: {} }],
-    ["vllm", "video-bodies", { metadata: {}, vertices_base64: "AA==" }, { vertices_base64: "AA==" }],
+    ["vllm", "video-depth", { metadata: { created: 1, model: "m", width: 2, height: 2, num_frames: 1,
+        fps: 1, metric: false, depth_min: 0, depth_max: 1 }, video_base64: "MDAwMGZ0eXAwMDAw", depth_base64: "" }, { metadata: {} }],
+    ["vllm", "video-bodies", { metadata: { created: 1, model: "m", width: 2, height: 2, num_frames: 1,
+        fps: null, keypoint_names: Array(70).fill("point"), skeleton: [], convention: "mhr", frames: [] },
+        vertices_base64: "" }, { vertices_base64: "AA==" }],
     ["lm-studio", "chat", { model_instance_id: "m", output: [{ type: "message", content: "hello" }],
         stats: { input_tokens: 1, total_output_tokens: 1, reasoning_output_tokens: 0,
             tokens_per_second: 1, time_to_first_token_seconds: 0 } },
@@ -572,6 +876,64 @@ for (const [backend, operation, good, bad] of responseCases) {
     const rule = routes.find(r => r.backend === backend && r.operation === operation)?.response_schema;
     if (!rule || !valid(good, rule, rule) || valid(bad, rule, rule))
         throw new Error("Invalid response contract " + backend + "/" + operation);
+}
+const classifyRequest = { backend: "vllm", operation: "classify", body: { input: ["a", "b"] } };
+const classifyResult = { data: [
+    { index: 0, label: "A", probs: [0.2, 0.8], num_classes: 2 },
+    { index: 1, label: null, probs: [0.6, 0.4], num_classes: 2 }
+] };
+if (!checkResult(classifyRequest, classifyResult) ||
+    checkResult(classifyRequest, { data: classifyResult.data.slice(0, 1) }) ||
+    checkResult(classifyRequest, { data: [classifyResult.data[0], classifyResult.data[0]] }) ||
+    checkResult(classifyRequest, { data: [{ ...classifyResult.data[0], num_classes: 3 }, classifyResult.data[1]] }))
+    throw new Error("Invalid classification response validation");
+function imageArchive(names) {
+    const locals = [], directory = [];
+    let offset = 0;
+    for (const filename of names) {
+        const name = Buffer.from(filename);
+        const local = Buffer.alloc(30 + name.length);
+        local.writeUInt32LE(0x04034b50);
+        local.writeUInt16LE(name.length, 26);
+        name.copy(local, 30);
+        const central = Buffer.alloc(46 + name.length);
+        central.writeUInt32LE(0x02014b50);
+        central.writeUInt16LE(name.length, 28);
+        central.writeUInt32LE(offset, 42);
+        name.copy(central, 46);
+        locals.push(local);
+        directory.push(central);
+        offset += local.length;
+    }
+    const entries = Buffer.concat(directory);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50);
+    end.writeUInt16LE(names.length, 8);
+    end.writeUInt16LE(names.length, 10);
+    end.writeUInt32LE(entries.length, 12);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, entries, end]).toString("base64");
+}
+const archiveRequest = { backend: "vllm", operation: "image", body: { prompt: "test", n: 2, response_format: "file" } };
+const archiveResult = names => [{ content_type: "application/zip", data_base64: imageArchive(names) }];
+if (!checkResult(archiveRequest, archiveResult(["1.png", "2.png"])) ||
+    checkResult(archiveRequest, archiveResult(["1.png"])) ||
+    checkResult(archiveRequest, archiveResult(["1.png", "1.png"])) ||
+    checkResult(archiveRequest, archiveResult(["1.png", "2.jpg"])) ||
+    checkResult(archiveRequest, [{ content_type: "application/zip", data_base64: "UEsDBA==" }]))
+    throw new Error("Invalid image archive validation");
+for (const [format, mime, bytes] of [
+    ["png", "image/png", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
+    ["jpeg", "image/jpeg", Buffer.from([255, 216, 255])],
+    ["webp", "image/webp", Buffer.from("RIFFxxxxWEBP")]
+]) {
+    const request = { backend: "vllm", operation: "image", body: { prompt: "test", output_format: format } };
+    const result = [{ content_type: mime, data_base64: bytes.toString("base64") }];
+    if (!checkResult(request, result) || checkResult(request, []) ||
+        checkResult(request, [{ ...result[0], data_base64: "AAAA" }]) ||
+        checkResult(request, [{ ...result[0], content_type: "application/octet-stream" }]) ||
+        checkResult({ ...request, body: { ...request.body, n: 2 } }, result))
+        throw new Error("Invalid image response validation for " + format);
 }
 const actionCount = routes.reduce((count, route) => count + route.actions.length, 0);
 console.log("Validated " + examples.length + " SDK request examples, negative cases, " + responseCases.length

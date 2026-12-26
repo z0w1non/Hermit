@@ -1811,20 +1811,77 @@ TEST(llm_backend_parameters, sends_vllm_decisions_request_and_validates_answers)
         EXPECT_EQ(sent.at("questions").size(), 3U);
         EXPECT_EQ(sent.at("input").at(0).at("content").at(0).at("text"), "The package arrived broken.");
         return hermit::public_api::HttpResponseData{ 200,
-            R"({"id":"decision-1","object":"decision","created":1790000000,"model":"Qwen/Qwen3-0.6B","answers":[{"type":"predicate","name":"damaged","value":true},{"type":"choice","name":"team","value":"returns"},{"type":"score","value":0.8}],"usage":{"input_tokens":24,"output_tokens":3}})" };
+            R"({"model":"Qwen/Qwen3-0.6B","answers":[{"type":"predicate","name":"damaged","probability":0.9},{"type":"choice","name":"team","choice":"returns","probabilities":[{"value":"returns","probability":0.9},{"value":"billing","probability":0.1}],"confidence":0.9},{"type":"score","name":null,"score":0.8,"probabilities":[{"value":0,"label":"minor","probability":0.2},{"value":1,"label":"major","probability":0.8}],"confidence":0.8}],"usage":{"input_tokens":24,"output_tokens":3,"total_tokens":27,"input_tokens_details":{},"output_tokens_details":{}}})" };
     } };
     const std::string response{ hermit::llm::CreateVllmDecision(cfg, executor) };
     EXPECT_NE(response.find("\"answers\""), std::string::npos);
+    for (const int fault : { 0, 1, 2 })
+    {
+        const hermit::public_api::HttpExecutor invalid{ [&executor, fault](const auto& request)
+        {
+            auto response = executor(request);
+            auto body = nlohmann::json::parse(response.body);
+            if (fault == 0) body["answers"][1]["choice"] = "unknown";
+            if (fault == 1) body["answers"][1]["probabilities"].erase(1);
+            if (fault == 2) body["answers"][2]["probabilities"][0]["label"] = "major";
+            response.body = body.dump();
+            return response;
+        } };
+        EXPECT_THROW(hermit::llm::CreateVllmDecision(cfg, invalid), hermit::CommandLineException);
+    }
 
     const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         ADD_FAILURE() << "invalid vLLM Decisions request must be rejected before transport";
         return hermit::public_api::HttpResponseData{ 200, R"({"answers":[]})" };
     } };
+    for (const std::string salt : { std::string(129, 'x'), std::string("a/b"), std::string("a@b") })
+    {
+        auto options = nlohmann::json::parse(R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":"q"}]})");
+        options["cache_salt"] = salt;
+        cfg.llm.api_options = options.dump();
+        EXPECT_THROW(hermit::llm::CreateVllmDecision(cfg, unused_executor), hermit::CommandLineException);
+    }
+    for (const auto& field : { "safety_identifier", "cache_salt" })
+    {
+        auto options = nlohmann::json::parse(R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":"q"}]})");
+        if (field == std::string{ "cache_salt" }) options[field] = "";
+        else options[field] = 42;
+        cfg.llm.api_options = options.dump();
+        EXPECT_THROW(hermit::llm::CreateVllmDecision(cfg, unused_executor), hermit::CommandLineException);
+    }
+    {
+        auto options = nlohmann::json::parse(R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":"q"}]})");
+        options["questions"] = nlohmann::json::array();
+        for (int i = 0; i < 201; ++i) options["questions"].push_back({ { "type", "predicate" }, { "instructions", "q" } });
+        cfg.llm.api_options = options.dump();
+        EXPECT_THROW(hermit::llm::CreateVllmDecision(cfg, unused_executor), hermit::CommandLineException);
+        options["questions"].erase(options["questions"].end() - 1);
+        options["safety_identifier"] = nullptr;
+        options["cache_salt"] = "salt";
+        cfg.llm.api_options = options.dump();
+        const hermit::public_api::HttpExecutor accepted{ [](const hermit::public_api::HttpRequestData& request)
+        {
+            const auto sent = nlohmann::json::parse(request.body);
+            EXPECT_EQ(sent.at("questions").size(), 200U);
+            EXPECT_EQ(sent.at("cache_salt"), "salt");
+            auto answers = nlohmann::json::array();
+            for (int i = 0; i < 200; ++i) answers.push_back({ { "type", "predicate" }, { "name", nullptr }, { "probability", 1 } });
+            return hermit::public_api::HttpResponseData{ 200, nlohmann::json{ { "model", "m" }, { "answers", answers },
+                { "usage", { { "input_tokens", 1 }, { "output_tokens", 0 }, { "total_tokens", 1 },
+                    { "input_tokens_details", nlohmann::json::object() }, { "output_tokens_details", nlohmann::json::object() } } } }.dump() };
+        } };
+        EXPECT_FALSE(hermit::llm::CreateVllmDecision(cfg, accepted).empty());
+    }
     for (const std::string options : {
         R"({"model":"m","input":4,"questions":[{"type":"predicate","instructions":"q"}]})",
         R"({"model":"m","input":"text","questions":[]})",
+        R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":[{"type":"input_text","text":"q"}]}]})",
         R"({"model":"m","input":"text","questions":[{"type":"unknown","instructions":"q"}]})",
+        R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":"q","name":null}]})",
+        R"({"model":"m","input":"text","questions":[{"type":"choice","instructions":"q","choices":[{"value":"a"},{"value":"a"}]}]})",
+        R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":"q","choices":[]}]})",
+        R"({"model":"m","input":"text","questions":[{"type":"predicate","instructions":"q"}],"unknown":true})",
         R"({"model":"m","input":"text","questions":[{"type":"choice","instructions":"q","choices":[{"value":"only one"}]}]})",
         R"({"model":"m","input":"text","questions":[{"type":"score","instructions":"q","levels":[{"label":"one"}]}]})",
         R"({"model":"m","input":[{"role":"assistant","content":"text"}],"questions":[{"type":"predicate","instructions":"q"}]})" })

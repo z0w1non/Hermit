@@ -1540,6 +1540,34 @@
       }
     },
     {
+      "description": "/api/version の version JSON を取得します。",
+      "properties": {
+        "backend": {
+          "const": "koboldcpp"
+        },
+        "operation": {
+          "const": "version"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "description": "backend の利用可能な voice 一覧 JSON を取得します。",
       "properties": {
         "backend": {

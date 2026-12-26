@@ -239,6 +239,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kCreateOllamaChat
                 || cfg.command_mode == CommandMode::kCreateOllamaGenerate
                 || cfg.command_mode == CommandMode::kCreateOpenAiResponse
+                || cfg.command_mode == CommandMode::kGetVllmResponse || cfg.command_mode == CommandMode::kCancelVllmResponse
                 || cfg.command_mode == CommandMode::kCreateOllamaResponse
                 || cfg.command_mode == CommandMode::kCompactOllamaResponse
                 || cfg.command_mode == CommandMode::kCreateLmStudioDecision
@@ -558,6 +559,7 @@ namespace hermit
                     return failed ? 1 : 0;
                 }
                 if (cfg.command_mode == CommandMode::kCreateOpenAiResponse || cfg.command_mode == CommandMode::kCreateOllamaResponse
+                    || cfg.command_mode == CommandMode::kGetVllmResponse
                     || cfg.command_mode == CommandMode::kCreateLmStudioChat
                     || cfg.command_mode == CommandMode::kCreateVllmTokenGeneration
                     || cfg.command_mode == CommandMode::kCreateOllamaChat
@@ -569,7 +571,9 @@ namespace hermit
                         WriteOutput(chunk);
                         return true;
                     } };
-                    const std::string response{ cfg.command_mode == CommandMode::kCreateLmStudioChat
+                    const std::string response{ cfg.command_mode == CommandMode::kGetVllmResponse
+                        ? llm::GetVllmResponse(cfg, executor, stream_executor, writer)
+                        : cfg.command_mode == CommandMode::kCreateLmStudioChat
                         ? llm::CreateLmstudioChat(cfg, executor, stream_executor, writer)
                         : cfg.command_mode == CommandMode::kCreateVllmTokenGeneration
                             ? llm::CreateVllmTokenGeneration(cfg, executor, stream_executor, writer)
@@ -956,6 +960,8 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kCreateOllamaChat ? llm::CreateOllamaChat(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateOllamaGenerate ? llm::CreateOllamaGenerate(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateOpenAiResponse ? llm::CreateOpenAiResponse(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetVllmResponse ? llm::GetVllmResponse(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCancelVllmResponse ? llm::CancelVllmResponse(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateOllamaResponse ? llm::CreateOllamaResponse(cfg, executor)
                     : cfg.command_mode == CommandMode::kCompactOllamaResponse ? llm::CompactOllamaResponse(cfg, executor)
                     : cfg.command_mode == CommandMode::kCreateLmStudioDecision ? llm::CreateLmstudioDecision(cfg, executor)

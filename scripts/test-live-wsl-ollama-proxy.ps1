@@ -40,8 +40,8 @@ try
         $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
         if ($Dll)
         {
-            if ($Account) { throw 'DLL proxy probes do not include account operations.' }
-            & $python (Join-Path $PSScriptRoot 'test-live-ollama-dll-proxy.py') "$port"
+            if ($Account) { & $python (Join-Path $PSScriptRoot 'test-live-ollama-dll-account.py') "$port" }
+            else { & $python (Join-Path $PSScriptRoot 'test-live-ollama-dll-proxy.py') "$port" }
         }
         else
         {

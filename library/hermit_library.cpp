@@ -36,6 +36,7 @@
 #include "stream_limit_internal.hpp"
 #include "text_backend_catalog.hpp"
 #include "tcp.hpp"
+#include "vllm_cache_salt_internal.hpp"
 
 namespace
 {
@@ -174,7 +175,8 @@ namespace
         {
             if (operation == "render") cfg.llm.api_path = "/v1/chat/completions/render";
             if (operation == "derender") cfg.llm.api_path = "/v1/completions/derender";
-            if (operation == "video-stream" || operation == "video-stream-output") cfg.llm.api_path = "/";
+            if (operation == "video-stream" || operation == "video-stream-output" || operation == "speech-stream")
+                cfg.llm.api_path = "/";
         }
         cfg.stable_diffusion.host = cfg.cu.host = cfg.backend_connection.host;
         cfg.stable_diffusion.port = cfg.cu.port = cfg.backend_connection.port;
@@ -196,6 +198,13 @@ namespace
             Config cfg{};
             Configure(input, cfg);
             const std::string& operation{ input.at("operation").get_ref<const std::string&>() };
+            if (operation == "systemone" && input.contains("body"))
+                cfg.llm.api_options = internal::ParseOrderedJsonWithUniqueKeys(std::string_view{ data, size }).at("body").dump();
+            if ((operation == "response-get" || operation == "response-cancel")
+                && (input.contains("model") || input.contains("prompt") || input.contains("method")
+                    || input.contains("path") || input.contains("parameters") || input.contains("action")
+                    || (operation == "response-cancel" && chunk)))
+                throw std::invalid_argument{ "response access options" };
             if (operation == "json-to-grammar") cfg.kc.json_to_grammar_options = cfg.llm.api_options;
             if (operation == "generate" || operation == "responses")
             {
@@ -211,6 +220,8 @@ namespace
                 add("model", cfg.llm.model);
                 add(operation == "generate" ? "prompt" : "input", cfg.llm.prompt);
                 cfg.llm.api_options = body.dump();
+                if (operation == "responses" && body.value("stream", false) != (chunk != nullptr))
+                    throw std::invalid_argument{ "stream callback" };
             }
             const bool has_data{ input.contains("data_base64") };
             if (input.contains("filename") && operation != "transcribe") throw std::invalid_argument{ "filename" };
@@ -261,14 +272,14 @@ namespace
                 "asset_id", "asset_hash", "task_id", "export_name", "node_class", "model_folder", "model_file",
                 "model_path_index", "metadata_folder", "user_id", "setting_id", "subgraph_id", "userdata_path",
                 "userdata_destination", "template_path", "client_id", "upload", "fail_on_no_slot",
-                "target", "audio_path", "model_id", "speaker_id", "speaker_name", "language",
+                "target", "audio_path", "model_id", "model_name", "encoding", "speaker_id", "speaker_name", "language",
                 "assist_text", "assist_text_weight", "style", "style_weight", "sdp_ratio", "noise",
                 "noisew", "length", "auto_split", "split_interval", "reference_audio_path",
                 "prompt_target", "upload_target", "frames", "intrinsics", "negative_prompt",
                 "events_file", "controls_file", "response_count", "resume_session_id", "resume_token",
                 "last_received_server_event_seq", "resume_mode", "query", "url", "digest", "max_results",
                 "web_target", "usage_range", "usage_scope", "usage_group_by", "account_key", "config_filename",
-                "pause_mode", "checkpoint_mode", "sleep_mode", "sleep_level", "sleep_reset_connector",
+                "pause_mode", "pause_clear_cache", "server_info_format", "checkpoint_mode", "sleep_mode", "sleep_level", "sleep_reset_connector",
                 "reset_running_requests", "reset_external_cache", "world_size_include_dp", "wake_up_tags",
                 "abort_request_ids", "gradio_fn_index", "gradio_api_name", "gradio_files", "gradio_session_hash",
                 "gradio_path_prefix", "gradio_output", "reload", "billing_start_date", "billing_end_date" };
@@ -277,6 +288,14 @@ namespace
                 static_cast<void>(value);
                 if (std::find(parameter_names.begin(), parameter_names.end(), name) == parameter_names.end())
                     throw std::invalid_argument{ "parameter" };
+                if (name == "pause_clear_cache" && (operation != "server-action" || cfg.llm.backend_name != "vllm"
+                    || cfg.llm.model_action != "pause")) throw std::invalid_argument{ "pause parameter scope" };
+                if (name == "server_info_format" && (operation != "server-action" || cfg.llm.backend_name != "vllm"
+                    || cfg.llm.model_action != "info")) throw std::invalid_argument{ "info parameter scope" };
+                if (name == "encoding" && (operation != "synthesize" || cfg.llm.backend_name != "style-bert-vits2"))
+                    throw std::invalid_argument{ "synthesis parameter scope" };
+                if (name == "model_name" && (cfg.llm.backend_name != "style-bert-vits2" || operation != "synthesize"))
+                    throw std::invalid_argument{ "synthesis parameter scope" };
             }
             const auto media_name = [&](const char* field) -> std::string
             {
@@ -329,7 +348,7 @@ namespace
             if (cfg.llm.backend_name == "ollama" && operation == "embeddings" && parameters.contains("http_path"))
             {
                 const auto& path{ cfg.llm.api_path };
-                if (path != "/api/embed" && path != "/api/embeddings")
+                if (path != "/api/embed" && path != "/api/embeddings" && path != "/v1/embeddings")
                     throw std::invalid_argument{ "embeddings path" };
                 cfg.llm.embedding_target = path;
             }
@@ -386,6 +405,8 @@ namespace
             cfg.ollama.account_encoded_key = parameters.value("account_key", std::string{});
             cfg.kc.config_filename = parameters.value("config_filename", std::string{});
             cfg.vllm.pause_mode = parameters.value("pause_mode", std::string{ "abort" });
+            cfg.vllm.pause_clear_cache = parameters.value("pause_clear_cache", true);
+            cfg.vllm.server_info_format = parameters.value("server_info_format", std::string{ "json" });
             cfg.vllm.checkpoint_mode = parameters.value("checkpoint_mode", std::string{ "wait" });
             cfg.vllm.sleep_mode = parameters.value("sleep_mode", std::string{ "abort" });
             cfg.vllm.sleep_level = parameters.value("sleep_level", 1);
@@ -432,6 +453,8 @@ namespace
             cfg.sb.target = parameters.value("target", std::string{ "/voice" });
             cfg.sb.audio_path = parameters.value("audio_path", std::string{});
             cfg.sb.model_id = parameters.value("model_id", 0);
+            cfg.sb.model_name = cfg.llm.backend_name == "style-bert-vits2" ? parameters.value("model_name", std::string{}) : std::string{};
+            cfg.sb.encoding = parameters.value("encoding", std::string{});
             cfg.sb.speaker_id = parameters.value("speaker_id", 0);
             cfg.sb.speaker_name = parameters.value("speaker_name", std::string{});
             cfg.sb.language = parameters.value("language", std::string{ "JP" });
@@ -458,6 +481,9 @@ namespace
             if (operation == "video-bodies" || !cfg.vllm_omni_video.frames_file.empty() || !cfg.vllm_omni_video.intrinsics_file.empty())
                 cfg.llm.output_file = "memory";
             cfg.stable_diffusion.mode = cfg.llm.image_file.empty() ? StableDiffusionMode::kTxt2img : StableDiffusionMode::kImg2img;
+            if (cfg.llm.backend_name == "stable-diffusion-webui" && operation == "sd-generate"
+                && !cfg.llm.image_mask_file.empty() && cfg.llm.image_file.empty())
+                throw std::invalid_argument{ "mask requires image" };
             auto& sd_common{ cfg.stable_diffusion.common };
             sd_common.subseed = sd_common.seed_resize_from_h = sd_common.seed_resize_from_w = -1;
             sd_common.batch_size = sd_common.n_iter = 1;
@@ -546,12 +572,27 @@ namespace
                 throw std::invalid_argument{ "file access unavailable" };
             } };
             const auto& backend{ cfg.llm.backend_name };
+            if (operation == "response-get" && backend == "vllm" && chunk)
+            {
+                const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object() || !body.value("stream", false)) throw std::invalid_argument{ "stream" };
+                const auto data{ llm::GetVllmResponse(cfg, executor, stream, handler) };
+                return Result(data, cancelled ? HERMIT_CANCELLED : HERMIT_OK, last_status);
+            }
+            if (operation == "response-get" && backend == "vllm" && !cfg.llm.api_options.empty())
+            {
+                const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (body.is_object() && body.value("stream", false)) throw std::invalid_argument{ "stream callback" };
+            }
             if ((operation == "generate" && backend != "ollama") || (operation == "chat" && backend != "ollama"
                 && (backend != "lm-studio" || cfg.llm.api_path == "/v1/chat/completions" || cfg.llm.api_path == "/api/v0/chat/completions")))
             {
                 if (!FindTextBackend(backend)) throw std::invalid_argument{ "backend" };
                 auto body = cfg.llm.api_options.empty() ? Json::object() : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
                 if (!body.is_object()) throw std::invalid_argument{ "body" };
+                if (backend == "vllm" && body.contains("cache_salt")
+                    && !llm::internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+                    throw std::invalid_argument{ "cache_salt" };
                 if (!cfg.llm.model.empty())
                 {
                     if (body.contains("model") && body.at("model") != cfg.llm.model) throw std::invalid_argument{ "model" };
@@ -691,6 +732,10 @@ namespace
                         if (!options.is_object()) throw std::invalid_argument{ "options" };
                         for (const auto& [key, value] : options.items())
                         {
+                            if (key == "send_images" && (!value.is_boolean() || !value.get<bool>()))
+                                throw std::invalid_argument{ "send_images" };
+                            if ((key == "init_images" || key == "mask") && cfg.llm.image_file.empty())
+                                throw std::invalid_argument{ "image media required" };
                             if ((key == "init_images" || key == "mask") && !cfg.llm.image_file.empty())
                                 throw std::invalid_argument{ "conflicting image" };
                             body[key] = value;

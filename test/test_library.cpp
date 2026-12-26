@@ -120,7 +120,18 @@ int main(int argc, char** argv)
         {
             LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
             response.set(boost::beast::http::field::content_type, "application/json");
-            if (request.target() == "/api/generate")
+            if (std::string_view{ request.target().data(), request.target().size() }.starts_with("/voice?"))
+            {
+                const std::string target{ request.target() };
+                if (request.method() != boost::beast::http::verb::post
+                    || target.find("model_name=voice-model") == std::string::npos
+                    || target.find("model_id=") != std::string::npos
+                    || target.find("encoding=utf-8") == std::string::npos)
+                    response.result(boost::beast::http::status::bad_request);
+                response.set(boost::beast::http::field::content_type, "audio/wav");
+                response.body() = "RIFF0000WAVE";
+            }
+            else if (request.target() == "/api/generate")
             {
                 if (nlohmann::json::parse(request.body()).value("stream", false))
                 {
@@ -195,6 +206,14 @@ int main(int argc, char** argv)
                 response.body() = R"({"results":[{"index":0,"relevance_score":0.9}]})";
             else if (request.target() == "/v1/responses")
                 response.body() = R"({"id":"r","output":[]})";
+            else if (request.target() == "/v1/responses/r" || request.target() == "/v1/responses/r/cancel")
+            {
+                const bool cancel{ request.target() == "/v1/responses/r/cancel" };
+                if (request.method() != (cancel ? boost::beast::http::verb::post : boost::beast::http::verb::get)
+                    || !request.body().empty())
+                    response.result(boost::beast::http::status::bad_request);
+                response.body() = R"({"id":"r","output":[],"status":"cancelled"})";
+            }
             else if (request.target() == "/models?reload=1")
                 response.body() = R"({"data":[]})";
             else if (request.target() == "/api/v1/models/download/status/job%2Fid")
@@ -379,6 +398,18 @@ int main(int argc, char** argv)
         Require(result.status == HERMIT_OK && result.http_status == 200 && generated.find("hello") != std::string::npos);
         result = library.Execute(chat_stream, [](std::string_view) { return false; });
         Require(result.status == HERMIT_CANCELLED);
+        result = run({ {"backend", "style-bert-vits2"}, {"operation", "synthesize"}, {"prompt", "hello"},
+            {"parameters", {{"model_name", "voice-model"}, {"model_id", 2}, {"encoding", "utf-8"}}} });
+        Require(result.status == HERMIT_OK && result.http_status == 200);
+        result = run({ {"backend", "ollama"}, {"operation", "generate"},
+            {"parameters", {{"encoding", "utf-8"}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST);
+        result = run({ {"backend", "stable-diffusion-webui"}, {"operation", "sd-generate"}, {"prompt", "hello"},
+            {"body", {{"send_images", false}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST);
+        result = run({ {"backend", "stable-diffusion-webui"}, {"operation", "sd-generate"},
+            {"media", {{"mask.png", "YQ=="}}}, {"parameters", {{"mask", "mask.png"}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST);
         result = run({ {"backend", "ollama"}, {"operation", "embeddings"}, {"model", "m"}, {"prompt", "hello"} });
         Require(result.status == 0 && Json::parse(result.data).at("embeddings").size() == 1);
         result = run({ {"backend", "ollama"}, {"operation", "embeddings"}, {"model", "m"}, {"prompt", "hello"},
@@ -416,6 +447,22 @@ int main(int argc, char** argv)
         Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
         result = run({ {"backend", "vllm"}, {"operation", "responses"}, {"body", {{"model", "m"}, {"input", "hi"}}} });
         Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
+        for (const auto* operation : { "response-get", "response-cancel" })
+        {
+            result = run({ {"backend", "vllm"}, {"operation", operation}, {"body", {{"response_id", "r"}}} });
+            Require(result.status == HERMIT_OK && result.http_status == 200 && Json::parse(result.data).at("id") == "r");
+            result = run({ {"backend", "vllm"}, {"operation", operation}, {"body", {{"response_id", "../r"}}} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+            result = run({ {"backend", "vllm"}, {"operation", operation}, {"model", "unused"},
+                {"body", {{"response_id", "r"}}} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+        }
+        result = run({ {"backend", "vllm"}, {"operation", "server-action"}, {"action", "version"},
+            {"parameters", {{"server_info_format", "text"}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+        result = run({ {"backend", "vllm"}, {"operation", "server-action"}, {"action", "info"},
+            {"parameters", {{"pause_clear_cache", false}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
         result = run({ {"backend", "lm-studio"}, {"operation", "responses"}, {"body", {{"model", "m"}, {"input", "hi"}}} });
         Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
         for (const auto* path : { "/api/v0/models", "/v1/models" })

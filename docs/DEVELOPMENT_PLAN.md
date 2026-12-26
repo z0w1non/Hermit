@@ -4,6 +4,26 @@
 
 **第3段階を進行中**。project-local の実 backend 環境で全9 backend の代表経路と追加操作を検証しています。操作別証拠と再現条件は [実 backend 検証](LIVE_BACKEND_GUIDE.md) に記録します。
 
+実測結果に probe 定義の SHA-256 を付与し、定義変更時の古い証拠を監査・集計で検出します。System One を含む多数の経路を再実測しました。ローカル監査は1302件を照合し、問題0件、定義との対応が未確認の旧記録249件を報告しました。重複する実測を含むため、操作の完了数とは異なります。旧記録は厳格監査の成功証拠に含めません。
+
+公開証拠の分類1243件を再集計と照合しました。Windows 全テスト19/19、SDK package 1/1、SDK の463入力例と197 action の契約検査が成功しました。vLLM の追加 GET 再実測は GPU を使用する既存プロセスがある環境で起動に失敗し、今回の成功証拠には加えていません。既存プロセスは停止していません。
+
+vLLM の Responses、生成、chat にも cache salt の上流制約を適用しました。CLI と DLL の検証、SDK schema を同期しました。汎用 HTTP 転送は上流の応答を取得する用途を維持します。
+
+vLLM System One の選択肢・確率キー・スコア凡例を要求と照合します。対応モデルの起動条件を検証 launcher に反映し、3質問型を実 DLL と SDK validator で確認しました。
+
+vLLM の cache salt の上流制約を Decisions、System One、generative scoring に反映しました。System One の入力 field と直接比較可能な型の OpenAPI 照合を追加しました。Windows 全テスト19/19、実 Decisions 2/2、SDK と OpenAPI の検査が成功しました。
+
+vLLM decision の回答種別・確率・usage を上流 protocol と照合しました。選択肢とスコアの確率配列の順序・値・ラベル、選択結果の所属を C++ と SDK で検査します。隔離した実 backend の DLL 経路は 2/2、Windows 全体テストは 19/19 成功しました。
+
+decision の質問上限を上流の200件に合わせ、cache salt と safety identifier の境界を C++ と SDK で検査します。実 backend では predicate・choice・score を同一要求で確認しました。
+
+vLLM System One の model 省略、media、優先度などの入力と応答 diagnostics を上流実装に照合しました。モデル依存の質問数・選択肢上限は server に委ねます。3質問型の DLL 実測は 2/2、Windows 全体テストは 19/19 成功しました。
+
+System One の質問・選択肢の順序を CLI と DLL で保持し、回答種別・確率・usage・diagnostics の検査を追加しました。順序の単体・loopback 回帰、vLLM 実測 2/2、Windows 全体 19/19 を確認しました。
+
+vLLM decision の入力の重複選択肢・未対応 field と、回答型・名前・token usage の検査を上流 protocol に合わせました。実 DLL 2/2 と Windows 全体 19/19 が成功しました。
+
 DLL の操作台帳、配布用 schema、例と資料の照合を進めています。第3段階の実環境の証拠は第13段階で照合します。残る実測条件と契約の不足は各段階のゲートで判定します。
 
 第1段階で運用規則と資料更新条件を集約し、完了した計画と当時の検証記録を [履歴](DEVELOPMENT_PLAN_HISTORY.md) に移しました。既存のログ・例外処理、SDK、backend 統合、性能改善の成果を引き継ぎます。実環境の確認範囲は第3段階で追跡します。実モデルの品質・費用・速度は未測定です。
@@ -67,7 +87,7 @@ Windows x64/MSYS2/GCC で full test 18/18、SDK package test 1/1、CLI inventory
 
 ### 操作台帳と契約の粒度
 
-[操作リファレンス](DLL_OPERATION_REFERENCE.md) と [配布契約索引](../library/contracts/index.json) は9 backend、237 operation/backend 組を扱います。全 backend 指定を展開した組数で、管理 action などの分岐は含みません。 [操作一覧](CPP_LIBRARY.md)、[DLL 実装](../library/hermit_library.cpp)、[dispatch](../library/operation_dispatch.cpp)、各 adapter、[API 台帳](BACKEND_WEB_API_COVERAGE.md)、既存テストを照合します。対象数は変更ごとに再集計します。
+[操作リファレンス](DLL_OPERATION_REFERENCE.md) と [配布契約索引](../library/contracts/index.json) は9 backend、240 operation/backend 組を扱います。全 backend 指定を展開した組数で、管理 action などの分岐は含みません。 [操作一覧](CPP_LIBRARY.md)、[DLL 実装](../library/hermit_library.cpp)、[dispatch](../library/operation_dispatch.cpp)、各 adapter、[API 台帳](BACKEND_WEB_API_COVERAGE.md)、既存テストを照合します。対象数は変更ごとに再集計します。
 
 operation × backend を基本単位とし、action、method、通信方式、streaming、入出力形式で契約が分かれる経路を個別に識別します。各経路に前提条件、公式仕様の版と参照先、資料・例・テスト・実測の対応を持たせます。`contracts/` 配下に共通定義、backend 別定義、例、互換性比較用の公開版、索引を置く構成を先行検証します。
 
@@ -87,6 +107,8 @@ operation × backend を基本単位とし、action、method、通信方式、st
 
 配布 package test は SDK guide の最初の C++ 例をそのまま取り出し、独立した CMake project でビルドして loopback のモデル一覧取得まで確認します。公開版の実行互換性は過去の配布物を取得できた場合に別途判定します。
 
+配布クイックスタートの C++ 例も独立ビルドと loopback 実行を行います。API リファレンスの C/C++ 例は必要な include と呼出し文脈を補ってコンパイルします。例のコンパイルと実 backend の動作確認は別の検証です。
+
 [互換性と移行](DLL_COMPATIBILITY.md) に C ABI、C++ ソース、入出力 schema、既定値・エラー・副作用、イベント、対象 backend 版の保証範囲を分けて記載します。公開版との差分で field の削除・改名・必須化、値域縮小、型・既定値・ABI の変更を検出し、意味の変更は回帰テストとレビューで確認します。
 
 廃止は理由・影響の登録、代替手段と移行例の提供、非推奨の告知、移行中の旧契約検証、削除判断、必要な新版の提供、リリース資料更新の順に定めます。保証期間、旧 ABI の併存期間、破壊的変更を許す版など新たな判断は [ユーザー確認事項](USER_DECISIONS.md) に集約し、決定前に保証や削除を確定しません。
@@ -97,11 +119,19 @@ operation × backend を基本単位とし、action、method、通信方式、st
 
 ### 現在の検証範囲
 
-実測証拠の再生成と公開台帳の操作種別別集計を照合しました。専用 DLL 操作456 ID、DLL 汎用転送4 ID です。Ollama のローカル Web と cloud proxy を隔離 fixture で追加確認しました。vLLM server action の入力制約と応答の要求 ID・重み version・checksum の対応を SDK 検査に追加しました。全体回帰18/18、package 1/1、実測記録監査1216件が成功しました。認証済み hosted、所有権移譲、分散 GPU、信頼済み WSS と公開済み旧版との比較は引き続き未完了です。
+実測証拠の再生成と公開台帳の操作種別別集計を照合しました。専用 DLL 操作530 ID です。残る12 ID は汎用転送、期待エラー、認証条件を含みます。vLLM Responses の取得・取消を型付き CLI・DLL に追加し、実 server で作成から取消後の取得と streaming 再取得まで確認しました。KoboldCpp の MCP・停止・Responses alias、Ollama の隔離アカウント操作、vLLM の fault router を DLL で確認しました。全体回帰19/19、package 1/1、台帳参照374テストが成功しました。認証済み hosted、所有権移譲、分散 GPU、信頼済み WSS と公開済み旧版との比較は引き続き未完了です。
+
+vLLM の生成・chat・tokenize・Responses、TextGen の生成・chat、Stable Diffusion の画像生成について、取得した OpenAPI の field と SDK 契約を照合しました。直接判定できる非 null の JSON 型も比較します。画像入力の競合、tool choice の構造、Responses の出力項目と stream の整合を検査し、実 server の生成・画像入出力を確認しました。現行ビルドに登録された台帳参照374テストも実行しました。OpenAPI の照合は参照先や入れ子の全制約、明示 null、全派生経路の保証を含みません。
 
 配布 validator は応答の構造に加えて埋め込み件数・次元、順位とバッチの索引、音声バッチの件数を検査します。SDK 実測では native completion、SSE、NDJSON、LM Studio のイベント終端を区別して取消も確認しました。応答 schema の互換性検査は必須 field の緩和と値域拡大も検出します。クイックスタートと実行例を SDK に同梱し、インストール先の参照リンクを検査します。
 
-第8段階の237組と管理 action の台帳照合、第9～11段階の共通・backend schema、配布用参照資料、459件の入力例を整備しました。schema は Hermit の入力と一部の操作制約を検査します。上流 body と応答の全 field、全操作の再試行条件は未網羅です。第12段階では package、loopback、入力検査と互換性比較の自己テストを確認しました。第13段階では9 backend の代表操作を SDK 経由で実測しました。全操作・取消・失敗・派生経路の意味検証は残っています。第14～16段階では構造差分検査、配布物の独立 consumer、生成差分 gate を整備しました。419件の入力例を package の loopback 到達検査に追加し、417件が送信に到達しました。Ollama usage・balance の2件は HTTP fixture で HTTPS と認証の条件を満たさず、拒否を確認しました。到達検査は応答の意味や実 backend の成功を保証しません。公開済み旧版との実比較と全経路の検証は未完了です。
+vLLM の chat と generate の応答選択肢、chat message の field を OpenAPI と照合し、tool call と音声の構造を検査します。vLLM と TextGen の生成結果は選択肢の index、要求した件数、usage の合計を検査します。両 backend の実生成を確認し、Windows 全テスト19/19が成功しました。
+
+vLLM・TextGen の SSE は各選択肢の終了理由と終了後の追加出力を検査します。両 backend の実 streaming と callback 取消を確認しました。
+
+vLLM-Omni の画像生成を DLL から PNG/JPEG/WebP と複数画像 ZIP で確認しました。画像編集は未学習 Qwen と学習済み FLUX.2 Klein の通常経路を確認し、単一段階 pipeline の streaming は上流の HTTP 400 を確認しました。複数段階の実 streaming は未検証です。
+
+第8段階の現行240組と管理 action の台帳を照合し、第9～11段階の共通・backend schema、配布用参照資料、463件の入力例を整備しました。schema は Hermit の入力と一部の操作制約を検査します。上流 body と応答の全 field、全操作の再試行条件は未網羅です。第12段階では package、loopback、入力検査と互換性比較の自己テストを確認しました。第13段階では9 backend の代表操作を SDK 経由で実測しました。全操作・取消・失敗・派生経路の意味検証は残っています。第14～16段階では構造差分検査、配布物の独立 consumer、生成差分 gate を整備しました。package の loopback 到達検査は実 backend の成功を保証しません。公開済み旧版との実比較と全経路の検証は未完了です。
 
 SDK の chat streaming と callback 取消を Ollama、llama.cpp、KoboldCpp、TextGen、LM Studio、vLLM で確認しました。OpenAI 互換 streaming の Content-Type 設定を修正し、loopback 回帰を追加しました。Ollama と llama.cpp の SDK 埋め込みは2入力の件数・次元・索引を実測しました。vLLM scoring・decisions、Anthropic Messages、音声文字起こし、動画・音声管理など156組の成功 JSON 応答 schema を追加しました。chat、モデル一覧、埋め込み、tokenize と detokenize、Messages の実測でも照合しました。LM Studio の embedding モデルの load・利用・unload を確認しました。Ollama の一時モデル名のコピー、詳細取得、削除、一覧からの消去を SDK 経由で確認しました。llama.cpp と vLLM の token count、6 backend の非 streaming 生成を実測しました。TextGen の SDK tokenize dispatch を修正し、loopback と実環境で確認しました。Ollama と vLLM の System One も SDK 経由で確認しました。画像カタログと Style-Bert-VITS2 の音素・状態も実測し、GPU メモリの小数値を拒否する問題を修正しました。サーバー情報と LoRA 一覧も SDK 経由で確認しました。ComfyUI の asset 一覧・タグ・scan 状態・subgraph、model、extension と queue catalogと一時 asset の作成・更新・削除・ZIP exportも SDK で確認しました。vLLM の読み取り専用管理操作9件は開発モードで確認しました。llama.cpp の SDK stream lookup・offset 再生・取消を確認しました。llama.cpp の router load・unload の SDK 経由実測を追加しました。llama.cpp の slot 一覧・保存・復元・消去、専用 rerank、vLLM の batch chat・derender も SDK 経由で確認しました。KoboldCpp の状態保存・復元・消去と共有ストーリー・保存データの往復を SDK で確認しました。Stable Diffusion WebUI の16カタログ操作を SDK で確認しました。ComfyUI の system・ユーザー・job・設定も SDK で確認しました。管理 action の応答を schema と形式に分類し、全197 action の副作用分類とサンプル網羅を gate で検査します。配布 SDK に入力・JSON 応答 validator を追加し、ComfyUI の一部の入力制約を構造化・JSON 文字列の両形式で検証します。TextGen のモデル unload・load を SDK で確認しました。TextGen の空 LoRA 一覧による load・unload を SDK で確認しました。SDK の実測証拠は処理途中の183 ID にあります。KoboldCpp の先頭特殊トークンは個別復号と連結結果を確認します。メディアの bytes・base64 応答形式と管理 action の副作用を索引で区別し、C ABI 宣言の差分検査を追加しました。Ollama の cloud usage・balance・account・web・blob の応答形式は静的に検査し、認証済み実測は未実施です。応答 schema は binary・stream・汎用転送を含む全237組の JSON 応答を一律には定義しません。公開済み旧版の互換性比較には比較対象の配布物が必要です。
 
@@ -123,7 +153,23 @@ Ollama の生成・chat・Responses・Messages・compaction と KoboldCpp の画
 
 Ollama の web-search・web-fetch の SDK 入力契約に、既定の hosted の HTTPS・認証条件、local の認証禁止、検索件数の範囲と fetch の HTTP(S) URL 条件を反映しました。契約の正常・拒否例、459件の掲載例、生成差分、Windows package 1/1 を確認しました。URL の完全な構文判定は実装側でも行います。llama.cpp の stream-control・lookup の入力制約と、lookup の要求 ID と応答 ID の対応を検査します。slot 応答の ID とファイル名も要求と照合し、隔離 server で stream の取得・再開・取消と slot の保存・復元・消去を再確認しました。全体回帰18/18が成功しました。
 
-取得済み OpenAPI の method/path と台帳を照合する検査を `-CaptureOpenApi` に接続しました。Stable Diffusion、Style-Bert-VITS2、TextGen の取得 schema で未記載経路は0件です。Style-Bert-VITS2 で取得から照合まで再実行しました。台帳の Google Test 参照635件にも欠落はありません。参照名の存在は実行結果や検証内容の十分性を保証しません。
+取得済み OpenAPI の method/path と台帳を照合する検査を `-CaptureOpenApi` に接続しました。Stable Diffusion、Style-Bert-VITS2、TextGen、vLLM で未記載経路は0件でした。公開 query のレビュー一覧も照合し、新規 query を検出します。vLLM pause の `clear_cache` を CLI・DLL に追加し、Responses の background streaming 再取得を CLI・DLL の実 server で確認しました。台帳の Google Test 参照639件を実行バイナリの登録名と照合し、対応する374件の実行成功を確認しました。操作ごとの検証内容の十分性は別途確認が必要です。
+
+Style-Bert-VITS2 の DLL 合成に model_name と encoding を追加し、loopback の query と実モデルの WAV 生成を確認しました。vLLM tokenize の SDK 応答検査に count と token_strs の長さの照合を追加しました。Windows 全体回帰18/18、package 1/1、SDK 契約検査が成功しました。
+
+vLLM Responses、chat tokenize、generate、chat の SDK 入力 field を取得済み OpenAPI と照合する検査を追加しました。生成条件と入れ子の設定を契約に反映し、tokenize の文字列トークン返却、Responses の取得・取消、chat と generate を実 server で確認しました。chat の reasoning が null になる応答を許容し、再検証しました。field 名の照合に加え、型と動作の個別検証を継続します。
+
+chat・generate の応答 field と metrics、usage、logprobs の型を追加し、OpenAPI との応答 field 照合を実装しました。vLLM の生成 stream と Responses のイベント順序・終端を SDK で検査し、実 server の Responses 8/8 と生成 stream を確認しました。
+
+TextGen の generate・chat の sampler 入力と応答を SDK 契約に追加し、OpenAPI の field 名と照合しました。実モデルで chat・generate・生成 stream を確認しました。
+
+Stable Diffusion の生成入力を txt2img・img2img の OpenAPI と照合し、画像を返さない send_images 指定を DLL で拒否します。実モデルの両経路で画像生成を確認しました。
+
+vLLM-Omni の画像 PNG・RLE と動画のマスク応答について、SDK で形式、寸法、座標、ID、フレーム数、RLE の画素数を検査します。未学習 SAM3 の隔離環境で画像・動画を DLL 経由で各2件確認しました。音声バッチの索引、base64、利用 token 数の整合も回帰検査に追加しました。Windows 全体テスト19/19が成功しました。
+
+動画深度と body 推定の SDK 応答に metadata、行列、rig 配列、ID、MP4・NPZ の検査を追加しました。学習済み DA3 の深度2条件と SAM 3D Body の通常・vertices 出力を DLL 経由で確認しました。
+
+動画生成の同期 MP4 と非同期 job の作成・一覧・取得・ダウンロード・削除・削除後 404 を DLL で確認しました。未学習 Wan と学習済み Wan 2.1 の両環境で成功しました。SDK は job ID の応答一致と動画入力制約を検査します。
 
 ## Boost 依存と処理効率の改善
 
@@ -178,13 +224,13 @@ REQ-002〜004 は個別の完了 task ではなく、変更や観測に応じて
 
 以下の集計は REQ-005・006 の台帳記載と監査に限ります。第8～16段階は DLL の組み合わせと派生経路を単位に[別途集計](#互換性と完了判定)します。
 
-2026-12-17 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳の operation 表には固定 ID を持つ行が545件あり、KC-040、LCP-028、LCP-046 の3行は各 KC-019、LCP-003、LCP-038 と重複する退役行です。表末尾にはさらに LCP-050 と LCP-051 の退役 ID を再利用防止の参照として記録しますが、これらの operation 行はありません。したがって計上対象は現行 API operation 542件と現行 option 344件の合計 **886単位**です。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
+2026-12-25 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳の operation 表には固定 ID を持つ行が545件あり、KC-040、LCP-028、LCP-046 の3行は各 KC-019、LCP-003、LCP-038 と重複する退役行です。表末尾にはさらに LCP-050 と LCP-051 の退役 ID を再利用防止の参照として記録しますが、これらの operation 行はありません。したがって計上対象は現行 API operation 542件と現行 option 346件の合計 **888単位**です。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
 
 | 作業領域 | 対象 | 現在の根拠・監査済み | 残り | 進捗 |
 | --- | ---: | ---: | ---: | ---: |
-| REQ-005 backend API operation の test/evidence 記載 | 542 | 539 | 3 | 99.4 % |
-| REQ-006 CLI option の意味・consumer・scope 監査 | 344 | 344 | 0 | 100.0 % |
-| 計上作業合計 | 886 | 883 | 3 | 99.7 % |
+| REQ-005 backend API operation の test/evidence 記載 | 542 | 540 | 2 | 99.6 % |
+| REQ-006 CLI option の意味・consumer・scope 監査 | 346 | 346 | 0 | 100.0 % |
+| 計上作業合計 | 888 | 886 | 2 | 99.8 % |
 
 launcher inventory gate は source option 数、direct Config binding、recognized GTest reference、API ID の一意性、退役重複の除外、および計画集計を照合します。gate の通過だけでは option の意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
 

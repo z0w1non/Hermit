@@ -12,7 +12,7 @@ const groups = {
         "decision", "systemone", "score", "generative-score", "rerank", "pooling", "classify", "moderations",
         "logits", "chat-prompt", "tg-image", "embeddings", "kc-generation-stream", "kc-generation", "json-to-grammar", "mcp"],
     tokens: ["tokenize", "detokenize"],
-    management: ["model", "lora", "slot", "server-action", "admin-state", "server-feature", "reload-config",
+    management: ["model", "lora", "slot", "server-action", "admin-state", "server-feature", "reload-config", "response-cancel",
         "stream-control", "stream-lookup", "stream-cancel", "stream-resume", "blob-check", "create-blob",
         "web-search", "web-fetch", "get-model", "show-model", "router-models"],
     media: ["speech", "tts", "synthesize", "audio-get", "transcribe", "translate", "transcribe-realtime",
@@ -23,7 +23,7 @@ const groups = {
     transport: ["request", "stream", "websocket", "websocket-handshake", "router-model-events", "duplex",
         "openpi-session", "video-stream", "video-stream-output", "speech-stream", "gradio", "comfy", "stable-diffusion-api"]
 };
-const query = ["models", "health", "metrics", "slots", "properties", "version", "usage", "balance", "cloud-status",
+const query = ["models", "health", "metrics", "slots", "properties", "version", "usage", "balance", "cloud-status", "response-get",
     "account", "signout", "disconnect", "recommendations", "running-models", "voices", "image-progress",
     "image-result", "image-options", "image-models", "image-loras", "image-samplers", "image-schedulers",
     "image-upscalers", "image-latent-upscale-modes", "video-list", "sb-models", "sb-refresh", "sb-status",
@@ -41,6 +41,7 @@ const bodies = {
     completion: { prompt: "Hello", stream: false }, infill: { input_prefix: "Hello", input_suffix: " world" },
     responses: { model: "MODEL", input: "Hello" }, "ollama-response": { model: "MODEL", input: "Hello" },
     compact: { model: "MODEL", input: "Hello" },
+    "response-get": { response_id: "RESPONSE_ID" }, "response-cancel": { response_id: "RESPONSE_ID" },
     messages: { model: "MODEL", max_tokens: 32, messages: [{ role: "user", content: "Hello" }] },
     "count-message-tokens": { model: "MODEL", messages: [{ role: "user", content: "Hello" }] },
     "count-response-tokens": { model: "MODEL", input: "Hello" },
@@ -119,6 +120,8 @@ function make(backend, operation) {
     if (["speech", "tts", "audio-generate", "speech-batch", "speech-stream"].includes(operation))
         r.body = { model: "MODEL", input: "Hello", voice: "VOICE" };
     if (operation === "synthesize" || operation === "phonemes" || operation === "sd-generate") r.prompt = "Hello";
+    if (backend === "style-bert-vits2" && operation === "synthesize")
+        r.parameters = { model_name: "MODEL", encoding: "utf-8" };
     if (operation === "audio-get") r.parameters = { audio_path: "/server/audio.wav" };
     if (operation === "sd-generate") { r.parameters = { negative_prompt: "blur" }; r.body = { steps: 20 }; }
     if (operation === "comfy-generate") r.body = {
@@ -253,6 +256,11 @@ rows.push({ category: "text", request: { backend: "ollama", operation: "generate
 // retain their file markers and are supplied through --file by the consumer.
 for (const { request } of [...rows]) {
     const { backend, operation } = request;
+    if (operation === "response-get") {
+        rows.push({ category: category(operation), request: { ...request,
+            body: { ...request.body, stream: true, starting_after: 0 } } });
+        continue;
+    }
     if (!["generate", "chat", "completion", "infill", "responses", "ollama-response", "messages", "transcribe", "translate"].includes(operation)) continue;
     if (operation === "generate" && backend === "ollama") continue;
     if (["transcribe", "translate"].includes(operation) && !["ollama", "vllm"].includes(backend)) continue;
@@ -306,6 +314,7 @@ const serverActions = ["version", "load", "metrics", "kv-event-sources", "tokeni
 for (const action of serverActions) {
     const request = { backend: "vllm", operation: "server-action", action };
     if (action === "abort-requests" || action === "abort-token-requests") request.parameters = { abort_request_ids: ["REPLACE_ID"] };
+    if (action === "info") request.parameters = { server_info_format: "text" };
     const bodies = {
         invocations: {}, run: { stage_input: {} }, "scale-elastic-ep": { new_data_parallel_size: 1 },
         "fault-tolerance-apply": { instruction: "retry", request_id: "REPLACE_ID" },

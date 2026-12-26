@@ -43,7 +43,7 @@ namespace hermit::command_line::detail
             return result;
         }
 
-        nlohmann::json ParseJson(const std::string& text)
+        nlohmann::ordered_json ParseJson(const std::string& text)
         {
             if (text.size() > kMaxJsonBytes) throw std::length_error{ "JSON input exceeds 16 MiB" };
             if (text.find('\0') != std::string::npos) throw std::invalid_argument{ "Invalid JSON input" };
@@ -82,7 +82,7 @@ namespace hermit::command_line::detail
                     --index;
                 }
             }
-            return internal::ParseJsonWithUniqueKeys(text);
+            return internal::ParseOrderedJsonWithUniqueKeys(text);
         }
 
         nlohmann::json DescribeJson(const nlohmann::json& value)
@@ -196,7 +196,7 @@ namespace hermit::command_line::detail
             const std::string empty_source{ "{}" };
             const std::string& source{ !options.api_json_file.empty() ? loaded_source
                 : !options.api_options.empty() ? options.api_options : empty_source };
-            nlohmann::json document = parse(source);
+            nlohmann::ordered_json document = parse(source);
             if (!options.api_merge_patch.empty())
             {
                 stage = "merge-patch";
@@ -210,7 +210,7 @@ namespace hermit::command_line::detail
                 ++assignment_index;
                 const auto separator{ assignment.find('=') };
                 if (separator == std::string::npos || separator == 0) throw std::invalid_argument{ "Invalid JSON assignment" };
-                const nlohmann::json::json_pointer pointer{ assignment.substr(0, separator) };
+                const nlohmann::ordered_json::json_pointer pointer{ assignment.substr(0, separator) };
                 if (pointer.empty()) throw std::invalid_argument{ "Root assignment is not supported" };
                 auto& parent{ document.at(pointer.parent_pointer()) };
                 const auto key{ pointer.back() };

@@ -1310,7 +1310,7 @@ TEST(ExceptionSafeMain, maps_lmstudio_systemone_options_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_vllm_systemone_options_to_cli_request)
 {
-    const std::string response_body{ R"({"answers":{"urgent":{"type":"noul","noul":0.02}},"usage":{"input_tokens":12,"output_tokens":1}})" };
+    const std::string response_body{ R"({"id":"d","object":"structured_decision","created":1,"model":"m","answers":{"urgent":{"type":"noul","noul":0.02,"probabilities":{"yes":0.02,"no":0.98},"confidence":0.98}},"usage":{"input_tokens":12,"output_tokens":1},"diagnostics":{"urgent":{"label_mass":1,"argmax_is_label":true}}})" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -1526,7 +1526,7 @@ TEST(ExceptionSafeMain, maps_lmstudio_decisions_options_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_vllm_decisions_options_to_cli_request)
 {
-    const std::string response_body{ R"({"id":"decision-1","model":"selected-decision-model","answers":[{"type":"predicate","name":"damaged","value":true},{"type":"choice","name":"team","value":"returns"},{"type":"score","value":0.8}],"usage":{"input_tokens":24,"output_tokens":3}})" };
+    const std::string response_body{ R"({"model":"selected-decision-model","answers":[{"type":"predicate","name":"damaged","probability":0.9},{"type":"choice","name":"team","choice":"returns","probabilities":[{"value":"returns","probability":0.9},{"value":"billing","probability":0.1}],"confidence":0.9},{"type":"score","name":null,"score":0.8,"probabilities":[{"value":0,"label":"minor","probability":0.2},{"value":1,"label":"major","probability":0.8}],"confidence":0.8}],"usage":{"input_tokens":24,"output_tokens":3,"total_tokens":27,"input_tokens_details":{},"output_tokens_details":{}}})" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -2656,7 +2656,7 @@ TEST(ExceptionSafeMain, maps_vllm_pause_sleep_and_cache_release_options_to_queri
         EXPECT_TRUE(request.body().empty());
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
-        if (request.target() == "/pause?mode=keep") response.body() = R"({"status":"paused"})";
+        if (request.target() == "/pause?mode=keep&clear_cache=false") response.body() = R"({"status":"paused"})";
         else if (request.target() == "/sleep?level=2&mode=wait&reset_connector=false")
             response.body() = R"({"status":"sleeping","level":2})";
         else if (request.target() == "/release_kv_cache_memory?reset_connector=false")
@@ -2667,7 +2667,7 @@ TEST(ExceptionSafeMain, maps_vllm_pause_sleep_and_cache_release_options_to_queri
     const std::string host{ "127.0.0.1" };
     const std::string port{ server.port() };
     CommandLineArgs pause_args{ "Hermit.exe", "server", "pause", "--backend", "vllm", "--backend-host", host,
-        "--backend-port", port, "--vllm-server-pause-mode", "keep", "--logging-file", "" };
+        "--backend-port", port, "--vllm-server-pause-mode", "keep", "--vllm-server-pause-clear-cache", "false", "--logging-file", "" };
     CommandLineArgs sleep_args{ "Hermit.exe", "server", "sleep", "--backend", "vllm", "--backend-host", host,
         "--backend-port", port, "--vllm-server-sleep-level", "2", "--vllm-server-sleep-mode", "wait",
         "--vllm-server-sleep-reset-connector", "false", "--logging-file", "" };

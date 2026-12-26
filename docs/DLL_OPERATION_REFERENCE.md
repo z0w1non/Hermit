@@ -17,6 +17,8 @@
 | `apply-template` | llama-cpp | body に messages 配列。prompt JSON を返す。 |
 | `vertex-predict` | llama-cpp | body に instances 配列。predictions JSON を返す。 |
 | `responses` | ollama、llama-cpp、koboldcpp、vllm、lm-studio | body に input と model。stream:true には callback。Responses JSON または stream。 |
+| `response-get` | vllm | body に response_id。stream:true と callback で SSE を取得。starting_after は任意の非負 sequence number。 |
+| `response-cancel` | vllm | body に response_id。バックグラウンド応答を取消し、Responses JSON を返す。 |
 | `ollama-response` | ollama | body に Responses 入力。stream:true は callback。 |
 | `compact` | ollama | body に Responses の圧縮入力。圧縮結果 JSON。 |
 | `messages` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body に model、messages、max_tokens。stream:true は callback。 |
@@ -34,7 +36,7 @@
 | `stream-cancel` | llama-cpp | parameters.conversation_id が必要。204 を受けると空の結果。 |
 | `stream-resume` | llama-cpp | parameters.conversation_id、offset と callback。SSE bytes。 |
 | `properties` | llama-cpp、koboldcpp | backend の server properties JSON を取得します。 |
-| `version` | ollama | Ollama server の version JSON を取得します。 |
+| `version` | ollama、koboldcpp | /api/version の version JSON を取得します。 |
 | `usage` | ollama | parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。 |
 | `balance` | ollama | Ollama account の balance JSON を取得します。 |
 | `cloud-status` | ollama | Ollama cloud 接続状態 JSON を取得します。 |
@@ -129,7 +131,7 @@
 | `sb-refresh` | style-bert-vits2 | Style-Bert-VITS2 のモデルを再読込し JSON を返す。 |
 | `sb-status` | style-bert-vits2 | Style-Bert-VITS2 の状態 JSON。 |
 | `phonemes` | style-bert-vits2 | prompt にテキストを指定。音素 JSON。 |
-| `sd-generate` | stable-diffusion-webui | prompt と任意の body、parameters.negative_prompt。画像 bytes を返す。 |
+| `sd-generate` | stable-diffusion-webui | prompt と任意の body、parameters.negative_prompt。画像入力は parameters.image、parameters.mask に media のキーを指定。mask には image が必要。画像 bytes を返す。 |
 | `stable-diffusion-api` | stable-diffusion-webui | action と必要な body を指定。応答形式は action に依存。 |
 | `gradio` | stable-diffusion-webui | action=gradio/gradio-call、body に入力配列、parameters に Gradio 設定。callback 必須。 |
 | `comfy-generate` | comfyui | body に workflow。結果は name、data_base64 の配列。 |
@@ -175,7 +177,7 @@ body と body_json、headers と headers_json、inputs と inputs_json、tokens 
 | prompt_target, upload_target | string、/prompt と /upload/image | ComfyUI 送信先 |
 | target, audio_path | string、/voice と空 | Style-Bert API と server audio path |
 | model_id, speaker_id | integer、0 | Style-Bert model と speaker |
-| speaker_name, style, assist_text, reference_audio_path | string、空 | Style-Bert 音声設定 |
+| model_name, encoding, speaker_name, style, assist_text, reference_audio_path | string、空 | Style-Bert 音声設定。model_name は model_id に優先 |
 | language | string、JP | Style-Bert 言語 |
 | assist_text_weight, style_weight, length | number、1 | Style-Bert 音声設定 |
 | sdp_ratio, noise, noisew, split_interval | number、0.2 / 0.6 / 0.8 / 0.5 | Style-Bert 音声設定 |
@@ -190,6 +192,8 @@ body と body_json、headers と headers_json、inputs と inputs_json、tokens 
 | web_target, usage_range, usage_scope | string、hosted / 7d / self | Ollama service |
 | sample_rate | integer、24000 | realtime 音声 |
 | pause_mode, checkpoint_mode, sleep_mode | string、abort / wait / abort | vLLM server action |
+| pause_clear_cache | boolean、true | vLLM pause |
+| server_info_format | string、json | vLLM info。text または json |
 | sleep_level | integer、1 | vLLM sleep |
 | sleep_reset_connector, world_size_include_dp | boolean、true | vLLM server action |
 | reset_running_requests, reset_external_cache | boolean、false | vLLM cache |

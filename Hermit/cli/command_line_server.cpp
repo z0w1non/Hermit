@@ -17,6 +17,11 @@ namespace hermit::command_line::internal
     {
         bool ValidateVllmServerActionOptions(std::string_view action, const Config& cfg)
         {
+            if (action == "info" && cfg.vllm.server_info_format != "text" && cfg.vllm.server_info_format != "json")
+            {
+                boost::nowide::cerr << "--vllm-server-info-format は text または json です。\n";
+                return false;
+            }
             if (action == "pause" && cfg.vllm.pause_mode != "abort"
                 && cfg.vllm.pause_mode != "wait" && cfg.vllm.pause_mode != "keep")
             {

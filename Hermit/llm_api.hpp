@@ -76,6 +76,10 @@ namespace hermit
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler);
         std::string CreateOpenAiResponse(const Config&, const public_api::HttpExecutor&);
+        std::string GetVllmResponse(const Config&, const public_api::HttpExecutor&);
+        std::string GetVllmResponse(const Config&, const public_api::HttpExecutor&,
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
+        std::string CancelVllmResponse(const Config&, const public_api::HttpExecutor&);
         std::string CountOpenAiResponseInputTokens(const Config&, const public_api::HttpExecutor&);
         std::string CountOpenAiChatCompletionInputTokens(const Config&, const public_api::HttpExecutor&);
         std::string CreateOllamaResponse(const Config&, const public_api::HttpExecutor&);

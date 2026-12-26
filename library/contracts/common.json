@@ -134,6 +134,12 @@
         "model_id": {
           "type": "integer"
         },
+        "model_name": {
+          "type": "string"
+        },
+        "encoding": {
+          "type": "string"
+        },
         "speaker_id": {
           "type": "integer"
         },
@@ -244,6 +250,12 @@
           "type": "string"
         },
         "pause_mode": {
+          "type": "string"
+        },
+        "pause_clear_cache": {
+          "type": "boolean"
+        },
+        "server_info_format": {
           "type": "string"
         },
         "checkpoint_mode": {

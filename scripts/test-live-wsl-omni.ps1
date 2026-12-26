@@ -1,17 +1,17 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 900, [switch]$ProbeOperations,
-    [ValidateSet('image', 'image-formats', 'tts', 'controls', 'run', 'video-list', 'depth', 'depth-outputs', 'depth-da3', 'video', 'video-trained', 'audio', 'audio-native', 'audio-formats', 'audio-opus-overlay', 'segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single', 'edit', 'edit-trained', 'pi0', 'pi0-native', 'pi0-trained', 'video-input', 'video-input-trained', 'haru', 'haru-native', 'bodies-route', 'bodies')][string]$Task = 'image')
+param([int]$TimeoutSeconds = 900, [switch]$ProbeOperations, [switch]$Dll,
+    [ValidateSet('image', 'image-formats', 'tts', 'tts-voices', 'controls', 'run', 'video-list', 'depth', 'depth-outputs', 'depth-da3', 'video', 'video-trained', 'video-output', 'audio', 'audio-native', 'audio-formats', 'audio-opus-overlay', 'segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single', 'edit', 'edit-trained', 'pi0', 'pi0-native', 'pi0-trained', 'video-input', 'video-input-trained', 'haru', 'haru-native', 'bodies-route', 'bodies')][string]$Task = 'image')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
 $model = Join-Path $runtime 'models/omni-sdxl-converted'
 if ($Task -eq 'bodies-route') { $model = Join-Path $runtime 'models/omni-sdxl-converted' }
 if ($Task -eq 'bodies') { $model = Join-Path $runtime 'models/sam3d-body' }
-if ($Task -eq 'tts') { $model = Join-Path $runtime 'models/transformers/qwen3-tts-customvoice' }
+if ($Task -in @('tts', 'tts-voices')) { $model = Join-Path $runtime 'models/transformers/qwen3-tts-customvoice' }
 if ($Task -in @('depth', 'depth-outputs')) { $model = Join-Path $runtime 'models/video-depth-small' }
 if ($Task -eq 'depth-da3') { $model = Join-Path $runtime 'models/da3-small' }
 if ($Task -eq 'video') { $model = Join-Path $runtime 'models/transformers/tiny-wan-fixture' }
-if ($Task -eq 'video-trained') { $model = Join-Path $runtime 'models/transformers/wan21-t2v-1.3b' }
+if ($Task -in @('video-trained', 'video-output')) { $model = Join-Path $runtime 'models/transformers/wan21-t2v-1.3b' }
 if ($Task -in @('audio', 'audio-native', 'audio-formats', 'audio-opus-overlay')) { $model = Join-Path $runtime 'models/transformers/tiny-audio-fixture' }
 if ($Task -in @('segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single')) { $model = Join-Path $runtime 'models/transformers/tiny-sam3-fixture' }
 if ($Task -in @('segment', 'segment-native')) { $model = Join-Path $runtime 'models/transformers/tiny-sam3-legacy-fixture' }
@@ -44,7 +44,7 @@ $info.CreateNoWindow = $true
 $info.RedirectStandardOutput = $true
 $info.RedirectStandardError = $true
 $relativeModel = [IO.Path]::GetRelativePath($root, $model).Replace('\', '/')
-$serverModel = if ($Task -in @('haru', 'haru-native')) { '/opt/hermit-live-profiles/haru-4b' } elseif ($Task -eq 'video-trained') { '/opt/hermit-live-profiles/wan21-t2v-1.3b' } else { "$linuxRoot/$relativeModel" }
+$serverModel = if ($Task -in @('haru', 'haru-native')) { '/opt/hermit-live-profiles/haru-4b' } elseif ($Task -in @('video-trained', 'video-output')) { '/opt/hermit-live-profiles/wan21-t2v-1.3b' } else { "$linuxRoot/$relativeModel" }
 foreach ($arg in @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm-omni.sh", "$port", $serverModel, $pidFile, $Task)) { $info.ArgumentList.Add($arg) }
 $server = [Diagnostics.Process]::Start($info)
 $stdout = $server.StandardOutput.ReadToEndAsync()
@@ -117,6 +117,25 @@ try
         if ($Task -eq 'bodies-route') { $group = 'vllm-omni-bodies-route' }
         if ($Task -eq 'bodies') { $group = 'vllm-omni-bodies' }
         if (!$evidenceGroup) { $evidenceGroup = $group }
+        if ($Dll)
+        {
+            if ($Task -notin @('segment-variants', 'segment-video-single', 'depth-da3', 'bodies', 'video', 'video-trained', 'video-output', 'edit', 'edit-trained', 'image-formats', 'audio', 'tts', 'tts-voices', 'controls', 'run', 'pi0-trained', 'video-input-trained', 'haru')) { throw 'DLL probe is unavailable for this task.' }
+            $group = "dll-live-$group"
+            if ($Task -in @('video', 'video-trained')) { $group = 'dll-live-vllm-omni-video-lifecycle' }
+            $evidenceGroup = $group
+            if ($Task -eq 'video-trained') { $evidenceGroup = 'vllm-omni-video-trained-dll' }
+            if ($Task -in @('edit', 'edit-trained')) { $group = 'dll-live-vllm-omni-edit'; $evidenceGroup = $group }
+            if ($Task -eq 'audio') { $group = 'dll-live-vllm-omni-audio'; $evidenceGroup = $group }
+            if ($Task -eq 'tts') { $group = 'dll-live-vllm-omni-tts'; $evidenceGroup = 'vllm-omni-tts-dll' }
+            if ($Task -eq 'tts-voices') { $group = 'dll-live-vllm-omni-voices'; $evidenceGroup = 'vllm-omni-voices-dll' }
+            if ($Task -eq 'controls') { $group = 'dll-live-vllm-omni-controls'; $evidenceGroup = 'vllm-omni-controls-dll' }
+            if ($Task -eq 'run') { $group = 'dll-live-vllm-omni-run'; $evidenceGroup = 'vllm-omni-run-dll' }
+            if ($Task -eq 'pi0-trained') { $group = 'dll-live-vllm-omni-pi0'; $evidenceGroup = 'vllm-omni-pi0-trained-dll' }
+            if ($Task -eq 'video-input-trained') { $group = 'dll-live-vllm-omni-video-input'; $evidenceGroup = 'vllm-omni-video-input-dll' }
+            if ($Task -eq 'video-output') { $group = 'dll-live-vllm-omni-video-output'; $evidenceGroup = 'vllm-omni-video-output-dll' }
+            if ($Task -eq 'haru') { $group = 'dll-live-vllm-omni-duplex'; $evidenceGroup = 'vllm-omni-duplex-dll' }
+            if ($Task -eq 'edit-trained') { $evidenceGroup = 'vllm-omni-edit-trained-dll' }
+        }
         & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidenceGroup-operations.json") --group $group
         if ($LASTEXITCODE)
         {

@@ -324,6 +324,16 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     } };
     EXPECT_EQ(hermit::llm::ExecuteVllmServerAction(cfg, server_info_executor),
         R"({"vllm_config":{"model_config":{"model":"example/model"}},"vllm_env":{"VLLM_USE_V1":true},"system_env":{"platform":"Linux"}})");
+    cfg.vllm.server_info_format = "text";
+    const hermit::public_api::HttpExecutor text_info_executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.target, "/server_info?config_format=text");
+        return hermit::public_api::HttpResponseData{ 200, R"({"vllm_config":"config","vllm_env":{},"system_env":{}})" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::ExecuteVllmServerAction(cfg, text_info_executor));
+    cfg.vllm.server_info_format = "invalid";
+    EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, text_info_executor), hermit::CommandLineException);
+    cfg.vllm.server_info_format = "json";
     for (const std::string response_body : { "[]", R"({"vllm_config":{},"vllm_env":[]})",
         R"({"vllm_config":{},"system_env":{}})" })
     {
@@ -339,10 +349,11 @@ TEST(llm_backend_parameters, gets_vllm_server_version_and_prometheus_metrics)
     for (const std::string mode : { "abort", "wait", "keep" })
     {
         cfg.vllm.pause_mode = mode;
+        cfg.vllm.pause_clear_cache = mode != "keep";
         const hermit::public_api::HttpExecutor pause_executor{ [mode](const hermit::public_api::HttpRequestData& request)
         {
             EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
-            EXPECT_EQ(request.target, "/pause?mode=" + mode);
+            EXPECT_EQ(request.target, "/pause?mode=" + mode + (mode == "keep" ? "&clear_cache=false" : "&clear_cache=true"));
             EXPECT_TRUE(request.body.empty());
             return hermit::public_api::HttpResponseData{ 200, R"({"status":"paused"})" };
         } };

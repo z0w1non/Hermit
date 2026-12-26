@@ -118,10 +118,17 @@ target_link_libraries(hermit_performance_benchmark PRIVATE hermit_core)
 if(HERMIT_BUILD_TESTS)
     enable_language(C)
     find_program(HERMIT_NODE_EXECUTABLE NAMES node)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
     add_library(hermit_abi_example OBJECT library/examples/abi_example.c test/abi_layout.c)
     target_include_directories(hermit_abi_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/library/include")
     target_compile_features(hermit_abi_example PRIVATE c_std_11)
     enable_testing()
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME hermit_api_inventory_tests
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-api-test-execution-list.py"
+                "${CMAKE_CURRENT_BINARY_DIR}/api-inventory-tests-$<CONFIG>.txt" --run)
+        set_tests_properties(hermit_api_inventory_tests PROPERTIES TIMEOUT 600)
+    endif()
     if(HERMIT_NODE_EXECUTABLE)
         add_test(NAME hermit_sdk_example_inventory
             COMMAND "${HERMIT_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_sdk_examples.cjs" --check)
@@ -227,6 +234,15 @@ if(HERMIT_BUILD_TESTS)
             WORKING_DIRECTORY "${test_workspace}"
             ENVIRONMENT "TMP=${test_workspace}/tmp;TEMP=${test_workspace}/tmp;TMPDIR=${test_workspace}/tmp")
     endforeach()
+
+    set(inventory_test_executables "")
+    foreach(test_target IN LISTS HERMIT_TEST_TARGETS)
+        if(NOT test_target STREQUAL "hermit_test_library")
+            string(APPEND inventory_test_executables "$<TARGET_FILE:${test_target}>\n")
+        endif()
+    endforeach()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/api-inventory-tests-$<CONFIG>.txt"
+        CONTENT "${inventory_test_executables}")
 
     add_custom_target(hermit_tests DEPENDS ${HERMIT_TEST_TARGETS})
     add_dependencies(hermit_tests hermit_abi_example)

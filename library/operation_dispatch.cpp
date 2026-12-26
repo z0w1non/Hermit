@@ -51,6 +51,7 @@ namespace hermit::library_internal
             Operation{ "properties", "llama-cpp", llm::GetLlamaCppProperties },
             Operation{ "properties", "koboldcpp", llm::GetKcProperties },
             Operation{ "version", "ollama", llm::GetOllamaVersion },
+            Operation{ "version", "koboldcpp", llm::GetOllamaVersion },
             Operation{ "running-models", "ollama", llm::ListRunningModels },
             Operation{ "running-models", "koboldcpp", llm::ListRunningModels },
             Operation{ "usage", "ollama", llm::GetOllamaUsage },
@@ -77,6 +78,8 @@ namespace hermit::library_internal
             Operation{ "vertex-predict", "llama-cpp", +[](const Config& cfg, Executor executor)
                 { return llm::PredictLlamaCppVertexAi(cfg, executor, {}, {}); } },
             Operation{ "compact", "ollama", llm::CompactOllamaResponse },
+            Operation{ "response-get", "vllm", llm::GetVllmResponse },
+            Operation{ "response-cancel", "vllm", llm::CancelVllmResponse },
             Operation{ "voices", "koboldcpp", llm::ListKcSpeakers },
             Operation{ "voices", "vllm", llm::ListVllmOmniVoices },
             Operation{ "voice-delete", "vllm", llm::DeleteVllmOmniVoice },
@@ -206,7 +209,8 @@ namespace hermit::library_internal
             if (operation == "image-edit")
             {
                 if (!stream) throw std::invalid_argument{ "stream executor" };
-                return images(llm::EditVllmOmniImage(cfg, executor, stream, reader, handler));
+                return images(llm::EditVllmOmniImage(cfg, executor, stream, reader,
+                    handler ? handler : public_api::HttpStreamHandler{}));
             }
             if (operation == "audio-generate") return llm::GenerateVllmOmniAudio(cfg, executor);
             if (operation == "speech-batch") return json(llm::CreateVllmOmniSpeechBatch(cfg, executor));

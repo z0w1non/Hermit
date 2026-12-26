@@ -2,9 +2,17 @@
 
 OpenAPI を取得した後、project-local Python で `scripts/check-openapi-inventory.py <capture-directory> docs/BACKEND_WEB_API_COVERAGE.md` を実行すると、取得した method/path と台帳の照合ができます。台帳上の対応記載を確認する検査で、実装や応答の成功は別途検証します。検査自体の回帰は `scripts/test-openapi-inventory.py` で確認できます。
 
-`-CaptureOpenApi` は取得に成功した schema を台帳と自動照合します。未記載の経路があると検証を失敗させます。
+Windows backend と WSL vLLM の launcher で `-CaptureOpenApi` を指定すると、取得した schema を台帳と自動照合します。未記載の経路や取得失敗は検証を失敗させます。
+
+vLLM の取得時は Responses、chat tokenize、generate、chat の入力 field 名と、generate・chat の応答 field 名も配布 SDK 契約と照合します。field 名の存在を検査するため、型・入れ子・動作の確認には個別テストを使用します。
+
+TextGen の取得時は generate・chat の入力と応答 field 名も SDK 契約と照合します。sampler の値と型、stream の終了条件は SDK と実モデルの検証で確認します。
+
+Stable Diffusion の取得時は txt2img の入力 field 名を SDK 契約と照合します。img2img は共通 field と画像固有 field を SDK で検査し、画像生成結果を実モデルで確認します。
 
 台帳に記載された Google Test の参照先は `scripts/check-api-test-references.py` で確認できます。テスト名の存在を確認する検査です。実行結果と操作ごとの検証内容は別途確認します。検査の回帰は `scripts/test-api-test-references.py` で確認できます。
+
+`.\build.ps1 build-tests` 後、project-local Python で `scripts/check-api-test-execution-list.py build-network --run` を実行すると、登録済みの参照を確認して該当 Google Test を実行します。MSYS2 runtime の PATH が必要です。引数に別の build directory を指定できます。テスト内容の十分性は個別に確認してください。
 
 Ollama の DLL カタログは `test-live-backends.ps1 -Backend ollama -ProbeOperations -DllOllamaCatalog` で確認します。版、一覧、実行中一覧、モデル詳細、単一モデル、推奨一覧の応答を検査します。LM Studio の単一モデルは `test-live-wsl-lm-studio.ps1 -ProbeOperations -DllCatalog` で検証します。証拠は CLI の結果と区別して記録します。
 
@@ -50,11 +58,17 @@ LM Studio の `test-live-wsl-lm-studio.ps1 -ProbeOperations -Catalog` は native
 
 生成の JSON probe は選択肢、本文または reasoning、Messages の content、native output と Responses の状態を確認します。stream probe は生成 delta と終了イベントを確認します。トークン化、埋め込み、再順位付けでは応答形式と数値を検査します。検証ロジックの回帰は `scripts/test-live-generation-contract.py` で実行できます。過去の証拠にはこれらの強化前の確認も含まれます。
 
+vLLM Responses の型付き操作は `test-live-wsl-vllm.ps1 -Task responses -ProbeOperations` と `-ProbeOperations -DllResponses` で確認できます。応答 store を有効にした隔離 server で、作成、取得、取消、取消後の状態を検証します。
+
 vLLM-Omni の `-Task image-formats -ProbeOperations` は SDXL で複数 PNG、JPEG、WebP、単一ファイルと ZIP を確認します。ZIP は CRC と格納画像数を検査します。5経路が成功しました。
 
 KoboldCpp 1.127.1 は `setup-live-kobold.ps1 -Version 1.127.1` で配置し、`test-live-backends.ps1 -Backend koboldcpp -KoboldVersion 1.127.1 -ProbeOperations -KoboldBatchUnavailable` または `-KoboldUtilities` で確認できます。batch upscale は HTTP 404、slots は HTTP 501 でした。成功経路には数えません。
 
 `scripts/audit-live-evidence.py <evidence-directory>` は定義済み probe と結果を照合します。期待した HTTP エラーも probe の検証成功に含むため、終了コード 0 は全操作の成功を意味しません。旧形式の記録は ID の順序で照合し、重複結果は追加の証拠に数えません。経路別の確認内容と環境制約は各 probe と本書の記録を参照してください。
+
+新しい probe 結果は定義の SHA-256 を含みます。質問や選択肢の順序を含む定義が変わると監査は不一致を報告し、集計から除外します。旧記録は定義との対応が未確認です。再実測した記録だけを要求する場合は `--require-fingerprints` を指定します。
+
+通常の監査は旧記録も照合し、未結合件数を別に表示します。失敗記録を置換する場合は、対応する現行定義の fingerprint と成功結果の検査種別を確認します。記録件数には同じ操作の複数経路や重複が含まれ、全操作の成功率を表しません。
 
 `scripts/report-live-operation-gaps.py --gaps` は台帳の ID ごとに実サーバー成功、条件付き成功、仕様上の恒久非対応確認、期待エラーのみ、未確認、退役重複を区別します。2026-12-24 時点で 545 ID 中、実サーバー成功 517、条件付き成功 22、仕様上の恒久非対応確認 1、期待エラーのみ 2、退役重複 3 です。実サーバー成功は少なくとも一経路の証拠です。認証、alias、モデル、起動条件ごとの完了は個別に確認します。分類の回帰は `scripts/test-live-operation-gaps.py` で確認できます。
 
@@ -95,6 +109,8 @@ Style-Bert-VITS2 の DLL `synthesize` は `-StyleDllSynthesis -ProbeOperations` 
 実サーバーで成功した経路は 517 ID です。SB-020 は標準の status、g2p、音声 stream を `-StyleNativeTransport` で検証しました。WebSocket は拡張 fixture を使用します。
 
 FLUX.2 Klein 4B は `scripts/setup-live-flux-klein.py` で固定 revision と SHA-256 を照合し、`test-live-wsl-omni.ps1 -Task edit-trained -ProbeOperations` で画像編集を検証しました。GPU メモリ節約に layerwise offload を使用します。
+
+画像の DLL 検証は `test-live-wsl-omni.ps1 -Task image-formats -ProbeOperations -Dll` で PNG/JPEG/WebP と ZIP を確認します。`-Task edit -ProbeOperations -Dll` と `-Task edit-trained -ProbeOperations -Dll` は通常編集と単一段階 pipeline の streaming 拒否を確認します。vLLM-Omni 0.34.0 は単一段階で `stream:true` を HTTP 400 にします。複数段階の実 streaming は未検証です。
 
 SAM 3 と Stable Audio Open の学習済みモデルは HF アクセスを用意できないため保留です。小型の未学習モデルによる API 検証は成功しています。学習済みモデルの推論品質と互換性は未確認です。アクセス権が得られた場合に限り、各モデルの利用条件を確認して再開します。
 
@@ -288,6 +304,10 @@ KoboldCpp の native generation は `-KoboldAuthenticatedGeneration` でラン�
 
 SAM3 の `-Task segment-video-single -ProbeOperations` は1フレーム MP4 で未変更 server の video endpoint を検証します。1フレームで単一 prompt と複数 prompt の両方を送り、各応答の object と mask video を確認します。複数フレームの tracker overlay 検証は別の `-Task segment-tracker` です。両方とも未学習モデルを使います。
 
+動画生成の SDK lifecycle は `test-live-wsl-omni.ps1 -Task video -ProbeOperations -Dll` で確認します。学習済み Wan では `-Task video-trained` を指定します。job 完了まで待機し、取得・削除と削除後の 404、同期 MP4 を検証します。
+
+画像・動画 segmentation、動画深度、body 推定の SDK 検証には `test-live-wsl-omni.ps1 -Task <segment-variants|segment-video-single|depth-da3|bodies> -ProbeOperations -Dll` を使います。深度と body は学習済みモデル、segmentation は未学習 SAM3 を使用します。body は vertices の有無も検証します。
+
 llama.cpp の SDK slot 操作は `-Backend llama-cpp -ProbeOperations -DllSlots` で検証します。隔離 server の slot 0 を保存・復元・消去します。専用 rerank は `-DllRerank` と `-RerankModel` を併用します。vLLM の batch chat・derender・rerank は WSL launcher の対応 switch を使用します。
 
 vLLM の SDK 管理応答は -ProbeOperations -DllServerActions -DevMode で確認します。管理 endpoint の一部は開発モードを必要とします。
@@ -319,7 +339,7 @@ vLLM の SDK 実測は `test-live-wsl-vllm.ps1` に `-ProbeOperations` と次の
 | Task | SDK 検証 |
 | --- | --- |
 | `embedding` | `-DllPooling` で pooling、embeddings、Cohere embed |
-| `decisions` | `-DllDecisions` で decision、System One |
+| `decisions` | `-DllDecisions` で decision、`-DllSystemOne` で System One の3質問型 |
 | `rerank` | `-DllScore` で score |
 | `generative-score` | `-DllGenerativeScore` で generative score |
 | `cohere` | `-DllCohere` で chat、render |
@@ -354,4 +374,12 @@ Ollama hosted の CLI は隔離 upstream fixture で確認済みです。DLL の
 
 Ollama のローカル Web 検索・取得は、隔離 HTTP fixture で DLL の要求と応答を確認しました。再現には `scripts/test-live-ollama-hosted-fixture.py --dll --local-web` を project-local Python で実行します。hosted の DLL 検証は既存の信頼済み localhost 証明書と秘密鍵を指定して `test-live-ollama-hosted-fixture.ps1 -CertificatePem <certificate> -PrivateKeyPem <key> -Dll` を実行します。証明書ストアは変更しません。
 
-Ollama のローカル cloud proxy の balance・usage は `test-live-wsl-ollama-proxy.ps1 -Dll` で、実 Ollama と隔離 upstream を通る DLL の汎用転送を確認しました。
+Ollama のローカル cloud proxy の balance・usage は `test-live-wsl-ollama-proxy.ps1 -Dll` で、実 Ollama と隔離 upstream を通る balance・usage は DLL の汎用転送、Web 検索・取得は専用 DLL 操作で確認しました。
+
+KoboldCpp の MCP は `test-live-backends.ps1 -Backend koboldcpp -ProbeOperations -DllKoboldMcpReal` で検証できます。隔離した MCP server を使用し、初期化、tool 一覧、echo 呼出しの応答を確認します。停止操作は `-DllKoboldShutdown` を単独で指定します。検証用に起動した server の停止まで待機します。
+
+Ollama の未ログイン状態は `test-live-backends.ps1 -Backend ollama -ProbeOperations -DllOllamaAccountLocal` で確認します。アカウント変更は隔離 upstream を使う `test-live-wsl-ollama-proxy.ps1 -Account -Dll` で検証します。vLLM の fault router は `test-live-wsl-vllm-fault-router.ps1 -Dll` で確認できます。engine fixture を使用するため、複数 GPU の recovery は未検証です。
+
+KoboldCpp の native API は `-DllKoboldNativeRoutes` で汎用転送を検証します。Responses alias は `-DllKoboldResponsesAlias`、batch upscale の非対応応答は `-DllKoboldBatchUnavailable` で確認します。いずれも `test-live-backends.ps1 -Backend koboldcpp -ProbeOperations` に指定します。
+
+取得済みの証拠を再確認する場合は project-local Python で `scripts/audit-live-evidence.py .tools/live-backends/evidence` を実行します。旧失敗結果の置換は対応する成功結果が確認できる場合に限ります。`scripts/summarize-live-evidence.py` は証拠 directory、API 台帳、出力 JSON の順に引数を取ります。ID 単位の証拠と派生経路の網羅は別に評価します。

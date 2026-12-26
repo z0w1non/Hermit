@@ -24,13 +24,14 @@ configure 時に `CMAKE_PREFIX_PATH` に install prefix を指定します。Boo
 
 int main(int argc, char** argv)
 {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
     try
     {
         hermit::Library library{ argv[1] };
         hermit::LibraryRequest request;
         request.backend = "ollama";
         request.operation = "models";
+        if (argc == 3) request.port = argv[2];
         auto result = library.Execute(request);
         if (result.status != HERMIT_OK)
         {
@@ -47,7 +48,7 @@ int main(int argc, char** argv)
 }
 ```
 
-Ollama の既定接続先を使用します。別の接続先は request.host と request.port で指定します。接続失敗時は [操作ガイド](DLL_OPERATION_GUIDE.md) を参照してください。streaming と WebSocket の例は [library/examples](../library/examples) にあります。stream の例は DLL path に続けて任意の引数を渡すと最初の chunk で取消します。
+DLL path の後に port を指定できます。省略時は Ollama の既定接続先を使用します。host は request.host で指定します。接続失敗時は [操作ガイド](DLL_OPERATION_GUIDE.md) を参照してください。streaming と WebSocket の例は [library/examples](../library/examples) にあります。stream の例は DLL path に続けて任意の引数を渡すと最初の chunk で取消します。
 
 consumer の build 後、DLL の絶対 path を渡して実行します。モデル名は利用可能なモデルに合わせてください。認証が必要な場合は `request.api_key` にキーを設定します。キーをソースやログに保存しないでください。
 

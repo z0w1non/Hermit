@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$Dll)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -31,7 +31,9 @@ try
     try
     {
         $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath
-        & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime 'evidence/vllm-fault-router-fixture-operations.json') --group vllm-fault
+        $group = if ($Dll) { 'dll-live-vllm-fault-router' } else { 'vllm-fault' }
+        $evidence = if ($Dll) { 'vllm-dll-fault-router' } else { 'vllm-fault-router-fixture' }
+        & (Join-Path $runtime 'python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" (Join-Path $root 'build-network/hermit.exe') (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidence-operations.json") --group $group
         if ($LASTEXITCODE) { throw 'vLLM router fixture probes failed.' }
     }
     finally { $env:PATH = $oldPath }

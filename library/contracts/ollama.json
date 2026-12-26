@@ -1131,7 +1131,7 @@
       }
     },
     {
-      "description": "Ollama server の version JSON を取得します。",
+      "description": "/api/version の version JSON を取得します。",
       "properties": {
         "backend": {
           "const": "ollama"

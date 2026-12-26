@@ -28,6 +28,7 @@ import zipfile
 import struct
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from live_evidence_groups import case_fingerprint, has_backend_cases, valid_vllm_abort_response
 
 
 def check_sdk_response(request, payload):
@@ -60,9 +61,9 @@ def validate_sdk_stream(request, payload, generation=False):
     """Check complete event sequences without retaining generated content."""
     try:
         operation = request["operation"]
-        if operation in ("chat", "responses", "ollama-response") or (
+        if operation in ("chat", "responses", "ollama-response", "response-get") or (
                 request["backend"] == "llama-cpp" and operation in ("completion", "infill")) or (
-                operation == "generate" and request["backend"] == "ollama"):
+                operation == "generate" and request["backend"] in ("ollama", "vllm", "text-generation-webui")):
             root = pathlib.Path(__file__).resolve().parent.parent
             node = shutil.which("node")
             if not node:
@@ -71,6 +72,7 @@ def validate_sdk_stream(request, payload, generation=False):
             result = subprocess.run([node, str(root / "library/validate.cjs"), "--stream"],
                                     input=envelope.encode("utf-8"), capture_output=True, timeout=30)
             if result.returncode:
+                print("SDK stream contract rejected", flush=True)
                 return False
         text = payload.decode("utf-8")
         backend = request["backend"]
@@ -81,7 +83,7 @@ def validate_sdk_stream(request, payload, generation=False):
             return any(isinstance(e.get("response") if generation else e.get("message", {}).get("content"), str)
                        for e in events)
         data = [line[5:].strip() for line in text.splitlines() if line.startswith("data:")]
-        if operation in ("responses", "ollama-response"):
+        if operation in ("responses", "ollama-response", "response-get"):
             events = [json.loads(line) for line in data if line != "[DONE]"]
             kinds = [event.get("type") for event in events]
             terminal = ("response.completed", "response.incomplete")
@@ -354,7 +356,7 @@ def main():
     image = fixture.with_suffix(".png")
     image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII="))
     values["fixture_image"] = str(image.resolve()).replace("\\", "/")
-    if args.group == "vllm-omni-haru":
+    if args.group in ("vllm-omni-haru", "dll-live-vllm-omni-duplex"):
         # Haru consumes 24 kHz float32 audio in 3200-sample frames.
         with wave.open(str(speech_source), "rb") as speech:
             if (speech.getnchannels(), speech.getsampwidth(), speech.getframerate()) != (1, 2, 16000):
@@ -392,7 +394,7 @@ def main():
     values["fixture_dataset"] = str(dataset.resolve()).replace("\\", "/")
     log_dir = fixture.with_name(fixture.stem + "-training-log")
     values["fixture_log"] = str(log_dir.resolve()).replace("\\", "/")
-    if args.group == "stable-diffusion-training":
+    if args.group in ("stable-diffusion-training", "dll-live-sd-training"):
         (log_dir / datetime.date.today().isoformat() / "hermit-live").mkdir(parents=True)
     values["fixture_png_base64"] = base64.b64encode(image.read_bytes()).decode("ascii")
     video_events = fixture.with_suffix(".video-events.json")
@@ -458,7 +460,7 @@ def main():
     values["vllm_patch_dir"] = "/mnt/" + root.drive[0].lower() + root.as_posix()[2:] + "/.tools/live-backends/fixtures/vllm-patches"
     values["style_model_file"] = str(root / ".tools/live-backends/style-bert-vits2/model_assets/jvnv-F1-jp/jvnv-F1-jp_e160_s14000.safetensors").replace("\\", "/")
     cases = json.loads(args.cases.read_text(encoding="utf-8-sig")).get(args.group or args.backend, [])
-    if not cases:
+    if not has_backend_cases(cases, args.backend):
         parser.error("no cases for selected backend and group")
     proxy_fixture = None
     route_observations = []
@@ -536,7 +538,7 @@ def main():
             if time.monotonic() >= deadline:
                 raise TimeoutError("Comfy agent did not become ready")
             time.sleep(1)
-    if args.group in ("stable-diffusion-auth", "stable-diffusion-webui-ui", "dll-live-sd-gradio", "dll-live-sd-gradio-files"):
+    if args.group in ("stable-diffusion-auth", "stable-diffusion-webui-ui", "dll-live-sd-gradio", "dll-live-sd-gradio-files", "dll-live-sd-gradio-status", "dll-live-sd-gradio-legacy", "dll-live-sd-gradio-stream"):
         from urllib import request as http, parse
         jar = CookieJar()
         opener = http.build_opener(http.HTTPCookieProcessor(jar))
@@ -589,10 +591,24 @@ def main():
             if case.get("check") == "dll_ollama_blob":
                 request["parameters"] = {"digest": values["fixture_digest"]}
                 request["data_base64"] = base64.b64encode(fixture.read_bytes()).decode("ascii")
-            if case.get("check") == "dll_sd_gradio":
+            if case.get("check") in ("dll_sd_gradio", "dll_sd_gradio_status", "dll_gradio_legacy", "dll_gradio_stream"):
                 request["headers"] = {"Cookie": values["gradio_cookie"]}
+            if case.get("check") == "dll_sd_interrogate":
+                request["body"] = {"image": values["fixture_png_base64"], "model": "clip"}
+            if case.get("check") == "dll_kobold_interrogate":
+                request["media"] = {"fixture.png": values["fixture_png_base64"]}
+            if case.get("check") == "dll_kobold_music_transcribe":
+                request["body"]["audio_data"] = "data:audio/wav;base64," + base64.b64encode(
+                    pathlib.Path(values["music_fixture"]).read_bytes()).decode("ascii")
+            if case.get("check") == "dll_gradio_modern" and case["id"] == "SD-015":
+                request["parameters"] = {**request["parameters"], "gradio_files": {"0": "fixture.txt"}}
+                request["media"] = {"fixture.txt": base64.b64encode(
+                    pathlib.Path(values["gradio_modern_fixture"]).read_bytes()).decode("ascii")}
             if case.get("check") == "dll_style_audio":
                 request["parameters"] = {"audio_path": values["fixture_file"]}
+            if case.get("check") == "dll_vllm_voice_lifecycle":
+                request["parameters"] = {**request["parameters"], "audio_path": "sample.wav"}
+                request["media"] = {"sample.wav": base64.b64encode(pathlib.Path(values["speech_wav"]).read_bytes()).decode("ascii")}
             if case.get("check") == "dll_vllm_weight_control":
                 request["body"] = {"init_info": {"patch_dir": values["vllm_patch_dir"], "base_version": 0}}
             if case.get("check") == "dll_vllm_adapters":
@@ -604,6 +620,9 @@ def main():
                     request["body"]["image"] = encoded
                 else:
                     request["body"]["imageList"] = [{"name": "fixture.png", "data": encoded}]
+            if case.get("check") in ("dll_sd_training", "dll_sd_training_setup"):
+                request["body"] = {key: expand(value) if isinstance(value, str) else value
+                                   for key, value in request["body"].items()}
             if args.group == "dll-live-kobold-image-catalog" and request["operation"] == "image-result":
                 seed_file = fixture.with_suffix(".jsonl")
                 seed_file.write_text(json.dumps({"backend": "koboldcpp", "operation": "image",
@@ -628,10 +647,25 @@ def main():
                 request["media"] = {"speech.wav": base64.b64encode(audio_path.read_bytes()).decode("ascii")}
             if case.get("fixture_media_pcm"):
                 request["media"] = {"input.pcm": base64.b64encode(pathlib.Path(values["fixture_pcm"]).read_bytes()).decode("ascii")}
+            if case.get("fixture_video_events"):
+                request["media"] = {"events.json": base64.b64encode(video_events.read_bytes()).decode("ascii")}
+            if case.get("check") == "dll_vllm_duplex":
+                messages = [json.loads(line.split("=", 1)[1])
+                            for line in pathlib.Path(values["haru_config"]).read_text(encoding="utf-8").splitlines()
+                            if line.startswith("websocket-send=")]
+                request["messages"] = [{"text": json.dumps(event, separators=(",", ":"))} for event in messages]
             if case.get("fixture_media_image"):
                 request["media"] = {"fixture.png": base64.b64encode(pathlib.Path(values["fixture_image"]).read_bytes()).decode("ascii")}
             if case.get("fixture_media_upscale"):
                 request["media"] = {"fixture.png": base64.b64encode(upscale_image.read_bytes()).decode("ascii")}
+                if case.get("check") == "dll_kobold_batch_unavailable":
+                    request["media"]["second.png"] = request["media"]["fixture.png"]
+            if case.get("fixture_media_segment_video"):
+                video = pathlib.Path(values["segment_video_single"])
+                request["media"] = {"fixture.mp4": base64.b64encode(video.read_bytes()).decode("ascii")}
+            if case.get("fixture_media_depth_video"):
+                video = pathlib.Path(values["depth_video"])
+                request["media"] = {"fixture.mp4": base64.b64encode(video.read_bytes()).decode("ascii")}
             if case.get("fixture_multipart_audio"):
                 request["data_base64"] = base64.b64encode(audio_multipart.read_bytes()).decode("ascii")
             if "model" in request:
@@ -662,13 +696,44 @@ def main():
                 arguments = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                     str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1",
                     "--port", str(args.port)]
-                if case.get("check") in ("dll_stream", "dll_generation_stream", "dll_native_completion_stream", "dll_realtime", "dll_llama_tool_stream") or request["operation"] in ("websocket", "stream"):
+                if case.get("check") in ("dll_stream", "dll_generation_stream", "dll_native_completion_stream", "dll_realtime", "dll_llama_tool_stream", "dll_vllm_openpi", "dll_vllm_video_stream", "dll_vllm_video_output", "dll_vllm_duplex") or request["operation"] in ("websocket", "stream"):
                     arguments.append("--stream")
-                if case.get("check") == "dll_kobold_admin":
+                if case.get("check") in ("dll_vllm_video_stream", "dll_vllm_video_output", "dll_vllm_duplex"):
+                    arguments.append("--json-lines")
+                if request["operation"] == "kc-generation-stream":
+                    arguments.append("--stream")
+                if request["operation"] == "gradio":
+                    arguments.extend(("--stream", "--json-lines"))
+                if case.get("check") in ("dll_kobold_admin", "dll_kobold_admin_options"):
                     arguments += ["--key-env", "HERMIT_LIVE_KCPP_ADMINPASSWORD"]
+                if case.get("check") == "dll_vllm_image_stream_single_stage":
+                    arguments.append("--discard-chunks")
                 result = (subprocess.CompletedProcess(arguments, 0, b"", b"")
                           if (case.get("check") == "dll_style_transport" and request["operation"] == "stream") or case.get("check") in ("dll_llama_router_events", "dll_llama_tasks", "dll_vllm_abort_active", "dll_style_editor_synthesis", "dll_sd_gradio_files", "dll_kobold_view") else
                           subprocess.run(arguments, capture_output=True, timeout=case.get("timeout", 300), env=env))
+                if case.get("check") == "dll_vllm_voice_lifecycle":
+                    def invoke_voice(item):
+                        request_file.write_text(json.dumps(item) + "\n", encoding="utf-8")
+                        return subprocess.run(arguments, capture_output=True, timeout=case.get("timeout", 300), env=env)
+                    name = request["parameters"]["voice"]
+                    valid = result.returncode == 0 and check_sdk_response(request, result.stdout)
+                    registry_request = {"backend": "vllm", "operation": "voices"}
+                    delete_request = {"backend": "vllm", "operation": "voice-delete", "parameters": {"voice": name}}
+                    if valid:
+                        registry = invoke_voice(registry_request)
+                        valid = registry.returncode == 0 and check_sdk_response(registry_request, registry.stdout) and any(
+                            item.get("name") == name for item in json.loads(registry.stdout)["uploaded_voices"])
+                    if result.returncode == 0:
+                        deleted = invoke_voice(delete_request)
+                        valid = valid and deleted.returncode == 0 and check_sdk_response(delete_request, deleted.stdout)
+                    if valid:
+                        registry = invoke_voice(registry_request)
+                        valid = registry.returncode == 0 and check_sdk_response(registry_request, registry.stdout) and all(
+                            item.get("name") != name for item in json.loads(registry.stdout)["uploaded_voices"])
+                    results.append({"id": case["id"], "related_ids": case["related_ids"], "case_index": case_index,
+                                    "exit": result.returncode, "valid": valid, "check": "dll_vllm_voice_lifecycle"})
+                    print(case["id"], "DLL voice lifecycle", "passed" if valid else "failed", flush=True)
+                    continue
                 if case.get("check") == "dll_vllm_abort_active":
                     from urllib import request as http
                     request_id = "hermit-live-" + uuid.uuid4().hex
@@ -782,6 +847,17 @@ def main():
                     results.append({"id": case["id"], "related_ids": case["related_ids"], "case_index": case_index,
                                     "exit": 0 if valid else 1, "valid": valid, "check": "dll_llama_tasks"})
                     print(case["id"], "DLL llama tasks", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_info_format":
+                    try:
+                        payload = json.loads(result.stdout)
+                        valid = (result.returncode == 0 and isinstance(payload.get("vllm_config"), str)
+                                 and check_sdk_response(request, result.stdout))
+                    except (ValueError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_info_format"})
+                    print(case["id"], "DLL vLLM info text", "passed" if valid else "failed", flush=True)
                     continue
                 if case.get("check") == "dll_vllm_basic":
                     valid = result.returncode == 0
@@ -970,6 +1046,213 @@ def main():
                                     "valid": valid, "check": "dll_kobold_view", "path": request["path"]})
                     print(case["id"], "DLL Kobold route", "passed" if valid else "failed", flush=True)
                     continue
+                if case.get("check") == "dll_kobold_legacy_voice":
+                    valid = result.returncode == 0 and bool(result.stdout) or (
+                        result.returncode != 0 and re.search(rb"HTTP (404|405|501)\b", result.stderr) is not None)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_legacy_voice"})
+                    continue
+                if case.get("check") == "dll_kobold_native_route":
+                    try:
+                        value = json.loads(result.stdout)
+                        identity = case["id"]
+                        valid = result.returncode == 0 and (
+                            bool(value.get("choices")) if identity == "KC-009" else
+                            isinstance(value.get("data"), list) if identity == "KC-042" else
+                            isinstance(value.get("response"), str) and value.get("done") is True if identity == "KC-047" else
+                            isinstance(value.get("message", {}).get("content"), str) and value.get("done") is True)
+                    except (ValueError, AttributeError, TypeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_native_route"})
+                    continue
+                if case.get("check") == "dll_kobold_responses":
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and isinstance(value.get("id"), str) and isinstance(value.get("output"), list) and check_sdk_response(request, result.stdout)
+                    except (ValueError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_responses"})
+                    continue
+                if case.get("check") == "dll_kobold_batch_unavailable":
+                    valid = result.returncode != 0 and b"HTTP 404" in result.stderr
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_batch_unavailable"})
+                    print(case["id"], "DLL Kobold unavailable batch", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") in ("dll_vllm_fault_status", "dll_vllm_fault_ack"):
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and check_sdk_response(request, result.stdout)
+                        if case["check"] == "dll_vllm_fault_status":
+                            valid = valid and value.get("schema_version") == 1 and value.get("total_engines") == len(value.get("engines", [])) and bool(value.get("engines"))
+                        else:
+                            valid = valid and value.get("request_id") == "hermit-live-retry" and bool(value.get("message"))
+                    except (ValueError, TypeError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": case["check"]})
+                    print(case["id"], "DLL vLLM fault router", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_ollama_signed_out":
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and isinstance(value.get("error"), str) and isinstance(value.get("signin_url"), str)
+                    except (ValueError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_ollama_signed_out"})
+                    print(case["id"], "DLL Ollama signed out", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_kobold_shutdown":
+                    valid = False
+                    deadline = time.monotonic() + 20
+                    while result.returncode == 0 and time.monotonic() < deadline:
+                        connection = HTTPConnection("127.0.0.1", args.port, timeout=2)
+                        try:
+                            connection.request("GET", "/api/v1/model")
+                            connection.getresponse()
+                        except OSError:
+                            valid = True
+                            break
+                        finally:
+                            connection.close()
+                        time.sleep(0.25)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_shutdown"})
+                    print(case["id"], "DLL Kobold shutdown", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") in ("kobold_mcp_initialize", "kobold_mcp_real_list", "kobold_mcp_real_call"):
+                    try:
+                        response = json.loads(result.stdout)
+                        value = response.get("result", {})
+                        valid = result.returncode == 0 and response.get("jsonrpc") == "2.0" and check_sdk_response(request, result.stdout)
+                        if case["check"] == "kobold_mcp_initialize":
+                            valid = valid and response.get("id") == 1 and isinstance(value.get("protocolVersion"), str) and isinstance(value.get("capabilities"), dict) and isinstance(value.get("serverInfo", {}).get("name"), str)
+                        elif case["check"] == "kobold_mcp_real_list":
+                            valid = valid and response.get("id") == 2 and any(tool.get("name", "").endswith("echo") and isinstance(tool.get("inputSchema"), dict) for tool in value.get("tools", []))
+                        else:
+                            valid = valid and response.get("id") == 3 and value.get("isError") is not True and any(item.get("text") == "Echo: hermit-probe" for item in value.get("content", []))
+                    except (ValueError, TypeError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": case["check"]})
+                    print(case["id"], "DLL Kobold MCP", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_kobold_native_stream":
+                    try:
+                        events = [json.loads(line[5:].strip()) for line in result.stdout.splitlines() if line.startswith(b"data:")]
+                        valid = (result.returncode == 0 and any(isinstance(event.get("token"), str) for event in events)
+                                 and any(event.get("finish_reason") is not None for event in events))
+                    except (ValueError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_native_stream"})
+                    print(case["id"], "DLL Kobold native stream", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_kobold_web":
+                    try:
+                        valid = result.returncode == 0 and isinstance(json.loads(result.stdout), list)
+                    except ValueError:
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_web"})
+                    print(case["id"], "DLL Kobold web", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_gradio_stream":
+                    try:
+                        events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                        files = [base64.b64decode(event["data_base64"], validate=True)
+                                 for event in events if isinstance(event, dict) and "data_base64" in event]
+                        valid = result.returncode == 0 and b"RIFFhermit-stream-audio" in files and any(
+                            isinstance(event, dict) and event.get("msg") == "process_completed" for event in events)
+                        if not valid:
+                            print(case["id"], "stream event categories", [event.get("msg", "file") for event in events
+                                  if isinstance(event, dict)], "file sizes", [len(data) for data in files], flush=True)
+                    except (ValueError, TypeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_gradio_stream"})
+                    print(case["id"], "DLL Gradio stream", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_gradio_legacy":
+                    try:
+                        events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                        valid = (result.returncode == 0 and any(isinstance(event, dict)
+                                 and event.get("msg") == "process_completed"
+                                 and isinstance(event.get("output", {}).get("data"), list) for event in events))
+                    except (ValueError, AttributeError):
+                        valid = False
+                    if not valid:
+                        print(case["id"], "legacy diagnostic", result.returncode, "bytes", len(result.stdout),
+                              "event types", [event.get("msg") for event in locals().get("events", []) if isinstance(event, dict)],
+                              "status", re.findall(rb"Hermit status \d+, HTTP \d+", result.stderr), flush=True)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_gradio_legacy"})
+                    print(case["id"], "DLL legacy Gradio", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") in ("dll_kobold_music", "dll_kobold_music_transcribe", "dll_kobold_interrogate"):
+                    valid = False
+                    try:
+                        if case["check"] == "dll_kobold_music":
+                            plan = json.loads(result.stdout)
+                            valid = result.returncode == 0 and isinstance(plan, dict) and bool(plan)
+                            if valid:
+                                generated_request = {"backend": "koboldcpp", "operation": "music", "body": plan}
+                                request_file.write_text(json.dumps(generated_request) + "\n", encoding="utf-8")
+                                generated = subprocess.run(arguments, capture_output=True, timeout=1250, env=env)
+                                valid = generated.returncode == 0 and generated.stdout.startswith(b"RIFF") and generated.stdout[8:12] == b"WAVE"
+                        elif case["check"] == "dll_kobold_interrogate":
+                            valid = result.returncode == 0 and bool(result.stdout.strip())
+                        else:
+                            value = json.loads(result.stdout)
+                            valid = (result.returncode == 0 and isinstance(value, dict) and isinstance(value.get("text"), str)
+                                     and isinstance(value.get("abc"), str) and bool(value["abc"].strip()))
+                    except (ValueError, OSError, subprocess.TimeoutExpired):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": case["check"]})
+                    print(case["id"], "DLL Kobold media", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_gradio_modern":
+                    try:
+                        events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                        files = [base64.b64decode(event["data_base64"], validate=True)
+                                 for event in events if isinstance(event, dict) and "data_base64" in event]
+                        completed = any(isinstance(event, list) for event in events)
+                        valid = result.returncode == 0 and completed and (
+                            files == [b"hermit modern fixture"] if case["id"] != "SD-027" else not files)
+                    except (ValueError, KeyError, TypeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_gradio_modern"})
+                    print(case["id"], "DLL modern Gradio", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_sd_gradio_status":
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and (
+                            isinstance(value, bool) if case["id"] == "SD-014" else
+                            isinstance(value, dict) and isinstance(value.get("success"), bool) if case["id"] == "SD-034" else
+                            isinstance(value, dict) and isinstance(value.get("queue_size"), int)
+                            and isinstance(value.get("queue_eta"), (int, float)))
+                    except ValueError:
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_sd_gradio_status"})
+                    print(case["id"], "DLL Gradio status", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_sd_interrogate":
+                    try:
+                        caption = json.loads(result.stdout).get("caption")
+                        valid = result.returncode == 0 and isinstance(caption, str) and bool(caption.strip()) and "<error>" not in caption
+                    except (ValueError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_sd_interrogate"})
+                    print(case["id"], "DLL interrogation", "passed" if valid else "failed", flush=True)
+                    continue
                 if case.get("check") == "dll_sd_gradio_files":
                     from urllib.parse import quote
                     valid = False
@@ -1110,6 +1393,24 @@ def main():
                                     "exit": result.returncode, "valid": valid, "check": "dll_style_editor"})
                     print(case["id"], "DLL Style editor", "passed" if valid else "failed", flush=True)
                     continue
+                if case.get("check") == "dll_kobold_metadata":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            value = json.loads(result.stdout)
+                            operation = request["operation"]
+                            valid = (isinstance(value, dict) and
+                                     (operation == "show-model" or
+                                      operation == "running-models" and isinstance(value.get("models"), list)
+                                      and all(isinstance(item, dict) for item in value["models"]) or
+                                      operation == "version" and isinstance(value.get("version"), str)
+                                      and bool(value["version"])) and check_sdk_response(request, result.stdout))
+                        except (ValueError, TypeError, AttributeError):
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_metadata"})
+                    print(case["id"], "DLL Kobold metadata", "passed" if valid else "failed", flush=True)
+                    continue
                 if case.get("check") == "dll_kobold_info":
                     try:
                         payload = json.loads(result.stdout)
@@ -1167,6 +1468,28 @@ def main():
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_vllm_plugin", "path": request["path"]})
                     print(case["id"], "DLL vLLM plugin", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_elastic":
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and isinstance(value, dict) and (
+                            isinstance(value.get("is_scaling_elastic_ep"), bool) if case["id"] == "VLLM-093"
+                            else isinstance(value.get("message"), str))
+                    except ValueError:
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_elastic"})
+                    print(case["id"], "DLL elastic", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_draft_control":
+                    try:
+                        value = json.loads(result.stdout) if result.stdout.strip() else None
+                        valid = result.returncode == 0 and (value is None or isinstance(value, (dict, str)))
+                    except ValueError:
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_draft_control"})
+                    print(case["id"], "DLL draft control", "passed" if valid else "failed", flush=True)
                     continue
                 if case.get("check") == "dll_vllm_weight_control":
                     valid = result.returncode == 0
@@ -1240,7 +1563,7 @@ def main():
                     elif case["id"] in ("VLLM-028", "VLLM-029"):
                         try:
                             value = json.loads(result.stdout)
-                            valid = valid and (value.get("status") == "ok" and isinstance(value.get("aborted"), int)
+                            valid = valid and (valid_vllm_abort_response(value)
                                 if case["id"] == "VLLM-028" else isinstance(value.get("success"), bool))
                         except (ValueError, AttributeError):
                             valid = False
@@ -1650,10 +1973,10 @@ def main():
                     print(case["id"], "DLL adapter lifecycle", "passed" if valid else "failed", flush=True)
                     continue
                 if case.get("check") == "dll_vllm_pause_lifecycle":
-                    def pause_sdk(action, mode=None):
+                    def pause_sdk(action, mode=None, clear_cache=True):
                         item = {"backend": "vllm", "operation": "server-action", "action": action}
                         if mode:
-                            item["parameters"] = {"pause_mode": mode}
+                            item["parameters"] = {"pause_mode": mode, "pause_clear_cache": clear_cache}
                         request_file.write_text(json.dumps(item) + "\n", encoding="utf-8")
                         response = subprocess.run(arguments, capture_output=True, timeout=120, env=env)
                         if response.returncode or not check_sdk_response(item, response.stdout):
@@ -1665,7 +1988,7 @@ def main():
                         for mode in ("abort", "wait", "keep"):
                             if not valid:
                                 break
-                            pause_sdk("pause", mode)
+                            pause_sdk("pause", mode, clear_cache=mode != "keep")
                             try:
                                 during = pause_sdk("is-paused")
                             finally:
@@ -1858,6 +2181,139 @@ def main():
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_realtime"})
                     continue
+                if case.get("check") == "dll_vllm_duplex":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                            types = [event.get("type") for event in events]
+                            valid = ("session.created" in types and "response.done" in types and "session.closed" in types
+                                     and "error" not in types and any(event.get("type") in
+                                     ("response.output_audio.delta", "response.audio.delta")
+                                     and bool(event.get("audio", event.get("delta"))) for event in events))
+                        except (ValueError, TypeError, AttributeError):
+                            valid = False
+                    if not valid:
+                        diagnostic = result.stderr.decode("utf-8", errors="replace")
+                        categories = [marker for marker in ("unavailable advertised capability", "server reported an error",
+                                      "session.created requires", "ended before", "HTTP", "timed out", "runtime error",
+                                      "usage error", "server_event_seq") if marker in diagnostic]
+                        status = re.search(r"Hermit status (\d+), HTTP (\d+)", diagnostic)
+                        print(case["id"], "DLL duplex diagnostics", result.returncode, categories,
+                              status.groups() if status else (), "output bytes", len(result.stdout), flush=True)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_duplex"})
+                    print(case["id"], "DLL duplex", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") in ("dll_vllm_video_stream", "dll_vllm_video_output"):
+                    valid = False
+                    diagnostics = {"output_bytes": len(result.stdout), "lines": len(result.stdout.splitlines())}
+                    if result.returncode == 0:
+                        try:
+                            events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                            if case["check"] == "dll_vllm_video_stream":
+                                types = [event.get("type") for event in events]
+                                valid = ("response.text.done" in types and "session.done" in types
+                                         and "error" not in types and any(event.get("type") == "response.text.done"
+                                         and bool(event.get("text", "").strip()) for event in events))
+                            else:
+                                video = b"".join(base64.b64decode(event["video_chunk_base64"], validate=True)
+                                                 for event in events if "video_chunk_base64" in event)
+                                valid = validate_mp4_video(video)
+                                diagnostics.update(video_bytes=len(video), events=len(events),
+                                    box_markers={name: video.count(name.encode("ascii"))
+                                                 for name in ("ftyp", "moov", "moof", "mdat", "vide")})
+                                if not valid:
+                                    print(case["id"], "video structure", "events", len(events), "bytes", len(video),
+                                          "box markers", {name: video.count(name.encode("ascii"))
+                                                          for name in ("ftyp", "moov", "moof", "mdat", "vide")},
+                                          "event types", sorted({event.get("type", "chunk") for event in events}), flush=True)
+                        except (ValueError, KeyError, TypeError, AttributeError) as error:
+                            diagnostics["error_type"] = type(error).__name__
+                            print(case["id"], "video stream validation", type(error).__name__,
+                                  "output bytes", len(result.stdout), "lines", len(result.stdout.splitlines()), flush=True)
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": case["check"], "diagnostics": diagnostics})
+                    print(case["id"], "DLL video stream", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_openpi":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+                            valid = (len(events) == 3 and events[0].get("type") == "policy_server_config"
+                                     and events[1].get("endpoint") == "infer" and events[2].get("endpoint") == "reset"
+                                     and events[1].get("result", {}).get("shape") == [50, 32]
+                                     and events[2].get("result", {}).get("status") == "reset successful")
+                        except (ValueError, TypeError, AttributeError):
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_openpi"})
+                    print(case["id"], "DLL OpenPI", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_speech_stream":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            chunks = json.loads(result.stdout)
+                            valid = isinstance(chunks, list) and bool(chunks) and check_sdk_response(request, result.stdout)
+                            if valid:
+                                payload = b"".join(base64.b64decode(chunk, validate=True) for chunk in chunks)
+                                with wave.open(io.BytesIO(payload), "rb") as audio:
+                                    valid = audio.getnframes() > 0 and audio.getframerate() > 0
+                        except (ValueError, TypeError, wave.Error, EOFError):
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_speech_stream"})
+                    print(case["id"], "DLL speech stream", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_omni_run":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            value = json.loads(result.stdout)
+                            valid = (isinstance(value, dict) and bool(value.get("output") or value.get("stage_input"))
+                                     and check_sdk_response(request, result.stdout))
+                        except (ValueError, TypeError):
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_omni_run"})
+                    print(case["id"], "DLL Omni run", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_omni_control":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            value = json.loads(result.stdout)
+                            acks = value.get("acks") if isinstance(value, dict) and value.get("status") == "SUCCESS" else value
+                            valid = (isinstance(acks, list) and bool(acks)
+                                     and all(isinstance(ack, dict) and ack.get("status") == "SUCCESS"
+                                             and ack.get("stage_id") == 0 for ack in acks)
+                                     and check_sdk_response(request, result.stdout))
+                        except (ValueError, TypeError):
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_omni_control"})
+                    print(case["id"], "DLL Omni control", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_speech_batch":
+                    valid = False
+                    if result.returncode == 0:
+                        try:
+                            value = json.loads(result.stdout)
+                            items = value["results"]
+                            valid = (len(items) == 1 and value["succeeded"] == 1 and value["failed"] == 0
+                                     and items[0]["status"] == "success" and items[0]["media_type"] == "audio/wav"
+                                     and check_sdk_response(request, result.stdout))
+                            with wave.open(io.BytesIO(base64.b64decode(items[0]["audio_data"], validate=True)), "rb") as audio:
+                                valid = valid and audio.getnframes() > 0 and audio.getframerate() > 0
+                        except (ValueError, KeyError, TypeError, IndexError, wave.Error, EOFError):
+                            valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_speech_batch"})
+                    print(case["id"], "DLL speech batch", "passed" if valid else "failed", flush=True)
+                    continue
                 if case.get("check") == "dll_wav":
                     valid = (result.returncode == 0 and result.stdout.startswith(b"RIFF")
                              and result.stdout[8:12] == b"WAVE" and len(result.stdout) > 44)
@@ -1930,6 +2386,17 @@ def main():
                     results.append({"id": case["id"], "related_ids": case["related_ids"], "case_index": case_index,
                                     "exit": result.returncode, "valid": valid, "check": "dll_kobold_story"})
                     continue
+                if case.get("check") == "dll_kobold_admin_options":
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and (isinstance(value, list) if case["id"] == "KC-013"
+                                                           else isinstance(value, dict) and value.get("success") is True)
+                    except ValueError:
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_admin_options"})
+                    print(case["id"], "DLL admin options", "passed" if valid else "failed", flush=True)
+                    continue
                 if case.get("check") == "dll_kobold_admin":
                     def admin_action(action, slot=None):
                         item = {"backend": "koboldcpp", "operation": "admin-state", "action": action}
@@ -1971,6 +2438,16 @@ def main():
                     print(case["id"], "DLL generation stream", "passed" if valid else "failed", flush=True)
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_generation_stream"})
+                    continue
+                if case.get("check") == "dll_kobold_speaker_details":
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and isinstance(value, list) and all(isinstance(item, dict) for item in value)
+                    except ValueError:
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_kobold_speaker_details"})
+                    print(case["id"], "DLL speaker details", "passed" if valid else "failed", flush=True)
                     continue
                 if case.get("check") in ("dll_kobold_voices", "dll_kobold_transcribe"):
                     valid = result.returncode == 0
@@ -2424,6 +2901,9 @@ def main():
                             encode_schema = check_sdk_response(request, result.stdout)
                             decode_schema = check_sdk_response(decode, decoded.stdout)
                             matches = isinstance(text, str) and text.strip() == request["prompt"]
+                            if backend == "vllm" and request.get("body", {}).get("return_token_strs"):
+                                matches = (matches and isinstance(encoded.get("token_strs"), list)
+                                           and len(encoded["token_strs"]) == len(tokens))
                             if backend == "text-generation-webui" and isinstance(text, str):
                                 # TextGen may prepend a BOS token when encoding.
                                 matches = text.endswith(request["prompt"])
@@ -2493,13 +2973,14 @@ def main():
                     if result.returncode == 0:
                         try:
                             value = json.loads(result.stdout)
-                            vectors = (value.get("embeddings") if request["backend"] == "ollama" else
+                            native_ollama = request["backend"] == "ollama" and request.get("parameters", {}).get("http_path") != "/v1/embeddings"
+                            vectors = (value.get("embeddings") if native_ollama else
                                        [item["embedding"] for item in sorted(value["data"], key=lambda item: item["index"])])
                             valid = (isinstance(vectors, list) and len(vectors) == len(request["inputs"])
                                      and all(isinstance(v, list) and v and len(v) == len(vectors[0])
                                              and all(type(n) in (int, float) and math.isfinite(n) for n in v) for v in vectors)
                                      and check_sdk_response(request, result.stdout))
-                            if request["backend"] != "ollama":
+                            if not native_ollama:
                                 valid = valid and sorted(item["index"] for item in value["data"]) == list(range(len(vectors)))
                         except (ValueError, KeyError, TypeError, AttributeError):
                             valid = False
@@ -2521,6 +3002,133 @@ def main():
                     print(case["id"], "DLL stream", "passed" if valid else "failed", flush=True)
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode, "valid": valid,
                                     "check": "dll_stream"})
+                    continue
+                if case.get("check") == "dll_vllm_image_stream_single_stage":
+                    valid = result.returncode != 0 and b"Hermit status 2, HTTP 400" in result.stderr
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_image_stream_single_stage_rejection"})
+                    print(case["id"], "single-stage stream rejection", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_vllm_image":
+                    valid = result.returncode == 0 and check_sdk_response(request, result.stdout)
+                    if valid:
+                        images = json.loads(result.stdout)
+                        body = request.get("body", {})
+                        fmt = body.get("output_format", "png")
+                        def image_signature(item):
+                            data = base64.b64decode(item["data_base64"], validate=True)
+                            if item["content_type"] == "application/zip":
+                                return body.get("response_format") == "file" and data.startswith(b"PK\x03\x04")
+                            return (data.startswith(b"\x89PNG\r\n\x1a\n") if fmt == "png" else
+                                    data.startswith(b"\xff\xd8\xff") if fmt in ("jpeg", "jpg") else
+                                    data[:4] == b"RIFF" and data[8:12] == b"WEBP" if fmt == "webp" else False)
+                        valid = bool(images) and all(image_signature(i) for i in images)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_vllm_image"})
+                    if not valid:
+                        print(case["id"], "DLL image status", re.findall(rb"Hermit status (\d+), HTTP (\d+)", result.stderr), flush=True)
+                    print(case["id"], "DLL image", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_video_sync":
+                    payload = result.stdout
+                    valid = result.returncode == 0 and len(payload) >= 12 and payload[4:8] == b"ftyp"
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_video_sync"})
+                    print(case["id"], "DLL video sync", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_video_lifecycle":
+                    valid = result.returncode == 0 and check_sdk_response(request, result.stdout)
+                    video_id = None
+                    try:
+                        if valid:
+                            video_id = json.loads(result.stdout)["id"]
+                            def video_call(operation, parameters=None):
+                                item = {"backend": "vllm", "operation": operation}
+                                if parameters:
+                                    item["parameters"] = parameters
+                                request_file.write_text(json.dumps(item) + "\n", encoding="utf-8")
+                                return subprocess.run(arguments, capture_output=True, timeout=case.get("timeout", 650), env=env), item
+                            listed, listing = video_call("video-list")
+                            deadline = time.monotonic() + case.get("timeout", 650)
+                            while True:
+                                status, lookup = video_call("video-get", {"video_id": video_id})
+                                if status.returncode or not check_sdk_response(lookup, status.stdout):
+                                    break
+                                state = json.loads(status.stdout).get("status")
+                                if state not in ("queued", "pending", "in_progress", "processing", "running"):
+                                    break
+                                if time.monotonic() >= deadline:
+                                    break
+                                time.sleep(2)
+                            valid = (listed.returncode == 0 and check_sdk_response(listing, listed.stdout)
+                                     and status.returncode == 0 and check_sdk_response(lookup, status.stdout)
+                                     and json.loads(status.stdout)["id"] == video_id
+                                     and json.loads(status.stdout)["status"] in ("completed", "succeeded", "success"))
+                            if valid:
+                                jobs = json.loads(listed.stdout)
+                                jobs = jobs.get("data", []) if isinstance(jobs, dict) else jobs
+                                valid = any(job.get("id") == video_id for job in jobs)
+                            if valid:
+                                content, _ = video_call("video-download", {"video_id": video_id})
+                                valid = content.returncode == 0 and len(content.stdout) >= 12 and content.stdout[4:8] == b"ftyp"
+                    except (ValueError, KeyError, TypeError):
+                        valid = False
+                    finally:
+                        if video_id:
+                            deleted, _ = video_call("video-delete", {"video_id": video_id})
+                            valid = valid and deleted.returncode == 0
+                            if valid:
+                                missing, _ = video_call("video-get", {"video_id": video_id})
+                                valid = missing.returncode != 0 and b"HTTP 404" in missing.stderr
+                    results.append({"id": case["id"], "related_ids": ["VLLM-105", "VLLM-106", "VLLM-107", "VLLM-108"],
+                                    "case_index": case_index, "exit": result.returncode, "valid": valid, "check": "dll_video_lifecycle"})
+                    print(case["id"], "DLL video lifecycle", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") in ("dll_video_depth", "dll_video_bodies"):
+                    valid = result.returncode == 0 and check_sdk_response(request, result.stdout)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": case["check"]})
+                    print(case["id"], case["check"], "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_segmentation":
+                    valid = False
+                    try:
+                        value = json.loads(result.stdout)
+                        valid = result.returncode == 0 and check_sdk_response(request, result.stdout)
+                        if request["operation"] == "image-segment":
+                            valid = valid and bool(value.get("data"))
+                        else:
+                            valid = valid and bool(value.get("objects")) and any(
+                                frame.get("instances") for frame in value.get("frames", []))
+                    except (ValueError, TypeError, AttributeError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": bool(valid), "check": "dll_segmentation"})
+                    print(case["id"], "DLL segmentation", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_wav":
+                    try:
+                        with wave.open(io.BytesIO(result.stdout), "rb") as audio:
+                            valid = (result.returncode == 0 and audio.getnchannels() > 0 and audio.getframerate() > 0
+                                     and audio.getnframes() > 0 and len(audio.readframes(audio.getnframes())) ==
+                                     audio.getnframes() * audio.getnchannels() * audio.getsampwidth())
+                    except (wave.Error, EOFError):
+                        valid = False
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_wav"})
+                    print(case["id"], "DLL WAV", "passed" if valid else "failed", flush=True)
+                    continue
+                if case.get("check") == "dll_sd_stop":
+                    valid = result.returncode == 0 and result.stdout.strip() in (b"Stopping.", b'"Stopping."')
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_sd_stop"})
+                    continue
+                if case.get("check") == "dll_sd_kill":
+                    status = re.search(rb"Hermit status (\d+), HTTP (\d+)", result.stderr)
+                    valid = result.returncode == 0 or (result.returncode == 1 and status is not None
+                        and int(status.group(1)) in (1, 2, 3) and int(status.group(2)) == 0)
+                    results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                    "valid": valid, "check": "dll_sd_kill"})
                     continue
                 if case.get("check") == "dll_infill":
                     valid = False
@@ -2548,7 +3156,7 @@ def main():
                     valid = (result.returncode == 0 and payload.startswith(b"\x89PNG\r\n\x1a\n")
                              and len(payload) >= 33 and payload[12:16] == b"IHDR"
                              and all(struct.unpack(">II", payload[16:24])))
-                elif case.get("check") in ("dll_json", "dll_ollama_catalog", "dll_lms_catalog"):
+                elif case.get("check") in ("dll_json", "dll_ollama_catalog", "dll_lms_catalog", "dll_sd_training", "dll_sd_training_setup"):
                     valid = False
                     if result.returncode == 0:
                         value = json.loads(result.stdout)
@@ -2583,7 +3191,9 @@ def main():
                                 "image-progress", "image-result", "image-options", "image-models", "image-loras",
                                 "image-samplers", "image-schedulers", "image-upscalers", "image-latent-upscale-modes"):
                             valid = check_sdk_response(request, result.stdout)
-                        elif operation in ("slots", "slot", "stream-control", "stream-lookup", "server-action", "comfy", "stable-diffusion-api"):
+                        elif operation in ("slots", "slot", "stream-control", "stream-lookup", "server-action", "comfy") or (
+                                operation == "stable-diffusion-api" and case.get("check") not in ("dll_sd_training", "dll_sd_training_setup")
+                                and request.get("action") != "png-info"):
                             valid = check_sdk_response(request, result.stdout)
                         elif operation == "derender":
                             choices = value.get("choices", [])
@@ -2679,6 +3289,8 @@ def main():
                                 valid = (valid and value.get("model") == request["body"]["model"]
                                          and all(type(usage.get(key)) is int and usage[key] >= 0
                                                  for key in ("input_tokens", "output_tokens")))
+                            if valid and backend == "vllm":
+                                valid = check_sdk_response(request, result.stdout)
                         elif operation == "decision":
                             answers = value.get("answers")
                             valid = isinstance(answers, list) and len(answers) == len(request["body"]["questions"])
@@ -2711,6 +3323,19 @@ def main():
                             items = value.get("data")
                             valid = (isinstance(items, list) and bool(items)
                                      and all(type(item.get("index")) is int and "data" in item for item in items))
+                        elif operation == "classify" and backend == "vllm":
+                            items = value.get("data")
+                            source = request["body"]["input"]
+                            count = len(source) if isinstance(source, list) and source and not isinstance(source[0], int) else 1
+                            valid = (isinstance(items, list) and len(items) == count
+                                     and {item.get("index") for item in items} == set(range(count))
+                                     and all(isinstance(item.get("probs"), list)
+                                             and len(item["probs"]) == item.get("num_classes", 0) > 0
+                                             and (item.get("label") is None or isinstance(item["label"], str))
+                                             for item in items))
+                        elif operation == "voices" and backend == "vllm":
+                            valid = (isinstance(value, dict) and isinstance(value.get("voices"), list)
+                                     and isinstance(value.get("uploaded_voices"), list))
                         elif operation in ("score", "generative-score"):
                             items = value.get("data")
                             valid = (isinstance(items, list) and bool(items) and all(
@@ -2730,7 +3355,23 @@ def main():
                         elif operation == "comfy":
                             valid = isinstance(value.get("system"), dict) and isinstance(value.get("devices"), list)
                         elif operation == "stable-diffusion-api":
-                            valid = isinstance(value.get("sd_model_checkpoint"), str)
+                            if case.get("check") in ("dll_sd_training", "dll_sd_training_setup"):
+                                if request.get("action", "").startswith("create-"):
+                                    info = value.get("info")
+                                    valid = isinstance(info, str) and info.startswith(
+                                        "create " + ("embedding" if request["action"] == "create-embedding" else "hypernetwork") + " filename: ")
+                                else:
+                                    info = value.get("info", "")
+                                    valid = isinstance(info, str) and "complete:" in info and "error: None" in info
+                                    if not valid:
+                                        print(case["id"], "upstream training incomplete", flush=True)
+                            elif request.get("action") == "png-info":
+                                valid = (isinstance(value.get("info"), str) and isinstance(value.get("items"), dict)
+                                         and isinstance(value.get("parameters"), dict))
+                            else:
+                                valid = isinstance(value.get("sd_model_checkpoint"), str)
+                            if valid:
+                                valid = check_sdk_response(request, result.stdout)
                         elif operation == "compact":
                             valid = (isinstance(value, dict) and value.get("object") == "response.compaction"
                                      and isinstance(value.get("output"), list) and bool(value["output"]))
@@ -2745,6 +3386,8 @@ def main():
                                       "status", value.get("status"), "object", value.get("object"), flush=True)
                         if valid:
                             valid = check_sdk_response(request, result.stdout)
+                            if not valid and operation == "voices":
+                                print(case["id"], "voice registry shape", response_shape(value), flush=True)
                             if not valid and operation == "derender":
                                 print(case["id"], "derender schema shape", list(value),
                                       [[(key, type(item).__name__) for key, item in choice.items()]
@@ -2776,9 +3419,12 @@ def main():
         if case.get("response_step"):
             step = case["response_step"]
             sdk_request = None
-            if step == "create":
+            if step in ("create", "create_stream"):
                 body = {"model": "hermit-live", "input": "Count upwards from one.", "max_output_tokens": 512,
                         "ignore_eos": True, "store": True, "background": True}
+                if step == "create_stream":
+                    body["max_output_tokens"] = 8
+                    body["stream"] = True
                 command = [str(args.hermit), "responses", "create", *common, "--request-json", json.dumps(body)]
                 sdk_request = {"backend": args.backend, "operation": "responses", "body": body}
             else:
@@ -2787,36 +3433,72 @@ def main():
                     results.append({"id": case["id"], "case_index": case_index, "exit": 1, "valid": False})
                     continue
                 path = "/v1/responses/" + response_id + ("/cancel" if step == "cancel" else "")
-                command = [str(args.hermit), "backend-api", "request", *common, "--http-method",
-                           "POST" if step == "cancel" else "GET", "--http-path", path]
-                sdk_request = {"backend": args.backend, "operation": "request", "method": "POST" if step == "cancel" else "GET",
-                               "parameters": {"http_path": path}}
+                action = "cancel" if step == "cancel" else "get"
+                body = {"response_id": response_id}
+                if step == "stream":
+                    body.update(stream=True, starting_after=0)
+                command = [str(args.hermit), "responses", action, *common, "--request-json", json.dumps(body)]
+                sdk_request = {"backend": args.backend, "operation": "response-" + action, "body": body}
             if case.get("sdk_response"):
                 request_file = fixture.with_suffix(".jsonl")
                 request_file.write_text(json.dumps(sdk_request) + "\n", encoding="utf-8")
                 command = [str(args.hermit.resolve().parent / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                            str(args.hermit.resolve().parent / "hermit_library.dll"), str(request_file), "1",
                            "--host", "127.0.0.1", "--port", str(args.port)]
+                if step in ("stream", "create_stream"):
+                    command.append("--stream")
             result = subprocess.run(command, capture_output=True, timeout=120, env=env)
             if case.get("sdk_response"):
                 request_file.unlink(missing_ok=True)
+            if step == "stream":
+                valid = result.returncode == 0 and (validate_sdk_stream(sdk_request, result.stdout)
+                    if case.get("sdk_response") else validate_sdk_stream(
+                        {"backend": "vllm", "operation": "response-get", "body": body}, result.stdout))
+                if not valid:
+                    kinds = []
+                    for line in result.stdout.splitlines():
+                        if line.startswith(b"data:"):
+                            try:
+                                kind = json.loads(line[5:]).get("type")
+                                kinds.append(kind if isinstance(kind, str) and re.fullmatch(r"[a-z_.]+", kind) else "other")
+                            except (ValueError, AttributeError):
+                                kinds.append("invalid")
+                    stderr = result.stderr.decode("utf-8", errors="replace")
+                    categories = [label for label in ("usage", "configuration", "runtime", "exception", "logic", "HTTP", "SSE", "stream", "response_id", "retrieval", "option") if label.lower() in stderr.lower()]
+                    print("Stream diagnostics", {"exit": result.returncode, "events": kinds[:30],
+                          "bytes": len(result.stdout), "diagnostic_categories": categories}, flush=True)
+                print(case["id"], step, "passed" if valid else "failed", flush=True)
+                results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode, "valid": valid,
+                                "check": "dll_response_stream" if case.get("sdk_response") else "response_stream"})
+                continue
             try:
-                value = json.loads(result.stdout)
+                if step == "create_stream":
+                    events = [json.loads(line[5:]) for line in result.stdout.splitlines() if line.startswith(b"data:")]
+                    value = next(event["response"] for event in events if isinstance(event.get("response"), dict))
+                    valid_stream = validate_sdk_stream(sdk_request, result.stdout)
+                    if not valid_stream or result.returncode:
+                        print("Creation stream diagnostics", {"exit": result.returncode,
+                              "events": [event.get("type") for event in events][:30],
+                              "stream_valid": valid_stream}, flush=True)
+                else:
+                    value = json.loads(result.stdout)
+                    valid_stream = True
                 valid = result.returncode == 0 and isinstance(value.get("id"), str) and bool(value["id"])
-                if step == "create" and valid:
+                valid = valid and valid_stream
+                if step in ("create", "create_stream") and valid:
                     values["live_response_id"] = value["id"]
-                    valid = value.get("status") in ("queued", "in_progress")
+                    valid = value.get("status") in ("queued", "in_progress", "completed") if step == "create_stream" else value.get("status") in ("queued", "in_progress")
                 elif valid:
                     valid = value["id"] == values.get("live_response_id")
                 if step in ("cancel", "verify_cancel"):
                     valid = valid and value.get("status") == "cancelled"
-                if valid and case.get("sdk_response") and step == "create":
-                    valid = check_sdk_response(sdk_request, result.stdout)
-            except (ValueError, AttributeError):
+                if valid and case.get("sdk_response"):
+                    valid = valid_stream if step == "create_stream" else check_sdk_response(sdk_request, result.stdout)
+            except (ValueError, AttributeError, StopIteration, KeyError):
                 valid = False
             print(case["id"], step, "passed" if valid else "failed", flush=True)
             results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode, "valid": valid,
-                            **({"check": "dll_response_create" if step == "create" else "sdk_transport_response_" + step}
+                            **({"check": "dll_response_create" if step == "create" else "dll_response_" + step}
                                if case.get("sdk_response") else {})})
             continue
         if case.get("task_step"):
@@ -2884,6 +3566,8 @@ def main():
             common = ["--style-bert-vits2-host", "127.0.0.1", "--style-bert-vits2-port", str(args.port), "--config", ""]
         if case["command"][0] == "generate" and args.backend == "stable-diffusion-webui":
             common = ["--stable-diffusion-webui-host", "127.0.0.1", "--stable-diffusion-webui-port", str(args.port), "--config", ""]
+            if not any(option in options for option in ("--stable-diffusion-webui-negative-prompt", "--stable-diffusion-webui-negative-prompt-file")):
+                options += ["--stable-diffusion-webui-negative-prompt-file", values["negative_prompt_file"]]
         if "derender_source" in case:
             source = json.loads(values["generated_tokens"])
             payload = ({"generate_responses": [source], "completion_request": {"prompt": "Hello"}}
@@ -4148,7 +4832,7 @@ def main():
         dataset.rmdir()
     except OSError:
         pass
-    if args.group == "stable-diffusion-training" and log_dir.is_dir():
+    if args.group in ("stable-diffusion-training", "dll-live-sd-training") and log_dir.is_dir():
         shutil.rmtree(log_dir)
     pcm.unlink(missing_ok=True)
     negative_prompt.unlink(missing_ok=True)
@@ -4162,9 +4846,13 @@ def main():
     if proxy_fixture:
         proxy_fixture.shutdown()
         proxy_fixture.server_close()
+    for result in results:
+        index = result.get("case_index")
+        if isinstance(index, int) and 0 <= index < len(cases):
+            result["case_sha256"] = case_fingerprint(cases[index])
     args.output.write_text(json.dumps({"backend": args.backend, "evidence": "hermit_operation", "results": results}, indent=2) + "\n", encoding="utf-8")
     print(f"{args.backend}: {sum(r['valid'] for r in results)}/{len(results)} passed")
-    raise SystemExit(0 if all(r["valid"] for r in results) else 1)
+    raise SystemExit(0 if results and all(r["valid"] for r in results) else 1)
 
 
 if __name__ == "__main__":

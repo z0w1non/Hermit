@@ -89,13 +89,255 @@
       }
     },
     {
-      "description": "prompt と任意の body、parameters.negative_prompt。画像 bytes を返す。",
+      "description": "prompt と任意の body、parameters.negative_prompt。画像入力は parameters.image、parameters.mask に media のキーを指定。mask には image が必要。画像 bytes を返す。",
       "properties": {
         "backend": {
           "const": "stable-diffusion-webui"
         },
         "operation": {
           "const": "sd-generate"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mask": {
+              "type": "string",
+              "minLength": 1
+            },
+            "negative_prompt": {
+              "type": "string"
+            }
+          }
+        },
+        "body": {
+          "type": "object",
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "init_images"
+                ]
+              },
+              {
+                "required": [
+                  "mask"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "prompt": {
+              "type": "string"
+            },
+            "negative_prompt": {
+              "type": "string"
+            },
+            "sampler_name": {
+              "type": "string"
+            },
+            "scheduler": {
+              "type": "string"
+            },
+            "refiner_checkpoint": {
+              "type": "string"
+            },
+            "firstpass_image": {
+              "type": "string"
+            },
+            "hr_upscaler": {
+              "type": "string"
+            },
+            "hr_checkpoint_name": {
+              "type": "string"
+            },
+            "hr_sampler_name": {
+              "type": "string"
+            },
+            "hr_scheduler": {
+              "type": "string"
+            },
+            "hr_prompt": {
+              "type": "string"
+            },
+            "hr_negative_prompt": {
+              "type": "string"
+            },
+            "force_task_id": {
+              "type": "string"
+            },
+            "sampler_index": {
+              "type": "string"
+            },
+            "script_name": {
+              "type": "string"
+            },
+            "infotext": {
+              "type": "string"
+            },
+            "latent_mask": {
+              "type": "string"
+            },
+            "seed": {
+              "type": "integer"
+            },
+            "subseed": {
+              "type": "integer"
+            },
+            "seed_resize_from_h": {
+              "type": "integer"
+            },
+            "seed_resize_from_w": {
+              "type": "integer"
+            },
+            "batch_size": {
+              "type": "integer"
+            },
+            "n_iter": {
+              "type": "integer"
+            },
+            "steps": {
+              "type": "integer"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            },
+            "firstphase_width": {
+              "type": "integer"
+            },
+            "firstphase_height": {
+              "type": "integer"
+            },
+            "hr_second_pass_steps": {
+              "type": "integer"
+            },
+            "hr_resize_x": {
+              "type": "integer"
+            },
+            "hr_resize_y": {
+              "type": "integer"
+            },
+            "resize_mode": {
+              "type": "integer"
+            },
+            "mask_blur_x": {
+              "type": "integer"
+            },
+            "mask_blur_y": {
+              "type": "integer"
+            },
+            "mask_blur": {
+              "type": "integer"
+            },
+            "inpainting_fill": {
+              "type": "integer"
+            },
+            "inpaint_full_res_padding": {
+              "type": "integer"
+            },
+            "inpainting_mask_invert": {
+              "type": "integer"
+            },
+            "subseed_strength": {
+              "type": "number"
+            },
+            "cfg_scale": {
+              "type": "number"
+            },
+            "eta": {
+              "type": "number"
+            },
+            "denoising_strength": {
+              "type": "number"
+            },
+            "s_min_uncond": {
+              "type": "number"
+            },
+            "s_churn": {
+              "type": "number"
+            },
+            "s_tmax": {
+              "type": "number"
+            },
+            "s_tmin": {
+              "type": "number"
+            },
+            "s_noise": {
+              "type": "number"
+            },
+            "refiner_switch_at": {
+              "type": "number"
+            },
+            "hr_scale": {
+              "type": "number"
+            },
+            "image_cfg_scale": {
+              "type": "number"
+            },
+            "initial_noise_multiplier": {
+              "type": "number"
+            },
+            "restore_faces": {
+              "type": "boolean"
+            },
+            "tiling": {
+              "type": "boolean"
+            },
+            "do_not_save_samples": {
+              "type": "boolean"
+            },
+            "do_not_save_grid": {
+              "type": "boolean"
+            },
+            "override_settings_restore_afterwards": {
+              "type": "boolean"
+            },
+            "disable_extra_networks": {
+              "type": "boolean"
+            },
+            "enable_hr": {
+              "type": "boolean"
+            },
+            "mask_round": {
+              "type": "boolean"
+            },
+            "inpaint_full_res": {
+              "type": "boolean"
+            },
+            "include_init_images": {
+              "type": "boolean"
+            },
+            "save_images": {
+              "type": "boolean"
+            },
+            "override_settings": {
+              "type": "object"
+            },
+            "comments": {
+              "type": "object"
+            },
+            "alwayson_scripts": {
+              "type": "object"
+            },
+            "styles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "script_args": {
+              "type": "array"
+            },
+            "send_images": {
+              "const": true
+            }
+          }
         }
       },
       "required": [],

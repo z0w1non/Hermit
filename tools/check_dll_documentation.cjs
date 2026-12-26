@@ -1,6 +1,16 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
+const { check } = require("../library/validate.cjs");
+for (const file of ["DLL_OPERATION_GUIDE.md"]) {
+    const text = fs.readFileSync(path.join(root, "docs", file), "utf8");
+    let count = 0;
+    for (const match of text.matchAll(/^```json\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)) {
+        if (!check(JSON.parse(match[1]))) throw new Error("Invalid documented request in " + file + " #" + (count + 1));
+        ++count;
+    }
+    if (!count) throw new Error("Missing documented requests in " + file);
+}
 for (const name of ["DLL_API_REFERENCE.md", "DLL_OPERATION_GUIDE.md", "DLL_OPERATION_REFERENCE.md", "CPP_LIBRARY.md",
     "DLL_QUICKSTART.md", "DLL_COMPATIBILITY.md", "DLL_ACTION_REFERENCE.md", "DLL_BACKEND_CONTRACTS.md", "DLL_MODEL_ACTIONS.md"]) {
     const text = fs.readFileSync(path.join(root, "docs", name), "utf8");

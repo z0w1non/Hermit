@@ -4,12 +4,14 @@ import difflib
 import json
 import pathlib
 import re
-from live_evidence_groups import dll_group
+from live_evidence_groups import dll_group, matches_case_fingerprint, superseded_result
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("evidence", type=pathlib.Path)
+    parser.add_argument("--require-fingerprints", action="store_true",
+                        help="Reject historical records without a probe definition fingerprint")
     args = parser.parse_args()
     groups = json.loads(pathlib.Path(__file__).with_name("live-operation-cases.json").read_text(encoding="utf-8-sig"))
     aliases = {"vllm-omni-audio-native": "vllm-omni-audio",
@@ -23,6 +25,7 @@ def main():
         aliases[group + "-v1.127.1"] = group
     covered = set()
     problems = []
+    unbound = 0
     inventory = pathlib.Path(__file__).resolve().parent.parent / "docs/BACKEND_WEB_API_COVERAGE.md"
     ids = {match.group(1) for line in inventory.read_text(encoding="utf-8-sig").splitlines()
            if (match := re.match(r"^\| ([A-Z]+-\d{3}) \|", line))}
@@ -45,7 +48,8 @@ def main():
                  "dll-live-chat" if name.endswith("-dll-chat") else
                  aliases.get(name, name))
         group = dll_group(name, data["backend"], data["results"], groups) or group
-        fixture_ids = {"ollama-dll-proxy": {"OLL-042", "OLL-043"},
+        fixture_ids = {"ollama-dll-proxy": {"OLL-042", "OLL-043", "OLL-019", "OLL-026"},
+                       "ollama-dll-account-fixture": {"OLL-041", "OLL-046"},
                        "ollama-local-web-dll-fixture": {"OLL-009", "OLL-023"},
                        "ollama-hosted-dll-fixture": external_probes,
                        "comfyui-dll-bundle": {"CU-045"}}
@@ -59,7 +63,7 @@ def main():
         cases = groups[group]
         results = data["results"]
         expected = [i for i, case in enumerate(cases) if not case.get("seed") and
-                    (not group.startswith("dll-live-") or case["dll_request"]["backend"] == name.split("-dll-")[0])]
+                    (not group.startswith("dll-live-") or case["dll_request"]["backend"] == data["backend"])]
         # Older records have no index. Match ordered subsequences without counting extra seeds.
         matcher = difflib.SequenceMatcher(None, [cases[i]["id"] for i in expected],
                                          [r["id"] for r in results], autojunk=False)
@@ -83,18 +87,31 @@ def main():
             if not isinstance(index, int) or index not in expected or cases[index]["id"] != result["id"]:
                 problems.append((name, result["id"], "unmatched result"))
                 continue
-            covered.add((group, index, name.split("-dll-")[0] if group.startswith("dll-live-") else ""))
+            covered.add((group, index, data["backend"] if group.startswith("dll-live-") else ""))
+            if "case_sha256" not in result:
+                unbound += 1
+                if args.require_fingerprints:
+                    problems.append((name, result["id"], "unbound historical result"))
+            if not matches_case_fingerprint(result, cases[index]):
+                problems.append((name, result["id"], "probe definition changed"))
             if not result.get("valid"):
+                if superseded_result(args.evidence, name, result, groups):
+                    continue
                 problems.append((name, result["id"], "failed"))
             if result.get("command") is not None and result["command"] != cases[index].get("command"):
                 problems.append((name, result["id"], "command mismatch"))
             response_checks = {"dll_response_create", "sdk_transport_response_retrieve",
-                               "sdk_transport_response_cancel", "sdk_transport_response_verify_cancel"}
+                               "sdk_transport_response_cancel", "sdk_transport_response_verify_cancel",
+                               "dll_response_retrieve", "dll_response_cancel", "dll_response_verify_cancel",
+                               "dll_response_create_stream", "dll_response_stream"}
             expected_check = cases[index].get("check", "json")
+            if cases[index].get("response_step") == "stream" and not cases[index].get("sdk_response"):
+                expected_check = "response_stream"
             derived_checks = {"dll_sd_extra": {"dll_png"}, "dll_tg_token_count": {"dll_generic"},
                               "dll_llama_generic": {"dll_generic"},
                               "dll_llama_tool_stream": {"dll_generic_stream_cancel"},
-                              "dll_llama_router_events": {"dll_router_events"}}
+                              "dll_llama_router_events": {"dll_router_events"},
+                              "dll_vllm_image_stream_single_stage": {"dll_image_stream_single_stage_rejection"}}
             if ("check" in result and result["check"] not in response_checks
                     and result["check"] != expected_check
                     and result["check"] not in derived_checks.get(expected_check, set())):
@@ -108,7 +125,7 @@ def main():
             backend = case.get("dll_request", {}).get("backend", "") if group.startswith("dll-live-") else ""
             if (group, index, backend) not in covered:
                 problems.append((group, case["id"], "missing result"))
-    print(f"{len(covered)} recorded cases; {len(problems)} problems")
+    print(f"{len(covered)} recorded cases; {unbound} unbound results; {len(problems)} problems")
     for problem in problems:
         print(*problem)
     raise SystemExit(bool(problems))

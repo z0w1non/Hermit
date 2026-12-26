@@ -41,6 +41,8 @@
 {"backend":"koboldcpp","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"vllm","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"lm-studio","operation":"responses","body":{"model":"MODEL","input":"Hello"}}
+{"backend":"vllm","operation":"response-get","body":{"response_id":"RESPONSE_ID"}}
+{"backend":"vllm","operation":"response-cancel","body":{"response_id":"RESPONSE_ID"}}
 {"backend":"ollama","operation":"ollama-response","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"ollama","operation":"compact","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"text-generation-webui","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}
@@ -78,6 +80,7 @@
 {"backend":"llama-cpp","operation":"properties"}
 {"backend":"koboldcpp","operation":"properties"}
 {"backend":"ollama","operation":"version"}
+{"backend":"koboldcpp","operation":"version"}
 {"backend":"ollama","operation":"usage"}
 {"backend":"ollama","operation":"balance"}
 {"backend":"ollama","operation":"cloud-status"}
@@ -191,7 +194,7 @@
 {"backend":"vllm","operation":"video-list"}
 {"backend":"vllm","operation":"video-get","parameters":{"video_id":"ID"}}
 {"backend":"vllm","operation":"video-delete","parameters":{"video_id":"ID"}}
-{"backend":"style-bert-vits2","operation":"synthesize","prompt":"Hello"}
+{"backend":"style-bert-vits2","operation":"synthesize","prompt":"Hello","parameters":{"model_name":"MODEL","encoding":"utf-8"}}
 {"backend":"style-bert-vits2","operation":"audio-get","parameters":{"audio_path":"/server/audio.wav"}}
 {"backend":"style-bert-vits2","operation":"sb-models"}
 {"backend":"style-bert-vits2","operation":"sb-refresh"}
@@ -259,6 +262,7 @@
 {"backend":"koboldcpp","operation":"responses","body":{"model":"MODEL","input":"Hello","stream":true}}
 {"backend":"vllm","operation":"responses","body":{"model":"MODEL","input":"Hello","stream":true}}
 {"backend":"lm-studio","operation":"responses","body":{"model":"MODEL","input":"Hello","stream":true}}
+{"backend":"vllm","operation":"response-get","body":{"response_id":"RESPONSE_ID","stream":true,"starting_after":0}}
 {"backend":"ollama","operation":"ollama-response","body":{"model":"MODEL","input":"Hello","stream":true}}
 {"backend":"text-generation-webui","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
 {"backend":"koboldcpp","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
@@ -307,7 +311,7 @@
 {"backend":"vllm","operation":"server-action","action":"metrics"}
 {"backend":"vllm","operation":"server-action","action":"kv-event-sources"}
 {"backend":"vllm","operation":"server-action","action":"tokenizer-info"}
-{"backend":"vllm","operation":"server-action","action":"info"}
+{"backend":"vllm","operation":"server-action","action":"info","parameters":{"server_info_format":"text"}}
 {"backend":"vllm","operation":"server-action","action":"resume"}
 {"backend":"vllm","operation":"server-action","action":"world-size"}
 {"backend":"vllm","operation":"server-action","action":"is-paused"}

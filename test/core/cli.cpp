@@ -72,6 +72,18 @@ TEST(RequestJsonInput, validates_and_edits_without_exposing_values)
     EXPECT_EQ(hermit::command_line::detail::InspectRequestJson(cfg).find("changed"), std::string::npos);
 }
 
+TEST(RequestJsonInput, preserves_question_and_criteria_order_when_editing)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"questions":{"z":{"type":"noul"},"a":{"type":"choice","criteria":{"zebra":null,"apple":null}}}})";
+    cfg.llm.api_json_sets = { R"(/questions/a/instructions="Choose")" };
+    std::istringstream input;
+    ASSERT_TRUE(hermit::command_line::detail::PrepareRequestJson(cfg, input));
+    const auto document = nlohmann::ordered_json::parse(cfg.llm.api_options);
+    EXPECT_EQ(document.at("questions").begin().key(), "z");
+    EXPECT_EQ(document.at("questions").at("a").at("criteria").begin().key(), "zebra");
+}
+
 TEST(RequestJsonInput, rejects_duplicate_keys_conflicts_and_invalid_pointers)
 {
     for (const std::string& source : { R"({"a":1,"a":2})", R"({"a":{"b":1,"b":2}})",

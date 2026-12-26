@@ -28,6 +28,8 @@ namespace hermit
     {
         std::optional<double> health_timeout_s;
         std::string pause_mode{ "abort" };
+        bool pause_clear_cache{ true };
+        std::string server_info_format{ "json" };
         std::string checkpoint_mode{ "wait" };
         std::string sleep_mode{ "abort" };
         int sleep_level{ 1 };

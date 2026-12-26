@@ -17,17 +17,32 @@ def main():
     results = []
     with tempfile.TemporaryDirectory(dir=ROOT / ".tools/live-backends") as directory:
         request_file = pathlib.Path(directory) / "request.jsonl"
-        for identifier, route in (("OLL-042", "/api/balance"), ("OLL-043", "/api/usage?range=24h&scope=self")):
-            request = {"backend": "ollama", "operation": "request", "method": "GET", "path": route}
+        cases = [
+            ("OLL-042", {"operation": "request", "method": "GET", "path": "/api/balance"}),
+            ("OLL-043", {"operation": "request", "method": "GET", "path": "/api/usage?range=24h&scope=self"}),
+            ("OLL-019", {"operation": "web-search", "parameters": {"web_target": "local", "query": "public test query"}}),
+            ("OLL-026", {"operation": "web-fetch", "parameters": {"web_target": "local", "url": "https://example.com/"}}),
+        ]
+        for identifier, fields in cases:
+            request = {"backend": "ollama", **fields}
             request_file.write_text(json.dumps(request) + "\n", encoding="utf-8")
-            result = subprocess.run([str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
+            arguments = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                 str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1", "--port", port,
-                "--key-env", "HERMIT_FIXTURE_KEY"], capture_output=True, timeout=60, env=env)
+                ]
+            if identifier in ("OLL-042", "OLL-043"):
+                arguments += ["--key-env", "HERMIT_FIXTURE_KEY"]
+            result = subprocess.run(arguments, capture_output=True, timeout=60, env=env)
             try:
                 response = json.loads(result.stdout)
-                valid = (response.get("purchased", {}).get("balance_usd") == 0 if identifier == "OLL-042"
-                         else response.get("range") == "24h" and response.get("scope") == "self"
-                         and response.get("totals", {}).get("request_count") == 0 and response.get("buckets") == [])
+                if identifier == "OLL-042":
+                    valid = response.get("purchased", {}).get("balance_usd") == 0
+                elif identifier == "OLL-043":
+                    valid = (response.get("range") == "24h" and response.get("scope") == "self"
+                             and response.get("totals", {}).get("request_count") == 0 and response.get("buckets") == [])
+                elif identifier == "OLL-019":
+                    valid = isinstance(response.get("results"), list) and bool(response["results"])
+                else:
+                    valid = isinstance(response.get("title"), str) and isinstance(response.get("links"), list)
                 valid = valid and result.returncode == 0
             except (ValueError, AttributeError):
                 valid = False

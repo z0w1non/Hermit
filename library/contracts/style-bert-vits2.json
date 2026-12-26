@@ -222,6 +222,17 @@
         },
         "operation": {
           "const": "synthesize"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "model_name": {
+              "type": "string"
+            },
+            "encoding": {
+              "type": "string"
+            }
+          }
         }
       },
       "required": [],

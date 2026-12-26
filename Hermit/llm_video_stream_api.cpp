@@ -374,8 +374,8 @@ namespace hermit::llm
             {
                 if (!message.binary || message.data.size() != expected_bytes)
                     throw std::runtime_error{ "vLLM-Omni video.chunk_metadata must be followed by a binary frame of byte_length bytes" };
-                filesystem::WriteFile(cfg, message.data.data(), message.data.size(), output_path,
-                    std::ios::binary | (output_started ? std::ios::app : std::ios::trunc), writer);
+                writer(filesystem::StringToPathByConfig(output_path, cfg), message.data.data(), message.data.size(),
+                    std::ios::binary | (output_started ? std::ios::app : std::ios::trunc));
                 output_started = true;
                 chunk_pending = false;
                 return true;

@@ -758,6 +758,7 @@ namespace hermit
                 || (command == "responses" && ((action == "create" && (backend == "koboldcpp" || backend == "lm-studio"
                         || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
                     || (action == "compact" && backend == "ollama")
+                    || ((action == "get" || action == "cancel") && backend == "vllm")
                     || (action == "count-tokens" && backend == "llama-cpp")))
                 || (command == "chat-completions" && ((action == "create" && (backend == "text-generation-webui" || backend == "koboldcpp"
                         || backend == "lm-studio" || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
@@ -807,6 +808,7 @@ namespace hermit
                 (command == "backend-api" && (action == "request" || action == "stream"
                     || action == "handshake" || action == "websocket"))
                 || (command == "responses" && ((action == "create" && (backend == "koboldcpp" || backend == "llama-cpp" || backend == "vllm"))
+                    || ((action == "get" || action == "cancel") && backend == "vllm")
                     || (action == "compact" && backend == "ollama") || (action == "count-tokens" && backend == "llama-cpp")))
                 || (command == "chat-completions" && ((action == "create" && (backend == "text-generation-webui" || backend == "koboldcpp"
                         || backend == "lm-studio" || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
@@ -990,6 +992,7 @@ namespace hermit
                     || (command == "responses" && action == "create"
                         && (backend == "koboldcpp" || backend == "lm-studio" || backend == "llama-cpp" || backend == "vllm" || backend == "ollama"))
                     || (command == "responses" && action == "count-tokens" && backend == "llama-cpp")
+                    || (command == "responses" && (action == "get" || action == "cancel") && backend == "vllm")
                     || (command == "chat-completions" && action == "count-tokens" && backend == "llama-cpp")
                     || (command == "responses" && action == "compact" && backend == "ollama")
                     || (command == "decisions" && action == "create" && (backend == "lm-studio" || backend == "vllm"))

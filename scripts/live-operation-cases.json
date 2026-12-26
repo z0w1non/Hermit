@@ -15,7 +15,9 @@
     { "id": "VLLM-045", "dll_request": { "backend": "vllm", "operation": "request", "method": "GET", "path": "/hermit-live-plugin" }, "check": "dll_vllm_plugin" }
   ],
   "dll-live-vllm-checkpoint": [
-    { "id": "VLLM-035", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "checkpoint-prepare" }, "check": "dll_vllm_checkpoint", "timeout": 600 }
+      { "id": "VLLM-035", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "checkpoint-prepare" }, "check": "dll_vllm_checkpoint", "timeout": 600 },
+      { "id": "VLLM-093", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "is-scaling-elastic-ep" }, "check": "dll_vllm_elastic" },
+      { "id": "VLLM-092", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "scale-elastic-ep", "body": { "new_data_parallel_size": 1, "drain_timeout": 1 } }, "check": "dll_vllm_elastic" }
   ],
   "dll-live-vllm-control-extras": [
     { "id": "VLLM-066", "dll_request": { "backend": "vllm", "operation": "request", "method": "GET", "path": "/metrics" }, "check": "dll_vllm_control_extra" },
@@ -194,8 +196,8 @@
     { "id": "VLLM-103", "dll_request": { "backend": "vllm", "operation": "render", "path": "/cohere/v2/chat/render", "body": { "model": "hermit-live", "messages": [{ "role": "user", "content": "Hello" }], "max_tokens": 8 } }, "check": "dll_json" }
   ],
   "dll-live-vllm-decisions": [
-    { "id": "VLLM-042", "dll_request": { "backend": "vllm", "operation": "decision", "body": { "model": "hermit-live", "input": [{ "role": "user", "content": [{ "type": "input_text", "text": "The package arrived broken." }] }], "questions": [{ "type": "predicate", "name": "damaged", "instructions": "Is the item damaged?" }] } }, "check": "dll_json" },
-    { "id": "VLLM-043", "dll_request": { "backend": "vllm", "operation": "systemone", "body": { "model": "hermit-live", "state": "The package arrived broken.", "questions": { "damaged": { "type": "noul", "instructions": "Is the item damaged?" } } } }, "check": "dll_json" }
+    { "id": "VLLM-042", "dll_request": { "backend": "vllm", "operation": "decision", "body": { "model": "hermit-live", "input": [{ "role": "user", "content": [{ "type": "input_text", "text": "The package arrived broken." }] }], "questions": [{ "type": "predicate", "name": "damaged", "instructions": "Is the item damaged?" }, { "type": "choice", "instructions": "Choose condition.", "choices": [{ "value": "broken" }, { "value": "intact" }] }, { "type": "score", "instructions": "Score the condition.", "levels": [{ "label": "poor" }, { "label": "good" }] }] } }, "check": "dll_json" },
+    { "id": "VLLM-043", "dll_request": { "backend": "vllm", "operation": "systemone", "body": { "model": "hermit-live", "state": "The package arrived broken.", "questions": { "damaged": { "type": "noul", "instructions": "Is the item damaged?" }, "team": { "type": "choice", "criteria": { "returns": "Damaged items", "billing": "Payments" } }, "condition": { "type": "score", "criteria": ["poor", "good"] } } } }, "check": "dll_json" }
   ],
   "dll-live-vllm-pooling": [
     { "id": "VLLM-083", "dll_request": { "backend": "vllm", "operation": "cohere-embed", "body": { "model": "hermit-live", "texts": ["Hello world"], "embedding_types": ["float"] } }, "check": "dll_json" },
@@ -460,7 +462,9 @@
               "content": "Hello"
             }
           ],
-          "max_tokens": 8
+          "max_tokens": 8,
+          "do_sample": true,
+          "min_p": 0.1
         }
       },
       "check": "dll_json"
@@ -527,7 +531,9 @@
               "content": "Hello"
             }
           ],
-          "max_tokens": 8
+          "max_tokens": 8,
+          "temperature": 0.5,
+          "add_generation_prompt": true
         }
       },
       "check": "dll_json"
@@ -588,7 +594,8 @@
       "dll_request": {
         "backend": "vllm",
         "operation": "tokenize",
-        "prompt": "Hello"
+        "prompt": "Hello",
+        "body": { "return_token_strs": true }
       },
       "check": "dll_token_roundtrip"
     }
@@ -1538,6 +1545,19 @@
             "damaged": {
               "type": "noul",
               "instructions": "Is the item damaged?"
+            },
+            "team": {
+              "type": "choice",
+              "instructions": "Which team handles this?",
+              "criteria": {
+                "returns": "Damaged items",
+                "billing": "Payments"
+              }
+            },
+            "condition": {
+              "type": "score",
+              "instructions": "How good is the condition?",
+              "criteria": ["poor", "good"]
             }
           }
         }
@@ -1792,6 +1812,7 @@
           "model": "hermit-live",
           "input": "Hello",
           "max_output_tokens": 8,
+        "temperature": 0.5,
           "stream": true
         }
       },
@@ -1927,6 +1948,8 @@
     { "id": "VLLM-094", "response_step": "retrieve", "sdk_response": true },
     { "id": "VLLM-095", "response_step": "cancel", "sdk_response": true },
     { "id": "VLLM-094", "response_step": "verify_cancel", "sdk_response": true },
+    { "id": "VLLM-003", "response_step": "create_stream", "sdk_response": true },
+    { "id": "VLLM-094", "response_step": "stream", "sdk_response": true },
     { "id": "VLLM-003", "dll_request": { "backend": "vllm", "operation": "responses", "body": { "model": "hermit-live", "input": "Hello", "max_output_tokens": 8, "stream": true } }, "check": "dll_stream" },
     {
       "id": "VLLM-003",
@@ -1936,7 +1959,8 @@
         "body": {
           "model": "hermit-live",
           "input": "Hello",
-          "max_output_tokens": 8
+        "max_output_tokens": 8,
+        "temperature": 0.5
         }
       },
       "check": "dll_json"
@@ -1956,6 +1980,8 @@
     }
   ],
   "vllm-responses": [
+    { "id": "VLLM-003", "response_step": "create_stream" },
+    { "id": "VLLM-094", "response_step": "stream" },
     {
       "id": "VLLM-003",
       "response_step": "create"
@@ -2010,7 +2036,9 @@
         "operation": "synthesize",
         "prompt": "こんにちは。",
         "parameters": {
-          "language": "JP"
+          "language": "JP",
+          "model_name": "jvnv-F1-jp",
+          "encoding": "utf-8"
         }
       }
     }
@@ -8275,6 +8303,12 @@
       "timeout": 300
     }
   ],
+  "dll-live-vllm-fault-router": [
+    { "id": "VLLM-084", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "fault-tolerance-status" },
+      "check": "dll_vllm_fault_status" },
+    { "id": "VLLM-040", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "fault-tolerance-apply",
+      "body": { "instruction": "retry", "request_id": "hermit-live-retry" } }, "check": "dll_vllm_fault_ack" }
+  ],
   "vllm-fault": [
     {
       "id": "VLLM-084",
@@ -8555,6 +8589,10 @@
       ]
     }
   ],
+  "dll-live-vllm-classify": [
+    { "id": "VLLM-008", "dll_request": { "backend": "vllm", "operation": "classify",
+      "body": { "model": "hermit-live", "input": ["Hello world", "Good morning"] } }, "check": "dll_json" }
+  ],
   "vllm-rerank": [
     {
       "id": "VLLM-008",
@@ -8604,6 +8642,15 @@
       ],
       "timeout": 300
     }
+  ],
+  "dll-live-vllm-omni-bodies": [
+    { "id": "VLLM-056", "dll_request": { "backend": "vllm", "operation": "video-bodies",
+      "parameters": { "video": "fixture.mp4" }, "body": { "frames": [{ "frame_index": 0, "instances": [{ "id": 1, "box": [1, 1, 20, 20] }] }] } },
+      "fixture_media_depth_video": true, "check": "dll_video_bodies", "timeout": 600 },
+    { "id": "VLLM-056", "dll_request": { "backend": "vllm", "operation": "video-bodies",
+      "parameters": { "video": "fixture.mp4" }, "body": { "return_vertices": true,
+        "frames": [{ "frame_index": 0, "instances": [{ "id": 1, "box": [1, 1, 20, 20] }] }] } },
+      "fixture_media_depth_video": true, "check": "dll_video_bodies", "timeout": 600 }
   ],
   "vllm-omni-bodies": [
     {
@@ -8698,6 +8745,14 @@
       "timeout": 600
     }
   ],
+  "dll-live-vllm-omni-depth-da3": [
+    { "id": "VLLM-055", "dll_request": { "backend": "vllm", "operation": "video-depth",
+      "parameters": { "video": "fixture.mp4" }, "body": { "input_size": 112, "max_res": 128, "return_depth": true, "frame_stride": 2 } },
+      "fixture_media_depth_video": true, "check": "dll_video_depth", "timeout": 600 },
+    { "id": "VLLM-055", "dll_request": { "backend": "vllm", "operation": "video-depth",
+      "parameters": { "video": "fixture.mp4" }, "body": { "input_size": 112, "max_res": 128, "return_depth": false, "frame_stride": 3 } },
+      "fixture_media_depth_video": true, "check": "dll_video_depth", "timeout": 600 }
+  ],
   "vllm-omni-depth-outputs": [
     {
       "id": "VLLM-055",
@@ -8753,6 +8808,20 @@
       "timeout": 600
     }
   ],
+  "dll-live-vllm-omni-image-formats": [
+    { "id": "VLLM-051", "dll_request": { "backend": "vllm", "operation": "image", "body": { "prompt": "A blue sphere", "size": "256x256", "output_format": "png", "num_inference_steps": 1, "seed": 42 } }, "check": "dll_vllm_image", "timeout": 600 },
+    { "id": "VLLM-051", "dll_request": { "backend": "vllm", "operation": "image", "body": { "prompt": "A blue sphere", "size": "256x256", "output_format": "jpeg", "num_inference_steps": 1, "seed": 42 } }, "check": "dll_vllm_image", "timeout": 600 },
+    { "id": "VLLM-051", "dll_request": { "backend": "vllm", "operation": "image", "body": { "prompt": "A blue sphere", "size": "256x256", "output_format": "webp", "num_inference_steps": 1, "seed": 42 } }, "check": "dll_vllm_image", "timeout": 600 },
+    { "id": "VLLM-051", "dll_request": { "backend": "vllm", "operation": "image", "body": { "prompt": "A blue sphere", "size": "256x256", "n": 2, "response_format": "file", "output_format": "png", "num_inference_steps": 1, "seed": 42 } }, "check": "dll_vllm_image", "timeout": 600 }
+  ],
+  "dll-live-vllm-omni-edit": [
+    { "id": "VLLM-053", "dll_request": { "backend": "vllm", "operation": "image-edit",
+      "parameters": { "image": "fixture.png" }, "body": { "prompt": "Make it blue", "size": "64x64", "num_inference_steps": 2 } },
+      "fixture_media_upscale": true, "check": "dll_vllm_image", "timeout": 650 },
+    { "id": "VLLM-053", "dll_request": { "backend": "vllm", "operation": "image-edit",
+      "parameters": { "image": "fixture.png" }, "body": { "prompt": "Make it blue", "size": "64x64", "num_inference_steps": 2, "stream": true } },
+      "fixture_media_upscale": true, "check": "dll_vllm_image_stream_single_stage", "timeout": 650 }
+  ],
   "vllm-omni-edit": [
     {
       "id": "VLLM-053",
@@ -8774,6 +8843,22 @@
       "timeout": 650,
       "diagnose_category": true
     }
+  ],
+  "dll-live-vllm-omni-segment-variants": [
+    { "id": "VLLM-052", "dll_request": { "backend": "vllm", "operation": "image-segment",
+      "parameters": { "image": "fixture.png" }, "body": { "prompt": "sphere", "score_threshold": 0, "mask_format": "png" } },
+      "fixture_media_upscale": true, "check": "dll_segmentation", "timeout": 650 },
+    { "id": "VLLM-052", "dll_request": { "backend": "vllm", "operation": "image-segment",
+      "parameters": { "image": "fixture.png" }, "body": { "boxes": [[0, 0, 32, 32]], "box_labels": [1], "score_threshold": 0, "mask_format": "rle" } },
+      "fixture_media_upscale": true, "check": "dll_segmentation", "timeout": 650 }
+  ],
+  "dll-live-vllm-omni-segment-video-single": [
+    { "id": "VLLM-054", "dll_request": { "backend": "vllm", "operation": "video-segment",
+      "parameters": { "video": "fixture.mp4" }, "body": { "prompt": "sphere", "mask_video": true } },
+      "fixture_media_segment_video": true, "check": "dll_segmentation", "timeout": 650 },
+    { "id": "VLLM-054", "dll_request": { "backend": "vllm", "operation": "video-segment",
+      "parameters": { "video": "fixture.mp4" }, "body": { "prompts": ["sphere", "object"], "mask_video": true } },
+      "fixture_media_segment_video": true, "check": "dll_segmentation", "timeout": 650 }
   ],
   "vllm-omni-segment-variants": [
     {
@@ -8945,6 +9030,171 @@
       "timeout": 650
     }
   ],
+  "dll-live-kobold-metadata": [
+    { "id": "KC-006", "dll_request": { "backend": "koboldcpp", "operation": "info", "action": "model" }, "check": "dll_kobold_info" },
+    { "id": "KC-050", "dll_request": { "backend": "koboldcpp", "operation": "show-model", "model": "hermit-live" }, "check": "dll_kobold_metadata" },
+    { "id": "KC-052", "dll_request": { "backend": "koboldcpp", "operation": "running-models" }, "check": "dll_kobold_metadata" },
+    { "id": "KC-053", "dll_request": { "backend": "koboldcpp", "operation": "version" }, "check": "dll_kobold_metadata" }
+  ],
+  "dll-live-vllm-omni-controls": [
+    { "id": "VLLM-059", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "omni-sleep",
+      "body": { "stage_ids": [0], "level": 1 } }, "check": "dll_vllm_omni_control", "timeout": 300 },
+    { "id": "VLLM-060", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "omni-wake-up",
+      "body": { "stage_ids": [0] } }, "check": "dll_vllm_omni_control", "timeout": 300 }
+  ],
+  "dll-live-vllm-omni-run": [
+    { "id": "VLLM-058", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "run",
+      "body": { "stage_id": 0, "stage_input": { "prompt": "A blue sphere" },
+        "sampling_params": [{ "num_inference_steps": 1, "height": 256, "width": 256 }] } },
+      "check": "dll_vllm_omni_run", "timeout": 650 }
+  ],
+  "dll-live-vllm-omni-pi0": [
+    { "id": "VLLM-064", "dll_request": { "backend": "vllm", "operation": "openpi-session",
+      "body": { "requests": [
+        { "endpoint": "infer", "prompt": "Move the gripper", "state": [0,0,0,0,0,0],
+          "images": { "observation.images.base_0_rgb": { "__ndarray__": true, "dtype": "|u1",
+            "shape": [1,1,3], "data_base64": "AAAA" } } },
+        { "endpoint": "reset" }
+      ] } }, "check": "dll_vllm_openpi", "timeout": 650 }
+  ],
+  "dll-live-kobold-native-routes": [
+    { "id": "KC-066", "dll_request": { "backend": "koboldcpp", "operation": "request", "method": "GET", "path": "/voice/vits" },
+      "check": "dll_kobold_legacy_voice" },
+    { "id": "KC-009", "dll_request": { "backend": "koboldcpp", "operation": "request", "method": "POST", "path": "/v1/completions",
+      "body": { "model": "hermit-live", "prompt": "Hello", "max_tokens": 4 } }, "check": "dll_kobold_native_route" },
+    { "id": "KC-042", "dll_request": { "backend": "koboldcpp", "operation": "request", "method": "GET", "path": "/v1/models" },
+      "check": "dll_kobold_native_route" },
+    { "id": "KC-047", "dll_request": { "backend": "koboldcpp", "operation": "request", "method": "POST", "path": "/api/generate",
+      "body": { "model": "hermit-live", "prompt": "Hello", "stream": false, "options": { "num_predict": 4 } } }, "check": "dll_kobold_native_route" },
+    { "id": "KC-048", "dll_request": { "backend": "koboldcpp", "operation": "request", "method": "POST", "path": "/api/chat",
+      "body": { "model": "hermit-live", "messages": [{ "role": "user", "content": "Hello" }], "stream": false, "options": { "num_predict": 4 } } }, "check": "dll_kobold_native_route" }
+  ],
+  "dll-live-kobold-responses-alias": [
+    { "id": "KC-019", "dll_request": { "backend": "koboldcpp", "operation": "responses",
+      "parameters": { "http_path": "/responses" }, "body": { "model": "hermit-live", "input": "Hello", "stream": false, "max_output_tokens": 8 } },
+      "check": "dll_kobold_responses" },
+    { "id": "KC-019", "dll_request": { "backend": "koboldcpp", "operation": "responses",
+      "parameters": { "http_path": "/responses" }, "body": { "model": "hermit-live", "input": "Hello", "stream": true, "max_output_tokens": 8 } },
+      "check": "dll_stream" }
+  ],
+  "dll-live-kobold-batch-unavailable": [
+    { "id": "KC-024", "dll_request": { "backend": "koboldcpp", "operation": "image-upscale-batch",
+      "parameters": { "images": ["fixture.png", "second.png"] } },
+      "fixture_media_upscale": true, "check": "dll_kobold_batch_unavailable" }
+  ],
+  "dll-live-ollama-account-local": [
+    { "id": "OLL-045", "dll_request": { "backend": "ollama", "operation": "account" },
+      "check": "dll_ollama_signed_out" }
+  ],
+  "dll-live-kobold-mcp-real": [
+    { "id": "KC-072", "dll_request": { "backend": "koboldcpp", "operation": "mcp",
+      "body": { "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": { "name": "hermit", "version": "1" } } } },
+      "check": "kobold_mcp_initialize" },
+    { "id": "KC-072", "dll_request": { "backend": "koboldcpp", "operation": "mcp",
+      "body": { "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} } }, "check": "kobold_mcp_real_list" },
+    { "id": "KC-072", "dll_request": { "backend": "koboldcpp", "operation": "mcp",
+      "body": { "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "echo", "arguments": { "message": "hermit-probe" } } } }, "check": "kobold_mcp_real_call" }
+  ],
+  "dll-live-kobold-shutdown": [
+    { "id": "KC-018", "dll_request": { "backend": "koboldcpp", "operation": "server-feature", "action": "server-shutdown" },
+      "check": "dll_kobold_shutdown" }
+  ],
+  "dll-live-kobold-native-stream": [
+    { "id": "KC-002", "dll_request": { "backend": "koboldcpp", "operation": "kc-generation-stream",
+      "body": { "prompt": "Hello", "max_length": 16 } }, "check": "dll_kobold_native_stream", "timeout": 120 }
+  ],
+  "dll-live-kobold-web": [
+    { "id": "KC-007", "dll_request": { "backend": "koboldcpp", "operation": "web-search", "parameters": { "query": "Hello" } }, "check": "dll_kobold_web" }
+  ],
+  "dll-live-kobold-admin-options": [
+    { "id": "KC-013", "dll_request": { "backend": "koboldcpp", "operation": "admin-options" }, "check": "dll_kobold_admin_options" },
+    { "id": "KC-067", "dll_request": { "backend": "koboldcpp", "operation": "reload-config", "parameters": { "config_filename": "initial_model" } }, "check": "dll_kobold_admin_options" }
+  ],
+  "dll-live-kobold-music": [
+    { "id": "KC-035", "related_ids": ["KC-036"], "dll_request": { "backend": "koboldcpp", "operation": "music-prepare",
+      "body": { "caption": "Instrumental piano melody", "lyrics": "[Instrumental]", "duration": 2, "gen_codes": false } },
+      "check": "dll_kobold_music", "timeout": 1250 }
+  ],
+  "dll-live-kobold-music-transcribe": [
+    { "id": "KC-037", "dll_request": { "backend": "koboldcpp", "operation": "music-transcribe",
+      "body": { "audio_data": "fixture" } }, "check": "dll_kobold_music_transcribe", "timeout": 1250 }
+  ],
+  "dll-live-kobold-vision": [
+    { "id": "KC-020", "dll_request": { "backend": "koboldcpp", "operation": "image-interrogate",
+      "body": { "model": "clip" }, "parameters": { "image": "fixture.png" } }, "check": "dll_kobold_interrogate", "timeout": 600 }
+  ],
+  "dll-live-kobold-audio-aliases": [
+    { "id": "KC-059", "dll_request": { "backend": "koboldcpp", "operation": "tts", "parameters": { "http_path": "/tts_to_audio" },
+      "body": { "text": "Hello world", "language": "en" } }, "check": "dll_wav", "timeout": 600 },
+    { "id": "KC-060", "dll_request": { "backend": "koboldcpp", "operation": "voices", "parameters": { "http_path": "/speakers_list" } }, "check": "dll_kobold_voices" },
+    { "id": "KC-061", "dll_request": { "backend": "koboldcpp", "operation": "voices", "parameters": { "http_path": "/speakers" } }, "check": "dll_kobold_speaker_details" }
+  ],
+  "dll-live-gradio-modern": [
+    { "id": "SD-015", "dll_request": { "backend": "stable-diffusion-webui", "operation": "gradio", "action": "gradio-call",
+      "body": [null], "parameters": { "gradio_api_name": "hermit_echo", "gradio_path_prefix": "/gradio_api", "gradio_output": true } }, "check": "dll_gradio_modern" },
+    { "id": "SD-027", "dll_request": { "backend": "stable-diffusion-webui", "operation": "gradio", "action": "gradio-call",
+      "body": [], "parameters": { "gradio_api_name": "hermit_file", "gradio_path_prefix": "/gradio_api" } }, "check": "dll_gradio_modern" },
+    { "id": "SD-028", "dll_request": { "backend": "stable-diffusion-webui", "operation": "gradio", "action": "gradio-call",
+      "body": [], "parameters": { "gradio_api_name": "hermit_file", "gradio_path_prefix": "/gradio_api", "gradio_output": true } }, "check": "dll_gradio_modern" }
+  ],
+  "dll-live-sd-gradio-status": [
+    { "id": "SD-033", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api", "action": "gradio-queue-status" }, "check": "dll_sd_gradio_status" },
+    { "id": "SD-014", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api", "action": "gradio-startup-events" }, "check": "dll_sd_gradio_status" },
+    { "id": "SD-034", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api", "action": "gradio-reset", "body": { "session_hash": "hermit-probe", "fn_index": 0 } }, "check": "dll_sd_gradio_status" }
+  ],
+  "dll-live-sd-gradio-stream": [
+    { "id": "SD-041", "dll_request": { "backend": "stable-diffusion-webui", "operation": "gradio",
+      "body": [], "parameters": { "gradio_api_name": "hermit_stream", "gradio_output": true } }, "check": "dll_gradio_stream", "timeout": 120 }
+  ],
+  "dll-live-sd-gradio-legacy": [
+    { "id": "SD-031", "dll_request": { "backend": "stable-diffusion-webui", "operation": "gradio",
+      "body": ["Hello"], "parameters": { "gradio_fn_index": 68 } }, "check": "dll_gradio_legacy", "timeout": 120 },
+    { "id": "SD-032", "dll_request": { "backend": "stable-diffusion-webui", "operation": "gradio",
+      "body": ["Hello"], "parameters": { "gradio_fn_index": 68 } }, "check": "dll_gradio_legacy", "timeout": 120 }
+  ],
+  "dll-live-sd-interrogate": [
+    { "id": "SD-016", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api", "action": "interrogate" },
+      "check": "dll_sd_interrogate", "timeout": 1200 }
+  ],
+  "dll-live-vllm-draft-control": [
+    { "id": "VLLM-097", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "start-draft-weight-update" },
+      "check": "dll_vllm_draft_control", "timeout": 600 }
+  ],
+  "dll-live-vllm-omni-duplex": [
+    { "id": "VLLM-063", "dll_request": { "backend": "vllm", "operation": "duplex", "model": "haru-4b",
+      "body": { "extra_body": { "speak_first": false } } }, "check": "dll_vllm_duplex", "timeout": 90 }
+  ],
+  "dll-live-vllm-omni-video-input": [
+    { "id": "VLLM-061", "dll_request": { "backend": "vllm", "operation": "video-stream",
+      "body": { "modalities": ["text"], "num_frames": 1 }, "parameters": { "events_file": "events.json" } },
+      "fixture_video_events": true, "check": "dll_vllm_video_stream", "timeout": 330 }
+  ],
+  "dll-live-vllm-omni-video-output": [
+    { "id": "VLLM-062", "dll_request": { "backend": "vllm", "operation": "video-stream-output",
+      "body": { "prompt": "A blue sphere", "height": 64, "width": 64, "num_frames": 5,
+        "num_inference_steps": 1, "seed": 0 } }, "check": "dll_vllm_video_output", "timeout": 650 }
+  ],
+  "dll-live-vllm-omni-voices": [
+    { "id": "VLLM-070", "related_ids": ["VLLM-046", "VLLM-071"], "dll_request": { "backend": "vllm", "operation": "voice-upload",
+      "parameters": { "audio": "sample.wav", "voice": "hermit-live-voice", "consent": "local-test" } },
+      "check": "dll_vllm_voice_lifecycle", "timeout": 650 }
+  ],
+  "dll-live-vllm-omni-tts": [
+    { "id": "VLLM-047", "dll_request": { "backend": "vllm", "operation": "speech-stream", "prompt": "Hello world.",
+      "body": { "voice": "vivian", "response_format": "wav" } },
+      "check": "dll_vllm_speech_stream", "timeout": 650 },
+    { "id": "VLLM-049", "dll_request": { "backend": "vllm", "operation": "speech-batch",
+      "body": { "items": [{ "input": "Hello world.", "voice": "vivian", "max_new_tokens": 64 }] } },
+      "check": "dll_vllm_speech_batch", "timeout": 650 },
+    { "id": "VLLM-046", "dll_request": { "backend": "vllm", "operation": "voices" }, "check": "dll_json", "timeout": 650 },
+    { "id": "VLLM-072", "dll_request": { "backend": "vllm", "operation": "speech",
+      "body": { "input": "Hello world.", "voice": "vivian", "max_new_tokens": 64 } }, "check": "dll_wav", "timeout": 650 }
+  ],
+  "dll-live-vllm-omni-audio": [
+    { "id": "VLLM-050", "dll_request": { "backend": "vllm", "operation": "audio-generate",
+      "body": { "input": "A soft tone", "response_format": "wav", "audio_length": 0.04, "num_inference_steps": 2 } },
+      "check": "dll_wav", "timeout": 650 }
+  ],
   "vllm-omni-audio-formats": [
     {
       "id": "VLLM-050",
@@ -9034,6 +9284,14 @@
       "check": "wav_file",
       "timeout": 650
     }
+  ],
+  "dll-live-vllm-omni-video-lifecycle": [
+    { "id": "VLLM-057", "dll_request": { "backend": "vllm", "operation": "video",
+      "body": { "prompt": "A blue sphere", "size": "64x64", "num_frames": 5, "num_inference_steps": 1 } },
+      "check": "dll_video_lifecycle", "timeout": 650 },
+    { "id": "VLLM-104", "dll_request": { "backend": "vllm", "operation": "video-sync",
+      "body": { "prompt": "A blue sphere", "size": "64x64", "num_frames": 5, "num_inference_steps": 1 } },
+      "check": "dll_video_sync", "timeout": 650 }
   ],
   "vllm-omni-video": [
     {
@@ -10889,6 +11147,32 @@
       "timeout": 120
     }
   ],
+  "dll-live-ollama-openai-embedding": [
+    { "id": "OLL-010", "dll_request": { "backend": "ollama", "operation": "embeddings",
+      "model": "hermit-live-embedding", "inputs": ["Hello", "World"], "parameters": { "http_path": "/v1/embeddings" } }, "check": "dll_embeddings" }
+  ],
+  "dll-live-sd-kill": [
+    { "id": "SD-009", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "server-kill" }, "check": "dll_sd_kill" }
+  ],
+  "dll-live-sd-restart": [
+    { "id": "SD-059", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "server-restart" }, "check": "dll_sd_kill" }
+  ],
+  "dll-live-sd-stop": [
+    { "id": "SD-060", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "server-stop" }, "check": "dll_sd_stop" }
+  ],
+  "dll-live-sd-training": [
+    { "id": "SD-007", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "create-embedding", "body": { "name": "hermit-live", "num_vectors_per_token": 1, "overwrite_old": false, "init_text": "*" } }, "check": "dll_sd_training", "timeout": 600 },
+    { "id": "SD-056", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "create-hypernetwork", "body": { "name": "hermit-live", "enable_sizes": [768], "overwrite_old": false, "layer_structure": [1, 2, 1], "activation_func": "linear", "weight_init": "Normal" } }, "check": "dll_sd_training", "timeout": 600 },
+    { "id": "SD-057", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "train-embedding", "body": { "id_task": "hermit-live", "learn_rate": "0.0001", "batch_size": 1, "gradient_step": 1, "data_root": "{fixture_dataset}", "log_directory": "{fixture_log}", "training_width": 256, "training_height": 256, "varsize": false, "steps": 1, "clip_grad_mode": "disabled", "clip_grad_value": 0, "shuffle_tags": false, "tag_drop_out": 0, "latent_sampling_method": "once", "use_weight": false, "create_image_every": 0, "template_filename": "subject.txt", "preview_from_txt2img": false, "preview_prompt": "", "preview_negative_prompt": "", "preview_steps": 1, "preview_sampler_name": "Euler", "preview_cfg_scale": 7, "preview_seed": 1, "preview_width": 256, "preview_height": 256, "embedding_name": "hermit-live", "save_embedding_every": 0, "save_image_with_stored_embedding": false } }, "check": "dll_sd_training", "timeout": 650 },
+    { "id": "SD-058", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "train-hypernetwork", "body": { "id_task": "hermit-live", "learn_rate": "0.0001", "batch_size": 1, "gradient_step": 1, "data_root": "{fixture_dataset}", "log_directory": "{fixture_log}", "training_width": 256, "training_height": 256, "varsize": false, "steps": 1, "clip_grad_mode": "disabled", "clip_grad_value": 0, "shuffle_tags": false, "tag_drop_out": 0, "latent_sampling_method": "once", "use_weight": false, "create_image_every": 0, "template_filename": "subject.txt", "preview_from_txt2img": false, "preview_prompt": "", "preview_negative_prompt": "", "preview_steps": 1, "preview_sampler_name": "Euler", "preview_cfg_scale": 7, "preview_seed": 1, "preview_width": 256, "preview_height": 256, "hypernetwork_name": "hermit-live", "save_hypernetwork_every": 0 } }, "check": "dll_sd_training", "timeout": 650 }
+  ],
   "stable-diffusion-training": [
     {
       "id": "SD-056",
@@ -11547,6 +11831,8 @@
       "body": { "method": "supports_draft_weight_updates" } }, "check": "dll_vllm_controls" }
   ],
   "dll-live-vllm-basic": [
+    { "id": "VLLM-020", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "info",
+      "parameters": { "server_info_format": "text" } }, "check": "dll_vllm_info_format" },
     { "id": "VLLM-014", "dll_request": { "backend": "vllm", "operation": "request", "method": "GET", "path": "/openapi.json" }, "check": "dll_vllm_basic" },
     { "id": "VLLM-015", "dll_request": { "backend": "vllm", "operation": "health" }, "check": "dll_vllm_basic" },
     { "id": "VLLM-036", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "ping" }, "check": "dll_vllm_basic" }
@@ -11772,11 +12058,16 @@
         "backend": "stable-diffusion-webui",
         "operation": "sd-generate",
         "prompt": "blue square",
-        "body": { "steps": 2, "width": 256, "height": 256 }
+        "body": { "steps": 2, "width": 256, "height": 256, "cfg_scale": 7, "send_images": true }
       },
       "check": "dll_png",
       "timeout": 600
     }
+  ],
+  "dll-live-sd-png-info": [
+    { "id": "SD-068", "dll_request": { "backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+      "action": "png-info", "body": { "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=" } },
+      "check": "dll_json" }
   ],
   "dll-live-sd-extra": [
     {

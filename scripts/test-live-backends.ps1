@@ -24,6 +24,7 @@ param(
     [switch]$DllChat,
     [switch]$DllStream,
     [switch]$DllEmbeddings,
+    [switch]$DllOllamaOpenaiEmbedding,
     [switch]$DllTokenization,
     [switch]$DllMessages,
     [switch]$DllTemplates,
@@ -63,6 +64,13 @@ param(
     [switch]$DllKoboldGenerationState,
     [switch]$DllKoboldEmbedding,
     [switch]$DllKoboldAudio,
+    [switch]$DllKoboldAudioAliases,
+    [switch]$DllKoboldAdminOptions,
+    [switch]$DllKoboldWeb,
+    [switch]$DllKoboldNativeStream,
+    [switch]$DllKoboldMusic,
+    [switch]$DllKoboldTranscribeMusic,
+    [switch]$DllKoboldVision,
     [switch]$DllComfyUserModels,
     [switch]$DllComfyCatalog,
     [switch]$DllComfyQueue,
@@ -117,6 +125,9 @@ param(
     [switch]$StableDiffusionOptionsMethods,
     [switch]$StableDiffusionGradio,
     [switch]$DllStableDiffusionGradio,
+    [switch]$DllStableDiffusionGradioStatus,
+    [switch]$DllStableDiffusionGradioLegacy,
+    [switch]$DllStableDiffusionGradioStream,
     [switch]$DllStableDiffusionGradioFiles,
     [switch]$StableDiffusionExtension,
     [switch]$StableDiffusionTraining,
@@ -125,6 +136,11 @@ param(
     [switch]$DllStableDiffusionCatalog,
     [switch]$DllStableDiffusionGeneration,
     [switch]$DllStableDiffusionExtra,
+    [switch]$DllStableDiffusionPngInfo,
+    [switch]$DllStableDiffusionTraining,
+    [switch]$DllStableDiffusionStop,
+    [switch]$DllStableDiffusionKill,
+    [switch]$DllStableDiffusionRestart,
     [switch]$DllStableDiffusionManagement,
     [switch]$DllStableDiffusionRuntime,
     [switch]$DllStableDiffusionCreate,
@@ -133,10 +149,12 @@ param(
     [switch]$StableDiffusionKill,
     [switch]$StableDiffusionRestart,
     [switch]$StableDiffusionInterrogate,
+    [switch]$DllStableDiffusionInterrogate,
     [switch]$CurrentOllama,
     [switch]$OllamaCatalog,
     [switch]$OllamaDecision,
     [switch]$OllamaAccountLocal,
+    [switch]$DllOllamaAccountLocal,
     [switch]$OllamaWebOffline,
     [switch]$OllamaTools,
     [switch]$OllamaCompact,
@@ -153,6 +171,8 @@ param(
     [switch]$KoboldUtilities,
     [switch]$KoboldAuthenticatedGeneration,
     [switch]$KoboldMcpReal,
+    [switch]$DllKoboldMcpReal,
+    [switch]$DllKoboldShutdown,
     [switch]$KoboldAliases,
     [switch]$KoboldModelAliases,
     [switch]$KoboldAudioAlias,
@@ -169,7 +189,11 @@ param(
     [switch]$DllKoboldUtility,
     [switch]$DllKoboldAliases,
     [switch]$DllKoboldInfo,
+    [switch]$DllKoboldMetadata,
     [switch]$KoboldBatchUnavailable,
+    [switch]$DllKoboldBatchUnavailable,
+    [switch]$DllKoboldResponsesAlias,
+    [switch]$DllKoboldNativeRoutes,
     [switch]$KoboldAudio,
     [switch]$KoboldMusic,
     [switch]$KoboldTranscribeMusic,
@@ -287,13 +311,13 @@ foreach ($name in $Backend)
         $port = Get-FreePort
         if ($name -eq 'ollama')
         {
-            $exe = Join-Path $runtime $(if ($OllamaCatalog -or $DllOllamaCatalog -or $DllOllamaGeneration -or $DllOllamaCompact -or $DllOllamaAudio -or $DllOllamaOpenai -or $DllOllamaBlob -or $DllOllamaManagement -or $DllOllamaCreate -or $CurrentOllama -or $DllOllamaCodex -or $OllamaDecision -or $DllSystemOne -or $OllamaTools -or $OllamaCompact -or $OllamaAccountLocal -or $OllamaWebOffline -or $DllOllamaPull) { 'ollama-v0.40.24/ollama.exe' } else { 'ollama/ollama.exe' })
+            $exe = Join-Path $runtime $(if ($OllamaCatalog -or $DllOllamaCatalog -or $DllOllamaGeneration -or $DllOllamaCompact -or $OllamaAudio -or $DllOllamaAudio -or $DllOllamaOpenai -or $DllOllamaBlob -or $DllOllamaManagement -or $DllOllamaCreate -or $DllOllamaOpenaiEmbedding -or $CurrentOllama -or $DllModelInfo -or $DllOllamaCodex -or $OllamaDecision -or $DllSystemOne -or $OllamaTools -or $OllamaCompact -or $OllamaAccountLocal -or $DllOllamaAccountLocal -or $OllamaWebOffline -or $DllOllamaPull) { 'ollama-v0.40.24/ollama.exe' } else { 'ollama/ollama.exe' })
             if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Project-local Ollama runtime unavailable.' }
             $store = if ($OllamaAudio -or $DllOllamaAudio -or $OllamaCompact -or $DllOllamaCompact -or $OllamaTools) { Join-Path $runtime 'models/ollama' } else { Initialize-OllamaStore }
             if ($DllOllamaBlob) { $runDir = Join-Path $runtime ('ollama-blob-run-' + [guid]::NewGuid().ToString('N')); $store = $runDir; $null = New-Item -ItemType Directory -Path $store }
             if ($OllamaDecision -or $DllSystemOne) { $null = Initialize-OllamaStore 'tev1:0.8b-q8_0' }
             $ollamaEnv = @{ OLLAMA_HOST = "127.0.0.1:$port"; OLLAMA_MODELS = $store }
-            if ($OllamaAudio -or $DllOllamaAudio -or $OllamaCompact -or $DllOllamaCompact -or $OllamaAccountLocal -or $OllamaWebOffline) { $ollamaEnv.OLLAMA_NO_CLOUD = '1' }
+            if ($OllamaAudio -or $DllOllamaAudio -or $OllamaCompact -or $DllOllamaCompact -or $OllamaAccountLocal -or $DllOllamaAccountLocal -or $OllamaWebOffline) { $ollamaEnv.OLLAMA_NO_CLOUD = '1' }
             $server = Start-LiveProcess $exe @('serve') $ollamaEnv
             $model = $OllamaModel
         }
@@ -361,16 +385,16 @@ foreach ($name in $Backend)
                 $koboldArgs += @('--password', $kcppPassword)
             }
             $koboldEnvironment = @{}
-            if ($KoboldFeatures -or $DllKoboldAdmin -or $DllKoboldStory)
+            if ($KoboldFeatures -or $DllKoboldAdmin -or $DllKoboldStory -or $DllKoboldAdminOptions)
             {
                 $kcppAdminPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
                 $env:HERMIT_LIVE_KCPP_ADMINPASSWORD = $kcppAdminPassword
                 $koboldEnvironment.KCPP_ADMINPASSWORD = $kcppAdminPassword
             }
-            if ($KoboldMusic -or $KoboldTranscribeMusic)
+            if ($KoboldMusic -or $KoboldTranscribeMusic -or $DllKoboldMusic -or $DllKoboldTranscribeMusic)
             {
                 $musicDir = Join-Path $runtime 'models/kobold-music'
-                if ($KoboldMusic)
+                if ($KoboldMusic -or $DllKoboldMusic)
                 {
                     foreach ($file in @('acestep-5Hz-lm-0.6B-BF16.gguf', 'Ace-Qwen3-Embedding-0.6B-Q8_0.gguf', 'acestep-v15-sftturbo50-Q8_0.gguf', 'ace-vae-BF16.gguf'))
                     { if (!(Test-Path -LiteralPath (Join-Path $musicDir $file))) { throw 'Music model unavailable.' } }
@@ -383,7 +407,7 @@ foreach ($name in $Backend)
                     $koboldArgs += @('--transcribemodel', $sheet)
                 }
             }
-            if ($KoboldUtilities -or $KoboldMcpReal)
+            if ($KoboldUtilities -or $KoboldMcpReal -or $DllKoboldMcpReal)
             {
                 $runDir = Join-Path $runtime ('kobold-run-' + [guid]::NewGuid().ToString('N'))
                 $null = New-Item -ItemType Directory -Path $runDir -Force
@@ -392,7 +416,7 @@ foreach ($name in $Backend)
                 $config = Join-Path $runDir 'mcp.json'
                 $mcpCommand = $python
                 $mcpArgs = @($fixture)
-                if ($KoboldMcpReal)
+                if ($KoboldMcpReal -or $DllKoboldMcpReal)
                 {
                     $mcpCommand = (Get-Command node.exe).Source
                     $mcpArgs = @((Join-Path $runtime 'mcp-everything/node_modules/@modelcontextprotocol/server-everything/dist/index.js'), 'stdio')
@@ -402,7 +426,7 @@ foreach ($name in $Backend)
                     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
                 $koboldArgs += @('--mcpfile', $config)
             }
-            if ($KoboldFeatures -or $DllKoboldAdmin -or $DllKoboldStory)
+            if ($KoboldFeatures -or $DllKoboldAdmin -or $DllKoboldStory -or $DllKoboldAdminOptions)
             {
                 $runDir = Join-Path $runtime ('kobold-run-' + [guid]::NewGuid().ToString('N'))
                 $null = New-Item -ItemType Directory -Path (Join-Path $runDir 'admin') -Force
@@ -414,7 +438,7 @@ foreach ($name in $Backend)
                 if (!(Test-Path -LiteralPath $embed)) { throw 'Embedding model unavailable.' }
                 $koboldArgs += @('--embeddingsmodel', $embed)
             }
-            if ($KoboldImages -or $DllKoboldEdges -or $DllKoboldView -or $DllKoboldImageCatalog -or $DllKoboldImageGeneration -or $KoboldImageAliases -or $KoboldViewAliases -or $KoboldBatchUnavailable)
+            if ($KoboldImages -or $DllKoboldEdges -or $DllKoboldView -or $DllKoboldImageCatalog -or $DllKoboldImageGeneration -or $KoboldImageAliases -or $KoboldViewAliases -or $KoboldBatchUnavailable -or $DllKoboldBatchUnavailable)
             {
                 $imageModel = Join-Path $runtime 'models/checkpoints/sd15-fp16.safetensors'
                 if (!(Test-Path -LiteralPath $imageModel)) { throw 'Image checkpoint unavailable.' }
@@ -422,21 +446,21 @@ foreach ($name in $Backend)
                 $koboldArgs += @('--sdmodel', $imageModel, '--sdthreads', '4', '--sdclamped', '512')
                 if (Test-Path -LiteralPath $upscaler) { $koboldArgs += @('--sdupscaler', $upscaler) }
             }
-            if ($KoboldVision)
+            if ($KoboldVision -or $DllKoboldVision)
             {
                 $vision = Join-Path $models 'kobold-vision/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf'
                 $projector = Join-Path $models 'kobold-vision/mmproj-Gemma-4-E4B-Uncensored-HauhauCS-Aggressive-f16.gguf'
                 if (!(Test-Path -LiteralPath $vision) -or !(Test-Path -LiteralPath $projector)) { throw 'Vision models unavailable.' }
                 $koboldArgs = @('--model', $vision, '--mmproj', $projector, '--host', '127.0.0.1', '--port', "$port", '--contextsize', '2048', '--usecpu', '--threads', '4', '--skiplauncher', '--quiet')
             }
-            if ($KoboldAudio -or $KoboldAudioAlias -or $DllKoboldAudio)
+            if ($KoboldAudio -or $KoboldAudioAlias -or $DllKoboldAudio -or $DllKoboldAudioAliases)
             {
                 $whisper = Join-Path $runtime 'models/kobold-audio/whisper-tiny.en-q5_1.bin'
                 $tts = Join-Path $runtime 'models/kobold-audio/Kokoro_no_espeak_Q4.gguf'
                 if (!(Test-Path -LiteralPath $whisper) -or !(Test-Path -LiteralPath $tts)) { throw 'Audio models unavailable.' }
                 $koboldArgs += @('--whispermodel', $whisper, '--ttsmodel', $tts, '--ttsthreads', '4')
             }
-            if ($KoboldShutdown) { $koboldArgs += '--singleinstance' }
+            if ($KoboldShutdown -or $DllKoboldShutdown) { $koboldArgs += '--singleinstance' }
             $server = Start-LiveProcess $kobold $koboldArgs $koboldEnvironment
         }
         elseif ($name -eq 'style-bert-vits2')
@@ -540,38 +564,38 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
         {
             $python = Join-Path $sd '.venv/Scripts/python.exe'
             $launch = Join-Path $sd 'launch.py'
-            $checkpoint = if ($StableDiffusionControls -or $StableDiffusionInterrogate -or $StableDiffusionTraining -or $StableDiffusionKoboldBatchClient -or $DllStableDiffusionGeneration -or $DllStableDiffusionExtra -or $DllStableDiffusionManagement -or $DllStableDiffusionRuntime -or $DllStableDiffusionCreate -or $DllStableDiffusionImg2Img) { Join-Path $runtime 'models/checkpoints/sd15-fp16.safetensors' } else { Join-Path $models 'checkpoints/sd_xl_base_1.0.safetensors' }
+            $checkpoint = if ($StableDiffusionControls -or $StableDiffusionInterrogate -or $DllStableDiffusionInterrogate -or $StableDiffusionTraining -or $DllStableDiffusionTraining -or $StableDiffusionKoboldBatchClient -or $DllStableDiffusionGeneration -or $DllStableDiffusionExtra -or $DllStableDiffusionPngInfo -or $DllStableDiffusionManagement -or $DllStableDiffusionRuntime -or $DllStableDiffusionCreate -or $DllStableDiffusionImg2Img) { Join-Path $runtime 'models/checkpoints/sd15-fp16.safetensors' } else { Join-Path $models 'checkpoints/sd_xl_base_1.0.safetensors' }
             if (!(Test-Path -LiteralPath $python) -or !(Test-Path -LiteralPath $checkpoint)) { throw 'Stable Diffusion environment or checkpoint unavailable.' }
             $runDir = Join-Path $runtime ('sd-run-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $runDir | Out-Null
-            if ($StableDiffusionUi -or $DllStableDiffusionManagement) { [IO.File]::WriteAllText((Join-Path $runDir 'config.json'), '{"auto_launch_browser":"Disabled"}') }
-            $sdStopArgs = if ($StableDiffusionStop -or $StableDiffusionKill -or $StableDiffusionRestart) { @('--api-server-stop') } else { @() }
-            $sdIsolation = if ($StableDiffusionControls -or $StableDiffusionTraining -or $DllStableDiffusionCreate) { $null = New-Item -ItemType Directory -Path (Join-Path $runDir 'hypernetworks'), (Join-Path $runDir 'embeddings'); @('--hypernetwork-dir', (Join-Path $runDir 'hypernetworks'), '--embeddings-dir', (Join-Path $runDir 'embeddings')) } else { @() }
-            if ($StableDiffusionInterrogate) { $sdIsolation += @('--clip-models-path', (Join-Path $runtime 'sd-interrogate/CLIP')) }
-            $sdMode = if ($StableDiffusionUi -or $DllStableDiffusionAssets -or $StableDiffusionOptionsMethods -or $StableDiffusionGradio -or $StableDiffusionExtension -or $DllStableDiffusionExtension -or $StableDiffusionAuth -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioFiles -or $DllStableDiffusionManagement -or $DllStableDiffusionRuntime) { @() } else { @('--nowebui') }
+            if ($StableDiffusionUi -or $DllStableDiffusionManagement -or $DllStableDiffusionStop -or $StableDiffusionStop -or $StableDiffusionRestart -or ($StableDiffusionKill -or $DllStableDiffusionKill)) { [IO.File]::WriteAllText((Join-Path $runDir 'config.json'), '{"auto_launch_browser":"Disabled"}') }
+            $sdStopArgs = if ($StableDiffusionStop -or $DllStableDiffusionStop -or $StableDiffusionKill -or $DllStableDiffusionKill -or ($StableDiffusionRestart -or $DllStableDiffusionRestart)) { @('--api-server-stop') } else { @() }
+            $sdIsolation = if ($StableDiffusionControls -or $StableDiffusionTraining -or $DllStableDiffusionTraining -or $DllStableDiffusionCreate) { $null = New-Item -ItemType Directory -Path (Join-Path $runDir 'hypernetworks'), (Join-Path $runDir 'embeddings'); @('--hypernetwork-dir', (Join-Path $runDir 'hypernetworks'), '--embeddings-dir', (Join-Path $runDir 'embeddings')) } else { @() }
+            if ($StableDiffusionInterrogate -or $DllStableDiffusionInterrogate) { $sdIsolation += @('--clip-models-path', (Join-Path $runtime 'sd-interrogate/CLIP')) }
+            $sdMode = if ($StableDiffusionUi -or $DllStableDiffusionAssets -or $StableDiffusionOptionsMethods -or $StableDiffusionGradio -or $StableDiffusionExtension -or $DllStableDiffusionExtension -or $StableDiffusionAuth -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioStatus -or $DllStableDiffusionGradioLegacy -or $DllStableDiffusionGradioStream -or $DllStableDiffusionGradioFiles -or $DllStableDiffusionManagement -or $DllStableDiffusionRuntime -or $DllStableDiffusionStop -or $StableDiffusionStop -or $StableDiffusionRestart -or ($StableDiffusionKill -or $DllStableDiffusionKill)) { @() } else { @('--nowebui') }
             $sdExtensions = @('--disable-all-extensions')
-            if ($StableDiffusionExtension -or $DllStableDiffusionExtension)
+            if ($StableDiffusionExtension -or $DllStableDiffusionExtension -or $DllStableDiffusionGradioStream)
             {
                 $extension = Join-Path $runDir 'extensions/hermit-fixture/scripts'
                 $null = New-Item -ItemType Directory -Path $extension -Force
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/stable-diffusion-hermit-extension.py') -Destination (Join-Path $extension 'fixture.py')
                 $sdExtensions = @()
             }
-            if ($StableDiffusionGradio -or $StableDiffusionExtension -or $DllStableDiffusionExtension -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioFiles) { [IO.File]::WriteAllText((Join-Path $runDir 'config.json'), '{"auto_launch_browser":"Disabled"}') }
-            if ($StableDiffusionAuth -or $StableDiffusionUi -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioFiles)
+            if ($StableDiffusionGradio -or $StableDiffusionExtension -or $DllStableDiffusionExtension -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioStatus -or $DllStableDiffusionGradioLegacy -or $DllStableDiffusionGradioStream -or $DllStableDiffusionGradioFiles) { [IO.File]::WriteAllText((Join-Path $runDir 'config.json'), '{"auto_launch_browser":"Disabled"}') }
+            if ($StableDiffusionAuth -or $StableDiffusionUi -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioStatus -or $DllStableDiffusionGradioLegacy -or $DllStableDiffusionGradioStream -or $DllStableDiffusionGradioFiles)
             {
                 [IO.File]::WriteAllText((Join-Path $runDir 'config.json'), '{"auto_launch_browser":"Disabled"}')
                 $sdMode += @('--gradio-auth', 'hermit-probe:local-fixture')
             }
-            $sdModels = if ($StableDiffusionInterrogate) { Join-Path $runtime 'sd-interrogate' } else { Join-Path $sd 'models' }
+            $sdModels = if ($StableDiffusionInterrogate -or $DllStableDiffusionInterrogate) { Join-Path $runtime 'sd-interrogate' } else { Join-Path $sd 'models' }
             $sdWorkingDirectory = $root
-            if ($StableDiffusionInterrogate)
+            if ($StableDiffusionInterrogate -or $DllStableDiffusionInterrogate)
             {
                 $sdWorkingDirectory = $runDir
                 Copy-Item -LiteralPath (Join-Path $runtime 'sd-interrogate/categories') -Destination (Join-Path $runDir 'interrogate') -Recurse
             }
             $sdEnv = @{ PYTHONNOUSERSITE = '1' }
-            if ($StableDiffusionRestart)
+            if (($StableDiffusionRestart -or $DllStableDiffusionRestart))
             {
                 if (Test-Path -LiteralPath (Join-Path $sd 'tmp/restart')) { throw 'A restart marker already exists.' }
                 $sdEnv.SD_WEBUI_RESTART = '1'
@@ -602,7 +626,7 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             }
             throw 'Backend readiness failed.'
         }
-        if ($ProbeOperations)
+        if ($ProbeOperations -and !($name -eq 'ollama' -and $DllOllamaOpenaiEmbedding))
         {
             $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
             $caseBackend = if ($StyleEditor -and $name -eq 'style-bert-vits2') { 'style-bert-vits2-editor' } else { $name }
@@ -647,6 +671,7 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($DllComfyInternal -and $name -eq 'comfyui') { $group = @('--group', 'dll-live-comfy-internal'); $evidenceName = "$name-dll-comfy-internal" }
             if ($DllKoboldEmbedding -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-embedding'); $evidenceName = "$name-dll-embedding" }
             if ($DllKoboldAudio -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-audio'); $evidenceName = "$name-dll-audio" }
+            if ($DllKoboldAudioAliases -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-audio-aliases'); $evidenceName = 'koboldcpp-dll-audio-aliases' }
             if ($DllKoboldGenerationState -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-generation-state'); $evidenceName = "$name-dll-generation-state" }
             if ($DllComfyCatalog -and $name -eq 'comfyui') { $group = @('--group', 'dll-live-comfy-catalog'); $evidenceName = "$name-dll-comfy-catalog" }
             if ($DllComfyQueue -and $name -eq 'comfyui') { $group = @('--group', 'dll-live-comfy-queue'); $evidenceName = "$name-dll-comfy-queue" }
@@ -666,6 +691,7 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($DllKoboldUtility -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-utility'); $evidenceName = "$name-dll-utility" }
             if ($DllKoboldAliases -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-aliases'); $evidenceName = "$name-dll-aliases" }
             if ($DllKoboldInfo -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-info'); $evidenceName = "$name-dll-info" }
+            if ($DllKoboldMetadata -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-metadata'); $evidenceName = "$name-dll-metadata" }
             if ($DllKoboldStory -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-story'); $evidenceName = "$name-dll-kobold-story" }
             if ($DllModelLifecycle -and $name -eq 'ollama') { $group = @('--group', 'ollama-dll-model-lifecycle'); $evidenceName = 'ollama-dll-model-lifecycle' }
             if ($DllTextGenLifecycle -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-lifecycle'); $evidenceName = "$name-dll-tg-lifecycle" }
@@ -693,22 +719,34 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($KoboldUtilities -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-utilities'); $evidenceName = 'koboldcpp-utilities' }
             if ($KoboldAuthenticatedGeneration -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-authenticated-generation'); $evidenceName = 'koboldcpp-authenticated-generation' }
             if ($KoboldMcpReal -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-mcp-real'); $evidenceName = 'koboldcpp-mcp-real' }
+            if ($DllKoboldMcpReal -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-mcp-real'); $evidenceName = 'koboldcpp-dll-mcp-real' }
             if ($KoboldFeatures -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-features'); $evidenceName = 'koboldcpp-features' }
+            if ($DllKoboldAdminOptions -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-admin-options'); $evidenceName = 'koboldcpp-dll-admin-options' }
+            if ($DllKoboldWeb -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-web'); $evidenceName = 'koboldcpp-dll-web' }
+            if ($DllKoboldNativeStream -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-native-stream'); $evidenceName = 'koboldcpp-dll-native-stream' }
             if ($DllKoboldImageGeneration -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-image-generation'); $evidenceName = 'koboldcpp-dll-image-generation' }
             if ($KoboldImages -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-images'); $evidenceName = 'koboldcpp-images' }
             if ($DllKoboldEdges -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-edges'); $evidenceName = 'koboldcpp-dll-edges' }
             if ($DllKoboldView -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-view'); $evidenceName = 'koboldcpp-dll-view' }
             if ($DllKoboldImageCatalog -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-image-catalog'); $evidenceName = 'koboldcpp-dll-image-catalog' }
             if ($KoboldBatchUnavailable -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-batch-unavailable'); $evidenceName = 'koboldcpp-batch-unavailable' }
+            if ($DllKoboldBatchUnavailable -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-batch-unavailable'); $evidenceName = 'koboldcpp-dll-batch-unavailable' }
+            if ($DllKoboldResponsesAlias -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-responses-alias'); $evidenceName = 'koboldcpp-dll-responses-alias' }
+            if ($DllKoboldNativeRoutes -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-native-routes'); $evidenceName = 'koboldcpp-dll-native-routes' }
             if ($name -eq 'koboldcpp' -and $KoboldVersion -ne '1.127') { $evidenceName = "$evidenceName-v$KoboldVersion" }
             if ($KoboldAudio -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-audio'); $evidenceName = 'koboldcpp-audio' }
             if ($KoboldMusic -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-music'); $evidenceName = 'koboldcpp-music' }
             if ($KoboldTranscribeMusic -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-music-transcribe'); $evidenceName = 'koboldcpp-music-transcribe' }
+            if ($DllKoboldMusic -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-music'); $evidenceName = 'koboldcpp-dll-music' }
+            if ($DllKoboldTranscribeMusic -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-music-transcribe'); $evidenceName = 'koboldcpp-dll-music-transcribe' }
+            if ($DllKoboldVision -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-vision'); $evidenceName = 'koboldcpp-dll-vision' }
             if ($KoboldVision -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-vision'); $evidenceName = 'koboldcpp-vision' }
             if ($KoboldEmbedding -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-embedding'); $evidenceName = 'koboldcpp-embedding' }
             if ($KoboldShutdown -and $name -eq 'koboldcpp') { $group = @('--group', 'koboldcpp-shutdown'); $evidenceName = 'koboldcpp-shutdown' }
+            if ($DllKoboldShutdown -and $name -eq 'koboldcpp') { $group = @('--group', 'dll-live-kobold-shutdown'); $evidenceName = 'koboldcpp-dll-shutdown' }
             if ($OllamaWebOffline -and $name -eq 'ollama') { $group = @('--group', 'ollama-web-offline'); $evidenceName = 'ollama-web-offline' }
             elseif ($OllamaAccountLocal -and $name -eq 'ollama') { $group = @('--group', 'ollama-account-local'); $evidenceName = 'ollama-account-local' }
+            elseif ($DllOllamaAccountLocal -and $name -eq 'ollama') { $group = @('--group', 'dll-live-ollama-account-local'); $evidenceName = 'ollama-dll-account-local' }
             elseif ($OllamaTools -and $name -eq 'ollama') { $group = @('--group', 'ollama-compact'); $evidenceName = 'ollama-compact' }
             elseif ($OllamaCompact -and $name -eq 'ollama') { $group = @('--group', 'ollama-compact'); $evidenceName = 'ollama-compact' }
             elseif ($OllamaAudio -and $name -eq 'ollama') { $group = @('--group', 'ollama-audio'); $evidenceName = 'ollama-audio' }
@@ -744,6 +782,11 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($DllStableDiffusionCatalog -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-catalog'); $evidenceName = "$name-dll-sd-catalog" }
             if ($DllStableDiffusionGeneration -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-generation'); $evidenceName = "$name-dll-sd-generation" }
             if ($DllStableDiffusionExtra -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-extra'); $evidenceName = "$name-dll-sd-extra" }
+            if ($DllStableDiffusionPngInfo -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-png-info'); $evidenceName = "$name-dll-sd-png-info" }
+            if ($DllStableDiffusionTraining -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-training'); $evidenceName = "$name-dll-sd-training" }
+            if ($DllStableDiffusionKill -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-kill'); $evidenceName = "$name-dll-sd-kill" }
+            if ($DllStableDiffusionRestart -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-restart'); $evidenceName = "$name-dll-sd-restart" }
+            if ($DllStableDiffusionStop -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-stop'); $evidenceName = "$name-dll-sd-stop" }
             if ($DllStableDiffusionManagement -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-management'); $evidenceName = "$name-dll-sd-management" }
             if ($DllStableDiffusionCreate -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-create'); $evidenceName = "$name-dll-sd-create" }
             if ($DllStableDiffusionImg2Img -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-img2img'); $evidenceName = "$name-dll-sd-img2img" }
@@ -765,11 +808,15 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($StableDiffusionKill -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-kill'); $evidenceName = 'stable-diffusion-webui-kill' }
             if ($StableDiffusionRestart -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-restart'); $evidenceName = 'stable-diffusion-webui-restart' }
             if ($StableDiffusionInterrogate -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-interrogate'); $evidenceName = 'stable-diffusion-webui-interrogate' }
+            if ($DllStableDiffusionInterrogate -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-interrogate'); $evidenceName = 'stable-diffusion-webui-dll-interrogate' }
             if ($StableDiffusionControls -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-controls'); $evidenceName = 'stable-diffusion-webui-controls' }
             if ($StableDiffusionUi -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-webui-ui'); $evidenceName = 'stable-diffusion-webui-ui' }
             if ($StableDiffusionKoboldBatchClient -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-kobold-batch-client'); $evidenceName = 'stable-diffusion-kobold-batch-client' }
             if ($DllStableDiffusionGradioFiles -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-gradio-files'); $evidenceName = 'stable-diffusion-webui-dll-gradio-files' }
             if ($DllStableDiffusionGradio -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-gradio'); $evidenceName = 'stable-diffusion-webui-dll-gradio' }
+            if ($DllStableDiffusionGradioStatus -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-gradio-status'); $evidenceName = 'stable-diffusion-webui-dll-gradio-status' }
+            if ($DllStableDiffusionGradioLegacy -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-gradio-legacy'); $evidenceName = 'stable-diffusion-webui-dll-gradio-legacy' }
+            if ($DllStableDiffusionGradioStream -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'dll-live-sd-gradio-stream'); $evidenceName = 'stable-diffusion-webui-dll-gradio-stream' }
             if ($StableDiffusionGradio -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-gradio'); $evidenceName = 'stable-diffusion-gradio' }
             if ($StableDiffusionExtension -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-extension'); $evidenceName = 'stable-diffusion-extension' }
             if ($StableDiffusionTraining -and $name -eq 'stable-diffusion-webui') { $group = @('--group', 'stable-diffusion-training'); $evidenceName = 'stable-diffusion-training' }
@@ -807,13 +854,17 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
                 if ($modules.Count) { Write-Output "Missing dependency=$($modules[$modules.Count - 1].Groups[1].Value)" }
                 throw 'TextGen operation probes failed.'
             }
-            if ($StableDiffusionKill -and $name -eq 'stable-diffusion-webui' -and !$server.Process.WaitForExit(10000))
+            if ($DllStableDiffusionStop -and $name -eq 'stable-diffusion-webui' -and !$server.Process.WaitForExit(30000))
+            {
+                throw 'Stable Diffusion server did not exit after stop.'
+            }
+            if (($StableDiffusionKill -or $DllStableDiffusionKill) -and $name -eq 'stable-diffusion-webui' -and !$server.Process.WaitForExit(10000))
             {
                 $evidencePath = Join-Path $runtime 'evidence/stable-diffusion-webui-kill-operations.json'
                 if (Test-Path -LiteralPath $evidencePath) { Remove-Item -LiteralPath $evidencePath }
                 throw 'Stable Diffusion server did not exit after kill.'
             }
-            if ($StableDiffusionRestart -and $name -eq 'stable-diffusion-webui')
+            if (($StableDiffusionRestart -or $DllStableDiffusionRestart) -and $name -eq 'stable-diffusion-webui')
             {
                 $marker = Join-Path $sd 'tmp/restart'
                 if (!$server.Process.WaitForExit(10000) -or !(Test-Path -LiteralPath $marker))
@@ -833,24 +884,7 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
         }
         if ($CaptureOpenApi)
         {
-            $evidence = Join-Path $runtime 'openapi'
-            $captured = $false
-            $null = New-Item -ItemType Directory -Force -Path $evidence
-            try
-            {
-                $schema = Invoke-RestMethod "http://127.0.0.1:$port/openapi.json" -TimeoutSec 15
-                if (!$schema.paths) { throw 'OpenAPI paths missing.' }
-                $schema | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath (Join-Path $evidence "$name.json") -Encoding utf8NoBOM
-                $captured = $true
-                Write-Output "$name OpenAPI captured"
-            }
-            catch { Write-Output "$name OpenAPI unavailable" }
-            if ($captured)
-            {
-                $inventoryPython = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
-                & $inventoryPython (Join-Path $PSScriptRoot 'check-openapi-inventory.py') (Join-Path $evidence "$name.json") (Join-Path $root 'docs/BACKEND_WEB_API_COVERAGE.md')
-                if ($LASTEXITCODE -ne 0) { throw 'Captured OpenAPI contains routes missing from the inventory.' }
-            }
+            & (Join-Path $PSScriptRoot 'capture-live-openapi.ps1') -Backend $name -Port $port
         }
         if ($name -eq 'ollama') { Write-Output "ollama version=$($readiness.version)" }
         elseif ($name -eq 'llama-cpp') { Write-Output 'llama-cpp distribution=b13603' }
@@ -880,8 +914,8 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             continue
         }
         if ($name -eq 'llama-cpp' -and ($LlamaRouter -or $DllLlamaRouter -or $DllLlamaRouterEvents -or $LlamaRouterLifecycle -or $LlamaDownload -or $DllLlamaDownload -or $LlamaDownloadEvents -or $LlamaDownloadInterrupt -or $LlamaSidecar -or $LlamaProxyPublic -or $LlamaProxyDisabled)) { Write-Output 'llama-cpp router probes complete'; continue }
-        if ($name -eq 'koboldcpp' -and ($KoboldModelAliases -or $KoboldViewAliases -or $KoboldAliases -or $KoboldAudioAlias -or $KoboldImageAliases -or $KoboldFeatures -or $KoboldEmbedding -or $KoboldShutdown -or $KoboldImages -or $DllKoboldView -or $DllKoboldImageCatalog -or $DllKoboldImageGeneration -or $DllKoboldUtility -or $DllKoboldAliases -or $DllKoboldInfo -or $KoboldBatchUnavailable -or $KoboldAudio -or $KoboldVision -or $KoboldMusic -or $KoboldTranscribeMusic -or $KoboldAuthenticatedGeneration)) { Write-Output 'koboldcpp feature probes complete'; continue }
-        if ($name -eq 'ollama' -and ($OllamaCatalog -or $DllOllamaCatalog -or $DllOllamaGeneration -or $DllOllamaCompact -or $CurrentOllama -or $OllamaDecision -or $OllamaTools -or $OllamaCompact -or $OllamaPull -or $DllOllamaPull -or $OllamaHead -or $DllOllamaCodex -or $OllamaAudio -or $DllOllamaAudio -or $DllOllamaOpenai -or $DllOllamaBlob -or $DllOllamaCreate -or $OllamaAccountLocal -or $OllamaWebOffline)) { Write-Output 'ollama current probes complete'; continue }
+        if ($name -eq 'koboldcpp' -and ($KoboldModelAliases -or $KoboldViewAliases -or $KoboldAliases -or $KoboldAudioAlias -or $KoboldImageAliases -or $KoboldFeatures -or $KoboldEmbedding -or $KoboldShutdown -or $DllKoboldShutdown -or $DllKoboldMcpReal -or $KoboldImages -or $DllKoboldView -or $DllKoboldImageCatalog -or $DllKoboldImageGeneration -or $DllKoboldUtility -or $DllKoboldWeb -or $DllKoboldNativeStream -or $DllKoboldAdminOptions -or $DllKoboldMusic -or $DllKoboldTranscribeMusic -or $DllKoboldVision -or $DllKoboldAudioAliases -or $DllKoboldAliases -or $DllKoboldInfo -or $KoboldBatchUnavailable -or $DllKoboldBatchUnavailable -or $DllKoboldResponsesAlias -or $DllKoboldNativeRoutes -or $KoboldAudio -or $KoboldVision -or $KoboldMusic -or $KoboldTranscribeMusic -or $KoboldAuthenticatedGeneration)) { Write-Output 'koboldcpp feature probes complete'; continue }
+        if ($name -eq 'ollama' -and ($OllamaCatalog -or $DllOllamaCatalog -or $DllOllamaGeneration -or $DllOllamaCompact -or $CurrentOllama -or $OllamaDecision -or $OllamaTools -or $OllamaCompact -or $OllamaPull -or $DllOllamaPull -or $OllamaHead -or $DllOllamaCodex -or $OllamaAudio -or $DllOllamaAudio -or $DllOllamaOpenai -or $DllOllamaBlob -or $DllOllamaCreate -or $OllamaAccountLocal -or $DllOllamaAccountLocal -or $OllamaWebOffline)) { Write-Output 'ollama current probes complete'; continue }
         if ($name -eq 'llama-cpp' -and $RerankModel) { Write-Output 'llama-cpp rerank probes complete'; continue }
         if ($name -eq 'llama-cpp' -and ($DllLlamaCore -or $DllLlamaRuntime -or $DllLlamaInfill -or $DllLlamaVertex -or $LlamaCatalog -or $LlamaRerankAliases -or $LlamaTools -or $LlamaMetrics -or $LlamaAliases -or $LlamaTtsAlias -or $LlamaAudioAlias)) { Write-Output 'llama-cpp probes complete'; continue }
         if ($name -eq 'llama-cpp' -and ($LlamaAudio -or $LlamaStreamAudio -or $DllLlamaRealtime -or $LlamaTts -or $DllLlamaAudio -or $DllLlamaTts)) { Write-Output 'llama-cpp audio probes complete'; continue }
@@ -890,7 +924,8 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
         if ($name -eq 'text-generation-webui' -and ($TextGenCatalog -or $DllTextGenCore -or $DllTextGenOptions -or $DllTextGenCatalog -or $DllTextGenImage -or $DllTextGenStop)) { Write-Output 'text-generation-webui catalog probes complete'; continue }
         if ($name -eq 'stable-diffusion-webui')
         {
-            if ($StableDiffusionOptionsMethods -or $StableDiffusionUi -or $StableDiffusionKoboldBatchClient -or $StableDiffusionGradio -or $DllStableDiffusionAssets -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioFiles -or $StableDiffusionExtension -or $DllStableDiffusionExtension -or $StableDiffusionTraining -or $StableDiffusionAuth -or $StableDiffusionControls -or $StableDiffusionStop -or $StableDiffusionKill -or $StableDiffusionRestart -or $StableDiffusionInterrogate) { Write-Output 'stable-diffusion-webui isolated probes complete'; continue }
+            if ($DllStableDiffusionStop -or $DllStableDiffusionKill -or $DllStableDiffusionRestart -or $DllStableDiffusionPngInfo -or $DllStableDiffusionTraining -or $DllStableDiffusionInterrogate -or $DllStableDiffusionGradioStatus -or $DllStableDiffusionGradioLegacy -or $DllStableDiffusionGradioStream) { Write-Output 'stable-diffusion-webui isolated DLL probes complete'; continue }
+            if ($StableDiffusionOptionsMethods -or $StableDiffusionUi -or $StableDiffusionKoboldBatchClient -or $StableDiffusionGradio -or $DllStableDiffusionAssets -or $DllStableDiffusionGradio -or $DllStableDiffusionGradioStatus -or $DllStableDiffusionGradioLegacy -or $DllStableDiffusionGradioStream -or $DllStableDiffusionGradioFiles -or $StableDiffusionExtension -or $DllStableDiffusionExtension -or $StableDiffusionTraining -or $DllStableDiffusionTraining -or $StableDiffusionAuth -or $StableDiffusionControls -or $StableDiffusionStop -or $StableDiffusionKill -or $StableDiffusionRestart -or $StableDiffusionInterrogate) { Write-Output 'stable-diffusion-webui isolated probes complete'; continue }
             Write-Output 'stable-diffusion-webui revision=1937682a20f7f0442311a1ede68f9f0cb480163b'
             $step = 'routes'
             $null = (Invoke-LiveHermit @('stable-diffusion-api', 'routes', '--stable-diffusion-webui-host', '127.0.0.1', '--stable-diffusion-webui-port', "$port", '--config', '')) | ConvertFrom-Json
@@ -1020,8 +1055,8 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($ProbeOperations)
             {
                 $python = Join-Path $runtime 'python/cpython-3.12-local/python.exe'
-                $embeddingGroup = if ($DllOllamaManagement) { 'dll-live-ollama-legacy-embedding' } elseif ($DllEmbeddings) { 'dll-live-embeddings' } else { 'ollama-embedding' }
-                $embeddingEvidence = if ($DllOllamaManagement) { 'ollama-dll-legacy-embedding' } elseif ($DllEmbeddings) { 'ollama-dll-embeddings' } else { 'ollama-embedding' }
+                $embeddingGroup = if ($DllOllamaOpenaiEmbedding) { 'dll-live-ollama-openai-embedding' } elseif ($DllOllamaManagement) { 'dll-live-ollama-legacy-embedding' } elseif ($DllEmbeddings) { 'dll-live-embeddings' } else { 'ollama-embedding' }
+                $embeddingEvidence = if ($DllOllamaOpenaiEmbedding) { 'ollama-dll-openai-embedding' } elseif ($DllOllamaManagement) { 'ollama-dll-legacy-embedding' } elseif ($DllEmbeddings) { 'ollama-dll-embeddings' } else { 'ollama-embedding' }
                 & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') ollama "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$embeddingEvidence-operations.json") --group $embeddingGroup
                 if ($LASTEXITCODE) { Write-Output 'Ollama embedding operation probes have failures.'; $failures++ }
             }

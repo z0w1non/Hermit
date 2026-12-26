@@ -10,6 +10,7 @@
 
 #include "command_line.hpp"
 #include "config.hpp"
+#include "vllm_cache_salt_internal.hpp"
 #include "json_object_keys_internal.hpp"
 #include "iso_calendar_date_internal.hpp"
 #include "text_backend_catalog.hpp"
@@ -140,6 +141,12 @@ namespace hermit::command_line::text_generation
                 : "chat-completions create は空でない messages 配列が必要です。stream は boolean で指定してください。\n");
             return ParseResult::kProgramOptionsError;
         }
+        if (backend_name == "vllm" && body.contains("cache_salt")
+            && !llm::internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+        {
+            boost::nowide::cerr << command_name << " create の vLLM cache_salt が無効です。\n";
+            return ParseResult::kProgramOptionsError;
+        }
         if (command == "chat-completions" && backend_name == "vllm"
             && body.contains("max_tokens") && body.contains("max_completion_tokens"))
         {
@@ -228,7 +235,7 @@ namespace hermit::command_line::text_generation
             const auto option = vm.find(name);
             return option != vm.end() && !option->second.defaulted();
         };
-        if (!was_explicit("model") && !was_explicit("max-tokens") && !was_explicit("temperature") && !was_explicit("top-p"))
+        if (backend_name != "vllm" && !was_explicit("model") && !was_explicit("max-tokens") && !was_explicit("temperature") && !was_explicit("top-p"))
         {
             return ParseResult::kSuccess;
         }
@@ -248,6 +255,12 @@ namespace hermit::command_line::text_generation
         if (!body.is_object())
         {
             boost::nowide::cerr << "responses create の --request-json は JSON object で指定してください。\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        if (backend_name == "vllm" && body.contains("cache_salt")
+            && !llm::internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+        {
+            boost::nowide::cerr << "responses create の vLLM cache_salt が無効です。\n";
             return ParseResult::kProgramOptionsError;
         }
         if (was_explicit("model")) body["model"] = cfg.llm.model;

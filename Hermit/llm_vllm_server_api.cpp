@@ -30,14 +30,15 @@ namespace hermit
             std::string GetVllmServerActionTarget(const Config& cfg)
             {
                 const std::string& action{ cfg.llm.model_action };
+                if (action == "info") return "/server_info?config_format=" + cfg.vllm.server_info_format;
                 if (action == "abort-token-requests")
                 {
                     return cfg.llm.api_path == "/abort_requests" ? "/abort_requests" : "/inference/v1/abort_requests";
                 }
                 if (action == "pause")
                 {
-                    return cfg.vllm.pause_mode == "abort" ? "/pause?mode=abort"
-                        : cfg.vllm.pause_mode == "wait" ? "/pause?mode=wait" : "/pause?mode=keep";
+                    return "/pause?mode=" + cfg.vllm.pause_mode + "&clear_cache="
+                        + (cfg.vllm.pause_clear_cache ? "true" : "false");
                 }
                 if (action == "world-size")
                 {
@@ -72,7 +73,6 @@ namespace hermit
                     std::pair{ std::string_view{ "metrics" }, std::string_view{ "/metrics" } },
                     std::pair{ std::string_view{ "kv-event-sources" }, std::string_view{ "/kv_event_sources" } },
                     std::pair{ std::string_view{ "tokenizer-info" }, std::string_view{ "/tokenizer_info" } },
-                    std::pair{ std::string_view{ "info" }, std::string_view{ "/server_info?config_format=json" } },
                     std::pair{ std::string_view{ "resume" }, std::string_view{ "/resume" } },
                     std::pair{ std::string_view{ "is-paused" }, std::string_view{ "/is_paused" } },
                     std::pair{ std::string_view{ "weight-info" }, std::string_view{ "/weight_info" } },
@@ -209,6 +209,8 @@ namespace hermit
                         "vLLM collective RPC options must contain a non-empty method, array args, object kwargs, and non-negative timeout" });
                 }
             }
+            if (cfg.llm.model_action == "info" && cfg.vllm.server_info_format != "text" && cfg.vllm.server_info_format != "json")
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid vLLM server info format" });
             if (cfg.llm.model_action == "pause" && cfg.vllm.pause_mode != "abort"
                 && cfg.vllm.pause_mode != "wait" && cfg.vllm.pause_mode != "keep")
             {

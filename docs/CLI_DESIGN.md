@@ -79,6 +79,8 @@ llama.cpp の native `completion create`、`infill complete`、`chat-control rea
 
 llama.cpp の `responses count-tokens` と `chat-completions count-tokens` も `--http-headers` を受け付け、専用 token-count request に転送する。CLI と scoped INI は同じ leaf scope を使う。
 
+vLLM の `responses get` と `responses cancel` は `--request-json` の `response_id` を対象識別子として使う。追加 header は `--http-headers` で指定できる。
+
 Anthropic `messages count-tokens` は vLLM と llama.cpp で `--http-headers` を受け付け、token-count request に追加 header を転送する。CLI と scoped INI は同じ backend scope を使う。
 
 `web search` は KoboldCpp と Ollama、`web fetch` は Ollama で `--http-headers` を受け付ける。Ollama は hosted/local 両方の web endpoint に転送し、CLI と INI の scope は一致させる。

@@ -44,4 +44,14 @@ namespace hermit::llm::internal
             ThrowBackendResponse("Response requires unique JSON keys and at most 128 nesting levels");
         }
     }
+
+    nlohmann::ordered_json ParseOrderedGenerationJson(const std::string& text)
+    {
+        try { return hermit::internal::ParseOrderedJsonWithUniqueKeys(text); }
+        catch (const std::invalid_argument&)
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "--request-json requires unique JSON keys and at most 128 nesting levels" });
+        }
+    }
 }

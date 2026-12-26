@@ -1109,6 +1109,88 @@ TEST(backend_contract, structured_response_preserves_refusal_and_incomplete_stat
     }
 }
 
+TEST(backend_contract, vllm_response_access_validates_target_and_result)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"response_id":"resp_123"})";
+    cfg.http_headers = R"({"X-Proxy-Token":"fixture"})";
+    for (const bool cancel : { false, true })
+    {
+        int calls{};
+        const hermit::public_api::HttpExecutor executor{ [&](const auto& request)
+        {
+            ++calls;
+            EXPECT_EQ(request.method, cancel ? hermit::public_api::HttpMethod::kPost : hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, cancel ? "/v1/responses/resp_123/cancel" : "/v1/responses/resp_123");
+            EXPECT_TRUE(request.body.empty());
+            EXPECT_EQ(request.headers.at("X-Proxy-Token"), "fixture");
+            return hermit::public_api::HttpResponseData{ 200,
+                R"({"id":"resp_123","status":"cancelled","output":[]})", "application/json" };
+        } };
+        EXPECT_FALSE((cancel ? hermit::llm::CancelVllmResponse(cfg, executor)
+                             : hermit::llm::GetVllmResponse(cfg, executor)).empty());
+        EXPECT_EQ(calls, 1);
+    }
+    const hermit::public_api::HttpExecutor no_request{ [](const auto&)
+    {
+        ADD_FAILURE() << "invalid response ID must not reach transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    for (const auto body : { R"({"response_id":"../other"})", R"({"response_id":""})",
+        R"({"response_id":"ok","extra":1})", R"({"response_id":42})" })
+    {
+        cfg.llm.api_options = body;
+        EXPECT_THROW(hermit::llm::GetVllmResponse(cfg, no_request), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"response_id":"resp_123"})";
+    const hermit::public_api::HttpExecutor wrong_result{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"other","status":"completed","output":[]})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::llm::GetVllmResponse(cfg, wrong_result), hermit::CommandLineException);
+    EXPECT_THROW(hermit::llm::CancelVllmResponse(cfg, wrong_result), hermit::CommandLineException);
+    const hermit::public_api::HttpExecutor not_cancelled{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"resp_123","status":"completed","output":[]})", "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::GetVllmResponse(cfg, not_cancelled));
+    EXPECT_THROW(hermit::llm::CancelVllmResponse(cfg, not_cancelled), hermit::CommandLineException);
+}
+
+TEST(backend_contract, vllm_response_retrieval_stream_validates_cursor_and_terminal_event)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"response_id":"resp_123","stream":true,"starting_after":2})";
+    const hermit::public_api::HttpExecutor unused{ [](const auto&) { return hermit::public_api::HttpResponseData{}; } };
+    const std::string event{ "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_123\",\"output\":[]}}\n\n" };
+    const hermit::public_api::HttpStreamExecutor stream{ [&](const auto& request, const auto& handler)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/v1/responses/resp_123?stream=true&starting_after=2");
+        handler(event);
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    std::string received;
+    const hermit::public_api::HttpStreamHandler handler{ [&](std::string_view chunk) { received += chunk; return true; } };
+    EXPECT_TRUE(hermit::llm::GetVllmResponse(cfg, unused, stream, handler).empty());
+    EXPECT_EQ(received, event);
+    cfg.llm.api_options = R"({"response_id":"resp_123","starting_after":2})";
+    EXPECT_THROW(hermit::llm::GetVllmResponse(cfg, unused), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"response_id":"resp_123","stream":true,"starting_after":-1})";
+    EXPECT_THROW(hermit::llm::GetVllmResponse(cfg, unused, stream, handler), hermit::CommandLineException);
+    const hermit::public_api::HttpStreamExecutor incomplete{ [](const auto&, const auto& consume)
+    {
+        consume("data: {\"type\":\"response.created\"}\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    cfg.llm.api_options = R"({"response_id":"resp_123","stream":true})";
+    EXPECT_THROW(hermit::llm::GetVllmResponse(cfg, unused, incomplete, handler), hermit::CommandLineException);
+}
+
 TEST(backend_contract, interleaved_tool_arguments_are_forwarded_without_reordering)
 {
     hermit::Config cfg;

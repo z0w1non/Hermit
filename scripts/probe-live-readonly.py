@@ -7,6 +7,7 @@ import re
 import subprocess
 import urllib.error
 import urllib.request
+from live_evidence_groups import inventory_get_path, matches_inventory_path
 
 
 READ_ONLY = {
@@ -53,12 +54,14 @@ def main():
     args = parser.parse_args()
     rows = {}
     for line in args.inventory.read_text(encoding="utf-8-sig").splitlines():
-        cells = line.split("|")
+        cells = re.split(r"(?<!\\)\|", line)
         if len(cells) < 7 or not re.fullmatch(r" [A-Z]+-\d{3} ", cells[1]):
             continue
-        match = re.match(r"(?:GET(?:/POST)?) `([^`]+)`", cells[3].strip())
-        if match and cells[1].strip().startswith(PREFIXES[args.backend]):
-            rows.setdefault(match[1].split("?", 1)[0], []).append(cells[1].strip())
+        route = inventory_get_path(line)
+        if route and cells[1].strip().startswith(PREFIXES[args.backend]):
+            rows[cells[1].strip()] = route
+    def identifiers_for(path):
+        return [identifier for identifier, route in rows.items() if matches_inventory_path(path, route)]
     results = []
     for path in READ_ONLY[args.backend]:
         if args.hermit:
@@ -82,10 +85,10 @@ def main():
                     valid = result.returncode == 0 and validate_comfy_internal(path, result.stdout)
                 except (ValueError, AttributeError):
                     valid = False
-                results.append({"ids": rows.get(path.split("?", 1)[0], []), "path": path, "hermit_exit": result.returncode,
+                results.append({"ids": identifiers_for(path), "path": path, "hermit_exit": result.returncode,
                                 "output_bytes": len(result.stdout), "valid_body": valid})
             except (OSError, subprocess.TimeoutExpired):
-                results.append({"ids": rows.get(path.split("?", 1)[0], []), "path": path, "hermit_exit": "transport_error"})
+                results.append({"ids": identifiers_for(path), "path": path, "hermit_exit": "transport_error"})
             continue
         request = urllib.request.Request(f"http://127.0.0.1:{args.port}{path}")
         try:
@@ -99,11 +102,11 @@ def main():
                         json.loads(body)
                     except ValueError:
                         valid = False
-            results.append({"ids": rows.get(path.split("?", 1)[0], []), "path": path, "status": status, "media": media, "valid_body": valid})
+            results.append({"ids": identifiers_for(path), "path": path, "status": status, "media": media, "valid_body": valid})
         except urllib.error.HTTPError as error:
-            results.append({"ids": rows.get(path.split("?", 1)[0], []), "path": path, "status": error.code})
+            results.append({"ids": identifiers_for(path), "path": path, "status": error.code})
         except (OSError, ValueError):
-            results.append({"ids": rows.get(path.split("?", 1)[0], []), "path": path, "status": "transport_error"})
+            results.append({"ids": identifiers_for(path), "path": path, "status": "transport_error"})
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"backend": args.backend, "evidence": "hermit_transport_or_direct_http_readonly", "results": results}, indent=2) + "\n", encoding="utf-8")
 

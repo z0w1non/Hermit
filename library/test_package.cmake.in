@@ -148,6 +148,40 @@ if(node AND EXISTS "${node}")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_guide.cjs]==]
         "${guide_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+    # Compile the reference's C and C++ snippets in their documented contexts.
+    set(snippet_source "${build_dir}/library-package-test/snippet-source")
+    set(snippet_build "${build_dir}/library-package-test/snippet-build")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/extract_sdk_reference_snippets.cjs]==]
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/reference/DLL_API_REFERENCE.md" "${snippet_source}")
+    file(WRITE "${snippet_source}/CMakeLists.txt" [=[cmake_minimum_required(VERSION 3.20)
+project(HermitSnippets LANGUAGES C CXX)
+find_package(Hermit CONFIG REQUIRED)
+include("${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake")
+add_library(snippets OBJECT ${sources})
+target_link_libraries(snippets PRIVATE hermit::cpp)
+]=])
+    run_checked("${cmake}" -S "${snippet_source}" -B "${snippet_build}" -G [==[@CMAKE_GENERATOR@]==]
+        "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@" "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@"
+        "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@" "-DCMAKE_PREFIX_PATH=${prefix}" "-DBoost_ROOT=@Boost_ROOT@")
+    run_checked("${cmake}" --build "${snippet_build}" --config Release)
+    # Exercise the separately distributed quickstart example as a consumer too.
+    file(READ "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/reference/DLL_QUICKSTART.md" quickstart)
+    string(FIND "${quickstart}" "```cpp" quick_start)
+    if(quick_start LESS 0)
+        message(FATAL_ERROR "Missing quickstart C++ example")
+    endif()
+    math(EXPR quick_start "${quick_start} + 6")
+    string(SUBSTRING "${quickstart}" ${quick_start} -1 quick_tail)
+    string(FIND "${quick_tail}" "```" quick_end)
+    if(quick_end LESS 0)
+        message(FATAL_ERROR "Unterminated quickstart C++ example")
+    endif()
+    string(SUBSTRING "${quick_tail}" 0 ${quick_end} quick_example)
+    file(WRITE "${guide_source}/main.cpp" "${quick_example}")
+    run_checked("${cmake}" --build "${guide_build}" --config Release)
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_guide.cjs]==]
+        "${guide_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
+        "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/check_sdk_distribution.cjs]==]
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_invalid_examples.cjs]==]

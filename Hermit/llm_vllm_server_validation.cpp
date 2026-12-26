@@ -214,6 +214,8 @@ namespace hermit
                 {
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object() || !response_json.contains("vllm_config")
+                        || (cfg.vllm.server_info_format == "text" ? !response_json.at("vllm_config").is_string()
+                            : !response_json.at("vllm_config").is_object())
                         || !response_json.contains("vllm_env") || !response_json.at("vllm_env").is_object()
                         || !response_json.contains("system_env") || !response_json.at("system_env").is_object())
                     {

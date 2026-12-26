@@ -73,6 +73,7 @@ int main()
 | generate, chat | text backend。Ollama は native API、LM Studio の chat は既定で native API |
 | completion, infill, apply-template, vertex-predict | llama-cpp |
 | responses | ollama、llama-cpp、koboldcpp、vllm、lm-studio |
+| response-get, response-cancel | vllm |
 | ollama-response, compact | ollama |
 | messages, count-message-tokens | 6 種の text backend |
 | count-response-tokens, count-chat-tokens | llama-cpp |
@@ -81,7 +82,8 @@ int main()
 | health | text-generation-webui、koboldcpp、llama-cpp、vllm、ollama |
 | metrics, slots, slot, stream-control, stream-lookup, stream-cancel, stream-resume | llama-cpp |
 | properties | llama-cpp、koboldcpp |
-| version, usage, balance, cloud-status, account, signout, disconnect, blob-check, create-blob, recommendations, web-fetch | ollama |
+| version | ollama、koboldcpp |
+| usage, balance, cloud-status, account, signout, disconnect, blob-check, create-blob, recommendations, web-fetch | ollama |
 | running-models | ollama、koboldcpp |
 | show-model | ollama、koboldcpp、lm-studio |
 | web-search | ollama、koboldcpp |
@@ -126,11 +128,11 @@ int main()
 | TextGen のモデル一覧 | http_path に /v1/internal/model/list または /v1/models を指定します。前者は model_names、後者は object と data を返します。 |
 | TextGen の課金照会 | billing_start_date、billing_end_date。省略または空文字で送信しません。指定時は YYYY-MM-DD の有効な暦日を使用します。 |
 | ComfyUI | prefix、prompt_id、asset_id、asset_hash、task_id、export_name、node_class、model_folder、model_file、model_path_index、metadata_folder、user_id、setting_id、subgraph_id、userdata_path、userdata_destination、template_path、client_id、prompt_target、upload_target。 |
-| Style-Bert-VITS2 | target、audio_path、model_id、speaker_id、speaker_name、language、assist_text、assist_text_weight、style、style_weight、sdp_ratio、noise、noisew、length、auto_split、split_interval、reference_audio_path。 |
-| SD | negative_prompt。生成 option は body で上書きできます。 |
+| Style-Bert-VITS2 | target、audio_path、model_id、model_name、encoding、speaker_id、speaker_name、language、assist_text、assist_text_weight、style、style_weight、sdp_ratio、noise、noisew、length、auto_split、split_interval、reference_audio_path。model_name と encoding は synthesize 専用です。非空の model_name は model_id に優先します。 |
+| SD | negative_prompt。parameters.image と parameters.mask は media のキーを指定します。mask には image が必要です。生成 option は body で上書きできます。画像入力は parameters で指定します。 |
 | Gradio | gradio_fn_index または gradio_api_name、gradio_files、gradio_session_hash、gradio_path_prefix、gradio_output。body は入力配列。 |
 | Ollama service | query、url、digest、max_results、web_target、usage_range、usage_scope、usage_group_by、account_key。hosted web は HTTPS と API key が必要です。 |
-| server 管理 | config_filename、pause_mode、checkpoint_mode、sleep_mode、sleep_level、sleep_reset_connector、reset_running_requests、reset_external_cache、world_size_include_dp、wake_up_tags、abort_request_ids。 |
+| server 管理 | config_filename、pause_mode、pause_clear_cache、server_info_format、checkpoint_mode、sleep_mode、sleep_level、sleep_reset_connector、reset_running_requests、reset_external_cache、world_size_include_dp、wake_up_tags、abort_request_ids。 |
 | vLLM session | events_file、controls_file は media の JSON データを参照します。duplex は response_count、resume_mode、resume_session_id、resume_token、last_received_server_event_seq を使用します。 |
 
 Ollama の web-search・web-fetch は `parameters.web_target` に `hosted`（既定）または `local` を指定します。local では `api_key` を指定できません。hosted は HTTPS の host と API key が必要です。web-search の max_results は1〜10です。

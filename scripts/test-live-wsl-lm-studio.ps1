@@ -21,7 +21,10 @@ function Invoke-LiveLms([string[]]$Arguments)
     try
     {
         if (!$process.WaitForExit($TimeoutSeconds * 1000)) { $process.Kill($true); throw 'llmster command timed out.' }
-        if ($process.ExitCode) { throw 'llmster command failed. Inspect the dedicated WSL runtime.' }
+        if ($process.ExitCode)
+        {
+            throw "llmster $($Arguments[0]) failed with exit $($process.ExitCode). Inspect the dedicated WSL runtime."
+        }
         return $out.GetAwaiter().GetResult()
     }
     finally { $process.Dispose() }
@@ -34,8 +37,8 @@ $modelLoaded = $false
 $oldPath = $env:PATH
 try
 {
-    $null = Invoke-LiveLms @('load', 'gemma', '--gpu', 'off', '--context-length', '2048', '--identifier', 'hermit-live', '-y')
     $modelLoaded = $true
+    $null = Invoke-LiveLms @('load', 'gemma', '--gpu', 'off', '--context-length', '2048', '--identifier', 'hermit-live', '-y')
     $null = Invoke-LiveLms @('server', 'start', '--port', "$port", '--bind', '127.0.0.1')
     $started = $true
     $env:PATH = (Join-Path $root '.tools/msys64/ucrt64/bin') + ';' + (Join-Path $root '.tools/msys64/usr/bin') + ';' + $oldPath

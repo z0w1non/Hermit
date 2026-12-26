@@ -14,7 +14,7 @@ namespace hermit
         kListOllamaModelRecommendations, kSearchOllamaWeb, kSearchKcWeb, kFetchOllamaWeb,
         kManageOllamaModel, kManageLmStudioModel, kManageLlamaCppModel, kDownloadLlamaCppModel, kDeleteLlamaCppModel,
         kListOpenAiModels, kGetOpenAiModel, kCreateLmStudioChat, kCreateOpenAiResponse, kCreateLmStudioDecision,
-        kCountOpenAiResponseInputTokens, kCountOpenAiChatCompletionInputTokens,
+        kCountOpenAiResponseInputTokens, kCountOpenAiChatCompletionInputTokens, kGetVllmResponse, kCancelVllmResponse,
         kCreateVllmDecision, kCreateVllmSystemOne,
         kCreateAnthropicMessages, kCountAnthropicMessageTokens, kCreateLmStudioSystemone, kCreateOllamaSystemOne, kCreateVllmBatchChat, kCreateVllmRerank, kCreateLlamaCppRerank, kCreateVllmPooling,
         kCreateVllmClassify, kCreateVllmScore, kCreateVllmGenerativeScore, kCreateVllmRender, kCreateVllmDerender, kCreateVllmTokenGeneration,

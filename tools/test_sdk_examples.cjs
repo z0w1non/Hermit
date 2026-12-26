@@ -13,6 +13,7 @@ let expectedAudio;
 let chatStreamRequests = 0;
 let responseStreamRequests = 0;
 let streamFault = "";
+let systemOrder;
 const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", data => chunks.push(data));
@@ -20,6 +21,16 @@ const server = http.createServer((req, res) => {
         const body = Buffer.concat(chunks).toString();
         let result;
         switch (req.url) {
+        case "/v1/systemone": {
+            const input = JSON.parse(body);
+            systemOrder = [Object.keys(input.questions), Object.keys(input.questions.a.criteria)];
+            result = { id: "d", object: "structured_decision", created: 1, model: "m", answers: {
+                z: { type: "noul", noul: 1, probabilities: { yes: 1, no: 0 }, confidence: 1 },
+                a: { type: "choice", choice: "zebra", probabilities: { zebra: 1, apple: 0 }, confidence: 1 } },
+                usage: { input_tokens: 1, output_tokens: 0 }, diagnostics: {
+                    z: { label_mass: 1, argmax_is_label: true }, a: { label_mass: 1, argmax_is_label: true } } };
+            break;
+        }
         case "/api/tags":
             if (req.headers.authorization === "Bearer example-test-key") sawAuth = true;
             result = { models: [] }; break;
@@ -84,7 +95,7 @@ const server = http.createServer((req, res) => {
                 return;
             }
             res.write('event: response.created\ndata: {"type":"response.created","response":{"id":"r"}}\n\n');
-            res.end('event: response.completed\ndata: {"type":"response.completed","response":{"id":"r","output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}]}}\n\n');
+            res.end('event: response.completed\ndata: {"type":"response.completed","response":{"id":"r","output":[{"type":"message","id":"m","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}]}}\n\n');
             return;
         }
         case "/api/embed": result = { model: "m", embeddings: [[1, 2]] }; break;
@@ -147,6 +158,15 @@ server.listen(0, "127.0.0.1", async () => {
         };
         const base = [dll, requestsFile];
         const options = ["--host", "127.0.0.1", "--port", port];
+        const systemFile = path.join(temp, "system.jsonl");
+        fs.writeFileSync(systemFile, JSON.stringify({ backend: "vllm", operation: "systemone", body: {
+            state: "hello", questions: { z: { type: "noul" }, a: { type: "choice", criteria: { zebra: null, apple: null } } }
+        } }) + "\n");
+        try {
+            await run("hermit_execute_example", [dll, systemFile, "1", ...options], 0);
+            if (JSON.stringify(systemOrder) !== JSON.stringify([["z", "a"], ["zebra", "apple"]]))
+                throw new Error("System One question or choice order changed");
+        } finally { fs.unlinkSync(systemFile); }
         const c = await run("hermit_c_example", [dll, JSON.stringify({
             backend: "ollama", operation: "models", host: "127.0.0.1", port
         })], 0);

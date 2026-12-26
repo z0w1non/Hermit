@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include <boost/url.hpp>
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
@@ -16,6 +17,7 @@
 #include "stream_buffer_internal.hpp"
 #include "token_usage_internal.hpp"
 #include "public_http_api.hpp"
+#include "vllm_cache_salt_internal.hpp"
 
 namespace hermit
 {
@@ -30,6 +32,7 @@ namespace hermit
                 bool saw_terminal_event{};
                 bool saw_error_event{};
                 bool consumer_cancelled{};
+                std::string expected_response_id;
             };
 
             void ValidateOpenAiResponsesSseEvent(OpenAiResponsesSseState& state, const std::string_view event)
@@ -83,6 +86,10 @@ namespace hermit
                         "OpenAI Responses SSE data must contain a non-empty string type" });
                 }
                 const std::string& type{ payload.at("type").get_ref<const std::string&>() };
+                if (!state.expected_response_id.empty() && payload.contains("response")
+                    && (!payload.at("response").is_object() || !payload.at("response").contains("id")
+                        || payload.at("response").at("id") != state.expected_response_id))
+                    hermit::ThrowBackendResponse("vLLM response stream returned an unexpected response ID");
                 if (!event_name.empty() && event_name != type)
                 {
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -120,6 +127,9 @@ namespace hermit
         std::string CreateOpenAiResponse(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (cfg.llm.backend_name == "vllm" && body.is_object() && body.contains("cache_salt")
+                && !internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid vLLM cache_salt" });
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array()))
@@ -163,6 +173,126 @@ namespace hermit
                     "OpenAI Responses API returned an invalid response object" });
             }
             return response.body;
+        }
+
+        static std::string AccessVllmResponse(const Config& cfg, const public_api::HttpExecutor& executor, const bool cancel)
+        {
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (cfg.llm.backend_name != "vllm" || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/")
+                || !body.is_object() || !body.contains("response_id")
+                || !body.at("response_id").is_string())
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM response access requires only a response_id" });
+            }
+            const std::string id{ body.at("response_id").get<std::string>() };
+            for (const auto& [key, value] : body.items())
+            {
+                if (key == "response_id") continue;
+                if (!cancel && key == "starting_after" && value.is_number_integer()
+                    && (value.is_number_unsigned() || value.get<std::int64_t>() >= 0)) continue;
+                if (!cancel && key == "stream" && value.is_boolean() && !value.get<bool>()) continue;
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Invalid vLLM response retrieval options" });
+            }
+            if (body.contains("starting_after") && !body.value("stream", false))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "starting_after requires streaming response retrieval" });
+            if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM response_id must contain only ASCII letters, digits, underscores or hyphens" });
+            }
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            boost::urls::url target{ "/v1/responses/" + id + (cancel ? "/cancel" : "") };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
+            request.method = cancel ? public_api::HttpMethod::kPost : public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
+            const public_api::HttpResponseData response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json result = internal::ParseResponseJson(response.body);
+            if (!result.is_object() || !result.contains("id") || result.at("id") != id
+                || !result.contains("output") || !result.at("output").is_array()
+                || (cancel && (!result.contains("status") || result.at("status") != "cancelled")))
+            {
+                hermit::ThrowBackendResponse("vLLM Responses API returned an invalid response object");
+            }
+            return response.body;
+        }
+
+        std::string GetVllmResponse(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            return AccessVllmResponse(cfg, executor, false);
+        }
+
+        std::string GetVllmResponse(const Config& cfg, const public_api::HttpExecutor& executor,
+            const public_api::HttpStreamExecutor& stream, const public_api::HttpStreamHandler& handler)
+        {
+            const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (!body.is_object() || !body.contains("stream") || !body.at("stream").is_boolean()
+                || !body.at("stream").get<bool>())
+                return GetVllmResponse(cfg, executor);
+            if (cfg.llm.backend_name != "vllm" || (!cfg.llm.api_path.empty() && cfg.llm.api_path != "/")
+                || !body.contains("response_id") || !body.at("response_id").is_string() || !stream || !handler)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "vLLM streaming retrieval requires a response_id and stream executor" });
+            const auto id{ body.at("response_id").get<std::string>() };
+            if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid response_id" });
+            boost::urls::url target{ "/v1/responses/" + id };
+            target.params().set("stream", "true");
+            for (const auto& [key, value] : body.items())
+            {
+                if (key == "response_id" || key == "stream") continue;
+                if (key == "starting_after" && value.is_number_integer()
+                    && (value.is_number_unsigned() || value.get<std::int64_t>() >= 0))
+                {
+                    target.params().set("starting_after", value.dump());
+                    continue;
+                }
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid response retrieval option" });
+            }
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                target.encoded_target(), {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
+            OpenAiResponsesSseState state;
+            state.expected_response_id = id;
+            const public_api::HttpStreamHandler validate{ [&](std::string_view chunk)
+            {
+                internal::FeedStreamChunks(state.event_buffer, chunk, [&](std::size_t)
+                {
+                    ConsumeOpenAiResponsesSseEvents(state, false);
+                    return true;
+                });
+                const bool keep{ handler(chunk) };
+                if (!keep) state.consumer_cancelled = true;
+                return keep;
+            } };
+            const auto response{ stream(request, validate) };
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+            if (!internal::IsEventStreamContentType(response.content_type))
+                hermit::ThrowBackendResponse("vLLM response retrieval requires an event stream");
+            if (!state.consumer_cancelled && !response.stopped_by_handler)
+            {
+                ConsumeOpenAiResponsesSseEvents(state, true);
+                if (!state.saw_terminal_event || state.saw_error_event)
+                    hermit::ThrowBackendResponse("vLLM response retrieval stream ended without successful completion");
+            }
+            return {};
+        }
+
+        std::string CancelVllmResponse(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            return AccessVllmResponse(cfg, executor, true);
         }
 
         static std::string SendOpenAiInputTokenCount(const Config& cfg, const public_api::HttpExecutor& executor,
@@ -305,6 +435,9 @@ namespace hermit
             const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
         {
             const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (cfg.llm.backend_name == "vllm" && body.is_object() && body.contains("cache_salt")
+                && !internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid vLLM cache_salt" });
             if (!body.is_object() || !body.contains("model") || !body.at("model").is_string()
                 || body.at("model").get_ref<const std::string&>().empty() || !body.contains("input")
                 || (!body.at("input").is_string() && !body.at("input").is_array())

@@ -274,6 +274,35 @@ TEST(ExceptionSafeMain, maps_lmstudio_native_chat_options_to_cli_request)
     EXPECT_EQ(request_count, 1U);
 }
 
+TEST(ExceptionSafeMain, maps_vllm_response_access_to_cli_requests)
+{
+    std::size_t count{};
+    LoopbackHttpServer server{ [&](const LoopbackHttpServer::Request& request)
+    {
+        const bool cancel{ count++ == 1 };
+        EXPECT_EQ(request.method(), cancel ? boost::beast::http::verb::post : boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), cancel ? "/v1/responses/resp_123/cancel" : "/v1/responses/resp_123");
+        EXPECT_TRUE(request.body().empty());
+        EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer fixture");
+        EXPECT_EQ(request["X-Proxy-Token"], "fixture");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = R"({"id":"resp_123","status":"cancelled","output":[]})";
+        return response;
+    } };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    for (const auto* action : { "get", "cancel" })
+    {
+        CommandLineArgs args{ "Hermit.exe", "responses", action, "--backend", "vllm",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--api-key", "fixture",
+            "--request-json", R"({"response_id":"resp_123"})", "--http-headers",
+            R"({"X-Proxy-Token":"fixture"})", "--logging-file", "" };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    }
+    server.Finish();
+    EXPECT_EQ(count, 2U);
+}
+
 TEST(ExceptionSafeMain, saves_llama_cpp_shared_generation_to_output_file)
 {
     const hermit::test::ScopedTempDirectory temporary_directory{};

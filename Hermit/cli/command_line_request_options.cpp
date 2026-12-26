@@ -6,6 +6,7 @@
 
 #include "cli/command_line_api_options_internal.hpp"
 #include "config.hpp"
+#include "json_object_keys_internal.hpp"
 
 namespace hermit
 {
@@ -17,8 +18,8 @@ namespace hermit
             const auto option{ vm.find("model") };
             if (option == vm.end() || option->second.defaulted()) return ParseResult::kSuccess;
 
-            nlohmann::json body;
-            try { body = nlohmann::json::parse(cfg.llm.api_options); }
+            nlohmann::ordered_json body;
+            try { body = hermit::internal::ParseOrderedJsonWithUniqueKeys(cfg.llm.api_options); }
             catch (const nlohmann::json::exception&)
             {
                 boost::nowide::cerr << command_name << " create の --request-json は JSON object で指定してください。\n";

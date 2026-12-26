@@ -110,6 +110,10 @@ to check the timing parser with synthetic logs.
 
 The `hermit_test_library` module loads the actual shared library with Boost.DLL and exercises it against a local loopback server. The full CTest suite also runs `hermit_library_package`, which installs the package and builds an independent consumer. Both require the project toolchain and workspace write access.
 
+The package test compiles and runs the distributed SDK guide and quickstart examples against loopback. It also compiles the C and C++ snippets from the installed API reference, supplying the surrounding context for partial C++ snippets.
+
+When Python 3 is available, CTest also runs `hermit_api_inventory_tests`. It checks the API inventory references against the built Google Test listings and executes the distinct referenced tests. To run the check separately, use `python scripts/check-api-test-execution-list.py <build-directory>/api-inventory-tests-<config>.txt --run` with the project toolchain on PATH. The manifest lists current CMake targets. This verifies test execution and registration, while live behavior remains covered by the separate backend probes.
+
 Run `.\build.ps1 test-integration-gates` to verify the CLI inventory and HTTP dispatch
 gates against isolated copies. The test removes an inventory entry and adds an unmatched
 dispatch mode, then checks that each gate rejects its mutation. It also checks residual

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 180)
+param([int]$TimeoutSeconds = 180, [switch]$Dll)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -32,7 +32,9 @@ try
         catch { Start-Sleep -Milliseconds 500 }
     }
     if (!$ready) { throw 'Gradio startup failed.' }
-    & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') stable-diffusion-webui "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime 'evidence/gradio-modern-operations.json') --group gradio-modern
+    $group = if ($Dll) { 'dll-live-gradio-modern' } else { 'gradio-modern' }
+    $evidence = if ($Dll) { 'gradio-modern-dll-operations.json' } else { 'gradio-modern-operations.json' }
+    & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') stable-diffusion-webui "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidence") --group $group
     if ($LASTEXITCODE -ne 0) { throw 'Modern Gradio probes failed.' }
 }
 finally
