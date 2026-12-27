@@ -90,8 +90,7 @@ namespace hermit::llm
                 || !value.contains("status") || !value.at("status").is_string()
                 || value.at("status").get_ref<const std::string&>().empty()
                 || (value.contains("created_at") && !value.at("created_at").is_number_integer()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni " + std::string{ description } + " response requires a non-empty id and status" });
+                hermit::ThrowBackendResponse("vLLM-Omni " + std::string{ description } + " response requires a non-empty id and status");
         }
 
         std::string VideoJobTarget(std::string_view video_id, bool content)
@@ -194,8 +193,7 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(BuildVideoCreateRequest(cfg, reader, "/v1/videos")) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video create response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni video create response must use a JSON content type");
         const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         ValidateVideoJob(result, "video create");
         return result.dump();
@@ -210,8 +208,7 @@ namespace hermit::llm
         const std::string_view bytes{ response.body };
         if (!response.is_binary || response.content_type != "video/mp4" || bytes.size() < 12U
             || bytes.substr(4U, 4U) != "ftyp")
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni synchronous video response must be MP4 video bytes" });
+            hermit::ThrowBackendResponse("vLLM-Omni synchronous video response must be MP4 video bytes");
         return response;
     }
 
@@ -221,14 +218,12 @@ namespace hermit::llm
             public_api::HttpMethod::kGet, "/v1/videos") };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video list response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni video list response must use a JSON content type");
         const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         const nlohmann::json* jobs{ &result };
         if (result.is_object() && result.contains("data")) jobs = &result.at("data");
         if (!jobs->is_array())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video list response must be an array or contain a data array" });
+            hermit::ThrowBackendResponse("vLLM-Omni video list response must be an array or contain a data array");
         for (const nlohmann::json& job : *jobs) ValidateVideoJob(job, "video list item");
         return result.dump();
     }
@@ -239,10 +234,11 @@ namespace hermit::llm
             public_api::HttpMethod::kGet, VideoJobTarget(cfg.vllm_omni_video.video_id, false)) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video status response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni video status response must use a JSON content type");
         const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         ValidateVideoJob(result, "video status");
+        if (result.at("id") != cfg.vllm_omni_video.video_id)
+            hermit::ThrowBackendResponse("vLLM-Omni video status response must match the requested video ID");
         return result.dump();
     }
 
@@ -263,9 +259,8 @@ namespace hermit::llm
             || (variant == "video" && (response.content_type != "video/mp4" || bytes.size() < 12U
                 || bytes.substr(4U, 4U) != "ftyp"))
             || (variant == "lidar" && !bytes.starts_with(kZipSignature)))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                variant == "video" ? "vLLM-Omni video content must be MP4 bytes"
-                    : "vLLM-Omni LiDAR content must be an NPZ/ZIP archive" });
+            hermit::ThrowBackendResponse(variant == "video" ? "vLLM-Omni video content must be MP4 bytes"
+                : "vLLM-Omni LiDAR content must be an NPZ/ZIP archive");
         return response;
     }
 
@@ -276,12 +271,12 @@ namespace hermit::llm
         public_api::EnsureSuccess(response);
         if (response.body.empty()) return {};
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video delete response must use JSON when the server returns a body" });
+            hermit::ThrowBackendResponse("vLLM-Omni video delete response must use JSON when the server returns a body");
         const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         if (!result.is_object())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video delete response must be a JSON object" });
+            hermit::ThrowBackendResponse("vLLM-Omni video delete response must be a JSON object");
+        if (result.contains("id") && result.at("id") != cfg.vllm_omni_video.video_id)
+            hermit::ThrowBackendResponse("vLLM-Omni video delete response must match the requested video ID");
         return result.dump();
     }
 
@@ -320,8 +315,7 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video segmentation response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni video segmentation response must use a JSON content type");
         const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         internal::ValidateVideoSegmentationResponse(result, mask_video_requested);
         return result.dump();
@@ -362,8 +356,7 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video depth response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni video depth response must use a JSON content type");
         nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         internal::ValidateVideoDepthResponse(result, depth_requested, fields);
         VllmOmniVideoDepthResult depth_result;

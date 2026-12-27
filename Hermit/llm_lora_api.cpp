@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <chrono>
-#include <cstdint>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -23,38 +22,6 @@ namespace hermit
 {
     namespace llm
     {
-        namespace
-        {
-            bool IsNonNegativeInteger(const nlohmann::json& value)
-            {
-                return value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0);
-            }
-
-            bool IsOllamaModelList(const nlohmann::json& response_json, bool running_models)
-            {
-                return response_json.is_object() && response_json.contains("models") && response_json.at("models").is_array()
-                    && std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [running_models](const nlohmann::json& model)
-                    {
-                        if (!model.is_object() || !model.contains("name") || !model.at("name").is_string()
-                            || !model.contains("model") || !model.at("model").is_string()
-                            || !model.contains("digest") || !model.at("digest").is_string()
-                            || !model.contains("size") || !IsNonNegativeInteger(model.at("size"))
-                            || !model.contains("details") || !model.at("details").is_object()
-                            || (!running_models && (!model.contains("modified_at") || !model.at("modified_at").is_string())))
-                        {
-                            return false;
-                        }
-                        if (running_models)
-                        {
-                            return (!model.contains("expires_at") || model.at("expires_at").is_string())
-                                && (!model.contains("size_vram") || IsNonNegativeInteger(model.at("size_vram")))
-                                && (!model.contains("context_length") || IsNonNegativeInteger(model.at("context_length")));
-                        }
-                        return true;
-                    });
-            }
-        }
-
         std::string ListVllmLoras(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             public_api::HttpTransportOptions options;
@@ -155,14 +122,13 @@ namespace hermit
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-if (cfg.llm.backend_name == "ollama" && cfg.ollama.running_models_target == "/api/ps")
+            if (!is_sagemaker)
             {
-                const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
-                if (!IsOllamaModelList(response_json, true))
-                {
+                const std::string expected{ "Success: LoRA adapter '" + body.at(name_key).get<std::string>()
+                    + (is_load ? "' added successfully." : "' removed successfully.") };
+                if (response.status_code != 200 || response.body != expected)
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama /api/ps response must contain running model records with name, model, digest, size, and details" });
-                }
+                        "vLLM LoRA response does not confirm the requested adapter operation" });
             }
             return response.body;
         }

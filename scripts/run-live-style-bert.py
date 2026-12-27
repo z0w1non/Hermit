@@ -11,6 +11,21 @@ original_run = uvicorn.run
 
 def run_on_loopback(*args, **kwargs):
     kwargs["host"] = "127.0.0.1"
+    if os.environ.get("HERMIT_LIVE_STYLE_SYNTHESIS_CHECK") == "1":
+        from fastapi import Request
+        app = args[0]
+        observed = {"matched": False}
+
+        @app.middleware("http")
+        async def observe_synthesis(request: Request, call_next):
+            if request.url.path == "/voice" and request.method == "POST":
+                query = request.query_params
+                observed["matched"] = bool(query.get("assist_text")) and query.get("assist_text_weight") == "0.5"
+            return await call_next(request)
+
+        @app.get("/hermit-fixture/synthesis-check")
+        async def synthesis_check():
+            return observed
     if os.environ.get("HERMIT_LIVE_STYLE_EXTENSION") == "1":
         from fastapi import Request, WebSocket
         from fastapi.responses import StreamingResponse

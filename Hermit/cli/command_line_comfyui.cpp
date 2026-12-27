@@ -17,6 +17,9 @@ namespace hermit::command_line::internal
         }
         if (action != "request" && action != "queue" && action != "queue-update" && action != "history" && action != "history-item"
             && action != "history-update" && action != "interrupt" && action != "free" && action != "events"
+            && action != "chat-files" && action != "chat-create" && action != "chat-history"
+            && action != "chat-waiting" && action != "chat-input" && action != "chat-reset"
+            && action != "deploy-summary" && action != "deploy-bundle"
             && action != "object-info" && action != "models" && action != "models-folder"
             && action != "models-experimental" && action != "models-experimental-folder" && action != "model-preview"
             && action != "embeddings" && action != "extensions" && action != "features"
@@ -77,6 +80,22 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "comfyui websocket には正の --comfyui-api-websocket-receive-count が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
+        }
+        if ((action == "chat-create" || action == "chat-history" || action == "chat-waiting"
+            || action == "chat-input" || action == "chat-reset") && cfg.cu.api_options.empty())
+        {
+            boost::nowide::cerr << "comfyui " << action << " requires --comfyui-api-options.\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        if (action == "chat-files" && !cfg.cu.api_options.empty())
+        {
+            boost::nowide::cerr << "comfyui chat-files does not accept --comfyui-api-options.\n";
+            return ParseResult::kProgramOptionsError;
+        }
+        if (action == "deploy-summary" && !cfg.cu.api_options.empty())
+        {
+            boost::nowide::cerr << "comfyui deploy-summary does not accept --comfyui-api-options.\n";
+            return ParseResult::kProgramOptionsError;
         }
         if (action == "queue-update" && cfg.cu.api_options.empty())
         {

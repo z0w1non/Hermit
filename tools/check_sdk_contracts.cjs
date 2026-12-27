@@ -1,7 +1,139 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
-const { valid, load, check, checkResult, checkStream } = require("../library/validate.cjs");
+const { valid, load, check, checkResult, checkStream, getResponseSchema } = require("../library/validate.cjs");
+{
+    const request = { backend: "vllm", operation: "pooling", body: { input: ["a", "b"] } };
+    const data = [{ index: 0, data: [1] }, { index: 1, data: [2] }];
+    if (!checkResult(request, { data }) || checkResult(request, { data: [] })
+        || checkResult(request, { data: [data[0], data[0]] })
+        || checkResult(request, { data: [data[0], { index: 2, data: [2] }] })
+        || !checkResult({ ...request, body: { input: [1, 2, 3] } }, { data: [data[0]] }))
+        throw new Error("vLLM pooling result count or index mismatch");
+}
+{
+    const request = { backend: "llama-cpp", operation: "rerank", body: { query: "q", texts: ["a", "b"] } };
+    const results = [{ index: 0, score: 0.9 }];
+    if (!check(request) || !checkResult(request, results)
+        || checkResult(request, [{ index: 2, score: 0.9 }])
+        || checkResult(request, [...results, ...results]))
+        throw new Error("llama.cpp rerank texts correlation failed");
+    for (const body of [{ query: "q" }, { query: "q", texts: [] }, { query: "q", texts: [1] },
+        { query: "q", texts: ["a"], documents: ["b"] }, { query: "q", texts: ["a"], top_n: -1 }])
+        if (check({ ...request, body })) throw new Error("Invalid llama.cpp rerank accepted");
+}
+{
+    const render = { backend: "vllm", operation: "render", body: { messages: [{ role: "user", content: "hello" }] } };
+    const response = { choices: [{ token_ids: [1, 2] }] };
+    const derender = { backend: "vllm", operation: "derender", body: { generate_responses: [response] } };
+    if (!check(render) || !check(derender)
+        || !check({ ...render, path: "/v1/completions/render", body: { prompt: [1, 2] } })
+        || !check({ ...derender, path: "/v1/chat/completions/derender", body: { generate_response: response } }))
+        throw new Error("Valid render/derender rejected");
+    for (const request of [
+        { ...render, body: { messages: [] } }, { ...render, body: { ...render.body, stream: true } },
+        { ...render, path: "/unknown" },
+        { ...render, path: "/v1/responses/render", body: { input: "hello", previous_response_id: "id" } },
+        { ...derender, body: { generate_responses: [{ ...response, output_mode: "text" }] } },
+        { ...derender, body: { ...derender.body, prompt_tokens: [1, 2] } },
+        { ...derender, body: { ...derender.body, prompt_token_ids: [[-1]] } }
+    ]) if (check(request)) throw new Error("Invalid render/derender accepted");
+}
+{
+    const request = { backend: "vllm", operation: "batch-chat", model: "m",
+        body: { messages: [[{ role: "user", content: "hello" }]] } };
+    const { body, ...base } = request;
+    if (!check(request) || !check({ ...base, body_json: JSON.stringify(body) }))
+        throw new Error("Valid batch chat rejected");
+    for (const change of [{ messages: [] }, { messages: [[]] }, { messages: [[{ role: "user" }]] },
+        { stream: true }, { tools: [] }, { use_beam_search: true }, { n: 2 }]) {
+        if (check({ ...request, body: { ...request.body, ...change } }))
+            throw new Error("Invalid batch chat accepted");
+    }
+}
+for (const [operation, field, good, bad] of [
+    ["video-stream", "events_file", [{ type: "video.frame", data: "YQ==" }, { type: "video.query", text: "hello" }],
+        [[], [{ type: "video.query", text: "hello" }], [{ type: "video.frame", data: "!" }]]],
+    ["video-stream-output", "controls_file", [{ at: 0, event: { type: "session.playback", position_seconds: 0 } }],
+        [[{ at: -1, event: { type: "session.ping" } }],
+            [{ at: 0, event: { type: "session.stop" } }, { at: 1, event: { type: "session.ping" } }],
+            [{ at: 0, event: { type: "session.playback", position_seconds: -1 } }]]]
+]) {
+    const request = { backend: "vllm", operation, parameters: { [field]: "events.json" },
+        body: operation === "video-stream" ? {} : { prompt: "hello" } };
+    const withEvents = events => ({ ...request, media: { "events.json": Buffer.from(JSON.stringify(events)).toString("base64") } });
+    if (!check(withEvents(good)) || bad.some(events => check(withEvents(events))))
+        throw new Error("Video stream event validation: " + operation);
+}
+const editStream = { backend: "vllm", operation: "image-edit", body: { prompt: "edit", stream: true } };
+const editDelta = 'data: {"object":"image.edit.chunk","type":"ar_delta","created":1,"model":"fixture","delta":"caption"}\n\n';
+const editImage = 'data: {"object":"image.edit.chunk","type":"image","created":1,"model":"fixture","output_format":"png","size":"1x1","data":[{"b64_json":"iVBORw0KGgo="}]}\n\n';
+const editDone = 'data: [DONE]\n\n';
+if (!checkStream(editStream, editDelta + editImage + editDone)
+    || checkStream(editStream, editImage + editDelta + editDone)
+    || checkStream(editStream, editDelta + editDone)
+    || checkStream(editStream, editImage + editImage + editDone)
+    || checkStream(editStream, editImage)
+    || checkStream({ ...editStream, body: { n: 2 } }, editImage + editDone)
+    || checkStream(editStream, editImage.replace("iVBORw0KGgo=", "YQ==") + editDone)
+    || checkStream(editStream, editImage + editDone + editDelta))
+    throw new Error("Image edit stream contract failed");
+const loraRoute = load("index.json").routes.find(route => route.backend === "vllm" && route.operation === "lora");
+if (loraRoute?.action_response_schemas?.load?.type !== "string" || loraRoute.action_response_schemas.unload?.type !== "string"
+    || loraRoute.action_response_forms["sagemaker-unload"] !== "server_bytes"
+    || checkResult({ backend: "vllm", operation: "lora", action: "load" }, "Success") !== false
+    || !checkResult({ backend: "vllm", operation: "lora", action: "load", body: { lora_name: "adapter" } },
+        "Success: LoRA adapter 'adapter' added successfully."))
+    throw new Error("vLLM LoRA response forms are inconsistent");
+const { minLength, ...binaryRule } = load("common.json").$defs.request.properties.data_base64;
+for (const [value, expected] of [["", true], ["YQ==", true], ["YWI=", true], ["YWJj", true],
+    ["a", false], ["aaaaa", false], ["a===", false], ["ab=c", false], ["YQ==\n", false],
+    ["A".repeat(4 * 1024 * 1024), true]]) {
+    if (valid(value, binaryRule, {}) !== expected) throw new Error("Base64 schema boundary failed");
+}
+const lmEmbedding = { backend: "lm-studio", operation: "embeddings", model: "m", prompt: "hello",
+    parameters: { http_path: "/api/v0/embeddings" } };
+const lmEmbeddingResult = { object: "list", model: "m", data: [
+    { object: "embedding", index: 0, embedding: [0.1, 0.2] } ], usage: { prompt_tokens: 1, total_tokens: 1 } };
+if (!checkResult(lmEmbedding, lmEmbeddingResult) || checkResult(lmEmbedding, { ...lmEmbeddingResult, data: [] })
+    || checkResult(lmEmbedding, { ...lmEmbeddingResult, usage: {} })
+    || checkResult(lmEmbedding, { ...lmEmbeddingResult, data: [{ object: "embedding", index: 1, embedding: [1] }] })
+    || checkResult(lmEmbedding, { ...lmEmbeddingResult, data: [{ object: "embedding", index: 0, embedding: "AAAAAA==" }] }))
+    throw new Error("LM Studio legacy embedding response contract failed");
+const embeddingInput = { backend: "ollama", operation: "embeddings", model: "m", prompt: "hello" };
+if (!check(embeddingInput) || check({ ...embeddingInput, body: { model: "other" } })
+    || check({ ...embeddingInput, body: { input: ["other"] } })
+    || check({ ...embeddingInput, parameters: { http_path: "/api/embeddings" }, inputs: ["a", "b"] })
+    || !check({ backend: "ollama", operation: "embeddings", model: "m", body: { input: [{ text: "hello" }] } })
+    || check({ backend: "ollama", operation: "embeddings", model: "m", body: { input: [{ unknown: "x" }] } })
+    || check({ ...lmEmbedding, body: { encoding_format: "base64" } })
+    || !check({ backend: "vllm", operation: "embeddings", model: "m", body: { input: [{ role: "user", content: "hi" }] } }))
+    throw new Error("Embedding input contract failed");
+const vectorRequest = { backend: "vllm", operation: "embeddings", inputs: ["a", "b"], body: { dimensions: 2 } };
+const vectorResult = { ...lmEmbeddingResult, data: [
+    { object: "embedding", index: 0, embedding: [1, 2] }, { object: "embedding", index: 1, embedding: [3, 4] } ] };
+const encodedRequest = { ...vectorRequest, body: { encoding_format: "base64", dimensions: 2 } };
+const encodedResult = { ...vectorResult, data: vectorResult.data.map(item => ({ ...item,
+    embedding: Buffer.alloc(8).toString("base64") })) };
+if (!checkResult(vectorRequest, vectorResult) || !checkResult(encodedRequest, encodedResult)
+    || checkResult(vectorRequest, encodedResult) || checkResult(encodedRequest, vectorResult)
+    || checkResult(encodedRequest, { ...encodedResult, data: [encodedResult.data[0],
+        { ...encodedResult.data[1], embedding: Buffer.alloc(4).toString("base64") }] })
+    || checkResult({ ...vectorRequest, body: { dimensions: 3 } }, vectorResult))
+    throw new Error("Embedding encoding and dimension contract failed");
+const tokenVectorRequest = { backend: "vllm", operation: "embeddings", body: { input: [10, 20] } };
+const singleVectorResult = { ...vectorResult, data: [vectorResult.data[0]] };
+if (!checkResult(tokenVectorRequest, singleVectorResult)
+    || checkResult(tokenVectorRequest, vectorResult)
+    || !checkResult({ ...tokenVectorRequest, body: { input: [[10], [20]] } }, vectorResult))
+    throw new Error("Embedding token input count contract failed");
+const nativeVectors = { backend: "ollama", operation: "embeddings", body: { input: [{ text: "a" }, { image: "b" }], dimensions: 2 } };
+if (!checkResult(nativeVectors, { model: "m", embeddings: [[1, 2], [3, 4]] })
+    || checkResult(nativeVectors, { model: "m", embeddings: [[1, 2]] })
+    || checkResult(nativeVectors, { model: "m", embeddings: [[1], [2]] })
+    || checkResult(nativeVectors, { model: "m", embeddings: [[1, 2], [3, 4]], total_duration: -1 })
+    || checkResult(nativeVectors, { model: "m", embeddings: [[1, 2], [3, 4]], prompt_eval_count: 1.5 }))
+    throw new Error("Native embedding input count or dimension contract failed");
 const tokenizeRequest = { backend: "vllm", operation: "tokenize", prompt: "hello" };
 const vllmSystemRequest = { backend: "vllm", operation: "systemone", body: { state: "hello", questions: {
     q: { type: "noul" }, c: { type: "choice", criteria: { yes: null } }, s: { type: "score", criteria: ["a", "b"] } } } };
@@ -127,6 +259,31 @@ const styleSynthesis = { backend: "style-bert-vits2", operation: "synthesize", p
 if (!check(styleSynthesis) || check({ ...styleSynthesis, operation: "sb-status" })
     || check({ ...styleSynthesis, backend: "ollama", operation: "generate" }))
     throw new Error("Style-Bert-VITS2 synthesis parameter scope failed");
+const editorRequest = { backend: "style-bert-vits2", operation: "request" };
+const editorId = "550e8400-e29b-41d4-a716-446655440000";
+const editorUpdate = { ...editorRequest, path: "/api/user_dict_word/" + editorId, method: "PUT" };
+if (!getResponseSchema(editorUpdate)?.rule || !getResponseSchema({ ...editorRequest, path: "/api/g2p?x=1" })?.rule
+    || getResponseSchema({ ...editorRequest, path: "/unregistered" }) !== null)
+    throw new Error("Editor response schema lookup failed");
+if (!checkResult(editorUpdate, { uuid: editorId }) || checkResult(editorUpdate, { uuid: "invalid" })
+    || checkResult(editorUpdate, { uuid: "550e8400-e29b-41d4-a716-446655440001" })
+    || !checkResult({ ...editorRequest, path: "/api/g2p" }, [{ mora: "a", tone: 0 }])
+    || checkResult({ ...editorRequest, path: "/api/g2p" }, [["a", 0]])
+    || !checkResult({ ...editorRequest, path: "/api/models_info" }, [{ name: "m", files: [], styles: [], speakers: [] }])
+    || checkResult({ ...editorRequest, path: "/api/models_info" }, [{ name: "m" }])
+    || !checkResult({ ...editorRequest, path: "/api/normalize" }, "hello")
+    || checkResult({ ...editorRequest, path: "/api/normalize" }, {}))
+    throw new Error("Style-Bert-VITS2 Editor response contract failed");
+const editorWord = { surface: "a", part_of_speech: "", part_of_speech_detail_1: "",
+    part_of_speech_detail_2: "", part_of_speech_detail_3: "", inflectional_type: "",
+    inflectional_form: "", stem: "", yomi: "", pronunciation: "", accent_associative_rule: "",
+    priority: 5, context_id: 1348, accent_type: 1, mora_count: 2 };
+const editorDictionary = { ...editorRequest, path: "/api/user_dict", method: "GET" };
+if (!checkResult(editorDictionary, { [editorId]: editorWord })
+    || checkResult(editorDictionary, { [editorId]: { ...editorWord, accent_type: 3 } })
+    || checkResult(editorDictionary, { invalid: editorWord })
+    || checkResult(editorDictionary, { [editorId]: { ...editorWord, priority: 11 } }))
+    throw new Error("Style-Bert-VITS2 Editor dictionary response contract failed");
 module.exports = { valid, load, check };
 if (require.main === module) {
 const examples = fs.readFileSync(path.join(root, "library/examples/requests.jsonl"), "utf8").trim().split(/\r?\n/).map(JSON.parse);
@@ -194,6 +351,45 @@ if (!check({ ...chatStream, body: { messages: [{ role: "user", content: "hello" 
     throw new Error("vLLM tool choice contract failed");
 const completionStream = { backend: "vllm", operation: "generate" };
 const completionBytes = 'data: {"choices":[{"index":0,"text":"hello","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+const audioStream = { backend: "vllm", operation: "transcribe" };
+const ollamaAudioStream = { backend: "ollama", operation: "transcribe" };
+const ollamaAudioBytes = 'data: {"type":"transcript.text.delta","delta":"hello"}\n\ndata: {"type":"transcript.text.done","text":"hello"}\n\n';
+if (!checkStream(ollamaAudioStream, ollamaAudioBytes)
+    || !checkStream(ollamaAudioStream, ollamaAudioBytes + 'data: [DONE]\n\n')
+    || checkStream(ollamaAudioStream, ollamaAudioBytes.replace('"delta":"hello"', '"delta":1'))
+    || checkStream(ollamaAudioStream, ollamaAudioBytes + ollamaAudioBytes)
+    || checkStream(ollamaAudioStream, 'data: [DONE]\n\n')) throw new Error("Ollama audio stream contract failed");
+const audioBytes = 'data: {"id":"a","object":"transcription.chunk","created":1,"model":"m","choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n';
+const diarizedStream = { ...audioStream, body: { response_format: "diarized_json" } };
+const audioRequest = { ...audioStream, model: "m", data_base64: "AAAAAA==" };
+if (!check({ ...audioRequest, body: { stream: true, response_format: "diarized_json" } })
+    || check({ ...audioRequest, body: { stream: true, response_format: "text" } })
+    || check({ ...audioRequest, operation: "translate", body: { stream: true, response_format: "diarized_json" } })
+    || check({ ...audioRequest, body: { stream: true, stream_include_usage: 1 } }))
+    throw new Error("Audio stream request contract failed");
+const diarizedBytes = 'data: {"type":"transcript.text.segment","id":"s","start":0,"end":1,"text":"hello"}\n\ndata: {"type":"transcript.text.done","text":"hello"}\n\ndata: [DONE]\n\n';
+if (!checkStream(audioStream, audioBytes) || checkStream(audioStream, audioBytes.replace('"id":"a"', '"id":""'))
+    || checkStream(audioStream, audioBytes.replace('"content":"hello"', '"content":1'))
+    || checkStream(audioStream, 'data: [DONE]\n\n') || !checkStream(diarizedStream, diarizedBytes)
+    || checkStream(diarizedStream, diarizedBytes.replace('"end":1', '"end":-1'))
+    || checkStream(diarizedStream, diarizedBytes.replace('transcript.text.done', 'transcript.text.delta'))
+    || checkStream({ backend: "vllm", operation: "translate", body: { stream_include_usage: true } },
+        audioBytes.replace("transcription.chunk", "translation.chunk"))) throw new Error("Audio stream contract failed");
+const finalAudioUsage = 'data: {"id":"a","object":"transcription.chunk","created":1,"model":"m","choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}\n\n';
+const audioUsageRequest = { ...audioStream, body: { stream_include_usage: true } };
+if (!checkStream(audioUsageRequest, audioBytes.replace('data: [DONE]', finalAudioUsage + 'data: [DONE]'))
+    || checkStream(audioUsageRequest, audioBytes)
+    || checkStream(audioStream, audioBytes.replace('"id":"a"', '"error":null,"id":"a"'))
+    || checkStream(ollamaAudioStream, ollamaAudioBytes.replace('"type":"transcript.text.delta"', '"error":null,"type":"transcript.text.delta"'))
+    || checkStream(diarizedStream, diarizedBytes.replace('"type":"transcript.text.segment"', '"error":null,"type":"transcript.text.segment"')))
+    throw new Error("Audio stream usage and error boundaries failed");
+const lmCompletion = { backend: "lm-studio", operation: "generate", parameters: { http_path: "/api/v0/completions" } };
+if (!checkStream(lmCompletion, completionBytes)
+    || checkStream(lmCompletion, completionBytes.replace('"finish_reason":"stop"', '"finish_reason":null'))
+    || checkStream(lmCompletion, completionBytes.replace('data: [DONE]',
+        'data: {"choices":[{"index":0,"text":"late"}]}\n\ndata: [DONE]'))
+    || checkStream({ ...lmCompletion, body: { n: 2 } }, completionBytes))
+    throw new Error("LM Studio completion stream contract failed");
 if (!checkStream(completionStream, completionBytes)
     || checkStream(completionStream, completionBytes.replace('"text":"hello"', '"text":1'))
     || checkStream(completionStream, completionBytes.replace('data: [DONE]', '')))
@@ -226,11 +422,46 @@ if (!checkStream(vllmResponseStream, vllmResponseBytes)
     || checkStream(vllmResponseStream, vllmResponseBytes.replace('"id":"r"', '"id":"other"'))
     || !checkStream({ ...vllmResponseStream, body: undefined, body_json: JSON.stringify(vllmResponseStream.body) }, vllmResponseBytes))
     throw new Error("vLLM response stream sequence failed");
+const koboldNative = { backend: "koboldcpp", operation: "generate", parameters: { http_path: "/api/generate" } };
+for (const [operation, path] of [["usage", "/api/usage"], ["balance", "/api/balance"]]) {
+    const local = { backend: "ollama", operation, parameters: { http_path: path } };
+    const hosted = { backend: "ollama", operation, host: "https://ollama.com", api_key: "fixture" };
+    if (!check(local) || !check(hosted) || check({ ...local, api_key: "fixture" })
+        || check({ ...hosted, host: "http://localhost" }) || check({ ...local, parameters: { http_path: "/other" } })
+        || check({ backend: "ollama", operation })) throw new Error("Ollama cloud target boundary failed");
+}
+const koboldCompletion = { backend: "koboldcpp", operation: "generate", parameters: { http_path: "/v1/completions" } };
+const koboldChat = { backend: "koboldcpp", operation: "chat" };
+for (const [request, bytes] of [[koboldCompletion, completionBytes], [koboldChat, chatBytes]]) {
+    if (!checkStream(request, bytes)
+        || checkStream(request, bytes.replace('"finish_reason":"stop"', '"finish_reason":null'))
+        || checkStream(request, bytes.replace('"index":0', '"index":2'))
+        || checkStream({ ...request, body: { n: 2 } }, bytes)
+        || checkStream(request, bytes.replace('data: [DONE]', bytes.split('data: [DONE]')[0] + 'data: [DONE]'))
+        || checkStream(request, bytes.replace('data: [DONE]', '')))
+        throw new Error("KoboldCpp OpenAI stream termination failed");
+}
+const nativeRecord = { model: "m", created_at: "now", response: "hello", done: true, eval_count: 2 };
+if (!checkResult(koboldNative, nativeRecord)
+    || checkResult(koboldNative, { ...nativeRecord, eval_count: -1 })
+    || !checkStream(koboldNative, JSON.stringify(nativeRecord) + "\n")
+    || checkStream(koboldNative, JSON.stringify({ ...nativeRecord, eval_count: null }) + "\n")
+    || checkResult(koboldNative, { ...nativeRecord, done: false }))
+    throw new Error("KoboldCpp native conversation contract failed");
 const ndjson = { backend: "ollama", operation: "generate" };
 const ndjsonBytes = '{"model":"m","created_at":"now","response":"hello","done":true}\n';
 const nativeChat = { backend: "lm-studio", operation: "chat" };
 const llamaCompletion = { backend: "llama-cpp", operation: "completion" };
 const llamaBytes = 'data: {"content":"hello","stop":false}\n\ndata: {"content":"","stop":true}\n\n';
+const koboldStream = { backend: "koboldcpp", operation: "kc-generation-stream" };
+const koboldBytes = 'event: message\ndata: {"token":"hello","finish_reason":null}\n\nevent: message\ndata: {"token":"","finish_reason":"length"}\n\n';
+if (!checkStream(koboldStream, koboldBytes)
+    || checkStream(koboldStream, koboldBytes.replace('"length"', 'null'))
+    || checkStream(koboldStream, koboldBytes.replace('"length"', '"error"'))
+    || checkStream(koboldStream, koboldBytes.replace('"token":"hello"', '"token":3'))
+    || checkStream(koboldStream, koboldBytes + koboldBytes)
+    || checkStream(koboldStream, koboldBytes.replace("event: message", "event: error"))
+    || checkStream(koboldStream, koboldBytes.trim())) throw new Error("Kobold stream contract failed");
 const nativeBytes = [
     ["chat.start", { model_instance_id: "m" }],
     ["message.delta", { content: "hello" }],
@@ -310,11 +541,13 @@ if (!check(llamaDelete) || !check({ ...llamaDelete, body: { sidecar: "mmproj" } 
     || check({ ...llamaDelete, body: { model: "m" } }) || check({ ...llamaDelete, body: { sidecar: "unknown" } })
     || !check(llamaDownload) || check({ ...llamaDownload, model: "m" }))
     throw new Error("llama.cpp model input contract failed");
-const nativeEmbedding = { backend: "llama-cpp", operation: "embeddings", prompt: "a" };
+const nativeEmbedding = { backend: "llama-cpp", operation: "embeddings", model: "m", prompt: "a" };
 const nativeSingle = { ...nativeEmbedding, parameters: { http_path: "/embedding" } };
 const nativeBatch = { ...nativeEmbedding, parameters: { http_path: "/embeddings" } };
 if (!check(nativeSingle) || !check(nativeBatch) || check({ ...nativeEmbedding, parameters: { http_path: "/invalid" } })
     || !checkResult(nativeSingle, [{ embedding: [1, 2] }]) || checkResult(nativeSingle, { embedding: [1, 2] })
+    || !checkResult(nativeSingle, [{ embedding: [[1, 2], [3, 4]] }])
+    || checkResult(nativeSingle, [{ embedding: [[1, 2], [3]] }])
     || !checkResult(nativeBatch, [{ index: 0, embedding: [1, 2] }]) || checkResult(nativeBatch, { embedding: [1, 2] }))
     throw new Error("Native embedding path contract failed");
 const pooling = { backend: "vllm", operation: "pooling", body: { input: ["a", "b"] } };
@@ -393,6 +626,12 @@ if (!check({ ...billing, parameters: { billing_start_date: "2024-02-29" } })
     throw new Error("Billing calendar date contract failed");
 const lmChat = { backend: "lm-studio", operation: "chat", parameters: { http_path: "/api/v0/chat/completions" },
     body: { model: "m", messages: [{ role: "user", content: "hello" }] } };
+const koboldModels = { backend: "koboldcpp", operation: "models", parameters: { http_path: "/v1/models" } };
+if (!check(koboldModels) || check({ ...koboldModels, parameters: { http_path: "/invalid" } })
+    || !checkResult(koboldModels, { object: "list", data: [{ id: "m" }] })
+    || checkResult(koboldModels, { object: "list", data: [{ id: "" }] })
+    || checkResult(koboldModels, { models: [] }))
+    throw new Error("KoboldCpp OpenAI model list contract failed");
 const lmModels = { backend: "lm-studio", operation: "models", parameters: { http_path: "/v1/models" } };
 if (!check(lmChat) || check({ ...lmChat, parameters: { http_path: "/api/v1/chat" } })
     || check({ ...lmModels, parameters: { http_path: "/invalid" } })
@@ -414,7 +653,7 @@ if (!checkResult(moderationRequest, { results: [moderation] })
     || checkResult(moderationRequest, { results: [{ ...moderation, category_scores: { test: 0.5 } }] }))
     throw new Error("Moderation relation check failed");
 const binaryAction = { backend: "vllm", operation: "lora", action: "load" };
-if (checkResult(binaryAction, {}) !== null || checkResult({ ...binaryAction, action: "unknown" }, {}) !== null
+if (checkResult(binaryAction, {}) !== false || checkResult({ ...binaryAction, action: "unknown" }, {}) !== null
     || checkResult({ backend: "koboldcpp", operation: "kc-generation" }, {}) !== null
     || check({ backend: "koboldcpp", operation: "kc-generation" }))
     throw new Error("Non-JSON or missing action response accepted");
@@ -444,6 +683,9 @@ if (!check(videoJob) || check({ ...videoJob, parameters: { video_id: ".." } })
     || check({ backend: "vllm", operation: "video", body: { prompt: "" } })
     || check({ backend: "vllm", operation: "video", body: { prompt: "test", source_video: "file" } }))
     throw new Error("Video job contract failed");
+const videoDelete = { ...videoJob, operation: "video-delete" };
+if (!checkResult(videoDelete, "") || !checkResult(videoDelete, {}) || !checkResult(videoDelete, { id: "job" })
+    || checkResult(videoDelete, { id: "other" })) throw new Error("Video delete ID correlation failed");
 const segmentInput = { backend: "vllm", operation: "image-segment", parameters: { image: "i.png" }, media: { "i.png": "YQ==" } };
 const videoInput = { backend: "vllm", operation: "video-segment", parameters: { video: "v.mp4" }, media: { "v.mp4": "YQ==" } };
 const depthInput = { ...videoInput, operation: "video-depth" };
@@ -459,7 +701,7 @@ if (!check({ ...segmentInput, body: { boxes: [[0, 0, 1, 1]], box_labels: [1] } }
         { id: 1, box: [0, 0, 1, 1] }, { id: 1, box: [0, 0, 1, 1] }] }] } }))
     throw new Error("Segmentation and video input correlation failed");
 const bodyRequest = { backend: "vllm", operation: "video-bodies",
-    body: { frames: [{ frame_index: 0, instances: [{ id: 5 }] }], return_vertices: true } };
+    body: { frames: [{ frame_index: 0, instances: [{ id: 5, box: [0, 0, 2, 2] }] }], return_vertices: true } };
 const rig = { id: 5, box: [0, 0, 2, 2], focal_length: 1, camera_translation: [0, 0, 1],
     keypoints_3d: Array.from({ length: 70 }, () => [0, 0, 0]), keypoints_2d: Array.from({ length: 70 }, () => [0, 0]),
     global_rotation: [0, 0, 0], body_pose: Array(133).fill(0), hand_pose: Array(108).fill(0),
@@ -467,7 +709,19 @@ const rig = { id: 5, box: [0, 0, 2, 2], focal_length: 1, camera_translation: [0,
 const bodyResponse = { metadata: { created: 1, model: "m", width: 2, height: 2, num_frames: 1, fps: null,
     keypoint_names: Array(70).fill("point"), skeleton: [[0, 69]], convention: "mhr",
     frames: [{ frame_index: 0, bodies: [rig] }] }, vertices_base64: Buffer.from([80, 75, 3, 4]).toString("base64") };
+for (const frames of [[], [{ frame_index: -1, instances: [] }], [{ frame_index: 2048, instances: [] }],
+    [{ frame_index: 0, instances: [{ id: 2147483648, box: [0, 0, 2, 2] }] }],
+    [{ frame_index: 0, instances: [{ id: 5, box: [0, 0, 2, 2] }, { id: 5, box: [0, 0, 2, 2] }] }]]) {
+    if (checkResult({ ...bodyRequest, body: { ...bodyRequest.body, frames } }, bodyResponse))
+        throw new Error("Invalid video bodies frame input accepted");
+}
 if (!checkResult(bodyRequest, bodyResponse) || checkResult(bodyRequest, { ...bodyResponse, vertices_base64: "" })
+    || checkResult({ ...bodyRequest, body: { ...bodyRequest.body, frames: [
+        ...bodyRequest.body.frames, ...bodyRequest.body.frames ] } }, bodyResponse)
+    || checkResult({ ...bodyRequest, body: { ...bodyRequest.body, frames: [
+        { frame_index: 0, instances: [{ id: 5, box: [0, 0, 3, 2] }] } ] } }, bodyResponse)
+    || checkResult({ ...bodyRequest, body: { ...bodyRequest.body, frames: [
+        { frame_index: 0, instances: [{ id: 5, box: [0, 0, 2, 2], mask: { size: [2, 2], counts: [3] } }] } ] } }, bodyResponse)
     || checkResult(bodyRequest, { ...bodyResponse, metadata: { ...bodyResponse.metadata, skeleton: [[0, 70]] } })
     || checkResult(bodyRequest, { ...bodyResponse, metadata: { ...bodyResponse.metadata,
         frames: [{ frame_index: 0, bodies: [{ ...rig, id: 6 }] }] } })
@@ -477,6 +731,37 @@ if (!checkResult(bodyRequest, bodyResponse) || checkResult(bodyRequest, { ...bod
 const fileBodyRequest = { backend: "vllm", operation: "video-bodies", parameters: { frames: "frames.json" },
     media: { "frames.json": Buffer.from(JSON.stringify(bodyRequest.body.frames)).toString("base64") },
     body: { return_vertices: true } };
+const cameraMatrix = [[2, 0, 1], [0, 2, 1], [0, 0, 1]];
+for (const [operation, field] of [["video-stream", "events_file"], ["video-stream-output", "controls_file"]]) {
+    const request = { backend: "vllm", operation, parameters: { [field]: "input.json" },
+        ...(operation === "video-stream-output" ? { body: { prompt: "hello" } } : {}) };
+    const events = operation === "video-stream" ? [{ type: "video.frame", data: "YQ==" }, { type: "video.query", text: "hello" }] : [];
+    if (check(request) || !check({ ...request, media: { "input.json": Buffer.from(JSON.stringify(events)).toString("base64") } }))
+        throw new Error("Video stream must provide referenced media");
+}
+if (check({ ...fileBodyRequest, parameters: { frames: "missing.json" } })
+    || check({ ...fileBodyRequest, parameters: { ...fileBodyRequest.parameters, intrinsics: "missing.json" } }))
+    throw new Error("Video bodies must provide all referenced JSON files");
+const invalidUtf8Frames = Buffer.concat([
+    Buffer.from('[{"frame_index":0,"instances":[],"extra":"'), Buffer.from([0xff]), Buffer.from('"}]')
+]).toString("base64");
+const invalidUtf8Camera = Buffer.concat([
+    Buffer.from('{"0":[[2,0,1],[0,2,1],[0,0,1]],"extra":"'), Buffer.from([0xff]), Buffer.from('"}')
+]).toString("base64");
+if (check({ ...fileBodyRequest, media: { "frames.json": invalidUtf8Frames } })
+    || check({ ...fileBodyRequest, parameters: { ...fileBodyRequest.parameters, intrinsics: "camera.json" },
+        media: { ...fileBodyRequest.media, "camera.json": invalidUtf8Camera } })
+    || checkResult({ ...fileBodyRequest, media: { "frames.json": invalidUtf8Frames } }, bodyResponse))
+    throw new Error("Video bodies JSON files must be valid UTF-8");
+if (!check({ ...bodyRequest, body: { ...bodyRequest.body, intrinsics: cameraMatrix } })
+    || !check({ ...bodyRequest, body: { ...bodyRequest.body, intrinsics: { "0": cameraMatrix } } })
+    || check({ ...bodyRequest, body: { ...bodyRequest.body, intrinsics: [[2, 0, 1], [0, 3, 1], [0, 0, 1]] } })
+    || check({ ...bodyRequest, body: { ...bodyRequest.body, intrinsics: { "1": cameraMatrix } } })
+    || check({ ...fileBodyRequest, parameters: { ...fileBodyRequest.parameters, intrinsics: "camera.json" },
+        media: { ...fileBodyRequest.media, "camera.json": Buffer.from(JSON.stringify({ "1": cameraMatrix })).toString("base64") } })
+    || check({ ...fileBodyRequest, media: { "frames.json": Buffer.from(JSON.stringify([
+        { frame_index: 0, instances: [] }, { frame_index: 0, instances: [] } ])).toString("base64") } }))
+    throw new Error("Video bodies camera or file input validation failed");
 if (!checkResult(fileBodyRequest, bodyResponse) || checkResult(fileBodyRequest, { ...bodyResponse,
     metadata: { ...bodyResponse.metadata, frames: [{ frame_index: 0, bodies: [{ ...rig, id: 6 }] }] } }))
     throw new Error("Video bodies file correlation failed");
@@ -487,6 +772,7 @@ const depthResponse = { metadata: { created: 1, model: "m", width: 2, height: 2,
 if (!checkResult(depthRequest, depthResponse)
     || checkResult(depthRequest, { ...depthResponse, depth_base64: "" })
     || checkResult(depthRequest, { ...depthResponse, video_base64: "AAAA" })
+    || checkResult({ ...depthRequest, body: { frame_stride: 0, return_depth: true } }, depthResponse)
     || checkResult(depthRequest, { ...depthResponse, metadata: { ...depthResponse.metadata, frame_indices: [0, 1] } })
     || checkResult(depthRequest, { ...depthResponse, metadata: { ...depthResponse.metadata, depth_min: 2 } })
     || checkResult(depthRequest, { ...depthResponse, metadata: { ...depthResponse.metadata,
@@ -550,7 +836,7 @@ for (const route of load("index.json").routes) {
             throw new Error("Missing action effects " + route.backend + "/" + route.operation + "/" + action);
     }
     for (const [action, form] of Object.entries(route.action_response_forms || {})) {
-        if (!route.actions.includes(action) || !["raw_media_bytes", "empty", "server_bytes", "callback_bytes"].includes(form)
+        if (!route.actions.includes(action) || !["raw_media_bytes", "raw_text", "empty", "server_bytes", "callback_bytes"].includes(form)
             || route.action_response_schemas?.[action])
             throw new Error("Invalid action response form " + route.backend + "/" + action);
     }
@@ -586,7 +872,23 @@ for (const [field, good, bad] of [
 if (check({ backend: "llama-cpp", operation: "request", path: "/test", body_json: '{"a":{"x":1,"\\u0078":2}}' })
     || !check({ backend: "llama-cpp", operation: "request", path: "/test", body_json: '{"a":[{"x":1},{"x":2}],"b":"\\\"x\\\""}' }))
     throw new Error("Duplicate JSON key validation failed");
-const transcription = { backend: "vllm", operation: "transcribe" };
+const transcription = { backend: "vllm", operation: "transcribe", model: "m" };
+const multipartAudio = { ...transcription, model: "m", data_base64: "YQ==", filename: "audio.wav" };
+if (!check({ ...multipartAudio, body: { timestamp_granularities: ["word", "segment"] } })
+    || check({ ...multipartAudio, body: { model: "other" } })
+    || check({ ...multipartAudio, body: { file: "other" } })
+    || check({ ...multipartAudio, body: { "bad\nname": "x" } })
+    || check({ ...multipartAudio, body: { timestamp_granularities: ["word", 1] } })
+    || check({ ...multipartAudio, body: { timestamp_granularities: [], "timestamp_granularities[]": "word" } })
+    || check({ ...multipartAudio, backend: "koboldcpp", filename: "audio.ogg" })
+    || check({ ...multipartAudio, backend: "koboldcpp", body: { suppress_non_speech: "true" } })
+    || !check({ ...multipartAudio, backend: "koboldcpp", body: { language: "en", suppress_non_speech: true } })
+    || check({ ...multipartAudio, backend: "llama-cpp" })
+    || !check({ ...multipartAudio, backend: "llama-cpp", content_type: "multipart/form-data; boundary=test" })
+    || check({ backend: "vllm", operation: "translate" })
+    || check({ backend: "ollama", operation: "translate", parameters: { audio: "missing.wav" }, media: { "a.wav": "YQ==" } })
+    || !check({ backend: "ollama", operation: "translate", model: "m", parameters: { audio: "a.wav" }, media: { "a.wav": "YQ==" } }))
+    throw new Error("Multipart audio request contract failed");
 if (checkResult({ ...transcription, body: { response_format: "text" } }, "hello") !== null
     || !checkResult(transcription, { text: "hello", words: [{ word: "hello", start: 0, end: 1 }] })
     || checkResult(transcription, { text: "hello", words: [{ word: "hello", start: 2, end: 1 }] })
@@ -657,6 +959,8 @@ for (const [action, body, expected] of [
 for (const [index, request] of examples.entries()) {
     const prepared = { ...request };
     if (request.operation === "admin-state") prepared.api_key = "fixture";
+    if (request.backend === "ollama" && ["usage", "balance"].includes(request.operation)
+        && !request.parameters?.http_path) prepared.api_key = "fixture";
     if (request.media) prepared.media = Object.fromEntries(Object.entries(request.media)
         .map(([name, value]) => [name, value.startsWith("@file:") ? "YQ==" : value]));
     if (request.data_base64?.startsWith("@file:")) prepared.data_base64 = "YQ==";
@@ -877,6 +1181,49 @@ for (const [backend, operation, good, bad] of responseCases) {
     if (!rule || !valid(good, rule, rule) || valid(bad, rule, rule))
         throw new Error("Invalid response contract " + backend + "/" + operation);
 }
+if (process.argv[2] === "--schema-cases") {
+    for (const [backend, operation, good, bad] of responseCases) {
+        const rule = routes.find(r => r.backend === backend && r.operation === operation)?.response_schema;
+        for (const value of [good, bad])
+            console.log(JSON.stringify({ response_schema: rule, value, valid: valid(value, rule, rule) }));
+    }
+}
+if (process.argv[2] !== "--schema-cases") {
+    for (const [backend, operation, good, bad] of responseCases) {
+        const request = examples.find(example => example.backend === backend && example.operation === operation)
+            || { backend, operation };
+        for (const value of [good, bad]) {
+            try { checkResult(request, value); }
+            catch { throw new Error("Result validator threw for " + backend + "/" + operation); }
+        }
+        for (const body of [null, false, 0, "", [], {}, { questions: [null] }, { input: [null] }]) {
+            try { checkResult({ ...request, body }, good); }
+            catch { throw new Error("Result validator threw for malformed request context " + backend + "/" + operation); }
+        }
+        for (const key of Object.keys(request.body || {})) {
+            for (const value of [null, false, 0, "", [], {}]) {
+                try { checkResult({ ...request, body: { ...request.body, [key]: value } }, good); }
+                catch { throw new Error("Result validator threw for request field " + backend + "/" + operation + "/" + key); }
+            }
+        }
+        const visit = (value, trail, depth) => {
+            if (!value || typeof value !== "object" || depth > 3) return;
+            for (const key of Object.keys(value).slice(0, 8)) {
+                const next = [...trail, key];
+                for (const replacement of [null, false, 0, "", [], {}]) {
+                    const copy = structuredClone(good);
+                    let parent = copy;
+                    for (const segment of next.slice(0, -1)) parent = parent[segment];
+                    parent[key] = replacement;
+                    try { checkResult(request, copy); }
+                    catch { throw new Error("Result validator threw for " + backend + "/" + operation + "/" + next.join("/")); }
+                }
+                visit(value[key], next, depth + 1);
+            }
+        };
+        visit(good, [], 0);
+    }
+}
 const classifyRequest = { backend: "vllm", operation: "classify", body: { input: ["a", "b"] } };
 const classifyResult = { data: [
     { index: 0, label: "A", probs: [0.2, 0.8], num_classes: 2 },
@@ -935,7 +1282,35 @@ for (const [format, mime, bytes] of [
         checkResult({ ...request, body: { ...request.body, n: 2 } }, result))
         throw new Error("Invalid image response validation for " + format);
 }
+const speechStream = { backend: "vllm", operation: "speech", body: { input: "test", stream: true, response_format: "pcm" } };
+const speechDelta = 'event: speech.audio.delta\ndata: {"type":"speech.audio.delta","audio":"AQIDBA==","response_format":"pcm","sample_rate":24000,"channels":1}\n\n';
+const speechDone = 'event: speech.audio.done\ndata: {"type":"speech.audio.done","usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}\n\n';
+const speechBytes = speechDelta + speechDone;
+if (!checkStream(speechStream, Buffer.from(speechBytes)) || checkStream(speechStream, speechDelta)
+    || checkStream(speechStream, speechDone) || checkStream(speechStream, speechBytes + speechDelta)
+    || checkStream(speechStream, speechBytes.replace("AQIDBA==", "%%%"))
+    || checkStream(speechStream, speechBytes.replace('"pcm"', '"wav"'))
+    || checkStream(speechStream, speechBytes.replace('"channels":1', '"channels":0'))
+    || checkStream(speechStream, speechBytes.replace('"total_tokens":3', '"total_tokens":4'))
+    || checkStream(speechStream, speechBytes.replace('event: speech.audio.done', 'event: speech.audio.error')))
+    throw new Error("Invalid vLLM speech SSE validation");
+if (checkStream({ ...speechStream, body: { input: "test", stream_format: "audio" } }, speechBytes) !== null)
+    throw new Error("Binary audio is not an SSE stream");
+const cohereStream = { backend: "vllm", operation: "cohere-chat-stream" };
+const cohereBytes = 'data: {"type":"message-start","id":"x"}\n\ndata: {"type":"content-delta"}\n\ndata: {"type":"message-end"}\n\n';
+const routerStream = { backend: "llama-cpp", operation: "router-model-events" };
+const routerBytes = 'data: {"model":"test","event":"status_change","data":{"status":"loaded"}}\n\n';
+if (!checkStream(cohereStream, cohereBytes) || checkStream(cohereStream, cohereBytes.replace("message-start", "content-start"))
+    || checkStream(cohereStream, cohereBytes.replace('"id":"x"', '"id":""'))
+    || checkStream(cohereStream, cohereBytes + cohereBytes) || checkStream(cohereStream, cohereBytes.trim())
+    || !checkStream(cohereStream, cohereBytes + "data: [DONE]\n\n")
+    || checkStream(cohereStream, "data: [DONE]\n\n" + cohereBytes)
+    || checkStream(cohereStream, cohereBytes + "data: [DONE]\n\ndata: [DONE]\n\n")
+    || !checkStream(routerStream, routerBytes) || checkStream(routerStream, routerBytes.replace('"model":"test"', '"model":3'))
+    || checkStream(routerStream, routerBytes.replace('{"status":"loaded"}', '[]')))
+    throw new Error("Invalid Cohere or router SSE validation");
 const actionCount = routes.reduce((count, route) => count + route.actions.length, 0);
-console.log("Validated " + examples.length + " SDK request examples, negative cases, " + responseCases.length
-    + " response samples and " + actionCount + " action response contracts.");
+if (process.argv[2] !== "--schema-cases")
+    console.log("Validated " + examples.length + " SDK request examples, negative cases, " + responseCases.length
+        + " response samples and " + actionCount + " action response contracts.");
 }

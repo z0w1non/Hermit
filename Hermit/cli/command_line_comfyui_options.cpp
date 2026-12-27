@@ -194,6 +194,8 @@ namespace hermit
                     || action == "asset-list" || action == "asset-content" || action == "asset-update" || action == "asset-tags-add"
                     || action == "asset-tags-remove" || action == "asset-tags" || action == "asset-tags-refine"
                     || action == "asset-seed" || action == "asset-export" || action == "history" || action == "history-update"
+                    || action == "chat-create" || action == "chat-history" || action == "chat-waiting"
+                    || action == "chat-input" || action == "chat-reset" || action == "deploy-bundle"
                     || action == "queue-update" || action == "interrupt" || action == "upload-mask" || action == "settings-set"))) target.add(json);
             }
         }

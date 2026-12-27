@@ -25,14 +25,18 @@ namespace hermit
     {
         namespace
         {
-            void ValidateOllamaChatMessage(const nlohmann::json& message)
+            void ValidateOllamaChatMessage(const nlohmann::json& message, bool from_backend = false)
             {
+                const auto invalid = [from_backend](const std::string& message_text)
+                {
+                    if (from_backend) hermit::ThrowBackendResponse(message_text);
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ message_text });
+                };
                 if (!message.is_object() || !message.contains("role") || !message.at("role").is_string()
                     || (message.contains("content") && !message.at("content").is_string())
                     || (message.contains("tool_calls") && !message.at("tool_calls").is_array()))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama chat messages require a role, optional string content, and optional tool_calls array" });
+                    invalid("Ollama chat messages require a role, optional string content, and optional tool_calls array");
                 }
                 if (message.contains("tool_calls"))
                 {
@@ -44,8 +48,7 @@ namespace hermit
                             || !tool_call.at("function").contains("arguments")
                             || !tool_call.at("function").at("arguments").is_object())
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama chat tool calls require function name and object arguments" });
+                            invalid("Ollama chat tool calls require function name and object arguments");
                         }
                     }
                 }
@@ -89,21 +92,18 @@ namespace hermit
                     || !chunk.at("created_at").is_string() || !chunk.contains("message")
                     || !chunk.at("message").is_object() || !chunk.contains("done") || !chunk.at("done").is_boolean())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama chat returned an invalid response record" });
+                    hermit::ThrowBackendResponse("Ollama chat returned an invalid response record");
                 }
-                ValidateOllamaChatMessage(chunk.at("message"));
+                ValidateOllamaChatMessage(chunk.at("message"), true);
                 if (chunk.at("message").at("role") != "assistant")
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama chat response message role must be assistant" });
+                    hermit::ThrowBackendResponse("Ollama chat response message role must be assistant");
                 }
                 for (const char* field : { "total_duration", "load_duration", "prompt_eval_duration", "eval_duration" })
                 {
                     if (chunk.contains(field) && !internal::IsNonnegativeInt64(chunk.at(field)))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama chat response metrics must be non-negative integers" });
+                        hermit::ThrowBackendResponse("Ollama chat response metrics must be non-negative integers");
                     }
                 }
                 try
@@ -114,13 +114,11 @@ namespace hermit
                 }
                 catch (const std::invalid_argument&)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama chat token counts must be non-negative integers" });
+                    hermit::ThrowBackendResponse("Ollama chat token counts must be non-negative integers");
                 }
                 if (chunk.contains("done_reason") && !chunk.at("done_reason").is_string())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama chat response done_reason must be a string" });
+                    hermit::ThrowBackendResponse("Ollama chat response done_reason must be a string");
                 }
                 done = chunk.at("done").get<bool>();
             }
@@ -145,15 +143,13 @@ namespace hermit
                     || !chunk.at("response").is_string() || !chunk.contains("done") || !chunk.at("done").is_boolean()
                     || (chunk.contains("thinking") && !chunk.at("thinking").is_string()))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama generate returned an invalid response record" });
+                    hermit::ThrowBackendResponse("Ollama generate returned an invalid response record");
                 }
                 for (const char* field : { "total_duration", "load_duration", "prompt_eval_duration", "eval_duration" })
                 {
                     if (chunk.contains(field) && !internal::IsNonnegativeInt64(chunk.at(field)))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama generate response metrics must be non-negative integers" });
+                        hermit::ThrowBackendResponse("Ollama generate response metrics must be non-negative integers");
                     }
                 }
                 try
@@ -164,13 +160,11 @@ namespace hermit
                 }
                 catch (const std::invalid_argument&)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama generate token counts must be non-negative integers" });
+                    hermit::ThrowBackendResponse("Ollama generate token counts must be non-negative integers");
                 }
                 if (chunk.contains("done_reason") && !chunk.at("done_reason").is_string())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama generate response done_reason must be a string" });
+                    hermit::ThrowBackendResponse("Ollama generate response done_reason must be a string");
                 }
                 done = chunk.at("done").get<bool>();
             }
@@ -207,8 +201,7 @@ namespace hermit
             ValidateOllamaChatRecord(response_json, done);
             if (!done)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama non-streaming chat response must be terminal" });
+                hermit::ThrowBackendResponse("Ollama non-streaming chat response must be terminal");
             }
             return response.body;
         }
@@ -243,8 +236,7 @@ namespace hermit
                         if (!json_line.empty() && json_line.back() == '\r') json_line.remove_suffix(1);
                         if (json_line.empty() || saw_done)
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama chat stream contains an empty line or data after its terminal chunk" });
+                            hermit::ThrowBackendResponse("Ollama chat stream contains an empty line or data after its terminal chunk");
                         }
                         const nlohmann::json stream_chunk = internal::ParseStreamJson(std::string{ json_line });
                         bool chunk_done{};
@@ -266,13 +258,11 @@ namespace hermit
             });
             if (content_type != "application/x-ndjson")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama chat streaming API did not return application/x-ndjson" });
+                hermit::ThrowBackendResponse("Ollama chat streaming API did not return application/x-ndjson");
             }
             if (!pending.empty() || !saw_chunk || !saw_done)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama chat stream ended without a complete terminal NDJSON chunk" });
+                hermit::ThrowBackendResponse("Ollama chat stream ended without a complete terminal NDJSON chunk");
             }
             return {};
         }
@@ -283,8 +273,7 @@ namespace hermit
             ValidateOllamaGenerateRequest(body);
             if (body.value("stream", false))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama generate streaming requires the streaming executor" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Ollama generate streaming requires the streaming executor" });
             }
             body["stream"] = false;
             const public_api::HttpResponseData response{ executor(MakeOllamaConversationRequest(cfg, body, "/api/generate")) };
@@ -294,8 +283,7 @@ namespace hermit
             ValidateOllamaGenerateRecord(response_json, done);
             if (!done)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama non-streaming generate response must be terminal" });
+                hermit::ThrowBackendResponse("Ollama non-streaming generate response must be terminal");
             }
             return response.body;
         }
@@ -324,8 +312,7 @@ namespace hermit
                         if (!json_line.empty() && json_line.back() == '\r') json_line.remove_suffix(1);
                         if (json_line.empty() || saw_done)
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama generate stream contains an empty line or data after its terminal record" });
+                            hermit::ThrowBackendResponse("Ollama generate stream contains an empty line or data after its terminal record");
                         }
                         const nlohmann::json record = internal::ParseStreamJson(std::string{ json_line });
                         bool record_done{};
@@ -346,8 +333,7 @@ namespace hermit
             });
             if (content_type != "application/x-ndjson" || !pending.empty() || !saw_record || !saw_done)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama generate stream requires application/x-ndjson and a complete terminal record" });
+                hermit::ThrowBackendResponse("Ollama generate stream requires application/x-ndjson and a complete terminal record");
             }
             return {};
         }

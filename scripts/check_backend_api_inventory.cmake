@@ -48,7 +48,9 @@ foreach(row IN LISTS evidence_rows)
             string(JSON status GET "${item}" status)
             string(JSON kind GET "${item}" kind)
             string(JSON behavior ERROR_VARIABLE missing GET "${item}" expected_behavior)
-            if(status STREQUAL "passed" AND kind MATCHES "^(hermit_operation|hermit_transport|read_only_transport|dll_operation)$"
+            string(JSON evidence_check ERROR_VARIABLE no_check GET "${item}" check)
+            if(status STREQUAL "passed" AND (kind MATCHES "^(hermit_operation|hermit_transport|read_only_transport|dll_operation)$"
+               OR (kind STREQUAL "dll_transport" AND evidence_check STREQUAL "dll_comfy_chat"))
                AND NOT behavior STREQUAL "permanently_unsupported")
                 set(success TRUE)
             endif()

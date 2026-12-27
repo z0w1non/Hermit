@@ -67,9 +67,9 @@ TEST(llm_backend_parameters, loads_and_unloads_vllm_lora_adapters)
         const nlohmann::json body = nlohmann::json::parse(request.body);
         EXPECT_EQ(body.at("lora_name"), "sql-adapter");
         EXPECT_TRUE(body.at("load_inplace").get<bool>());
-        return hermit::public_api::HttpResponseData{ 200, "Success: LoRA adapter added" };
+        return hermit::public_api::HttpResponseData{ 200, "Success: LoRA adapter 'sql-adapter' added successfully." };
     } };
-    EXPECT_EQ(hermit::llm::ManageVllmLora(cfg, load_executor), "Success: LoRA adapter added");
+    EXPECT_EQ(hermit::llm::ManageVllmLora(cfg, load_executor), "Success: LoRA adapter 'sql-adapter' added successfully.");
 
     cfg.llm.model_action = "unload";
     cfg.llm.model_action_options = R"({"lora_name":"sql-adapter"})";
@@ -79,9 +79,9 @@ TEST(llm_backend_parameters, loads_and_unloads_vllm_lora_adapters)
         EXPECT_EQ(request.target, "/v1/unload_lora_adapter");
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "vllm-lora-manage");
         EXPECT_EQ(nlohmann::json::parse(request.body).at("lora_name"), "sql-adapter");
-        return hermit::public_api::HttpResponseData{ 200, "Success: LoRA adapter removed" };
+        return hermit::public_api::HttpResponseData{ 200, "Success: LoRA adapter 'sql-adapter' removed successfully." };
     } };
-    EXPECT_EQ(hermit::llm::ManageVllmLora(cfg, unload_executor), "Success: LoRA adapter removed");
+    EXPECT_EQ(hermit::llm::ManageVllmLora(cfg, unload_executor), "Success: LoRA adapter 'sql-adapter' removed successfully.");
 
     cfg.llm.model_action = "load";
     for (const std::string options : { "{}", R"({"lora_name":"sql-adapter"})",

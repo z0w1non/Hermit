@@ -30,7 +30,7 @@
       "backend": "text-generation-webui",
       "operation": "chat",
       "actions": [],
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -127,7 +127,7 @@
       },
       "example_lines": [
         29,
-        252
+        255
       ]
     },
     {
@@ -308,7 +308,7 @@
       "backend": "text-generation-webui",
       "operation": "generate",
       "actions": [],
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -387,7 +387,7 @@
       },
       "example_lines": [
         23,
-        247
+        250
       ]
     },
     {
@@ -494,7 +494,7 @@
         "load",
         "unload"
       ],
-      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。vLLM の load/unload は上流の成功テキストを返します。SageMaker 操作の応答は上流の bytes を返します。",
       "response": "operation_specific",
       "effects": "may_change_server_state",
       "retry_advice": "inspect_state_before_retry",
@@ -522,7 +522,7 @@
       },
       "example_lines": [
         125,
-        294
+        297
       ]
     },
     {
@@ -707,7 +707,7 @@
       },
       "example_lines": [
         48,
-        267
+        270
       ]
     },
     {
@@ -745,7 +745,7 @@
       },
       "example_lines": [
         65,
-        290
+        293
       ]
     },
     {
@@ -1341,20 +1341,57 @@
       },
       "example_lines": [
         137,
-        295,
-        299,
-        300
+        298,
+        302,
+        303
       ]
     },
     {
       "backend": "koboldcpp",
       "operation": "chat",
       "actions": [],
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "operation_dependent",
+      "path_response_schemas": {
+        "/api/chat": {
+          "type": "object",
+          "required": [
+            "model",
+            "created_at",
+            "message",
+            "done"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "done": {
+              "const": true
+            },
+            "message": {
+              "type": "object",
+              "required": [
+                "role"
+              ],
+              "properties": {
+                "role": {
+                  "const": "assistant"
+                },
+                "content": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "response_schema": {
         "type": "object",
         "required": [
@@ -1412,7 +1449,7 @@
       },
       "example_lines": [
         30,
-        253
+        256
       ]
     },
     {
@@ -1573,11 +1610,74 @@
       "backend": "koboldcpp",
       "operation": "generate",
       "actions": [],
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "operation_dependent",
+      "path_response_schemas": {
+        "/v1/completions": {
+          "type": "object",
+          "required": [
+            "choices"
+          ],
+          "properties": {
+            "choices": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "finish_reason": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "/api/generate": {
+          "type": "object",
+          "required": [
+            "model",
+            "created_at",
+            "response",
+            "done"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "response": {
+              "type": "string"
+            },
+            "done": {
+              "const": true
+            }
+          }
+        }
+      },
       "response_schema": {
         "type": "object",
         "required": [
@@ -1603,7 +1703,7 @@
       },
       "example_lines": [
         24,
-        248
+        251
       ]
     },
     {
@@ -2214,8 +2314,8 @@
       },
       "example_lines": [
         140,
-        296,
-        301
+        299,
+        304
       ]
     },
     {
@@ -2590,7 +2690,7 @@
       },
       "example_lines": [
         49,
-        268
+        271
       ]
     },
     {
@@ -2602,6 +2702,35 @@
       "effects": "read_only",
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
+      "path_response_schemas": {
+        "/v1/models": {
+          "type": "object",
+          "required": [
+            "object",
+            "data"
+          ],
+          "properties": {
+            "object": {
+              "const": "list"
+            },
+            "data": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "response_schema": {
         "type": "object",
         "required": [
@@ -2957,7 +3086,7 @@
       },
       "example_lines": [
         41,
-        262
+        265
       ]
     },
     {
@@ -3151,12 +3280,12 @@
       },
       "example_lines": [
         138,
-        302,
-        303,
-        304,
         305,
         306,
-        307
+        307,
+        308,
+        309,
+        310
       ]
     },
     {
@@ -3335,13 +3464,14 @@
       "backend": "koboldcpp",
       "operation": "tts",
       "actions": [],
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。",
+      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        173
+        173,
+        248
       ]
     },
     {
@@ -3463,7 +3593,7 @@
       "backend": "lm-studio",
       "operation": "chat",
       "actions": [],
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -3771,9 +3901,9 @@
         31,
         243,
         244,
-        254,
-        278,
-        279
+        257,
+        281,
+        282
       ]
     },
     {
@@ -3850,6 +3980,152 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_response_schemas": {
+        "/v1/embeddings": {
+          "type": "object",
+          "required": [
+            "object",
+            "data",
+            "model",
+            "usage"
+          ],
+          "properties": {
+            "object": {
+              "const": "list"
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "data": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "object",
+                  "index",
+                  "embedding"
+                ],
+                "properties": {
+                  "object": {
+                    "const": "embedding"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "embedding": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "usage": {
+              "type": "object",
+              "required": [
+                "prompt_tokens",
+                "total_tokens"
+              ],
+              "properties": {
+                "prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "description": "OpenAI-compatible embeddings route. Native routes and requested encoding may differ."
+        },
+        "/api/v0/embeddings": {
+          "type": "object",
+          "required": [
+            "object",
+            "data",
+            "model",
+            "usage"
+          ],
+          "properties": {
+            "object": {
+              "const": "list"
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "data": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "object",
+                  "index",
+                  "embedding"
+                ],
+                "properties": {
+                  "object": {
+                    "const": "embedding"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "embedding": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "usage": {
+              "type": "object",
+              "required": [
+                "prompt_tokens",
+                "total_tokens"
+              ],
+              "properties": {
+                "prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "description": "OpenAI-compatible embeddings route. Native routes and requested encoding may differ."
+        }
+      },
       "response_schema": {
         "type": "object",
         "required": [
@@ -3931,7 +4207,7 @@
       "backend": "lm-studio",
       "operation": "generate",
       "actions": [],
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -3976,8 +4252,8 @@
       "example_lines": [
         25,
         242,
-        249,
-        277
+        252,
+        280
       ]
     },
     {
@@ -4132,7 +4408,7 @@
       },
       "example_lines": [
         50,
-        269
+        272
       ]
     },
     {
@@ -4394,9 +4670,9 @@
       },
       "example_lines": [
         64,
-        287,
-        288,
-        289
+        290,
+        291,
+        292
       ]
     },
     {
@@ -4975,7 +5251,7 @@
       },
       "example_lines": [
         43,
-        264
+        267
       ]
     },
     {
@@ -5161,7 +5437,7 @@
       "backend": "vllm",
       "operation": "chat",
       "actions": [],
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -5705,6 +5981,16 @@
                     "anyOf": [
                       {
                         "type": "object",
+                        "required": [
+                          "mean_acceptance_length",
+                          "draft_acceptance_rate",
+                          "acceptance_histogram",
+                          "num_spec_steps",
+                          "num_accepted_draft_tokens",
+                          "num_draft_tokens",
+                          "num_spec_tokens",
+                          "num_verified_draft_tokens"
+                        ],
                         "properties": {
                           "mean_acceptance_length": {
                             "type": "number"
@@ -5834,7 +6120,7 @@
       },
       "example_lines": [
         32,
-        255
+        258
       ]
     },
     {
@@ -6442,7 +6728,7 @@
       "backend": "vllm",
       "operation": "generate",
       "actions": [],
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -6856,6 +7142,16 @@
                     "anyOf": [
                       {
                         "type": "object",
+                        "required": [
+                          "mean_acceptance_length",
+                          "draft_acceptance_rate",
+                          "acceptance_histogram",
+                          "num_spec_steps",
+                          "num_accepted_draft_tokens",
+                          "num_draft_tokens",
+                          "num_spec_tokens",
+                          "num_verified_draft_tokens"
+                        ],
                         "properties": {
                           "mean_acceptance_length": {
                             "type": "number"
@@ -6941,7 +7237,7 @@
       },
       "example_lines": [
         26,
-        250
+        253
       ]
     },
     {
@@ -7174,7 +7470,7 @@
         "sagemaker-unload",
         "unload"
       ],
-      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。vLLM の load/unload は上流の成功テキストを返します。SageMaker 操作の応答は上流の bytes を返します。",
       "response": "operation_specific",
       "effects": "may_change_server_state",
       "retry_advice": "inspect_state_before_retry",
@@ -7191,17 +7487,23 @@
         "sagemaker-load": "inspect_state_before_retry",
         "sagemaker-unload": "inspect_state_before_retry"
       },
+      "action_response_schemas": {
+        "load": {
+          "type": "string"
+        },
+        "unload": {
+          "type": "string"
+        }
+      },
       "action_response_forms": {
-        "load": "server_bytes",
-        "unload": "server_bytes",
         "sagemaker-load": "server_bytes",
         "sagemaker-unload": "server_bytes"
       },
       "example_lines": [
         124,
-        293,
-        297,
-        298
+        296,
+        300,
+        301
       ]
     },
     {
@@ -7395,7 +7697,7 @@
       },
       "example_lines": [
         51,
-        270
+        273
       ]
     },
     {
@@ -8382,7 +8684,7 @@
       },
       "example_lines": [
         44,
-        265
+        268
       ]
     },
     {
@@ -8770,7 +9072,7 @@
       },
       "example_lines": [
         42,
-        263
+        266
       ]
     },
     {
@@ -9578,9 +9880,6 @@
       },
       "example_lines": [
         114,
-        309,
-        310,
-        311,
         312,
         313,
         314,
@@ -9619,7 +9918,10 @@
         347,
         348,
         349,
-        350
+        350,
+        351,
+        352,
+        353
       ]
     },
     {
@@ -10218,7 +10520,7 @@
       },
       "example_lines": [
         175,
-        274
+        277
       ]
     },
     {
@@ -10330,7 +10632,7 @@
       },
       "example_lines": [
         180,
-        276
+        279
       ]
     },
     {
@@ -10384,7 +10686,8 @@
         "properties": {
           "vertices_base64": {
             "type": "string",
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])"
           },
           "metadata": {
             "type": "object",
@@ -10627,11 +10930,13 @@
         "properties": {
           "video_base64": {
             "type": "string",
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])"
           },
           "depth_base64": {
             "type": "string",
-            "contentEncoding": "base64"
+            "contentEncoding": "base64",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])"
           },
           "metadata": {
             "type": "object",
@@ -11220,7 +11525,7 @@
       "backend": "llama-cpp",
       "operation": "chat",
       "actions": [],
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -11282,7 +11587,7 @@
       },
       "example_lines": [
         33,
-        256
+        259
       ]
     },
     {
@@ -11338,7 +11643,7 @@
       },
       "example_lines": [
         35,
-        258
+        261
       ]
     },
     {
@@ -11623,7 +11928,7 @@
       "backend": "llama-cpp",
       "operation": "generate",
       "actions": [],
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -11667,7 +11972,7 @@
       },
       "example_lines": [
         27,
-        251
+        254
       ]
     },
     {
@@ -11747,7 +12052,7 @@
       },
       "example_lines": [
         36,
-        259
+        262
       ]
     },
     {
@@ -11756,7 +12061,7 @@
       "actions": [
         "set"
       ],
-      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。vLLM の load/unload は上流の成功テキストを返します。SageMaker 操作の応答は上流の bytes を返します。",
       "response": "operation_specific",
       "effects": "may_change_server_state",
       "retry_advice": "inspect_state_before_retry",
@@ -11992,7 +12297,7 @@
       },
       "example_lines": [
         52,
-        271
+        274
       ]
     },
     {
@@ -12093,9 +12398,9 @@
       },
       "example_lines": [
         63,
-        284,
-        285,
-        286
+        287,
+        288,
+        289
       ]
     },
     {
@@ -12510,7 +12815,7 @@
       },
       "example_lines": [
         40,
-        261
+        264
       ]
     },
     {
@@ -12787,8 +13092,8 @@
       },
       "example_lines": [
         75,
-        291,
-        292
+        294,
+        295
       ]
     },
     {
@@ -13120,7 +13425,7 @@
       "backend": "llama-cpp",
       "operation": "tts",
       "actions": [],
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。",
+      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -13252,7 +13557,7 @@
       "backend": "ollama",
       "operation": "balance",
       "actions": [],
-      "description": "Ollama account の balance JSON を取得します。",
+      "description": "Ollama account の balance JSON を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/balance はローカル server のアカウントを使用し api_key を指定しません。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -13368,7 +13673,8 @@
         }
       },
       "example_lines": [
-        85
+        85,
+        247
       ]
     },
     {
@@ -13399,7 +13705,7 @@
       "backend": "ollama",
       "operation": "chat",
       "actions": [],
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -13467,7 +13773,7 @@
       },
       "example_lines": [
         34,
-        257
+        260
       ]
     },
     {
@@ -13753,6 +14059,18 @@
                 "type": "number"
               }
             }
+          },
+          "total_duration": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "load_duration": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "prompt_eval_count": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -13764,7 +14082,7 @@
       "backend": "ollama",
       "operation": "generate",
       "actions": [],
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -13795,7 +14113,7 @@
       },
       "example_lines": [
         28,
-        246
+        249
       ]
     },
     {
@@ -14005,7 +14323,7 @@
       },
       "example_lines": [
         53,
-        272
+        275
       ]
     },
     {
@@ -14165,10 +14483,10 @@
       },
       "example_lines": [
         62,
-        280,
-        281,
-        282,
-        283
+        283,
+        284,
+        285,
+        286
       ]
     },
     {
@@ -14448,7 +14766,7 @@
       },
       "example_lines": [
         46,
-        266
+        269
       ]
     },
     {
@@ -14758,7 +15076,7 @@
       },
       "example_lines": [
         39,
-        260
+        263
       ]
     },
     {
@@ -15251,7 +15569,7 @@
       },
       "example_lines": [
         174,
-        273
+        276
       ]
     },
     {
@@ -15350,14 +15668,14 @@
       },
       "example_lines": [
         179,
-        275
+        278
       ]
     },
     {
       "backend": "ollama",
       "operation": "usage",
       "actions": [],
-      "description": "parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。",
+      "description": "parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/usage はローカル server のアカウントを使用し api_key を指定しません。",
       "response": "operation_specific",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
@@ -15613,7 +15931,8 @@
         ]
       },
       "example_lines": [
-        84
+        84,
+        246
       ]
     },
     {
@@ -15788,6 +16107,157 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_response_schemas": {
+        "/api/version": {
+          "type": "string"
+        },
+        "/api/normalize": {
+          "type": "string"
+        },
+        "/api/g2p": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "mora",
+              "tone"
+            ],
+            "properties": {
+              "mora": {
+                "type": "string"
+              },
+              "tone": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "/api/models_info": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "files",
+              "styles",
+              "speakers"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "styles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "speakers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "/api/user_dict": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "surface",
+              "part_of_speech",
+              "part_of_speech_detail_1",
+              "part_of_speech_detail_2",
+              "part_of_speech_detail_3",
+              "inflectional_type",
+              "inflectional_form",
+              "stem",
+              "yomi",
+              "pronunciation",
+              "accent_associative_rule",
+              "priority",
+              "context_id",
+              "accent_type",
+              "mora_count"
+            ],
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "part_of_speech": {
+                "type": "string"
+              },
+              "part_of_speech_detail_1": {
+                "type": "string"
+              },
+              "part_of_speech_detail_2": {
+                "type": "string"
+              },
+              "part_of_speech_detail_3": {
+                "type": "string"
+              },
+              "inflectional_type": {
+                "type": "string"
+              },
+              "inflectional_form": {
+                "type": "string"
+              },
+              "stem": {
+                "type": "string"
+              },
+              "yomi": {
+                "type": "string"
+              },
+              "pronunciation": {
+                "type": "string"
+              },
+              "accent_associative_rule": {
+                "type": "string"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "context_id": {
+                "type": "integer"
+              },
+              "accent_type": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mora_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "/api/user_dict_word": {
+          "type": "object",
+          "required": [
+            "uuid"
+          ],
+          "properties": {
+            "uuid": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])"
+            }
+          }
+        }
+      },
       "example_lines": [
         212
       ]
@@ -16126,7 +16596,7 @@
       },
       "example_lines": [
         204,
-        308
+        311
       ]
     },
     {
@@ -17241,17 +17711,6 @@
         "server-stop": "server_bytes"
       },
       "example_lines": [
-        415,
-        416,
-        417,
-        418,
-        419,
-        420,
-        421,
-        422,
-        423,
-        424,
-        425,
         426,
         427,
         428,
@@ -17289,7 +17748,18 @@
         460,
         461,
         462,
-        463
+        463,
+        464,
+        465,
+        466,
+        467,
+        468,
+        469,
+        470,
+        471,
+        472,
+        473,
+        474
       ]
     },
     {
@@ -17342,7 +17812,15 @@
         "asset-tags-remove",
         "asset-update",
         "asset-upload",
+        "chat-create",
+        "chat-files",
+        "chat-history",
+        "chat-input",
+        "chat-reset",
+        "chat-waiting",
         "default-workflow",
+        "deploy-bundle",
+        "deploy-summary",
         "embeddings",
         "extensions",
         "features",
@@ -17396,6 +17874,10 @@
         "queue": "read_only",
         "history": "read_only",
         "history-item": "read_only",
+        "chat-files": "read_only",
+        "chat-history": "read_only",
+        "chat-waiting": "read_only",
+        "deploy-summary": "read_only",
         "prompt-status": "read_only",
         "object-info": "read_only",
         "subgraphs": "read_only",
@@ -17436,6 +17918,10 @@
         "job": "read_only",
         "queue-update": "may_change_server_state",
         "history-update": "may_change_server_state",
+        "chat-create": "may_change_server_state",
+        "chat-input": "may_change_server_state",
+        "chat-reset": "may_change_server_state",
+        "deploy-bundle": "may_change_server_state",
         "interrupt": "may_change_server_state",
         "free": "may_change_server_state",
         "upload-image": "may_change_server_state",
@@ -17462,6 +17948,10 @@
         "queue": "retry_if_still_needed",
         "history": "retry_if_still_needed",
         "history-item": "retry_if_still_needed",
+        "chat-files": "retry_if_still_needed",
+        "chat-history": "retry_if_still_needed",
+        "chat-waiting": "retry_if_still_needed",
+        "deploy-summary": "retry_if_still_needed",
         "prompt-status": "retry_if_still_needed",
         "object-info": "retry_if_still_needed",
         "subgraphs": "retry_if_still_needed",
@@ -17502,6 +17992,10 @@
         "job": "retry_if_still_needed",
         "queue-update": "inspect_state_before_retry",
         "history-update": "inspect_state_before_retry",
+        "chat-create": "inspect_state_before_retry",
+        "chat-input": "inspect_state_before_retry",
+        "chat-reset": "inspect_state_before_retry",
+        "deploy-bundle": "inspect_state_before_retry",
         "interrupt": "inspect_state_before_retry",
         "free": "inspect_state_before_retry",
         "upload-image": "inspect_state_before_retry",
@@ -17546,6 +18040,140 @@
         "web-ui": "server_bytes"
       },
       "action_response_schemas": {
+        "deploy-summary": {
+          "type": "object",
+          "required": [
+            "custom_nodes",
+            "models"
+          ],
+          "properties": {
+            "custom_nodes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "models": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "deploy-bundle": {
+          "type": "object",
+          "required": [
+            "url",
+            "bundle_id",
+            "workspace_id",
+            "expires_at"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bundle_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "workspace_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expires_at": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "chat-files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "chat-create": {
+          "type": "object",
+          "required": [
+            "filename"
+          ],
+          "properties": {
+            "filename": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "chat-reset": {
+          "type": "object",
+          "required": [
+            "filename"
+          ],
+          "properties": {
+            "filename": {
+              "type": "string"
+            }
+          }
+        },
+        "chat-input": {
+          "type": "object",
+          "required": [
+            "request_id"
+          ],
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "chat-history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "text",
+              "message_id"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "message_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "chat-waiting": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "prompt_id",
+              "request_id",
+              "node_id"
+            ],
+            "properties": {
+              "prompt_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "request_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "node_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
         "view-metadata": {
           "type": "object",
           "additionalProperties": {
@@ -18938,9 +19566,6 @@
         }
       },
       "example_lines": [
-        351,
-        352,
-        353,
         354,
         355,
         356,
@@ -19001,7 +19626,18 @@
         411,
         412,
         413,
-        414
+        414,
+        415,
+        416,
+        417,
+        418,
+        419,
+        420,
+        421,
+        422,
+        423,
+        424,
+        425
       ]
     },
     {

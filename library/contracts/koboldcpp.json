@@ -162,13 +162,21 @@
       ]
     },
     {
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "properties": {
         "backend": {
           "const": "koboldcpp"
         },
         "operation": {
           "const": "chat"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "http_path": {
+              "const": "/api/chat"
+            }
+          }
         }
       },
       "required": [],
@@ -286,13 +294,24 @@
       }
     },
     {
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "properties": {
         "backend": {
           "const": "koboldcpp"
         },
         "operation": {
           "const": "generate"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "http_path": {
+              "enum": [
+                "/api/generate",
+                "/v1/completions"
+              ]
+            }
+          }
         }
       },
       "required": [],
@@ -1059,6 +1078,17 @@
         },
         "operation": {
           "const": "models"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "http_path": {
+              "enum": [
+                "/api/tags",
+                "/v1/models"
+              ]
+            }
+          }
         }
       },
       "required": [],
@@ -1505,6 +1535,24 @@
         },
         "operation": {
           "const": "transcribe"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "language": {
+              "type": "string"
+            },
+            "langcode": {
+              "type": "string"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "suppress_non_speech": {
+              "type": "boolean"
+            }
+          }
         }
       },
       "required": [
@@ -1512,13 +1560,27 @@
       ]
     },
     {
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。",
+      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "properties": {
         "backend": {
           "const": "koboldcpp"
         },
         "operation": {
           "const": "tts"
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "http_path": {
+              "enum": [
+                "/api/extra/tts",
+                "/tts_to_audio",
+                "/v1/audio/speech",
+                "/audio/speech",
+                "/voice/vits"
+              ]
+            }
+          }
         }
       },
       "required": [],
@@ -1537,7 +1599,58 @@
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "parameters"
+            ],
+            "properties": {
+              "parameters": {
+                "required": [
+                  "http_path"
+                ],
+                "properties": {
+                  "http_path": {
+                    "const": "/voice/vits"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "maxProperties": 1
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "description": "/api/version の version JSON を取得します。",

@@ -80,8 +80,7 @@ namespace hermit
                 : has_token_ids(response_json) };
             if (!valid_result)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM render response must contain non-empty non-negative token_ids for each generated request" });
+                hermit::ThrowBackendResponse("vLLM render response must contain non-empty non-negative token_ids for each generated request");
             }
             return response.body;
         }
@@ -169,8 +168,7 @@ namespace hermit
                 || std::any_of(response_json.at("choices").begin(), response_json.at("choices").end(),
                     [&valid_choice](const nlohmann::json& choice) { return !valid_choice(choice); }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM derender response must contain a choices array" });
+                hermit::ThrowBackendResponse("vLLM derender response must contain a choices array");
             }
             return response.body;
         }

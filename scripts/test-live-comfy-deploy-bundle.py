@@ -93,15 +93,29 @@ def main():
             hermit = ROOT / "build-network/hermit.exe"
             env["PATH"] = os.pathsep.join([str(ROOT / ".tools/msys64/ucrt64/bin"),
                                          str(ROOT / ".tools/msys64/usr/bin"), env.get("PATH", "")])
-            command = [str(hermit), "comfyui", "request", "--comfyui-host", "127.0.0.1", "--comfyui-port", str(port),
-                       "--config", "", "--comfyui-api-method", "POST", "--comfyui-api-path", "/api/deploy/bundle",
+            summary_command = [str(hermit), "comfyui", "deploy-summary", "--comfyui-host", "127.0.0.1",
+                               "--comfyui-port", str(port), "--config", ""]
+            summary = subprocess.run(summary_command, capture_output=True, timeout=30, env=env)
+            if summary.returncode or not all(type(json.loads(summary.stdout).get(key)) is int
+                                             for key in ("custom_nodes", "models")):
+                raise RuntimeError("ComfyUI deploy summary failed")
+            command = [str(hermit), "comfyui", "deploy-bundle", "--comfyui-host", "127.0.0.1", "--comfyui-port", str(port),
+                       "--config", "",
                        "--http-headers", json.dumps({"X-API-Key": KEY}), "--comfyui-api-options",
                        json.dumps({"name": "hermit-live", "workflow": {"nodes": []}})]
             if "--dll" in sys.argv:
                 build = ROOT / "build-network"
                 request_file = run / "request.jsonl"
-                request_file.write_text(json.dumps({"backend": "comfyui", "operation": "request", "method": "POST",
-                    "path": "/api/deploy/bundle", "headers": {"X-API-Key": KEY},
+                request_file.write_text(json.dumps({"backend": "comfyui", "operation": "comfy",
+                    "action": "deploy-summary"}) + "\n", encoding="utf-8")
+                consumer = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
+                    str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1", "--port", str(port)]
+                summary = subprocess.run(consumer, capture_output=True, timeout=30, env=env)
+                if summary.returncode or not all(type(json.loads(summary.stdout).get(key)) is int
+                                                 for key in ("custom_nodes", "models")):
+                    raise RuntimeError("ComfyUI DLL deploy summary failed")
+                request_file.write_text(json.dumps({"backend": "comfyui", "operation": "comfy", "action": "deploy-bundle",
+                    "headers": {"X-API-Key": KEY},
                     "body": {"name": "hermit-live", "workflow": {"nodes": []}}}) + "\n", encoding="utf-8")
                 command = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                     str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1", "--port", str(port)]
@@ -113,8 +127,15 @@ def main():
                          and bool(response.get("expires_at")))
             except (ValueError, AttributeError):
                 valid = False
+            if not valid:
+                print("Bundle probe exit", result.returncode, "builder accepted", accepted.is_set(),
+                      "diagnostic category", "usage" if b"options" in result.stderr.lower() else "other", flush=True)
             evidence = {"backend": "comfyui" if "--dll" in sys.argv else "comfyui-bundle-fixture", "results": [{"id": "CU-045", "exit": result.returncode, "valid": valid, **({"check": "dll_comfy_bundle"} if "--dll" in sys.argv else {})}]}
             (RUNTIME / "evidence" / ("comfyui-dll-bundle-operations.json" if "--dll" in sys.argv else "comfyui-bundle-fixture-operations.json")).write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+            if "--dll" in sys.argv and valid:
+                (RUNTIME / "evidence/comfyui-dll-deploy-summary-operations.json").write_text(json.dumps({
+                    "backend": "comfyui-dll-deploy", "results": [{"id": "CU-020", "valid": True,
+                    "exit": 0, "check": "dll_comfy_deploy", "path": "/api/deploy/summary"}]}, indent=2), encoding="utf-8")
             if not valid:
                 raise RuntimeError("ComfyUI bundle probe failed")
             print("CU-045 passed with isolated builder fixture")

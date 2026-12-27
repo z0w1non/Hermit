@@ -249,14 +249,12 @@ namespace hermit::llm
                 || (!result.at("vertices").is_null() && !IsNonEmptyString(result.at("vertices")))
                 || (vertices_requested && !IsNonEmptyString(result.at("vertices")))
                 || (!vertices_requested && !result.at("vertices").is_null()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video bodies response has invalid metadata, keypoint or media fields" });
+                hermit::ThrowBackendResponse("vLLM-Omni video bodies response has invalid metadata, keypoint or media fields");
 
             const std::uint64_t width{ result.at("width").get<std::uint64_t>() };
             const std::uint64_t height{ result.at("height").get<std::uint64_t>() };
             if (height > std::numeric_limits<std::uint64_t>::max() / width)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video bodies response dimensions overflow" });
+                hermit::ThrowBackendResponse("vLLM-Omni video bodies response dimensions overflow");
             const std::uint64_t pixel_count{ width * height };
             for (const nlohmann::json& frame : requested_frames)
                 for (const nlohmann::json& instance : frame.at("instances"))
@@ -264,32 +262,27 @@ namespace hermit::llm
                     const nlohmann::json& box{ instance.at("box") };
                     if (box.at(2).get<double>() > static_cast<double>(width)
                         || box.at(3).get<double>() > static_cast<double>(height))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video bodies request boxes must fit the returned frame dimensions" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video bodies request boxes must fit the returned frame dimensions");
                     if (!instance.contains("mask")) continue;
                     const nlohmann::json& mask{ instance.at("mask") };
                     if (!mask.at("size").at(0).is_number_integer() || mask.at("size").at(0) != height
                         || !mask.at("size").at(1).is_number_integer() || mask.at("size").at(1) != width)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video bodies mask dimensions must match the returned video frame" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video bodies mask dimensions must match the returned video frame");
                     std::uint64_t covered_pixels{};
                     for (const nlohmann::json& count : mask.at("counts"))
                     {
                         if (count.get<std::uint64_t>() > std::numeric_limits<std::uint64_t>::max() - covered_pixels)
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "vLLM-Omni video bodies RLE counts overflow" });
+                            hermit::ThrowBackendResponse("vLLM-Omni video bodies RLE counts overflow");
                         covered_pixels += count.get<std::uint64_t>();
                     }
                     if (covered_pixels != pixel_count)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video bodies RLE counts must cover every video frame pixel" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video bodies RLE counts must cover every video frame pixel");
                 }
             for (const nlohmann::json& edge : result.at("skeleton"))
                 if (!edge.is_array() || edge.size() != 2U
                     || !std::all_of(edge.begin(), edge.end(), [](const nlohmann::json& point)
                         { return point.is_number_integer() && point >= 0 && point < 70; }))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni video bodies skeleton edges must reference keypoint indices 0 through 69" });
+                    hermit::ThrowBackendResponse("vLLM-Omni video bodies skeleton edges must reference keypoint indices 0 through 69");
 
             std::set<std::int64_t> seen_frames;
             for (const nlohmann::json& frame : result.at("frames"))
@@ -297,15 +290,13 @@ namespace hermit::llm
                 if (!frame.is_object() || !frame.contains("frame_index") || !frame.at("frame_index").is_number_integer()
                     || frame.at("frame_index") < 0 || frame.at("frame_index") >= 2048
                     || !frame.contains("bodies") || !frame.at("bodies").is_array())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni video bodies response frames require a valid index and bodies array" });
+                    hermit::ThrowBackendResponse("vLLM-Omni video bodies response frames require a valid index and bodies array");
                 const std::int64_t frame_index{ frame.at("frame_index").get<std::int64_t>() };
                 const auto expected{ expected_frame_ids.find(frame_index) };
                 if (expected == expected_frame_ids.end() || !seen_frames.insert(frame_index).second
                     || frame_index >= result.at("num_frames").get<std::int64_t>()
                     || frame.at("bodies").size() != expected->second.size())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni video bodies response must include exactly the requested frames and instances" });
+                    hermit::ThrowBackendResponse("vLLM-Omni video bodies response must include exactly the requested frames and instances");
                 std::set<std::int64_t> seen_ids;
                 for (const nlohmann::json& body : frame.at("bodies"))
                 {
@@ -323,20 +314,17 @@ namespace hermit::llm
                         || !body.contains("hand_pose") || !IsFiniteArray(body.at("hand_pose"), 108U)
                         || !body.contains("shape") || !IsFiniteArray(body.at("shape"), 45U)
                         || !body.contains("scale") || !IsFiniteArray(body.at("scale"), 28U))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video bodies entries require finite keypoint, camera and MHR rig arrays" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video bodies entries require finite keypoint, camera and MHR rig arrays");
                     const std::int64_t id{ body.at("id").get<std::int64_t>() };
                     if (!expected->second.contains(id) || !seen_ids.insert(id).second)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video bodies response IDs must match requested frame instances" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video bodies response IDs must match requested frame instances");
                     const nlohmann::json& box{ body.at("box") };
                     if (box.at(0).get<double>() < 0 || box.at(1).get<double>() < 0
                         || box.at(2).get<double>() < box.at(0).get<double>()
                         || box.at(3).get<double>() < box.at(1).get<double>()
                         || box.at(2).get<double>() > static_cast<double>(width)
                         || box.at(3).get<double>() > static_cast<double>(height))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video bodies response boxes must be ordered and inside the returned frame" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video bodies response boxes must be ordered and inside the returned frame");
                 }
             }
             if (vertices_requested)
@@ -481,8 +469,7 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video bodies response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni video bodies response must use a JSON content type");
         nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         VllmOmniVideoBodiesResult bodies_result;
         ValidateVideoBodiesResponse(result, options.frame_ids, options.fields.at("frames"),

@@ -14,20 +14,37 @@
         },
         "operation": {
           "const": "audio-get"
+        },
+        "parameters": {
+          "type": "object",
+          "required": [
+            "audio_path"
+          ],
+          "properties": {
+            "audio_path": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "parameters"
+      ],
       "not": {
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
               "data_base64"
             ]
           }
@@ -42,20 +59,29 @@
         },
         "operation": {
           "const": "phonemes"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
         }
       },
-      "required": [],
+      "required": [
+        "prompt"
+      ],
       "not": {
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
               "data_base64"
             ]
           }
@@ -111,13 +137,16 @@
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
               "data_base64"
             ]
           }
@@ -139,13 +168,16 @@
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
               "data_base64"
             ]
           }
@@ -167,13 +199,16 @@
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
               "data_base64"
             ]
           }
@@ -231,22 +266,53 @@
             },
             "encoding": {
               "type": "string"
+            },
+            "model_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "speaker_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "language": {
+              "enum": [
+                "",
+                "JP",
+                "EN",
+                "ZH"
+              ]
+            },
+            "split_interval": {
+              "type": "number",
+              "minimum": 0
             }
           }
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
         }
       },
-      "required": [],
+      "required": [
+        "prompt"
+      ],
       "not": {
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
+              "body_json"
+            ]
+          },
+          {
+            "required": [
               "data_base64"
             ]
           }

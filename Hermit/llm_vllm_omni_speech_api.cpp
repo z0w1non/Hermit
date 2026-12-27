@@ -340,10 +340,18 @@ namespace hermit::llm
             : response_format == "flac" ? content_type == "audio/flac" || content_type == "audio/x-flac"
             : response_format == "pcm" ? content_type == "audio/pcm"
             : content_type == "audio/ogg" || content_type == "audio/opus" };
-        if (!content_type_matches || response.body.empty() || !response.is_binary)
+        const std::string_view bytes{ response.body };
+        const bool format_matches{ response_format == "wav" ? bytes.size() >= 12
+                && bytes.substr(0, 4) == "RIFF" && bytes.substr(8, 4) == "WAVE"
+            : response_format == "mp3" ? bytes.size() > 4 && (bytes.starts_with("ID3")
+                || (static_cast<unsigned char>(bytes[0]) == 0xff
+                    && (static_cast<unsigned char>(bytes[1]) & 0xe0) == 0xe0))
+            : response_format == "flac" ? bytes.size() > 42 && bytes.starts_with("fLaC")
+            : response_format == "pcm" ? !bytes.empty() && bytes.size() % 2 == 0
+            : bytes.starts_with("OggS") && bytes.substr(0, 128).find("OpusHead") != std::string_view::npos };
+        if (!content_type_matches || !format_matches || !response.is_binary)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni audio response must contain non-empty binary audio matching response_format" });
+            hermit::ThrowBackendResponse("vLLM-Omni audio response must contain non-empty binary audio matching response_format");
         }
         return response;
     }
@@ -415,8 +423,7 @@ namespace hermit::llm
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni speech batch response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni speech batch response must use a JSON content type");
         }
         nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         const std::size_t expected_count{ body.at("items").size() };
@@ -429,8 +436,7 @@ namespace hermit::llm
             || !response_json.contains("succeeded") || !response_json.at("succeeded").is_number_unsigned()
             || !response_json.contains("failed") || !response_json.at("failed").is_number_unsigned())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni speech batch response requires id, ordered results, and matching total/succeeded/failed counts" });
+            hermit::ThrowBackendResponse("vLLM-Omni speech batch response requires id, ordered results, and matching total/succeeded/failed counts");
         }
         std::size_t succeeded{};
         std::size_t failed{};
@@ -441,8 +447,7 @@ namespace hermit::llm
                 || result.at("index").get<std::size_t>() != index || !result.contains("status")
                 || !result.at("status").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni speech batch result indices must be ordered and each result requires a status" });
+                hermit::ThrowBackendResponse("vLLM-Omni speech batch result indices must be ordered and each result requires a status");
             }
             if (result.at("status") == "success")
             {
@@ -450,27 +455,23 @@ namespace hermit::llm
                     || !result.contains("media_type") || !result.at("media_type").is_string()
                     || !result.contains("usage") || !result.at("usage").is_object())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "successful vLLM-Omni speech batch results require audio_data, media_type, and usage" });
+                    hermit::ThrowBackendResponse("successful vLLM-Omni speech batch results require audio_data, media_type, and usage");
                 }
                 const std::string media_type{ result.at("media_type").get<std::string>() };
                 if (media_type != "audio/wav" && media_type != "audio/mpeg" && media_type != "audio/flac"
                     && media_type != "audio/x-flac" && media_type != "audio/pcm" && media_type != "audio/opus"
                     && media_type != "audio/ogg")
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech batch returned an unsupported media_type" });
+                    hermit::ThrowBackendResponse("vLLM-Omni speech batch returned an unsupported media_type");
                 }
                 const std::string& audio_data{ result.at("audio_data").get_ref<const std::string&>() };
                 if (!string_utils::IsBase64(audio_data, 4U))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "successful vLLM-Omni speech batch results must contain valid non-empty base64 audio" });
+                    hermit::ThrowBackendResponse("successful vLLM-Omni speech batch results must contain valid non-empty base64 audio");
                 }
                 const nlohmann::json& usage{ result.at("usage") };
                 if (!usage.contains("input_token_details") || !usage.at("input_token_details").is_object())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech batch usage token details are invalid" });
+                    hermit::ThrowBackendResponse("vLLM-Omni speech batch usage token details are invalid");
                 const nlohmann::json& details{ usage.at("input_token_details") };
                 if (!usage.contains("input_tokens") || !usage.at("input_tokens").is_number_unsigned()
                     || !usage.contains("output_tokens") || !usage.at("output_tokens").is_number_unsigned()
@@ -478,8 +479,7 @@ namespace hermit::llm
                     || !details.is_object() || !details.contains("text_tokens") || !details.at("text_tokens").is_number_unsigned()
                     || !details.contains("audio_tokens") || !details.at("audio_tokens").is_number_unsigned())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech batch usage token counts are invalid" });
+                    hermit::ThrowBackendResponse("vLLM-Omni speech batch usage token counts are invalid");
                 }
                 const std::uint64_t input{ usage.at("input_tokens").get<std::uint64_t>() };
                 const std::uint64_t output{ usage.at("output_tokens").get<std::uint64_t>() };
@@ -489,8 +489,7 @@ namespace hermit::llm
                     || input > std::numeric_limits<std::uint64_t>::max() - output
                     || usage.at("total_tokens").get<std::uint64_t>() != input + output)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni speech batch usage token counts are invalid" });
+                    hermit::ThrowBackendResponse("vLLM-Omni speech batch usage token counts are invalid");
                 }
                 ++succeeded;
             }
@@ -499,22 +498,19 @@ namespace hermit::llm
                 if (!result.contains("error") || !result.at("error").is_string()
                     || result.at("error").get_ref<const std::string&>().empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "failed vLLM-Omni speech batch results require a non-empty error" });
+                    hermit::ThrowBackendResponse("failed vLLM-Omni speech batch results require a non-empty error");
                 }
                 ++failed;
             }
             else
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni speech batch result status must be success or error" });
+                hermit::ThrowBackendResponse("vLLM-Omni speech batch result status must be success or error");
             }
         }
         if (response_json.at("succeeded").get<std::size_t>() != succeeded
             || response_json.at("failed").get<std::size_t>() != failed || succeeded + failed != expected_count)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni speech batch result counts do not match the results" });
+            hermit::ThrowBackendResponse("vLLM-Omni speech batch result counts do not match the results");
         }
         return response_json.dump();
     }

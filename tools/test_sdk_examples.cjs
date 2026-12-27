@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const [consumer, dll, requestsFile] = process.argv.slice(2);
 if (!consumer || !dll || !requestsFile) throw new Error("Expected consumer directory, DLL and requests file");
-const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
+const { checkStream, checkResult } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
 const requests = fs.readFileSync(requestsFile, "utf8").trim().split(/\r?\n/).map(JSON.parse);
 let sawAuth = false;
 let sawAudio = false;
@@ -13,14 +13,55 @@ let expectedAudio;
 let chatStreamRequests = 0;
 let responseStreamRequests = 0;
 let streamFault = "";
+let responseFixture;
+let responseFault = "";
 let systemOrder;
+const adminRequests = [];
 const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", data => chunks.push(data));
     req.on("end", () => {
         const body = Buffer.concat(chunks).toString();
         let result;
-        switch (req.url) {
+        if (req.url.startsWith("/api/admin/") && req.url.endsWith("_state")) {
+            adminRequests.push({ path: req.url, method: req.method, authorized: req.headers.authorization === "Bearer example-test-key", body });
+            result = { success: true };
+        } else if (req.url.startsWith("/api/usage?") || req.url === "/api/balance") {
+            if (req.method !== "GET" || req.headers.authorization) { res.writeHead(400); res.end(); return; }
+            if (req.url.startsWith("/api/usage?") && (new URL(req.url, "http://localhost").searchParams.get("range") !== "7d"
+                || new URL(req.url, "http://localhost").searchParams.get("scope") !== "self")) {
+                res.writeHead(400); res.end(); return;
+            }
+            result = req.url === "/api/balance" ? {
+                included: { balance_usd: 1, allowance_usd: 2, period: { from: "2026-01-01T00:00:00Z", until: "2026-02-01T00:00:00Z" } },
+                purchased: { balance_usd: 0 }
+            } : { range: "7d", scope: "self", granularity: "day", from: "2026-01-01T00:00:00Z",
+                until: "2026-01-02T00:00:00Z", totals: { request_count: 0 }, buckets: [] };
+        } else if (req.url.startsWith("/voice/vits?")) {
+            if (req.method !== "GET" || new URL(req.url, "http://localhost").searchParams.get("text") !== "Hello") {
+                res.writeHead(400); res.end(); return;
+            }
+            res.writeHead(200, { "Content-Type": "audio/wav" }); res.end(expectedAudio); return;
+        }
+        if (responseFixture && req.url.startsWith("/v1/responses")) {
+            const send = (status, value) => {
+                res.writeHead(status, { "Content-Type": "application/json" });
+                res.end(JSON.stringify(value));
+            };
+            if (req.url === "/v1/responses" && req.method === "POST") {
+                const input = JSON.parse(body);
+                if (!input.background || !input.model || !input.input) return send(400, {});
+                responseFixture.status = "in_progress";
+            } else if (req.url === "/v1/responses/RESPONSE_ID" && req.method === "GET") {
+                if (!responseFixture.status) return send(404, {});
+            } else if (req.url === "/v1/responses/RESPONSE_ID/cancel" && req.method === "POST") {
+                if (responseFixture.status !== "in_progress") return send(400, {});
+                responseFixture.status = "cancelled";
+            } else return send(404, {});
+            return send(200, { id: responseFault === "id" ? "other" : "RESPONSE_ID",
+                status: responseFault === "status" ? "completed" : responseFixture.status, output: [] });
+        }
+        if (!result) switch (req.url) {
         case "/v1/systemone": {
             const input = JSON.parse(body);
             systemOrder = [Object.keys(input.questions), Object.keys(input.questions.a.criteria)];
@@ -124,8 +165,9 @@ server.on("upgrade", (req, socket) => {
 function run(executable, args, expected, outputFile, expectedDiagnostic) {
     return new Promise((resolve, reject) => {
         const child = spawn(path.join(consumer, executable + (process.platform === "win32" ? ".exe" : "")), args);
-        let stdout = "", stderr = "";
-        child.stdout.on("data", data => stdout += data.toString());
+        const stdout = [];
+        let stderr = "";
+        child.stdout.on("data", data => stdout.push(data));
         child.stderr.on("data", data => stderr += data.toString());
         const timer = setTimeout(() => { child.kill(); }, 20000);
         child.on("error", reject);
@@ -133,8 +175,8 @@ function run(executable, args, expected, outputFile, expectedDiagnostic) {
             clearTimeout(timer);
             if (expectedDiagnostic && (stderr.includes("secret-fixture") || !stderr.includes(expectedDiagnostic)))
                 reject(new Error("Unexpected diagnostic"));
-            else if (code !== expected) reject(new Error(executable + " exit " + code));
-            else resolve(outputFile ? fs.readFileSync(outputFile) : Buffer.from(stdout));
+            else if (code !== expected) reject(new Error(executable + " exit " + code + " example " + (args[2] || "") + ": " + stderr.trim()));
+            else resolve(outputFile ? fs.readFileSync(outputFile) : Buffer.concat(stdout));
         });
     });
 }
@@ -158,6 +200,8 @@ server.listen(0, "127.0.0.1", async () => {
         };
         const base = [dll, requestsFile];
         const options = ["--host", "127.0.0.1", "--port", port];
+        const execute = (backend, operation, extra = [], status = 0, file) =>
+            run("hermit_execute_example", [...base, line(backend, operation), ...options, ...extra], status, file);
         const systemFile = path.join(temp, "system.jsonl");
         fs.writeFileSync(systemFile, JSON.stringify({ backend: "vllm", operation: "systemone", body: {
             state: "hello", questions: { z: { type: "noul" }, a: { type: "choice", criteria: { zebra: null, apple: null } } }
@@ -167,6 +211,29 @@ server.listen(0, "127.0.0.1", async () => {
             if (JSON.stringify(systemOrder) !== JSON.stringify([["z", "a"], ["zebra", "apple"]]))
                 throw new Error("System One question or choice order changed");
         } finally { fs.unlinkSync(systemFile); }
+        const backgroundFile = path.join(temp, "background.jsonl");
+        fs.writeFileSync(backgroundFile, JSON.stringify({ backend: "vllm", operation: "responses",
+            body: { model: "m", input: "hello", background: true } }) + "\n");
+        try {
+            responseFixture = {};
+            const created = JSON.parse(await run("hermit_execute_example", [dll, backgroundFile, "1", ...options], 0));
+            if (created.id !== "RESPONSE_ID" || created.status !== "in_progress") throw new Error("Background creation");
+            for (const [operation, status] of [["response-get", "in_progress"], ["response-cancel", "cancelled"],
+                ["response-get", "cancelled"]]) {
+                const result = JSON.parse(await execute("vllm", operation));
+                if (result.status !== status || !checkResult({ backend: "vllm", operation,
+                    body: { response_id: "RESPONSE_ID" } }, result)) throw new Error("Background lifecycle " + operation);
+            }
+            responseFault = "id";
+            await execute("vllm", "response-get", [], 1);
+            responseFixture.status = "in_progress";
+            responseFault = "status";
+            await execute("vllm", "response-cancel", [], 1);
+        } finally {
+            responseFixture = undefined;
+            responseFault = "";
+            fs.unlinkSync(backgroundFile);
+        }
         const c = await run("hermit_c_example", [dll, JSON.stringify({
             backend: "ollama", operation: "models", host: "127.0.0.1", port
         })], 0);
@@ -174,17 +241,34 @@ server.listen(0, "127.0.0.1", async () => {
         await run("hermit_c_example", [dll, "--check"], 0);
         const invalid = await run("hermit_c_example", [dll, '{"secret-fixture":true}'], 1, undefined, "Hermit status");
         if (invalid.length) throw new Error("C failure wrote to stdout");
-        const execute = (backend, operation, extra = [], status = 0, file) =>
-            run("hermit_execute_example", [...base, line(backend, operation), ...options, ...extra], status, file);
         if (!JSON.parse(await execute("ollama", "models")).models) throw new Error("models");
         process.env.HERMIT_EXAMPLE_TEST_KEY = "example-test-key";
         await execute("ollama", "models", ["--key-env", "HERMIT_EXAMPLE_TEST_KEY"]);
+        for (const action of ["check", "save", "load", "clear"]) {
+            const index = requests.findIndex(r => r.backend === "koboldcpp" && r.operation === "admin-state" && r.action === action);
+            if (index < 0) throw new Error("Missing admin example " + action);
+            const before = adminRequests.length;
+            await run("hermit_execute_example", [...base, String(index + 1), ...options, "--key-env", "HERMIT_EXAMPLE_TEST_KEY"], 0);
+            const actual = adminRequests.at(-1);
+            if (adminRequests.length !== before + 1 || !actual.authorized || actual.method !== "POST"
+                || actual.path !== `/api/admin/${action}_state` || actual.body !== (requests[index].body ? JSON.stringify(requests[index].body) : ""))
+                throw new Error("Admin example authentication or request mismatch " + action);
+        }
         delete process.env.HERMIT_EXAMPLE_TEST_KEY;
         if (!sawAuth) throw new Error("authentication");
         if (JSON.parse(await execute("ollama", "generate")).response !== "hello") throw new Error("generate");
         if (JSON.parse(await execute("ollama", "chat")).message.content !== "hello") throw new Error("chat");
         if (JSON.parse(await execute("ollama", "embeddings")).embeddings[0][0] !== 1) throw new Error("embeddings");
         if (!JSON.parse(await execute("llama-cpp", "tokenize")).tokens) throw new Error("tokenize");
+        for (const [backend, operation, httpPath] of [["ollama", "usage", "/api/usage"],
+            ["ollama", "balance", "/api/balance"], ["koboldcpp", "tts", "/voice/vits"]]) {
+            const index = requests.findIndex(r => r.backend === backend && r.operation === operation
+                && r.parameters?.http_path === httpPath);
+            if (index < 0) throw new Error("Missing route example " + httpPath);
+            const response = await run("hermit_execute_example", [...base, String(index + 1), ...options], 0);
+            if (operation === "tts" ? !response.equals(wav) : !Object.keys(JSON.parse(response)).length)
+                throw new Error("Invalid route response " + httpPath);
+        }
         const image = await execute("stable-diffusion-webui", "sd-generate", ["--output", output], 0, output);
         if (!image.equals(Buffer.from([97, 0, 98]))) throw new Error("binary image");
         fs.unlinkSync(output);

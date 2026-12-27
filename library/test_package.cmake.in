@@ -109,6 +109,13 @@ if(GIT_FOUND)
             run_checked("${cmake}" --build "${abi_build}" --config Release)
             run_checked("${abi_build}/historical_cpp@CMAKE_EXECUTABLE_SUFFIX@"
                 "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
+            set(historical_node [==[@HERMIT_NODE_EXECUTABLE@]==])
+            if(historical_node AND EXISTS "${historical_node}")
+                run_checked("${historical_node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_historical_sdk_consumers.cjs]==]
+                    "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+                    "${abi_build}/historical_abi@CMAKE_EXECUTABLE_SUFFIX@"
+                    "${abi_build}/historical_cpp@CMAKE_EXECUTABLE_SUFFIX@")
+            endif()
         else()
             message(STATUS "Historical C++ header unavailable; historical C++ consumer check skipped")
         endif()
@@ -145,6 +152,7 @@ run_checked("${cmake}" -S "${guide_source}" -B "${guide_build}" -G [==[@CMAKE_GE
 run_checked("${cmake}" --build "${guide_build}" --config Release)
 set(node [==[@HERMIT_NODE_EXECUTABLE@]==])
 if(node AND EXISTS "${node}")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/check_sdk_schema_keywords.cjs]==])
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_guide.cjs]==]
         "${guide_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
@@ -177,16 +185,33 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
         message(FATAL_ERROR "Unterminated quickstart C++ example")
     endif()
     string(SUBSTRING "${quick_tail}" 0 ${quick_end} quick_example)
-    file(WRITE "${guide_source}/main.cpp" "${quick_example}")
-    run_checked("${cmake}" --build "${guide_build}" --config Release)
+    # Separate build trees avoid timestamp-resolution dependent stale objects.
+    set(quick_source "${build_dir}/library-package-test/quickstart-source")
+    set(quick_build "${build_dir}/library-package-test/quickstart-build")
+    file(MAKE_DIRECTORY "${quick_source}")
+    file(WRITE "${quick_source}/main.cpp" "${quick_example}")
+    file(COPY "${guide_source}/CMakeLists.txt" DESTINATION "${quick_source}")
+    run_checked("${cmake}" -S "${quick_source}" -B "${quick_build}" -G [==[@CMAKE_GENERATOR@]==]
+        "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@" "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@"
+        "-DCMAKE_PREFIX_PATH=${prefix}" "-DBoost_ROOT=@Boost_ROOT@")
+    run_checked("${cmake}" --build "${quick_build}" --config Release)
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_guide.cjs]==]
-        "${guide_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
+        "${quick_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/check_sdk_distribution.cjs]==]
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_invalid_examples.cjs]==]
         "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/invalid-requests.jsonl")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_request_boundaries.cjs]==]
+        "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_transport_cancellation.cjs]==]
+        "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_image_edit_stream.cjs]==]
+        "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs")
     set(validator "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs")
     set(validation_input "${build_dir}/library-package-test/validation-input.json")
     file(WRITE "${validation_input}" [=[{"backend":"ollama","operation":"models"}]=])
@@ -234,5 +259,5 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
 else()
-    message(STATUS "Node.js unavailable; SDK example loopback checks skipped")
+    message(FATAL_ERROR "Node.js is required to verify the installed SDK examples and contracts")
 endif()

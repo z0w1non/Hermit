@@ -83,8 +83,7 @@ namespace hermit
             if (!response_json.is_object() || !response_json.contains("choices") || !response_json.at("choices").is_array()
                 || response_json.at("choices").size() != body.at("messages").size())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM batch chat response must contain one choice for each conversation" });
+                hermit::ThrowBackendResponse("vLLM batch chat response must contain one choice for each conversation");
             }
             if (!internal::HasValidResultIndexes(response_json.at("choices"), body.at("messages"))
                 || std::any_of(response_json.at("choices").begin(), response_json.at("choices").end(), [](const auto& choice)
@@ -92,8 +91,7 @@ namespace hermit
                     return !choice.contains("message") || !choice.at("message").is_object()
                         || !choice.at("message").contains("role") || choice.at("message").at("role") != "assistant";
                 }))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM batch chat choices must have unique conversation indices and assistant messages" });
+                hermit::ThrowBackendResponse("vLLM batch chat choices must have unique conversation indices and assistant messages");
             return response.body;
         }
 
@@ -140,8 +138,7 @@ namespace hermit
                                 && !result.at("document").is_array());
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM rerank response must contain results with non-negative integer indices and numeric relevance scores" });
+                hermit::ThrowBackendResponse("vLLM rerank response must contain results with non-negative integer indices and numeric relevance scores");
             }
             return response.body;
         }
@@ -164,15 +161,19 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
+            const auto& input{ body.at("input") };
+            const std::size_t input_count{ input.is_array() && !input.empty() && !input.at(0).is_number_integer()
+                ? input.size() : 1U };
             if (!response_json.is_object() || !response_json.contains("data") || !response_json.at("data").is_array()
+                || response_json.at("data").size() != input_count
+                || !internal::HasValidResultIndexes(response_json.at("data"), input_count)
                 || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& item)
                     {
                         return !item.is_object() || !item.contains("index") || !item.at("index").is_number_integer()
                             || item.at("index") < 0 || !item.contains("data");
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM pooling response must contain data records with non-negative integer indices and data values" });
+                hermit::ThrowBackendResponse("vLLM pooling response must contain indexed data records matching the input count");
             }
             return response.body;
         }
@@ -215,8 +216,7 @@ namespace hermit
                                 { return probability.is_number(); });
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM classify response must contain label, probability vector, class count, and non-negative integer index" });
+                hermit::ThrowBackendResponse("vLLM classify response must contain label, probability vector, class count, and non-negative integer index");
             }
             return response.body;
         }
@@ -261,8 +261,7 @@ namespace hermit
                             || !item.contains("score") || !item.at("score").is_number();
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM score response must contain data records with non-negative integer indices and numeric scores" });
+                hermit::ThrowBackendResponse("vLLM score response must contain data records with non-negative integer indices and numeric scores");
             }
             return response.body;
         }
@@ -302,8 +301,7 @@ namespace hermit
                             || !item.contains("score") || !item.at("score").is_number();
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM generative scoring response must contain score records with non-negative indices and numeric scores" });
+                hermit::ThrowBackendResponse("vLLM generative scoring response must contain score records with non-negative indices and numeric scores");
             }
             return response.body;
         }
@@ -363,8 +361,7 @@ namespace hermit
                 || (response_json.contains("output_mode")
                     && response_json.at("output_mode") != output_mode))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM token generation response must contain choices with non-negative token_ids and a compatible output_mode" });
+                hermit::ThrowBackendResponse("vLLM token generation response must contain choices with non-negative token_ids and a compatible output_mode");
             }
             return response.body;
         }
@@ -418,15 +415,13 @@ namespace hermit
                 if (data.empty()) return;
                 if (saw_done)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM token generation stream contains data after [DONE]" });
+                    hermit::ThrowBackendResponse("vLLM token generation stream contains data after [DONE]");
                 }
                 if (data == "[DONE]")
                 {
                     if (!saw_data)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM token generation stream ended before any response chunk" });
+                        hermit::ThrowBackendResponse("vLLM token generation stream ended before any response chunk");
                     }
                     saw_done = true;
                     return;
@@ -445,8 +440,7 @@ namespace hermit
                                 && payload.at("usage").at("prompt_tokens") >= 0)))) };
                 if (!valid_payload)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM token generation stream chunk must contain choices and a compatible output_mode" });
+                    hermit::ThrowBackendResponse("vLLM token generation stream chunk must contain choices and a compatible output_mode");
                 }
                 for (const nlohmann::json& choice : payload.at("choices"))
                 {
@@ -461,8 +455,7 @@ namespace hermit
                         && (!choice.contains("text") || !choice.at("text").is_string()))
                         || (output_mode == "derender" && (!choice.contains("delta") || !choice.at("delta").is_object())))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM token generation stream chunk contains an invalid choice" });
+                        hermit::ThrowBackendResponse("vLLM token generation stream chunk contains an invalid choice");
                     }
                     if (output_mode == "derender")
                     {
@@ -472,8 +465,7 @@ namespace hermit
                             || (delta.contains("reasoning") && !delta.at("reasoning").is_string())
                             || (delta.contains("tool_calls") && !delta.at("tool_calls").is_array()))
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "vLLM token generation derender delta contains invalid assistant fields" });
+                            hermit::ThrowBackendResponse("vLLM token generation derender delta contains invalid assistant fields");
                         }
                     }
                 }
@@ -507,8 +499,7 @@ namespace hermit
             });
             if (content_type != "text/event-stream" || !event_buffer.empty() || !saw_data || !saw_done)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM token generation stream requires text/event-stream, response chunks, and [DONE]" });
+                hermit::ThrowBackendResponse("vLLM token generation stream requires text/event-stream, response chunks, and [DONE]");
             }
             return {};
         }

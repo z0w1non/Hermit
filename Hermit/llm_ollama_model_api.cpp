@@ -87,8 +87,7 @@ namespace hermit
                     && (response.status_code == 200 || response.status_code == 204)) return;
                 if (response.body.empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama model action response must contain status records" });
+                    hermit::ThrowBackendResponse("Ollama model action response must contain status records");
                 }
 
                 std::vector<nlohmann::json> records;
@@ -99,8 +98,7 @@ namespace hermit
                 }
                 catch (const std::invalid_argument&)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama model action response requires unique JSON keys and at most 128 nesting levels" });
+                    hermit::ThrowBackendResponse("Ollama model action response requires unique JSON keys and at most 128 nesting levels");
                 }
                 catch (const nlohmann::json::exception&)
                 {
@@ -119,13 +117,11 @@ namespace hermit
                             }
                             catch (const std::invalid_argument&)
                             {
-                                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                    "Ollama model action response requires unique JSON keys and at most 128 nesting levels" });
+                                hermit::ThrowBackendResponse("Ollama model action response requires unique JSON keys and at most 128 nesting levels");
                             }
                             catch (const nlohmann::json::exception&)
                             {
-                                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                    "Ollama model action response must contain JSON status records" });
+                                hermit::ThrowBackendResponse("Ollama model action response must contain JSON status records");
                             }
                         }
                         if (line_end == std::string::npos) break;
@@ -148,8 +144,7 @@ namespace hermit
                         { return record.at("status") == "success"; }) };
                 if (!valid_records)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama model action response must contain valid progress records ending in status=success" });
+                    hermit::ThrowBackendResponse("Ollama model action response must contain valid progress records ending in status=success");
                 }
             }        }
         std::string GetOllamaVersion(const Config& cfg, const public_api::HttpExecutor& executor)
@@ -169,8 +164,7 @@ namespace hermit
             if (!response_json.is_object() || !response_json.contains("version") || !response_json.at("version").is_string()
                 || response_json.at("version").get_ref<const std::string&>().empty())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama /api/version response must contain a non-empty version string" });
+                hermit::ThrowBackendResponse("Ollama /api/version response must contain a non-empty version string");
             }
             return response.body;
         }
@@ -187,8 +181,7 @@ namespace hermit
             if (response.status_code == 404) return R"({"exists":false})";
             public_api::EnsureSuccess(response);
             if (response.status_code != 200)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama blob existence check must return HTTP 200 or 404" });
+                hermit::ThrowBackendResponse("Ollama blob existence check must return HTTP 200 or 404");
             return R"({"exists":true})";
         }
 
@@ -202,8 +195,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             if (response.status_code == 200) return "exists";
             if (response.status_code != 201)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama blob creation must return HTTP 200 or 201" });
+                hermit::ThrowBackendResponse("Ollama blob creation must return HTTP 200 or 201");
             return "created";
         }
 
@@ -227,8 +219,7 @@ namespace hermit
                     || response_json.at("cloud").at("source") == "config" || response_json.at("cloud").at("source") == "both") };
             if (!valid_source)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama /api/status response must contain cloud.disabled and a valid cloud.source" });
+                hermit::ThrowBackendResponse("Ollama /api/status response must contain cloud.disabled and a valid cloud.source");
             }
             return response.body;
         }
@@ -248,8 +239,7 @@ namespace hermit
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             if (!IsOllamaModelRecommendations(response_json))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama model recommendations response must contain valid recommendations and optional mappings" });
+                hermit::ThrowBackendResponse("Ollama model recommendations response must contain valid recommendations and optional mappings");
             }
             return response.body;
         }

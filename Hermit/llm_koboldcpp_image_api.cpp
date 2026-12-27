@@ -38,8 +38,7 @@ namespace hermit::llm
                 || !response_json.at("data").front().contains("b64_json")
                 || !response_json.at("data").front().at("b64_json").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image response must contain created and one base64 image" });
+                hermit::ThrowBackendResponse("KoboldCpp image response must contain created and one base64 image");
             }
 
             std::string image_data;
@@ -49,14 +48,12 @@ namespace hermit::llm
             }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image response must contain valid base64 PNG data" });
+                hermit::ThrowBackendResponse("KoboldCpp image response must contain valid base64 PNG data");
             }
             constexpr std::string_view kPngSignature{ "\x89PNG\r\n\x1a\n", 8 };
             if (!std::string_view{ image_data }.starts_with(kPngSignature))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image response must contain PNG data" });
+                hermit::ThrowBackendResponse("KoboldCpp image response must contain PNG data");
             }
             return { response.status_code, std::move(image_data), "image/png", true };
         }
@@ -72,14 +69,12 @@ namespace hermit::llm
                 || !response_json.contains("extra_data") || !response_json.at("extra_data").is_string()
                 || !response_json.contains("final_frame") || !response_json.at("final_frame").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp A1111 image response must contain one image and the documented metadata fields" });
+                hermit::ThrowBackendResponse("KoboldCpp A1111 image response must contain one image and the documented metadata fields");
             }
             if (response_json.at("animated").get<bool>() || !response_json.at("extra_data").get_ref<const std::string&>().empty()
                 || !response_json.at("final_frame").get_ref<const std::string&>().empty())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp A1111 animated outputs require backend-api request to preserve the full response" });
+                hermit::ThrowBackendResponse("KoboldCpp A1111 animated outputs require backend-api request to preserve the full response");
             }
 
             std::string image_data;
@@ -89,14 +84,12 @@ namespace hermit::llm
             }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp A1111 image response must contain valid base64 PNG data" });
+                hermit::ThrowBackendResponse("KoboldCpp A1111 image response must contain valid base64 PNG data");
             }
             constexpr std::string_view kPngSignature{ "\x89PNG\r\n\x1a\n", 8 };
             if (!std::string_view{ image_data }.starts_with(kPngSignature))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp A1111 image response must contain PNG data" });
+                hermit::ThrowBackendResponse("KoboldCpp A1111 image response must contain PNG data");
             }
             return { response.status_code, std::move(image_data), "image/png", true };
         }
@@ -110,8 +103,7 @@ namespace hermit::llm
             }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image upscale response must contain valid base64 image data" });
+                hermit::ThrowBackendResponse("KoboldCpp image upscale response must contain valid base64 image data");
             }
 
             std::string content_type;
@@ -123,8 +115,7 @@ namespace hermit::llm
             else if (bytes.size() >= 12U && bytes.substr(0, 4) == "RIFF" && bytes.substr(8, 4) == "WEBP")
                 content_type = "image/webp";
             else
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image upscale response must be PNG, JPEG, or WebP data" });
+                hermit::ThrowBackendResponse("KoboldCpp image upscale response must be PNG, JPEG, or WebP data");
             return { status_code, std::move(image_data), std::move(content_type), true };
         }
 
@@ -135,8 +126,7 @@ namespace hermit::llm
                 || response_json.at("image").get_ref<const std::string&>().empty()
                 || !response_json.contains("html_info") || !response_json.at("html_info").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image upscale response must contain base64 image and string html_info" });
+                hermit::ThrowBackendResponse("KoboldCpp image upscale response must contain base64 image and string html_info");
             }
             return DecodeKcUpscaleImage(response.status_code, response_json.at("image").get_ref<const std::string&>());
         }
@@ -388,8 +378,7 @@ namespace hermit::llm
         if (!response_json.is_object() || !response_json.contains("caption")
             || (!response_json.at("caption").is_string() && !response_json.at("caption").is_null()))
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image interrogation response must contain a string or null caption" });
+            hermit::ThrowBackendResponse("KoboldCpp image interrogation response must contain a string or null caption");
         }
         return response_json.at("caption").is_null() ? std::string{} : response_json.at("caption").get<std::string>();
     }
@@ -440,8 +429,7 @@ namespace hermit::llm
             || (response_json.contains("textinfo") && !response_json.at("textinfo").is_null()
                 && !response_json.at("textinfo").is_string()))
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image progress response must contain progress, eta_relative, and state with valid optional image/text fields" });
+            hermit::ThrowBackendResponse("KoboldCpp image progress response must contain progress, eta_relative, and state with valid optional image/text fields");
         }
         return response_json.dump();
     }
@@ -472,8 +460,7 @@ namespace hermit::llm
         const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
         if (!response_json.is_object())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp cached image result response must be a JSON object" });
+            hermit::ThrowBackendResponse("KoboldCpp cached image result response must be a JSON object");
         }
         return response_json.dump();
     }
@@ -530,8 +517,7 @@ namespace hermit::llm
             || response_json.at("images").size() != image_paths.size()
             || !response_json.contains("html_info") || !response_json.at("html_info").is_string())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image batch upscale response must contain one image per input and string html_info" });
+            hermit::ThrowBackendResponse("KoboldCpp image batch upscale response must contain one image per input and string html_info");
         }
 
         std::vector<public_api::HttpResponseData> images;
@@ -539,8 +525,7 @@ namespace hermit::llm
         for (const nlohmann::json& image : response_json.at("images"))
         {
             if (!image.is_string() || image.get_ref<const std::string&>().empty())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image batch upscale response images must be non-empty base64 strings" });
+                hermit::ThrowBackendResponse("KoboldCpp image batch upscale response images must be non-empty base64 strings");
             images.push_back(DecodeKcUpscaleImage(response.status_code, image.get_ref<const std::string&>()));
         }
         return images;

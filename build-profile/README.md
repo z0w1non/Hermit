@@ -585,6 +585,14 @@ Moved vLLM batch chat, rerank, pooling, classification, score/generative-score, 
 Fresh build tree `build-profile-output/gcc-refactor-full-20261210r` completed the production build and linked `hermit.exe` after the CLI help renderer, KoboldCpp image API, and vLLM task API splits. The project launcher applied its seven-job cap; `hermit.exe` and `libhermit_core.a` were present at completion. Focused parser/backend/loopback checks for each split are recorded above. CTest was not run in the fresh tree. This run's exact wall time and ccache state were not retained, and per-translation-unit compile-time comparisons remain unmeasured.
 # Git 基準版との翻訳単位比較
 
+2026-12-27 に依存整理前の `458e54d` と現行を同じ GCC flags で交互に3回測定しました。`iteration.cpp` は基準 5.95 / 6.77 / 5.96 秒、現行 5.74 / 6.00 / 5.83 秒でした。`llm.cpp` は基準 8.00 / 8.01 / 7.99 秒、現行 8.35 / 8.63 / 7.82 秒でした。中央値はそれぞれ 5.96 → 5.83 秒、8.00 → 8.35 秒です。翻訳単位全体の変更を含むため、header 整理単独の効果や全体 build の高速化率は確定できません。
+
+同日の cache 無効の単回測定は `lru.cpp` 2.49 秒・377331712 bytes、`log.cpp` 6.68 秒・1072013312 bytes、`parser.cpp` 12.13 秒・1583906816 bytes でした。メモリは子プロセスを含む単一プロセスの最大 working set です。
+
 Windows x64/MSYS2/GCC の `scripts/compare-header-builds.ps1` は Git の指定 revision の Hermit source を一時展開し、現行の CMake flags と同じ依存 header で単一翻訳単位を compile します。例として `-Source Hermit/iteration.cpp` を指定できます。測定後に一時展開と object を削除します。
 
 HEAD と作業ツリーを交互に3回測定しました。`iteration.cpp` の基準版は 5.96 / 5.78 / 5.82 秒、現行版は 5.79 / 5.77 / 5.68 秒でした。`llm.cpp` の基準版は 7.86 / 11.35 / 13.82 秒、現行版は 7.61 / 7.52 / 7.94 秒でした。直接 GCC を起動し、並列 build と cache は使用していません。source 全体の変更を含み、基準版の測定にも大きなばらつきがあるため header 変更だけの短縮率は確定できません。
+
+## CLI startup measurement
+
+Windows x64/MSYS2/GCC の既存 build-network で `scripts/measure-startup.ps1 -Runs 21` を実行しました。ウォームアップ後の `--help` 起動、出力回収、終了を含む経過時間は最小 35.57 ms、中央値 40.98 ms、最大 54.70 ms でした。実行ファイルは 9,096,192 bytes でした。プロセス起動と PowerShell の計測処理を含み、モデル推論時間は含みません。

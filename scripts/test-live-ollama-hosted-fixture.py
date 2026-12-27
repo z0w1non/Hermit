@@ -10,6 +10,8 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 import ssl
+from live_evidence_groups import case_fingerprint
+from ollama_dll_fixture_cases import LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = "hermit-synthetic-fixture"
@@ -21,10 +23,13 @@ def main():
     parser.add_argument("private_key", nargs="?")
     parser.add_argument("--dll", action="store_true")
     parser.add_argument("--local-web", action="store_true")
+    parser.add_argument("--local-cloud", action="store_true")
     args = parser.parse_args()
     if args.local_web and not args.dll:
         parser.error("--local-web requires --dll")
-    if not args.local_web and not (args.certificate and args.private_key):
+    if args.local_cloud and (not args.dll or args.local_web):
+        parser.error("--local-cloud requires --dll and excludes --local-web")
+    if not (args.local_web or args.local_cloud) and not (args.certificate and args.private_key):
         parser.error("A trusted certificate and private key are required")
     observed = []
 
@@ -35,7 +40,7 @@ def main():
         def respond(self):
             target = urlsplit(self.path)
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            valid = (not self.headers.get("Authorization") if args.local_web
+            valid = (not self.headers.get("Authorization") if args.local_web or args.local_cloud
                      else self.headers.get("Authorization") == "Bearer " + KEY)
             try:
                 payload = json.loads(body) if body else None
@@ -72,7 +77,7 @@ def main():
         do_POST = respond
 
     context = None
-    if not args.local_web:
+    if not (args.local_web or args.local_cloud):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(args.certificate, args.private_key)
 
@@ -100,28 +105,35 @@ def main():
     if args.local_web:
         cases = [(identifier, command, path.replace("/api/web_", "/api/experimental/web_"))
                  for identifier, command, path in cases if identifier in ("OLL-009", "OLL-023")]
+    if args.local_cloud:
+        cases = [("OLL-043" if identifier == "OLL-008" else "OLL-042", command, path)
+                 for identifier, command, path in cases if identifier in ("OLL-008", "OLL-022")]
     results = []
     try:
-        for identifier, command, path in cases:
+        for index, (identifier, command, path) in enumerate(cases):
             before = len(observed)
             if args.dll:
                 build = ROOT / "build-network"
                 requests = {
                     "OLL-008": {"operation": "usage", "parameters": {"usage_range": "24h", "usage_scope": "self"}},
                     "OLL-022": {"operation": "balance"},
+                    "OLL-043": {"operation": "usage", "parameters": {"usage_range": "24h", "usage_scope": "self"}},
+                    "OLL-042": {"operation": "balance"},
                     "OLL-009": {"operation": "web-search", "parameters": {"query": "public astronomy"}},
                     "OLL-023": {"operation": "web-fetch", "parameters": {"url": "https://example.com/"}}
                 }
                 request = {"backend": "ollama", **requests[identifier]}
-                if args.local_web:
-                    request["parameters"]["web_target"] = "local"
+                definition = None
+                if args.local_web or args.local_cloud:
+                    definition = fixture_definition(*(LOCAL_WEB_CASES if args.local_web else LOCAL_CLOUD_CASES)[index])
+                    request = definition["dll_request"]
                 with tempfile.TemporaryDirectory(dir=ROOT / ".tools/live-backends") as directory:
                     request_file = pathlib.Path(directory) / "request.jsonl"
                     request_file.write_text(json.dumps(request) + "\n", encoding="utf-8")
                     command_line = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                         str(build / "hermit_library.dll"), str(request_file), "1", "--host",
-                        "http://localhost" if args.local_web else "https://localhost", "--port", str(server.server_port)]
-                    if not args.local_web:
+                        "http://localhost" if args.local_web or args.local_cloud else "https://localhost", "--port", str(server.server_port)]
+                    if not (args.local_web or args.local_cloud):
                         env["HERMIT_FIXTURE_KEY"] = KEY
                         command_line += ["--key-env", "HERMIT_FIXTURE_KEY"]
                     result = subprocess.run(command_line, capture_output=True, timeout=30, env=env)
@@ -136,14 +148,16 @@ def main():
                             "OLL-022": lambda r: r.get("purchased", {}).get("balance_usd") == 0,
                             "OLL-009": lambda r: r.get("results", [{}])[0].get("title") == "Fixture",
                             "OLL-023": lambda r: r.get("title") == "Fixture" and r.get("links") == []}
+                expected.update({"OLL-043": expected["OLL-008"], "OLL-042": expected["OLL-022"]})
                 valid = (result.returncode == 0 and isinstance(response, dict) and expected[identifier](response)
                          and observed[before:] == [path])
             except (ValueError, AttributeError, IndexError, TypeError):
                 valid = False
             results.append({"id": identifier, "exit": result.returncode, "valid": valid,
-                            **({"check": "dll_ollama_local_web" if args.local_web else "dll_ollama_hosted"} if args.dll else {})})
+                            **({"case_index": index, "case_sha256": case_fingerprint(definition)} if args.dll and definition else {}),
+                            **({"check": "dll_ollama_local_cloud" if args.local_cloud else "dll_ollama_local_web" if args.local_web else "dll_ollama_hosted"} if args.dll else {})})
             print(identifier, "passed" if valid else "failed", flush=True)
-        name = ("ollama-local-web-dll-fixture" if args.local_web else
+        name = ("ollama-local-cloud-dll-fixture" if args.local_cloud else "ollama-local-web-dll-fixture" if args.local_web else
                 "ollama-hosted-dll-fixture" if args.dll else "ollama-hosted-fixture")
         (ROOT / (".tools/live-backends/evidence/" + name + "-operations.json")).write_text(
             json.dumps({"backend": name, "results": results}, indent=2), encoding="utf-8")

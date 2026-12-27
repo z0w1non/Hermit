@@ -94,8 +94,7 @@ namespace hermit::llm
             catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Invalid KoboldCpp /api/v1/config/max_context_length response" });
+                hermit::ThrowBackendResponse("Invalid KoboldCpp /api/v1/config/max_context_length response");
             }
         }
 
@@ -130,8 +129,7 @@ namespace hermit::llm
             catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Invalid KoboldCpp /api/v1/config/max_length response" });
+                hermit::ThrowBackendResponse("Invalid KoboldCpp /api/v1/config/max_length response");
             }
         }
 
@@ -154,20 +152,8 @@ namespace hermit::llm
             }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            try
-            {
-                const nlohmann::json properties = llm::internal::ParseResponseJson(response.body);
-                if (!properties.is_object())
-                {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp /props response must be a JSON object" });
-                }
-            }
-            catch (const nlohmann::json::parse_error&)
-            {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp /props response must be a JSON object" });
-            }
+            const nlohmann::json properties = llm::internal::ParseResponseJson(response.body);
+            if (!properties.is_object()) hermit::ThrowBackendResponse("KoboldCpp /props response must be a JSON object");
             return response.body;
         }
 
@@ -205,8 +191,7 @@ namespace hermit::llm
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp /api/admin/reload_config response must contain success=true" });
+                hermit::ThrowBackendResponse("KoboldCpp /api/admin/reload_config response must contain success=true");
             }
             return response.body;
         }
@@ -232,8 +217,7 @@ namespace hermit::llm
             if (!response_json.is_array() || !std::all_of(response_json.begin(), response_json.end(), [](const nlohmann::json& option)
                 { return option.is_string() && !option.get_ref<const std::string&>().empty(); }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp /api/admin/list_options response must be an array of non-empty filename strings" });
+                hermit::ThrowBackendResponse("KoboldCpp /api/admin/list_options response must be an array of non-empty filename strings");
             }
             return response.body;
         }
@@ -293,8 +277,7 @@ namespace hermit::llm
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Admin state response must contain success=true" });
+                hermit::ThrowBackendResponse("KoboldCpp Admin state response must contain success=true");
             }
             auto optional_number{ [&response_json](std::string_view key)
             {
@@ -302,8 +285,7 @@ namespace hermit::llm
             } };
             if (!optional_number("new_state_size") || !optional_number("new_tokens"))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Admin state response size and token fields must be numbers" });
+                hermit::ThrowBackendResponse("KoboldCpp Admin state response size and token fields must be numbers");
             }
             if (response_json.contains("old_states"))
             {
@@ -314,8 +296,7 @@ namespace hermit::llm
                             && (!state.contains("size") || state.at("size").is_number());
                     }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp Admin check_state old_states must be an array of objects with numeric token/size fields" });
+                    hermit::ThrowBackendResponse("KoboldCpp Admin check_state old_states must be an array of objects with numeric token/size fields");
                 }
             }
             return response.body;

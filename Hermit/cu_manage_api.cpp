@@ -541,6 +541,68 @@ namespace hermit
                 method = public_api::HttpMethod::kGet;
                 target = url.encoded_path();
             }
+            else if (cfg.cu.api_action == "deploy-summary" || cfg.cu.api_action == "deploy-bundle")
+            {
+                if (cfg.cu.api_prefix != "legacy" && !cfg.cu.api_prefix.empty() && cfg.cu.api_prefix != "api")
+                    throw std::invalid_argument{ "deploy prefix" };
+                if (cfg.cu.api_action == "deploy-summary")
+                {
+                    if (!cfg.cu.api_options.empty()) throw std::invalid_argument{ "deploy summary options" };
+                    method = public_api::HttpMethod::kGet;
+                    target = "/api/deploy/summary";
+                }
+                else
+                {
+                    for (const auto& [key, value] : body.items())
+                    {
+                        if ((key == "workflow" && !value.is_null() && !value.is_object())
+                            || (key == "name" && !value.is_null() && (!value.is_string()
+                                || std::count_if(value.get_ref<const std::string&>().begin(),
+                                    value.get_ref<const std::string&>().end(), [](unsigned char c) { return (c & 0xc0) != 0x80; }) > 200))
+                            || (key != "workflow" && key != "name"))
+                            throw std::invalid_argument{ "deploy bundle options" };
+                    }
+                    target = "/api/deploy/bundle";
+                }
+            }
+            else if (cfg.cu.api_action == "chat-files" || cfg.cu.api_action == "chat-history"
+                || cfg.cu.api_action == "chat-waiting" || cfg.cu.api_action == "chat-create"
+                || cfg.cu.api_action == "chat-input" || cfg.cu.api_action == "chat-reset")
+            {
+                const std::string& action{ cfg.cu.api_action };
+                const bool query{ action == "chat-history" || action == "chat-waiting" };
+                const bool files{ action == "chat-files" || action == "chat-create" };
+                const char* field{ action == "chat-waiting" ? "client_id" : "filename" };
+                if (action == "chat-files")
+                {
+                    if (!cfg.cu.api_options.empty()) throw std::invalid_argument{ "chat-files options" };
+                }
+                else
+                {
+                    const std::vector<std::string> fields{ action == "chat-input"
+                        ? std::vector<std::string>{ "prompt_id", "request_id", "client_id", "text" }
+                        : std::vector<std::string>{ field } };
+                    for (const auto& key : fields)
+                    {
+                        if (!body.contains(key) || !body.at(key).is_string()
+                            || (key != "text" && body.at(key).get_ref<const std::string&>().empty()))
+                            throw std::invalid_argument{ "chat options" };
+                    }
+                    if (body.size() != fields.size()) throw std::invalid_argument{ "chat options" };
+                }
+                target = files ? "/chat/files" : action == "chat-history" ? "/chat/history"
+                    : action == "chat-waiting" ? "/chat/waiting"
+                    : action == "chat-input" ? "/chat/input" : "/chat/reset";
+                method = query || action == "chat-files" ? public_api::HttpMethod::kGet : public_api::HttpMethod::kPost;
+                if (query)
+                {
+                    boost::urls::url url{};
+                    url.set_path(target);
+                    UrlParamsSetter params{ url };
+                    params(field, body.at(field).get<std::string>());
+                    target = url.encoded_target();
+                }
+            }
             else if (cfg.cu.api_action == "history")
             {
                 for (const auto& [key, value] : body.items())

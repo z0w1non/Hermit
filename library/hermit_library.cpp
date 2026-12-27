@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -86,6 +87,11 @@ namespace
         else if (backend == "style-bert-vits2") port = "5000";
         else throw std::invalid_argument{ "backend" };
         cfg.backend_connection.host = input.value("host", std::string{ "localhost" });
+        if (backend == "ollama" && cfg.backend_connection.host.starts_with("https://")
+            && (input.at("operation") == "usage" || input.at("operation") == "balance"
+                || ((input.at("operation") == "web-search" || input.at("operation") == "web-fetch")
+                    && (!input.contains("parameters") || input.at("parameters").value("web_target", std::string{ "hosted" }) == "hosted"))))
+            port = "443";
         cfg.backend_connection.port = input.value("port", port);
         const auto& p{ cfg.backend_connection.port };
         if (p.empty() || p.size() > 5 || p.find_first_not_of("0123456789") != std::string::npos
@@ -198,6 +204,29 @@ namespace
             Config cfg{};
             Configure(input, cfg);
             const std::string& operation{ input.at("operation").get_ref<const std::string&>() };
+            const bool native_ollama_chat{ operation == "chat" && (cfg.llm.backend_name == "ollama"
+                || (cfg.llm.backend_name == "koboldcpp" && input.contains("parameters")
+                    && input.at("parameters").value("http_path", std::string{}) == "/api/chat")) };
+            if (native_ollama_chat)
+            {
+                const Json body = cfg.llm.api_options.empty() ? Json::object()
+                    : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!cfg.llm.prompt.empty() || (!cfg.llm.model.empty()
+                    && (!body.is_object() || !body.contains("model") || body.at("model") != cfg.llm.model)))
+                    throw std::invalid_argument{ "native chat input" };
+            }
+            if (operation == "chat" && cfg.llm.backend_name == "lm-studio"
+                && (!input.contains("parameters") || !input.at("parameters").contains("http_path")
+                    || input.at("parameters").at("http_path") == "/api/v1/chat"))
+            {
+                const Json body = cfg.llm.api_options.empty() ? Json::object()
+                    : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!cfg.llm.prompt.empty() || (!cfg.llm.model.empty()
+                    && (!body.is_object() || !body.contains("model") || body.at("model") != cfg.llm.model)))
+                    throw std::invalid_argument{ "native chat input" };
+            }
+            if (cfg.llm.backend_name == "ollama" && (operation == "usage" || operation == "balance")
+                && input.contains("path")) throw std::invalid_argument{ "cloud path" };
             if (operation == "systemone" && input.contains("body"))
                 cfg.llm.api_options = internal::ParseOrderedJsonWithUniqueKeys(std::string_view{ data, size }).at("body").dump();
             if ((operation == "response-get" || operation == "response-cancel")
@@ -296,6 +325,17 @@ namespace
                     throw std::invalid_argument{ "synthesis parameter scope" };
                 if (name == "model_name" && (cfg.llm.backend_name != "style-bert-vits2" || operation != "synthesize"))
                     throw std::invalid_argument{ "synthesis parameter scope" };
+                if (name == "target" || name == "model_id" || name == "speaker_id" || name == "speaker_name"
+                    || name == "language" || name == "assist_text" || name == "assist_text_weight"
+                    || name == "style" || name == "style_weight" || name == "sdp_ratio" || name == "noise"
+                    || name == "noisew" || name == "length" || name == "auto_split" || name == "split_interval"
+                    || name == "reference_audio_path")
+                {
+                    if (cfg.llm.backend_name != "style-bert-vits2" || operation != "synthesize")
+                        throw std::invalid_argument{ "synthesis parameter scope" };
+                }
+                if (name == "audio_path" && (cfg.llm.backend_name != "style-bert-vits2" || operation != "audio-get"))
+                    throw std::invalid_argument{ "audio parameter scope" };
             }
             const auto media_name = [&](const char* field) -> std::string
             {
@@ -339,6 +379,22 @@ namespace
             if (parameters.contains("http_path")) cfg.llm.api_path = parameters.at("http_path").get<std::string>();
             else if (cfg.llm.backend_name == "lm-studio" && (operation == "generate" || operation == "chat"))
                 cfg.llm.api_path.clear();
+            if (cfg.llm.backend_name == "koboldcpp" && operation == "models" && parameters.contains("http_path"))
+            {
+                if (cfg.llm.api_path != "/api/tags" && cfg.llm.api_path != "/v1/models")
+                    throw std::invalid_argument{ "models path" };
+                cfg.llm.models_target = cfg.llm.api_path;
+            }
+            if (cfg.llm.backend_name == "koboldcpp" && operation == "tts" && parameters.contains("http_path"))
+            {
+                const auto& path{ cfg.llm.api_path };
+                if (path != "/api/extra/tts" && path != "/tts_to_audio" && path != "/v1/audio/speech"
+                    && path != "/audio/speech" && path != "/voice/vits")
+                    throw std::invalid_argument{ "tts path" };
+            }
+            if (cfg.llm.backend_name == "ollama" && (operation == "usage" || operation == "balance")
+                && parameters.contains("http_path") && cfg.llm.api_path != (operation == "usage" ? "/api/usage" : "/api/balance"))
+                throw std::invalid_argument{ "cloud proxy path" };
             if (cfg.llm.backend_name == "text-generation-webui" && operation == "models" && parameters.contains("http_path"))
             {
                 if (cfg.llm.api_path != "/v1/models" && cfg.llm.api_path != "/v1/internal/model/list")
@@ -452,12 +508,23 @@ namespace
             cfg.sb.port = cfg.backend_connection.port;
             cfg.sb.target = parameters.value("target", std::string{ "/voice" });
             cfg.sb.audio_path = parameters.value("audio_path", std::string{});
-            cfg.sb.model_id = parameters.value("model_id", 0);
+            const auto style_id = [&](const char* name)
+            {
+                if (!parameters.contains(name)) return 0;
+                const auto& value{ parameters.at(name) };
+                if (!value.is_number_integer() || (!value.is_number_unsigned() && value.get<std::int64_t>() < 0)
+                    || value.get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                    throw std::invalid_argument{ "style id" };
+                return value.get<int>();
+            };
+            cfg.sb.model_id = style_id("model_id");
             cfg.sb.model_name = cfg.llm.backend_name == "style-bert-vits2" ? parameters.value("model_name", std::string{}) : std::string{};
             cfg.sb.encoding = parameters.value("encoding", std::string{});
-            cfg.sb.speaker_id = parameters.value("speaker_id", 0);
+            cfg.sb.speaker_id = style_id("speaker_id");
             cfg.sb.speaker_name = parameters.value("speaker_name", std::string{});
-            cfg.sb.language = parameters.value("language", std::string{ "JP" });
+            cfg.sb.language = parameters.value("language", std::string{});
+            if (!cfg.sb.language.empty() && cfg.sb.language != "JP" && cfg.sb.language != "EN" && cfg.sb.language != "ZH")
+                throw std::invalid_argument{ "language" };
             cfg.sb.assist_text = parameters.value("assist_text", std::string{});
             cfg.sb.assist_text_weight = parameters.value("assist_text_weight", 1.0);
             cfg.sb.style = parameters.value("style", std::string{});
@@ -468,6 +535,8 @@ namespace
             cfg.sb.length = parameters.value("length", 1.0);
             cfg.sb.auto_split = parameters.value("auto_split", true);
             cfg.sb.split_interval = parameters.value("split_interval", 0.5);
+            if (!std::isfinite(cfg.sb.split_interval) || cfg.sb.split_interval < 0)
+                throw std::invalid_argument{ "split interval" };
             cfg.sb.reference_audio_path = parameters.value("reference_audio_path", std::string{});
             cfg.vllm_omni_video.frames_file = media_name("frames");
             cfg.vllm_omni_video.intrinsics_file = media_name("intrinsics");
@@ -572,6 +641,12 @@ namespace
                 throw std::invalid_argument{ "file access unavailable" };
             } };
             const auto& backend{ cfg.llm.backend_name };
+            if (operation == "image-edit" && backend == "vllm")
+            {
+                const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object() || body.value("stream", false) != (chunk != nullptr))
+                    throw std::invalid_argument{ "image edit stream callback" };
+            }
             if (operation == "response-get" && backend == "vllm" && chunk)
             {
                 const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
@@ -583,6 +658,18 @@ namespace
             {
                 const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
                 if (body.is_object() && body.value("stream", false)) throw std::invalid_argument{ "stream callback" };
+            }
+            if (backend == "koboldcpp" && (operation == "generate" || operation == "chat")
+                && input.contains("parameters") && input.at("parameters").contains("http_path")
+                && !(operation == "generate" && cfg.llm.api_path == "/v1/completions"))
+            {
+                const auto& path{ cfg.llm.api_path };
+                if (path != (operation == "generate" ? "/api/generate" : "/api/chat"))
+                    throw std::invalid_argument{ "native conversation path" };
+                const auto data = operation == "generate"
+                    ? (chunk ? llm::CreateOllamaGenerate(cfg, executor, stream, handler) : llm::CreateOllamaGenerate(cfg, executor))
+                    : (chunk ? llm::CreateOllamaChat(cfg, executor, stream, handler) : llm::CreateOllamaChat(cfg, executor));
+                return Result(data, cancelled ? HERMIT_CANCELLED : HERMIT_OK, last_status);
             }
             if ((operation == "generate" && backend != "ollama") || (operation == "chat" && backend != "ollama"
                 && (backend != "lm-studio" || cfg.llm.api_path == "/v1/chat/completions" || cfg.llm.api_path == "/api/v0/chat/completions")))
@@ -607,7 +694,8 @@ namespace
                 if (!body.contains(operation == "chat" ? "messages" : "prompt"))
                     throw std::invalid_argument{ "input" };
                 cfg.llm.api_options = body.dump();
-                cfg.llm.api_path = backend == "lm-studio" && !cfg.llm.api_path.empty() ? cfg.llm.api_path
+                cfg.llm.api_path = backend == "koboldcpp" && operation == "generate" && cfg.llm.api_path == "/v1/completions"
+                    ? cfg.llm.api_path : backend == "lm-studio" && !cfg.llm.api_path.empty() ? cfg.llm.api_path
                     : operation == "chat" ? "/v1/chat/completions"
                     : backend == "koboldcpp" ? "/api/v1/generate" : "/v1/completions";
                 cfg.llm.api_method = "POST";
@@ -751,6 +839,12 @@ namespace
             if (backend == "style-bert-vits2" && operation != "request" && operation != "stream"
                 && operation != "websocket" && operation != "websocket-handshake")
             {
+                if ((operation == "synthesize" || operation == "phonemes") && cfg.llm.prompt.empty())
+                    throw std::invalid_argument{ "style text" };
+                if (operation == "audio-get" && cfg.sb.audio_path.empty())
+                    throw std::invalid_argument{ "style audio path" };
+                if (input.contains("body") || input.contains("body_json") || has_data)
+                    throw std::invalid_argument{ "style request body scope" };
                 if (!cfg.backend_connection.api_key.empty())
                 {
                     public_api::HttpRequestData headers;
@@ -939,7 +1033,7 @@ namespace
             if (!FindTextBackend(backend)) throw std::invalid_argument{ "operation" };
             std::string output;
             if (operation == "models" || (operation == "router-models" && backend == "llama-cpp"))
-                output = (backend == "lm-studio" || backend == "text-generation-webui") && cfg.llm.models_target == "/v1/models"
+                output = (backend == "lm-studio" || backend == "text-generation-webui" || backend == "koboldcpp") && cfg.llm.models_target == "/v1/models"
                     ? llm::ListOpenaiModels(cfg, executor) : llm::ListModels(cfg, executor);
             else if (operation == "image" && backend == "vllm")
             {
@@ -1036,7 +1130,7 @@ namespace
             else if (const auto result{ library_internal::ExecuteMediaOperation(operation, cfg, executor, stream, no_files,
                 chunk ? handler : public_api::HttpStreamHandler{}) })
             {
-                return Result(result->body, HERMIT_OK, last_status);
+                return Result(result->body, cancelled ? HERMIT_CANCELLED : HERMIT_OK, last_status);
             }
             else if (const auto result{ library_internal::ExecuteTextOperation(operation, cfg, executor, stream,
                 chunk ? handler : public_api::HttpStreamHandler{}) }) output = *result;
@@ -1054,6 +1148,7 @@ namespace
         catch (const std::out_of_range&) { return Result("Invalid request or backend response.", last_status ? 2 : 1, last_status); }
         catch (const CommandLineException& error)
         {
+            if (cancelled) return Result({}, HERMIT_CANCELLED, last_status);
             const auto* origin{ boost::get_error_info<error_info::Origin>(error) };
             if (origin && *origin == FailureOrigin::kBackendResponse)
                 return Result("Invalid backend response.", 2, last_status);

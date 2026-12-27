@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -25,14 +26,12 @@ namespace hermit::llm
     {
         [[noreturn]] void ThrowInvalidOllamaCloudResponse(std::string_view description)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama cloud " + std::string{ description } });
+            hermit::ThrowBackendResponse("Ollama cloud " + std::string{ description });
         }
 
         [[noreturn]] void ThrowInvalidOllamaAccountResponse(std::string_view description)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama account " + std::string{ description } });
+            hermit::ThrowBackendResponse("Ollama account " + std::string{ description });
         }
 
         bool IsNonNegativeNumber(const nlohmann::json& value)
@@ -224,17 +223,22 @@ namespace hermit::llm
 
         public_api::HttpRequestData MakeOllamaCloudGetRequest(const Config& cfg, std::string_view target)
         {
-            if (cfg.backend_connection.api_key.empty())
+            const bool local_proxy{ (cfg.llm.api_path == "/api/usage" || cfg.llm.api_path == "/api/balance")
+                && cfg.llm.backend_name == "ollama" };
+            if (local_proxy && !cfg.backend_connection.api_key.empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Ollama local cloud proxy uses the server account and does not accept an API key" });
+            if (!local_proxy && cfg.backend_connection.api_key.empty())
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama cloud usage and balance require --api-key" });
-            if (!cfg.backend_connection.host.starts_with("https://"))
+            if (!local_proxy && !cfg.backend_connection.host.starts_with("https://"))
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama cloud usage and balance require an https:// host" });
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
-            options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            if (!local_proxy) options.authorization = "Bearer " + cfg.backend_connection.api_key;
             public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
                 cfg.backend_connection.host, cfg.backend_connection.port, target, {}, std::move(options)) };
             request.method = public_api::HttpMethod::kGet;
@@ -244,6 +248,17 @@ namespace hermit::llm
         std::string ExecuteOllamaCloudGet(const Config& cfg, const public_api::HttpExecutor& executor,
             const public_api::HttpRequestData& request, std::string_view operation)
         {
+            if (cfg.llm.api_path == "/api/usage" || cfg.llm.api_path == "/api/balance")
+                for (const auto& [name, value] : request.headers)
+                {
+                    static_cast<void>(value);
+                    std::string lower{ name };
+                    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c)
+                        { return static_cast<char>(std::tolower(c)); });
+                    if (lower == "authorization")
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{
+                            "Ollama local cloud proxy does not accept an Authorization header" });
+                }
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = internal::ParseGenerationJson(response.body);

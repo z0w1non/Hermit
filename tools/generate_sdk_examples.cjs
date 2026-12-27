@@ -69,6 +69,10 @@ const bodies = {
 };
 function make(backend, operation) {
     const r = { backend, operation };
+    if (backend === "ollama" && ["usage", "balance"].includes(operation)) {
+        r.host = "https://ollama.com";
+        // Supply the credential at execution time with --key-env.
+    }
     if (bodies[operation]) r.body = bodies[operation];
     if (operation === "embeddings") { r.model = "MODEL"; r.prompt = "Hello"; }
     if (operation === "tokenize") r.prompt = "Hello";
@@ -249,6 +253,10 @@ for (const [operation, paths] of Object.entries({
 }
 rows.push({ category: "query", request: { backend: "text-generation-webui", operation: "models",
     parameters: { http_path: "/v1/models" } } });
+for (const [operation, http_path] of [["usage", "/api/usage"], ["balance", "/api/balance"]])
+    rows.push({ category: "query", request: { backend: "ollama", operation, parameters: { http_path } } });
+rows.push({ category: "media", request: { backend: "koboldcpp", operation: "tts",
+    parameters: { http_path: "/voice/vits" }, body: { text: "Hello" } } });
 // Additional modes share the same operation and backend as the primary example.
 rows.push({ category: "text", request: { backend: "ollama", operation: "generate",
     body: { model: "MODEL", prompt: "Hello", stream: true } } });
@@ -328,6 +336,13 @@ for (const action of serverActions) {
 }
 const id = "00000000-0000-0000-0000-000000000000";
 const comfyActions = {
+    "deploy-bundle": { headers: { "X-API-Key": "REPLACE_API_KEY" }, body: { name: "Example", workflow: {} } },
+    "chat-create": { body: { filename: "example" } },
+    "chat-history": { body: { filename: "example" } },
+    "chat-waiting": { body: { client_id: "REPLACE_CLIENT_ID" } },
+    "chat-input": { body: { prompt_id: "REPLACE_PROMPT_ID", request_id: "REPLACE_REQUEST_ID",
+        client_id: "REPLACE_CLIENT_ID", text: "Hello" } },
+    "chat-reset": { body: { filename: "example" } },
     "queue-update": { body: { delete: ["REPLACE_PROMPT_ID"] } },
     "history-item": { parameters: { prompt_id: "REPLACE_PROMPT_ID" } },
     "history-update": { body: { delete: ["REPLACE_PROMPT_ID"] } },

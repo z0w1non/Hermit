@@ -26,7 +26,8 @@ for (const name of ["images", "uploads", "wake_up_tags", "abort_request_ids"]) p
 parameters.gradio_files = {};
 const schema = "https://json-schema.org/draft/2020-12/schema";
 const filename = { type: "string", minLength: 1, maxLength: 128, pattern: "^(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])" };
-const base64 = { type: "string", contentEncoding: "base64", pattern: "^[A-Za-z0-9+/]*={0,2}(?![\\s\\S])" };
+const base64Pattern = "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])";
+const base64 = { type: "string", contentEncoding: "base64", pattern: base64Pattern };
 const nonemptyBase64 = { ...base64, minLength: 4 };
 const common = {
     $schema: schema,
@@ -39,6 +40,15 @@ const common = {
         ] },
         request: {
             type: "object", required: ["backend", "operation"], additionalProperties: false,
+            allOf: [
+                { if: { required: ["parameters"], properties: { parameters: { anyOf: [
+                    ...["target", "model_id", "model_name", "encoding", "speaker_id", "speaker_name", "language",
+                        "assist_text", "assist_text_weight", "style", "style_weight", "sdp_ratio", "noise", "noisew",
+                        "length", "auto_split", "split_interval", "reference_audio_path"].map(field => ({ required: [field] }))
+                ] } } }, then: { properties: { backend: { const: "style-bert-vits2" }, operation: { const: "synthesize" } } } },
+                { if: { required: ["parameters"], properties: { parameters: { required: ["audio_path"] } } },
+                    then: { properties: { backend: { const: "style-bert-vits2" }, operation: { const: "audio-get" } } } }
+            ],
             properties: {
                 backend: string, operation: string, host: { type: "string", minLength: 1,
                     pattern: "^[^\\x00-\\x20\\x7f]+(?![\\s\\S])" },
@@ -156,14 +166,14 @@ const classifyActions = (read, change, dependent = []) => Object.fromEntries([
 actionEffects["koboldcpp/kc-generation"] = classifyActions(["check", "logprobs"], ["abort"]);
 actionEffects["stable-diffusion-webui/gradio"] = classifyActions([], ["gradio", "gradio-call"]);
 actionEffects["comfyui/comfy"] = classifyActions([
-    "queue", "history", "history-item", "prompt-status", "object-info", "subgraphs", "subgraph", "node-replacements",
+    "queue", "history", "history-item", "chat-files", "chat-history", "chat-waiting", "deploy-summary", "prompt-status", "object-info", "subgraphs", "subgraph", "node-replacements",
     "models", "models-folder", "models-experimental", "models-experimental-folder", "model-preview", "embeddings",
     "extensions", "features", "asset-list", "asset-get", "asset-content", "asset-hash-exists", "asset-tags",
     "asset-tags-refine", "asset-seed-status", "asset-export-status", "asset-export-url", "asset-export-download",
     "view", "view-metadata", "system-stats", "default-workflow", "workflow-templates", "template-file", "i18n",
     "web-ui", "users", "settings-get", "userdata-list", "userdata-list-v2", "userdata-get", "jobs", "job"
 ], [
-    "queue-update", "history-update", "interrupt", "free", "upload-image", "upload-mask", "asset-update",
+    "queue-update", "history-update", "chat-create", "chat-input", "chat-reset", "deploy-bundle", "interrupt", "free", "upload-image", "upload-mask", "asset-update",
     "asset-delete", "asset-tags-add", "asset-tags-remove", "asset-upload", "asset-create-from-hash", "asset-seed",
     "asset-seed-cancel", "asset-prune", "asset-export", "user-create", "settings-set", "userdata-put",
     "userdata-delete", "userdata-move", "job-cancel", "jobs-cancel"
@@ -217,7 +227,8 @@ const responseSchemas = {
                     properties: { name: string, arguments: { type: "object" } } } } } } } } } },
     "ollama/embeddings": { type: "object", required: ["model", "embeddings"], properties: {
         model: nonempty, embeddings: { type: "array", minItems: 1,
-            items: { type: "array", minItems: 1, items: number } } } },
+            items: { type: "array", minItems: 1, items: number } },
+        total_duration: unsigned, load_duration: unsigned, prompt_eval_count: unsigned } },
     "llama-cpp/tokenize": { type: "object", required: ["tokens"], properties: {
         tokens: { type: "array", items: { anyOf: [unsigned, { type: "object", required: ["id", "piece"],
             properties: { id: unsigned, piece: { anyOf: [string, { type: "array", items: { type: "integer", minimum: 0, maximum: 255 } }] } } }] } } } },
@@ -523,6 +534,17 @@ const assetRecord = serverObject(["id", "name", "created_at", "updated_at", "tag
 const assetProgress = fields => serverObject(fields, Object.fromEntries(
     ["scanned", "total", "created", "skipped"].map(key => [key, unsigned])));
 const comfyActionResponses = {
+    "deploy-summary": serverObject(["custom_nodes", "models"], { custom_nodes: unsigned, models: unsigned }),
+    "deploy-bundle": serverObject(["url", "bundle_id", "workspace_id", "expires_at"], {
+        url: nonempty, bundle_id: nonempty, workspace_id: nonempty, expires_at: nonempty }),
+    "chat-files": strings,
+    "chat-create": serverObject(["filename"], { filename: nonempty }),
+    "chat-reset": serverObject(["filename"], { filename: string }),
+    "chat-input": serverObject(["request_id"], { request_id: nonempty }),
+    "chat-history": arrayOf(serverObject(["kind", "text", "message_id"], {
+        kind: { enum: ["user", "assistant"] }, text: string, message_id: string })),
+    "chat-waiting": arrayOf(serverObject(["prompt_id", "request_id", "node_id"], {
+        prompt_id: nonempty, request_id: nonempty, node_id: string })),
     "view-metadata": { type: "object", additionalProperties: string },
     "system-stats": serverObject(["system", "devices"], { system: { type: "object" }, devices: arrayOf({ type: "object" }) }),
     users: { anyOf: [serverObject(["storage", "users"], { storage: string, users: { type: "object", additionalProperties: string } }),
@@ -621,8 +643,8 @@ responseSchemas["vllm/speech-stream"] = arrayOf(string);
 const matrix = columns => ({ type: "array", minItems: 3, maxItems: 3,
     items: { type: "array", minItems: columns, maxItems: columns, items: number } });
 responseSchemas["vllm/video-depth"] = { type: "object", required: ["metadata", "video_base64", "depth_base64"],
-    properties: { video_base64: { type: "string", contentEncoding: "base64" },
-        depth_base64: { type: "string", contentEncoding: "base64" },
+    properties: { video_base64: { ...base64 },
+        depth_base64: { ...base64 },
         metadata: { type: "object", required: ["created", "model", "width", "height", "num_frames", "fps", "metric", "depth_min", "depth_max"],
             properties: { created: integer, model: nonempty, width: { type: "integer", minimum: 1 },
                 height: { type: "integer", minimum: 1 }, num_frames: { type: "integer", minimum: 1, maximum: 2048 },
@@ -636,7 +658,7 @@ const bodyFields = { id: integer, box: fixedNumbers(4), focal_length: number, ca
     keypoints_3d: keypoints(3), keypoints_2d: keypoints(2), global_rotation: fixedNumbers(3),
     body_pose: fixedNumbers(133), hand_pose: fixedNumbers(108), shape: fixedNumbers(45), scale: fixedNumbers(28) };
 responseSchemas["vllm/video-bodies"] = { type: "object", required: ["metadata", "vertices_base64"],
-    properties: { vertices_base64: { type: "string", contentEncoding: "base64" },
+    properties: { vertices_base64: { ...base64 },
         metadata: { type: "object", required: ["created", "model", "width", "height", "num_frames", "fps",
             "keypoint_names", "skeleton", "convention", "frames"], properties: {
             created: integer, model: nonempty, width: { type: "integer", minimum: 1 },
@@ -863,6 +885,24 @@ const styleModels = { type: "object", propertyNames: { type: "string", pattern: 
         properties: { config_path: nonempty, model_path: nonempty, device: nonempty,
             spk2id: nameToId, id2spk: idToName, style2id: nameToId } } };
 for (const operation of ["sb-models", "sb-refresh"]) responseSchemas["style-bert-vits2/" + operation] = styleModels;
+const editorUuid = { type: "string", pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])" };
+const editorWord = { type: "object", required: ["surface", "part_of_speech", "part_of_speech_detail_1",
+    "part_of_speech_detail_2", "part_of_speech_detail_3", "inflectional_type", "inflectional_form", "stem",
+    "yomi", "pronunciation", "accent_associative_rule", "priority", "context_id", "accent_type", "mora_count"],
+    properties: { ...Object.fromEntries(["surface", "part_of_speech", "part_of_speech_detail_1",
+        "part_of_speech_detail_2", "part_of_speech_detail_3", "inflectional_type", "inflectional_form",
+        "stem", "yomi", "pronunciation", "accent_associative_rule"].map(key => [key, string])),
+        priority: { type: "integer", minimum: 0, maximum: 10 }, context_id: integer,
+        accent_type: unsigned, mora_count: unsigned } };
+const editorUuidResponse = { type: "object", required: ["uuid"], properties: { uuid: editorUuid } };
+const styleEditorResponses = {
+    "/api/version": string, "/api/normalize": string,
+    "/api/g2p": arrayOf({ type: "object", required: ["mora", "tone"], properties: { mora: string, tone: integer } }),
+    "/api/models_info": arrayOf({ type: "object", required: ["name", "files", "styles", "speakers"],
+        properties: { name: string, files: strings, styles: strings, speakers: strings } }),
+    "/api/user_dict": { type: "object", propertyNames: editorUuid, additionalProperties: editorWord },
+    "/api/user_dict_word": editorUuidResponse
+};
 const messageBlock = { type: "object", required: ["type"], properties: { type: { enum: ["text", "thinking", "tool_use"] } }, allOf: [
     { if: { properties: { type: { const: "text" } } }, then: { required: ["text"], properties: { text: string } } },
     { if: { properties: { type: { const: "thinking" } } }, then: { required: ["thinking"], properties: { thinking: string } } },
@@ -906,7 +946,9 @@ const vllmUsage = { type: "object", required: ["prompt_tokens", "completion_toke
 const vllmMetrics = { type: "object", properties: {
     ...Object.fromEntries(["time_to_first_token_ms", "time_to_first_content_token_ms", "generation_time_ms", "queue_time_ms",
         "mean_itl_ms", "tokens_per_second"].map(name => [name, nullableVllm(number)])),
-    speculative_decoding: nullableVllm({ type: "object", properties: {
+    speculative_decoding: nullableVllm({ type: "object", required: ["mean_acceptance_length", "draft_acceptance_rate",
+        "acceptance_histogram", "num_spec_steps", "num_accepted_draft_tokens", "num_draft_tokens", "num_spec_tokens",
+        "num_verified_draft_tokens"], properties: {
         mean_acceptance_length: number, draft_acceptance_rate: number, acceptance_histogram: { type: "array", items: integer },
         ...Object.fromEntries(["num_spec_steps", "num_accepted_draft_tokens", "num_draft_tokens", "num_spec_tokens", "num_verified_draft_tokens"]
             .map(name => [name, integer])),
@@ -1055,6 +1097,15 @@ const lmStudioPathSchemas = {
                 required: ["id", "object", "created", "owned_by"], properties: {
                     id: nonempty, object: string, created: integer, owned_by: string } } } } }
     },
+    "koboldcpp/generate": { "/v1/completions": completionChoices, "/api/generate": { type: "object", required: ["model", "created_at", "response", "done"], properties: {
+        model: nonempty, created_at: string, response: string, done: { const: true } } } },
+    "koboldcpp/chat": { "/api/chat": { type: "object", required: ["model", "created_at", "message", "done"], properties: {
+        model: nonempty, created_at: string, done: { const: true }, message: { type: "object", required: ["role"],
+            properties: { role: { const: "assistant" }, content: string } } } } },
+    "koboldcpp/models": {
+        "/v1/models": { type: "object", required: ["object", "data"], properties: {
+            object: { const: "list" }, data: { type: "array", items: { type: "object", required: ["id"], properties: { id: nonempty } } } } }
+    },
     "lm-studio/models": {
         "/v1/models": { type: "object", required: ["object", "data"], properties: {
             object: { const: "list" }, data: { type: "array", items: { type: "object", required: ["id"], properties: { id: nonempty } } } } },
@@ -1064,14 +1115,24 @@ const lmStudioPathSchemas = {
                 properties: { ...Object.fromEntries(["id", "type", "publisher", "arch", "compatibility_type", "quantization", "state"]
                     .map(key => [key, string])), max_context_length: number } } } } }
     },
-    "lm-studio/chat": { "/v1/chat/completions": openAiChat, "/api/v0/chat/completions": openAiChat }
+    "lm-studio/chat": { "/v1/chat/completions": openAiChat, "/api/v0/chat/completions": openAiChat },
+    "lm-studio/embeddings": { "/v1/embeddings": openAiEmbeddings, "/api/v0/embeddings": openAiEmbeddings }
 };
 for (const backend of backends) {
     const paths = [...operations.get(backend)].sort().map(operation => {
         const actions = actionsByRoute.get(backend + "/" + operation);
         const properties = { backend: { const: backend }, operation: { const: operation } };
         if (backend === "style-bert-vits2" && operation === "synthesize")
-            properties.parameters = { type: "object", properties: { model_name: string, encoding: string } };
+            properties.parameters = { type: "object", properties: { model_name: string, encoding: string,
+                model_id: { type: "integer", minimum: 0, maximum: 2147483647 },
+                speaker_id: { type: "integer", minimum: 0, maximum: 2147483647 },
+                language: { enum: ["", "JP", "EN", "ZH"] }, split_interval: { type: "number", minimum: 0 } } };
+        if (backend === "style-bert-vits2" && ["synthesize", "phonemes"].includes(operation)) {
+            properties.prompt = nonempty;
+        }
+        if (backend === "style-bert-vits2" && operation === "audio-get") {
+            properties.parameters = { type: "object", required: ["audio_path"], properties: { audio_path: nonempty } };
+        }
         if (backend === "vllm" && operation === "tokenize")
             properties.body = { type: "object", properties: {
                 add_special_tokens: boolean, return_token_strs: boolean,
@@ -1248,6 +1309,30 @@ for (const backend of backends) {
             } };
         }
         const required = [];
+        if (backend === "llama-cpp" && operation === "rerank") {
+            const item = { anyOf: [string, { type: "object" }] };
+            const items = { type: "array", minItems: 1, items: item };
+            properties.body = { type: "object", required: ["query"], properties: {
+                query: item, documents: items, texts: items, model: string, top_n: unsigned, return_text: boolean
+            }, oneOf: [{ required: ["documents"], not: { required: ["texts"] } },
+                { required: ["texts"], not: { required: ["documents"] } }] };
+            required.push("body");
+        }
+        if (backend === "vllm" && ["render", "derender"].includes(operation)) {
+            properties.body = { type: "object", properties: { stream: { const: false } } };
+            required.push("body");
+        }
+        if (backend === "vllm" && operation === "batch-chat") {
+            const message = { type: "object", required: ["role", "content"], properties: {
+                role: string, content: { anyOf: [string, { type: "array" }] } } };
+            properties.body = { type: "object", required: ["messages"], properties: {
+                messages: { type: "array", minItems: 1, items: { type: "array", minItems: 1, items: message } },
+                model: string, stream: { const: false }, use_beam_search: { const: false }, n: { const: 1 }
+            }, not: { required: ["tools"] } };
+            required.push("body");
+        }
+        if (backend === "style-bert-vits2" && ["synthesize", "phonemes"].includes(operation)) required.push("prompt");
+        if (backend === "style-bert-vits2" && operation === "audio-get") required.push("parameters");
         if (actions) {
             properties.action = { enum: [...actions].sort() };
             required.push("action");
@@ -1265,6 +1350,14 @@ for (const backend of backends) {
             };
             properties.parameters = { type: "object", properties: { http_path: { enum: paths[operation] } } };
         }
+        if (backend === "koboldcpp" && ["generate", "chat"].includes(operation))
+            properties.parameters = { type: "object", properties: {
+                http_path: operation === "generate" ? { enum: ["/api/generate", "/v1/completions"] } : { const: "/api/chat" } } };
+        if (backend === "koboldcpp" && operation === "models")
+            properties.parameters = { type: "object", properties: { http_path: { enum: ["/api/tags", "/v1/models"] } } };
+        if (backend === "koboldcpp" && operation === "tts")
+            properties.parameters = { type: "object", properties: { http_path: { enum: ["/api/extra/tts", "/tts_to_audio",
+                "/v1/audio/speech", "/audio/speech", "/voice/vits"] } } };
         if (backend === "text-generation-webui" && operation === "models")
             properties.parameters = { type: "object", properties: { http_path: { enum: ["/v1/models", "/v1/internal/model/list"] } } };
         if (backend === "llama-cpp" && operation === "embeddings")
@@ -1283,10 +1376,40 @@ for (const backend of backends) {
         if (backend === "ollama" && operation === "usage")
             properties.parameters = { type: "object", additionalProperties: false, properties: {
                 usage_range: { enum: ["24h", "7d", "30d"] }, usage_scope: { enum: ["self", "team"] },
-                usage_group_by: { enum: ["", "model"] } } };
+                usage_group_by: { enum: ["", "model"] }, http_path: { const: "/api/usage" } } };
         if (backend === "ollama" && operation === "balance")
-            properties.parameters = { type: "object", maxProperties: 0 };
+            properties.parameters = { type: "object", additionalProperties: false, properties: { http_path: { const: "/api/balance" } } };
         if (operation === "transcribe") required.push("data_base64");
+        if (["transcribe", "translate"].includes(operation) && ["vllm", "ollama"].includes(backend)) {
+            required.push("model");
+            properties.model = nonempty;
+        }
+        if (operation === "translate" && ["ollama", "vllm"].includes(backend)) {
+            required.push("parameters", "media");
+            properties.parameters = { type: "object", required: ["audio"], properties: { audio: filename } };
+        }
+        if (backend === "llama-cpp" && operation === "transcribe") {
+            required.push("content_type");
+            properties.content_type = { type: "string", pattern: "^[Mm][Uu][Ll][Tt][Ii][Pp][Aa][Rr][Tt]/[Ff][Oo][Rr][Mm]-[Dd][Aa][Tt][Aa]\\s*;" };
+        }
+        if (["transcribe", "translate"].includes(operation) && ["vllm", "text-generation-webui", "ollama", "koboldcpp"].includes(backend)) {
+            const safeField = { type: "string", pattern: "^[A-Za-z0-9_\\[\\]-]+(?![\\s\\S])" };
+            properties.body = { type: "object", propertyNames: safeField,
+                not: { anyOf: [["file"], ["model"], ["timestamp_granularities", "timestamp_granularities[]"]]
+                    .map(required => ({ required })) },
+                properties: { timestamp_granularities: { anyOf: [string,
+                    { type: "array", items: string }, { type: "null" }] } } };
+            if (backend === "koboldcpp") properties.body = { type: "object", additionalProperties: false,
+                properties: { language: string, langcode: string, prompt: string, suppress_non_speech: boolean } };
+            if (backend === "ollama") {
+                properties.body.not = { anyOf: [properties.body.not, { required: ["timestamp_granularities"] }] };
+            }
+        }
+        if (backend === "vllm" && ["transcribe", "translate"].includes(operation)) {
+            properties.body = { type: "object", properties: {
+                stream: boolean, response_format: string, stream_include_usage: boolean,
+                stream_continuous_usage_stats: boolean } };
+        }
         if (backend === "vllm" && ["response-get", "response-cancel"].includes(operation)) {
             properties.body = { type: "object", required: ["response_id"], additionalProperties: false,
                 properties: { response_id: { type: "string", pattern: "^[A-Za-z0-9_-]+(?![\\s\\S])" },
@@ -1316,6 +1439,12 @@ for (const backend of backends) {
         if (backend === "llama-cpp" && operation === "slots")
             properties.parameters = { type: "object", properties: { fail_on_no_slot: boolean }, additionalProperties: false };
         const conditions = [];
+        if (backend === "vllm" && ["transcribe", "translate"].includes(operation)) {
+            conditions.push({ if: { required: ["body"], properties: { body: { required: ["stream"],
+                properties: { stream: { const: true } } } } },
+                then: { properties: { body: { properties: { response_format: {
+                    enum: operation === "transcribe" ? ["json", "diarized_json"] : ["json"] } } } } } });
+        }
         if (backend === "vllm" && ["generate", "chat"].includes(operation)) {
             const field = operation === "chat" ? "messages" : "prompt";
             const alternatives = [{ required: ["body"], properties: { body: { required: [field] } } }, { required: ["body_json"] }];
@@ -1345,6 +1474,15 @@ for (const backend of backends) {
         }
         const bodyField = (name, value, extra = {}) => ({ required: ["body"], properties: {
             body: { type: "object", required: [name], properties: { [name]: value }, ...extra } } });
+        if (backend === "ollama" && ["usage", "balance"].includes(operation))
+            conditions.push({ if: { required: ["parameters"], properties: { parameters: { required: ["http_path"] } } },
+                then: { properties: { api_key: { const: "" } } },
+                else: { required: ["api_key", "host"], properties: { api_key: nonempty,
+                    host: { type: "string", pattern: "^https://" } } } });
+        if (backend === "koboldcpp" && operation === "tts")
+            conditions.push({ if: { required: ["parameters"], properties: { parameters: { required: ["http_path"],
+                properties: { http_path: { const: "/voice/vits" } } } } },
+                then: bodyField("text", nonempty, { maxProperties: 1 }) });
         if (backend === "koboldcpp" && operation === "image-result")
             conditions.push(bodyField("genkey", nonempty, { maxProperties: 1 }));
         if (backend === "koboldcpp" && ["music-prepare", "music"].includes(operation))
@@ -1400,6 +1538,16 @@ for (const backend of backends) {
         }
         if (operation === "comfy" && backend === "comfyui") {
             const objectBody = schema => ({ required: ["body"], properties: { body: { type: "object", ...schema } } });
+            when("deploy-summary", { not: { required: ["body"] } });
+            when("deploy-bundle", { properties: { body: { type: "object", additionalProperties: false,
+                properties: { workflow: { anyOf: [{ type: "object" }, { type: "null" }] },
+                    name: { anyOf: [{ type: "string", maxLength: 200 }, { type: "null" }] } } } } });
+            const chatBody = fields => objectBody({ required: fields, additionalProperties: false,
+                properties: Object.fromEntries(fields.map(field => [field, field === "text" ? string : nonempty])) });
+            for (const action of ["chat-create", "chat-history", "chat-reset"]) when(action, chatBody(["filename"]));
+            when("chat-waiting", chatBody(["client_id"]));
+            when("chat-input", chatBody(["prompt_id", "request_id", "client_id", "text"]));
+            when("chat-files", { not: { required: ["body"] } });
             when("user-create", objectBody({ required: ["username"], maxProperties: 1,
                 properties: { username: nonempty } }));
             when("history-update", objectBody({
@@ -1449,7 +1597,7 @@ for (const backend of backends) {
             const scoreInput = { anyOf: [string, { type: "object" }, { type: "array", minItems: 1 }] };
             required.push("body");
             properties.body = { type: "object", required: ["queries", "documents"],
-                properties: { queries: scoreInput, documents: scoreInput,
+                properties: { queries: scoreInput, documents: scoreInput, model: string, user: string,
                     truncate_prompt_tokens: { type: "integer", minimum: -1 } } };
         }
         if (backend === "vllm" && ["classify", "pooling", "rerank"].includes(operation)) {
@@ -1622,6 +1770,8 @@ for (const backend of backends) {
         const routeRule = { required, ...(operation !== "transcribe" ? {
             not: { anyOf: [["body", "data_base64"], ["body_json", "data_base64"]].map(required => ({ required })) }
         } : {}) };
+        if (backend === "style-bert-vits2" && ["synthesize", "audio-get", "sb-models", "sb-refresh", "sb-status", "phonemes"].includes(operation))
+            routeRule.not = { anyOf: ["body", "body_json", "data_base64"].map(field => ({ required: [field] })) };
         allowJsonBody(routeRule);
         for (const condition of conditions) {
             allowJsonBody(condition);
@@ -1673,6 +1823,7 @@ for (const backend of backends) {
             ...(key === "comfyui/comfy" ? { action_response_schemas: comfyActionResponses } : {}),
             ...(key === "lm-studio/model" ? { action_response_schemas: lmModelActions } : {}),
             ...(lmStudioPathSchemas[key] ? { path_response_schemas: lmStudioPathSchemas[key] } : {}),
+            ...(key === "style-bert-vits2/request" ? { path_response_schemas: styleEditorResponses } : {}),
             ...(key === "ollama/model" ? { action_response_schemas: ollamaModelActionResponses } : {}),
             ...(key === "koboldcpp/admin-state" ? { action_response_schemas: kcAdminActions } : {}),
             ...(key === "koboldcpp/server-feature" ? { action_response_schemas: kcServerActions,
@@ -1681,6 +1832,7 @@ for (const backend of backends) {
                 action_response_forms: { check: "server_bytes" } } : {}),
             ...(key === "llama-cpp/model" ? { action_response_schemas: llamaModelActions } : {}),
             ...(key === "llama-cpp/lora" ? { action_response_schemas: { set: llamaSuccess } } : {}),
+            ...(key === "vllm/lora" ? { action_response_schemas: { load: string, unload: string } } : {}),
             ...(key === "llama-cpp/slot" ? { action_response_schemas: llamaSlotActions } : {}),
             ...(["text-generation-webui/model", "text-generation-webui/lora"].includes(key)
                 ? { action_response_schemas: Object.fromEntries(["load", "unload"].map(action => [action, tgActionSuccess])) } : {}),
@@ -1692,8 +1844,9 @@ for (const backend of backends) {
             ...(key === "stable-diffusion-webui/gradio" ? { action_response_forms: {
                 gradio: "callback_bytes", "gradio-call": "callback_bytes"
             } } : {}),
-            ...(key === "vllm/lora" ? { action_response_forms: Object.fromEntries(
-                ["load", "unload", "sagemaker-load", "sagemaker-unload"].map(action => [action, "server_bytes"])) } : {}),
+            ...(key === "vllm/lora" ? { action_response_forms: {
+                "sagemaker-load": "server_bytes", "sagemaker-unload": "server_bytes"
+            } } : {}),
             ...(responseSchema ? { response_schema: responseSchema } : {}), example_lines: exampleLines });
         return { description: descriptions.get(operation), properties, ...routeRule,
             ...(conditions.length ? { allOf: conditions } : {}) };

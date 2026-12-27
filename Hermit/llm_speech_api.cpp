@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include <boost/url.hpp>
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
@@ -185,6 +186,31 @@ namespace hermit::llm
     {
         if (!executor) throw std::invalid_argument{ "KoboldCpp TTS HTTP executor is required" };
         nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
+        if (cfg.llm.api_path == "/voice/vits")
+        {
+            if (!body.is_object() || body.size() != 1 || !body.contains("text")
+                || !body.at("text").is_string() || body.at("text").get_ref<const std::string&>().empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp legacy VITS requires only a non-empty text field" });
+            boost::urls::url target{ "/voice/vits" };
+            target.params().set("text", body.at("text").get_ref<const std::string&>());
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(
+                cfg.backend_connection.host, cfg.backend_connection.port, target.encoded_target(), {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            std::string type{ response.content_type };
+            std::transform(type.begin(), type.end(), type.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (const auto separator{ type.find(';') }; separator != std::string::npos) type.resize(separator);
+            if (type != "audio/wav" || !response.is_binary || response.body.empty())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "KoboldCpp legacy VITS response must contain binary WAV audio" });
+            return response;
+        }
         const bool xtts_compatible{ cfg.llm.api_path == "/tts_to_audio" };
         const bool openai_compatible{ cfg.llm.api_path == "/v1/audio/speech"
             || cfg.llm.api_path == "/audio/speech" };

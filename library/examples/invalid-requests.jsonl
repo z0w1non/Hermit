@@ -1,4 +1,7 @@
 {"backend":"unknown","operation":"models"}
+{"backend":"index","operation":"models"}
+{"backend":"common","operation":"models"}
+{"backend":"abi-v1","operation":"models"}
 {"backend":"ollama","operation":"unknown"}
 {"backend":"ollama","operation":"models","port":"0"}
 {"backend":"ollama","operation":"models","connect_timeout":0}

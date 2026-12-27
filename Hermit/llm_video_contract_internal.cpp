@@ -41,10 +41,12 @@ namespace hermit::llm::internal
     std::string DecodeVideoMedia(const nlohmann::json& value, std::string_view operation,
         std::string_view label, bool npz_archive)
     {
+        if (!value.is_string())
+            hermit::ThrowBackendResponse("vLLM-Omni " + std::string{ operation } + " " + std::string{ label }
+                + " must contain a base64 string");
         const std::string& encoded{ value.get_ref<const std::string&>() };
         if (!string_utils::IsBase64(encoded, 4U))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " must contain valid base64" });
+            hermit::ThrowBackendResponse("vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " must contain valid base64");
         std::string bytes{ string_utils::Base64Decode(encoded) };
         const bool valid_mp4{ !npz_archive && bytes.size() >= 12U && std::string_view{ bytes }.substr(4U, 4U) == "ftyp" };
         const bool valid_npz{ npz_archive && bytes.size() >= 4U && bytes[0] == 'P' && bytes[1] == 'K'
@@ -52,9 +54,8 @@ namespace hermit::llm::internal
                 || (static_cast<unsigned char>(bytes[2]) == 5U && static_cast<unsigned char>(bytes[3]) == 6U)
                 || (static_cast<unsigned char>(bytes[2]) == 7U && static_cast<unsigned char>(bytes[3]) == 8U)) };
         if (!valid_mp4 && !valid_npz)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni " + std::string{ operation } + " " + std::string{ label } + " does not have the expected "
-                + (npz_archive ? "NPZ/ZIP" : "MP4") + " signature" });
+            hermit::ThrowBackendResponse("vLLM-Omni " + std::string{ operation } + " " + std::string{ label }
+                + " does not have the expected " + (npz_archive ? "NPZ/ZIP" : "MP4") + " signature");
         return bytes;
     }
 
@@ -114,16 +115,14 @@ namespace hermit::llm::internal
             || !std::isfinite(result.at("fps").get<double>()) || result.at("fps") <= 0
             || !result.contains("objects") || !result.at("objects").is_array()
             || !result.contains("frames") || !result.at("frames").is_array())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video segmentation response requires valid model, dimensions, frame metadata, objects, and frames" });
+            hermit::ThrowBackendResponse("vLLM-Omni video segmentation response requires valid model, dimensions, frame metadata, objects, and frames");
 
         const std::uint64_t width{ result.at("width").get<std::uint64_t>() };
         const std::uint64_t height{ result.at("height").get<std::uint64_t>() };
         const std::uint64_t num_frames{ result.at("num_frames").get<std::uint64_t>() };
         if (height > std::numeric_limits<std::uint64_t>::max() / width
             || result.at("frames").size() != num_frames)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video segmentation dimensions and frame count are inconsistent" });
+            hermit::ThrowBackendResponse("vLLM-Omni video segmentation dimensions and frame count are inconsistent");
         const std::uint64_t pixel_count{ width * height };
         std::set<std::uint64_t> object_ids;
         for (const nlohmann::json& object : result.at("objects"))
@@ -132,26 +131,21 @@ namespace hermit::llm::internal
                 || object.at("id") < 0 || !IsNonEmptyString(object.value("prompt", nlohmann::json{}))
                 || !object.contains("mask_video")
                 || (!object.at("mask_video").is_null() && !object.at("mask_video").is_string()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video segmentation objects require non-negative id, prompt, and optional mask_video" });
+                hermit::ThrowBackendResponse("vLLM-Omni video segmentation objects require non-negative id, prompt, and optional mask_video");
             const std::uint64_t id{ object.at("id").get<std::uint64_t>() };
             if (!object_ids.insert(id).second)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video segmentation object IDs must be unique" });
+                hermit::ThrowBackendResponse("vLLM-Omni video segmentation object IDs must be unique");
             if (mask_video_requested && !object.at("mask_video").is_string())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video segmentation mask_video request requires a mask video per object" });
+                hermit::ThrowBackendResponse("vLLM-Omni video segmentation mask_video request requires a mask video per object");
             if (object.at("mask_video").is_string())
             {
                 const auto& encoded{ object.at("mask_video").get_ref<const std::string&>() };
                 if (!string_utils::IsBase64(encoded, 16U))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation mask_video must contain valid base64" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation mask_video must contain valid base64");
                 // Only the MP4 signature is needed here; the encoded response is retained.
                 const std::string prefix{ string_utils::Base64Decode(std::string_view{ encoded }.substr(0, 16)) };
                 if (prefix.size() < 12U || std::string_view{ prefix }.substr(4U, 4U) != "ftyp")
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation mask_video must decode to MP4 bytes" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation mask_video must decode to MP4 bytes");
             }
         }
 
@@ -161,12 +155,10 @@ namespace hermit::llm::internal
             if (!frame.is_object() || !frame.contains("frame_index") || !frame.at("frame_index").is_number_integer()
                 || frame.at("frame_index") < 0 || frame.at("frame_index") >= num_frames
                 || !frame.contains("instances") || !frame.at("instances").is_array())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni segmentation frames require a valid frame_index and instances array" });
+                hermit::ThrowBackendResponse("vLLM-Omni segmentation frames require a valid frame_index and instances array");
             const std::size_t frame_index{ frame.at("frame_index").get<std::size_t>() };
             if (frame_seen[frame_index])
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni segmentation frame indices must be unique" });
+                hermit::ThrowBackendResponse("vLLM-Omni segmentation frame indices must be unique");
             frame_seen[frame_index] = true;
             for (const nlohmann::json& instance : frame.at("instances"))
             {
@@ -175,8 +167,7 @@ namespace hermit::llm::internal
                     || !std::isfinite(instance.at("score").get<double>()) || instance.at("score") < 0 || instance.at("score") > 1
                     || !instance.contains("box") || !instance.at("box").is_array() || instance.at("box").size() != 4U
                     || !instance.contains("mask") || !instance.at("mask").is_object())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation instances require id, score, box, and RLE mask" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation instances require id, score, box, and RLE mask");
                 const std::uint64_t id{ instance.at("id").get<std::uint64_t>() };
                 const nlohmann::json& box{ instance.at("box") };
                 if (!object_ids.contains(id)
@@ -187,26 +178,22 @@ namespace hermit::llm::internal
                     || box.at(3).get<double>() > static_cast<double>(height)
                     || box.at(0).get<double>() > box.at(2).get<double>()
                     || box.at(1).get<double>() > box.at(3).get<double>())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation instance ID and box must match the video objects and dimensions" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation instance ID and box must match the video objects and dimensions");
                 const nlohmann::json& mask{ instance.at("mask") };
                 if (!mask.contains("size") || !mask.at("size").is_array() || mask.at("size").size() != 2U
                     || mask.at("size").at(0) != result.at("height") || mask.at("size").at(1) != result.at("width")
                     || !mask.contains("counts") || !mask.at("counts").is_array())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation RLE mask size and counts must match the video frame" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation RLE mask size and counts must match the video frame");
                 std::uint64_t covered_pixels{};
                 for (const nlohmann::json& count : mask.at("counts"))
                 {
                     if (!count.is_number_integer() || count < 0
                         || count.get<std::uint64_t>() > std::numeric_limits<std::uint64_t>::max() - covered_pixels)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni segmentation RLE counts must be non-negative integers without overflow" });
+                        hermit::ThrowBackendResponse("vLLM-Omni segmentation RLE counts must be non-negative integers without overflow");
                     covered_pixels += count.get<std::uint64_t>();
                 }
                 if (covered_pixels != pixel_count)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation RLE counts must cover every video frame pixel" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation RLE counts must cover every video frame pixel");
             }
         }
     }
@@ -278,21 +265,18 @@ namespace hermit::llm::internal
             || (result.contains("cameras") && !result.at("cameras").is_null() && !result.at("cameras").is_object())
             || (result.contains("frame_indices") && !result.at("frame_indices").is_array())
             || (fields.contains("frame_stride") && !result.contains("frame_indices")))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video depth response has an invalid metadata or media field" });
+            hermit::ThrowBackendResponse("vLLM-Omni video depth response has an invalid metadata or media field");
 
         const std::size_t num_frames{ result.at("num_frames").get<std::size_t>() };
         const nlohmann::json frame_indices = result.value("frame_indices", nlohmann::json::array());
         if (result.contains("frame_indices") && frame_indices.size() != num_frames)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video depth frame_indices must match num_frames" });
+            hermit::ThrowBackendResponse("vLLM-Omni video depth frame_indices must match num_frames");
         std::int64_t previous_frame_index{ -1 };
         for (const nlohmann::json& frame_index : frame_indices)
         {
             if (!frame_index.is_number_integer() || frame_index < 0 || frame_index >= 2048
                 || frame_index.get<std::int64_t>() <= previous_frame_index)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video depth frame_indices must be strictly increasing input indices below 2048" });
+                hermit::ThrowBackendResponse("vLLM-Omni video depth frame_indices must be strictly increasing input indices below 2048");
             previous_frame_index = frame_index.get<std::int64_t>();
         }
         if (fields.contains("frame_stride"))
@@ -300,11 +284,9 @@ namespace hermit::llm::internal
             const std::uint64_t frame_stride{ fields.at("frame_stride").get<std::uint64_t>() };
             for (std::size_t index{}; index < frame_indices.size(); ++index)
                 if (index != 0U && (frame_stride > 2047U || index > 2047U / frame_stride))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni video depth frame_indices do not match the requested frame_stride" });
+                    hermit::ThrowBackendResponse("vLLM-Omni video depth frame_indices do not match the requested frame_stride");
                 else if (frame_indices.at(index).get<std::uint64_t>() != index * frame_stride)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni video depth frame_indices do not match the requested frame_stride" });
+                    hermit::ThrowBackendResponse("vLLM-Omni video depth frame_indices do not match the requested frame_stride");
         }
 
         if (result.contains("cameras") && result.at("cameras").is_object())
@@ -315,26 +297,22 @@ namespace hermit::llm::internal
                 || cameras.at("intrinsics").size() != num_frames
                 || !cameras.contains("extrinsics") || !cameras.at("extrinsics").is_array()
                 || cameras.at("extrinsics").size() != num_frames)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni video depth cameras require a convention and one intrinsics/extrinsics matrix per frame" });
+                hermit::ThrowBackendResponse("vLLM-Omni video depth cameras require a convention and one intrinsics/extrinsics matrix per frame");
             for (std::size_t index{}; index < num_frames; ++index)
             {
                 const nlohmann::json& intrinsics{ cameras.at("intrinsics").at(index) };
                 const nlohmann::json& extrinsics{ cameras.at("extrinsics").at(index) };
                 if (!intrinsics.is_array() || intrinsics.size() != 3U
                     || !extrinsics.is_array() || extrinsics.size() != 3U)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni video depth camera matrices must have three rows" });
+                    hermit::ThrowBackendResponse("vLLM-Omni video depth camera matrices must have three rows");
                 for (const nlohmann::json& row : intrinsics)
                     if (!row.is_array() || row.size() != 3U
                         || !std::all_of(row.begin(), row.end(), IsFiniteJsonNumber))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video depth camera intrinsics must be finite 3x3 matrices" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video depth camera intrinsics must be finite 3x3 matrices");
                 for (const nlohmann::json& row : extrinsics)
                     if (!row.is_array() || row.size() != 4U
                         || !std::all_of(row.begin(), row.end(), IsFiniteJsonNumber))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni video depth camera extrinsics must be finite 3x4 matrices" });
+                        hermit::ThrowBackendResponse("vLLM-Omni video depth camera extrinsics must be finite 3x4 matrices");
             }
         }
     }

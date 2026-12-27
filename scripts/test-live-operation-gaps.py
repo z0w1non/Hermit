@@ -32,6 +32,33 @@ class GapReportTests(unittest.TestCase):
         ]), "local_success")
         self.assertEqual(report.classify([]), "no_success")
 
+    def test_transport_is_not_an_operation_success(self):
+        self.assertEqual(report.classify([
+            {"status": "passed", "kind": "hermit_transport", "environment": "local_server"},
+            {"status": "passed", "kind": "dll_transport", "environment": "local_server"},
+            {"status": "passed", "kind": "read_only_transport", "environment": "local_server"},
+        ]), "no_success")
+
+    def test_dll_evidence_is_independent_of_cli_and_transport(self):
+        cli = {"status": "passed", "kind": "hermit_operation", "environment": "local_server"}
+        transport = {"status": "passed", "kind": "dll_transport", "environment": "local_server"}
+        fixture = {"status": "passed", "kind": "dll_operation", "environment": "loopback_fixture"}
+        live = {"status": "passed", "kind": "dll_operation", "environment": "local_server"}
+        self.assertEqual(report.classify_dll([cli, transport]), "no_success")
+        self.assertEqual(report.classify_dll([cli, fixture]), "conditional_success")
+        self.assertEqual(report.classify_dll([fixture, live]), "local_success")
+        self.assertEqual(report.classify_dll([{**live, "status": "failed"}]), "no_success")
+
+    def test_dll_rejection_does_not_count_as_operation_success(self):
+        self.assertEqual(report.classify_dll([
+            {"status": "passed", "kind": "dll_operation", "environment": "local_server"},
+            {"status": "passed", "kind": "expected_error", "environment": "local_server",
+             "expected_behavior": "permanently_unsupported"},
+        ]), "verified_unsupported")
+        self.assertEqual(report.classify_dll([
+            {"status": "passed", "kind": "expected_error", "backend": "comfyui-dll-auth"},
+        ]), "expected_error_only")
+
 
 if __name__ == "__main__":
     unittest.main()

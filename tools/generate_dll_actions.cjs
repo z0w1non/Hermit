@@ -8,6 +8,14 @@ const sd = read("Hermit/stable_diffusion_webui.cpp");
 const rows = { comfy: new Map(), "stable-diffusion-api": new Map() };
 const overrides = {
     comfy: {
+        "deploy-summary": "GET /api/deploy/summary。custom_nodes と models の件数を取得。",
+        "deploy-bundle": "POST /api/deploy/bundle。body に任意の workflow object と name を指定。認証は headers の Authorization Bearer または X-API-Key。cloud に bundle を作成。",
+        "chat-files": "GET /chat/files。chat extension の状態名一覧を取得。body は指定しません。",
+        "chat-create": "POST /chat/files。body.filename で状態を作成。",
+        "chat-history": "GET /chat/history。body.filename を query に指定。",
+        "chat-waiting": "GET /chat/waiting。body.client_id を query に指定。",
+        "chat-input": "POST /chat/input。body に prompt_id、request_id、client_id、text を指定。",
+        "chat-reset": "POST /chat/reset。body.filename の状態ファイルを削除。",
         "history-item": "parameters.prompt_id を指定。GET /history/{prompt_id} の JSON。",
         "history": "body の整数 max_items、offset を query に指定。GET /history の JSON。",
         "history-update": "body に clear の boolean または delete の ID 配列を指定。POST /history。",

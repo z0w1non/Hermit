@@ -5,6 +5,8 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+from live_evidence_groups import case_fingerprint
+from ollama_dll_fixture_cases import PROXY_CASES, fixture_definition
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -17,20 +19,13 @@ def main():
     results = []
     with tempfile.TemporaryDirectory(dir=ROOT / ".tools/live-backends") as directory:
         request_file = pathlib.Path(directory) / "request.jsonl"
-        cases = [
-            ("OLL-042", {"operation": "request", "method": "GET", "path": "/api/balance"}),
-            ("OLL-043", {"operation": "request", "method": "GET", "path": "/api/usage?range=24h&scope=self"}),
-            ("OLL-019", {"operation": "web-search", "parameters": {"web_target": "local", "query": "public test query"}}),
-            ("OLL-026", {"operation": "web-fetch", "parameters": {"web_target": "local", "url": "https://example.com/"}}),
-        ]
-        for identifier, fields in cases:
-            request = {"backend": "ollama", **fields}
+        for index, (identifier, fields, check) in enumerate(PROXY_CASES):
+            definition = fixture_definition(identifier, fields, check)
+            request = definition["dll_request"]
             request_file.write_text(json.dumps(request) + "\n", encoding="utf-8")
             arguments = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                 str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1", "--port", port,
                 ]
-            if identifier in ("OLL-042", "OLL-043"):
-                arguments += ["--key-env", "HERMIT_FIXTURE_KEY"]
             result = subprocess.run(arguments, capture_output=True, timeout=60, env=env)
             try:
                 response = json.loads(result.stdout)
@@ -46,7 +41,8 @@ def main():
                 valid = valid and result.returncode == 0
             except (ValueError, AttributeError):
                 valid = False
-            results.append({"id": identifier, "exit": result.returncode, "valid": valid, "check": "dll_ollama_proxy"})
+            results.append({"id": identifier, "case_index": index, "case_sha256": case_fingerprint(definition),
+                            "exit": result.returncode, "valid": valid, "check": check})
             print(identifier, "passed" if valid else "failed", flush=True)
     output = ROOT / ".tools/live-backends/evidence/ollama-dll-proxy-operations.json"
     output.write_text(json.dumps({"backend": "ollama", "results": results}, indent=2), encoding="utf-8")

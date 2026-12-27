@@ -1,8 +1,75 @@
 """Resolve historical DLL evidence filenames to configured probe groups."""
 
+import difflib
 import hashlib
+import gzip
 import json
 import re
+import zlib
+import base64
+
+
+def attach_voice_fixture(request, audio):
+    """Attach audio under the name selected by the public voice-upload request."""
+    request["media"] = {request["parameters"]["audio"]: base64.b64encode(audio).decode("ascii")}
+
+
+def process_control_evidence_kind(result):
+    """A disconnected HTTP response is inconclusive without process observation."""
+    return "dll_operation" if result.get("valid") and result.get("process_exit_verified") is True else "expected_error"
+
+
+def valid_ollama_pprof(identifier, data):
+    """Check the format returned by each Go pprof endpoint."""
+    if not data:
+        return False
+    if identifier == "OLL-018":
+        return b"Types of profiles available" in data and b"goroutine" in data
+    if identifier == "OLL-047":
+        return b"ollama" in data.lower()
+    if identifier == "OLL-048":
+        if not data.startswith(b"\x1f\x8b"):
+            return False
+        try:
+            return bool(gzip.decompress(data))
+        except (OSError, EOFError, zlib.error):
+            return False
+    if identifier == "OLL-049":
+        return re.search(rb"(?m)^num_symbols\s*:\s*\d+", data) is not None
+    if identifier == "OLL-050":
+        return re.match(rb"go 1\.\d+ trace", data) is not None
+    return False
+
+
+def resolve_case_indices(cases, results, backend=None):
+    """Resolve recorded indices and ordered legacy results to the same probe definitions."""
+    expected = [i for i, case in enumerate(cases) if not case.get("seed")
+                and (backend is None or case.get("dll_request", {}).get("backend") == backend)]
+    matcher = difflib.SequenceMatcher(None, [cases[i]["id"] for i in expected],
+                                     [r["id"] for r in results], autojunk=False)
+    legacy = {block.b + offset: expected[block.a + offset]
+              for block in matcher.get_matching_blocks() for offset in range(block.size)}
+    indices = []
+    for position, result in enumerate(results):
+        index = result.get("case_index", legacy.get(position))
+        if type(index) is int and "case_sha256" in result:
+            # A filtered index may also point to a different probe with the same ID.
+            candidates = {index} if index in expected else set()
+            if 0 <= index < len(expected):
+                candidates.add(expected[index])
+            matching = [i for i in candidates if cases[i]["id"] == result["id"]
+                        and matches_case_fingerprint(result, cases[i])]
+            if len(matching) == 1:
+                index = matching[0]
+        if type(index) is int and (index not in expected or cases[index]["id"] != result["id"]):
+            if 0 <= index < len(expected) and cases[expected[index]]["id"] == result["id"]:
+                index = expected[index]
+            else:
+                matches = [i for i in expected if cases[i]["id"] == result["id"]]
+                index = matches[0] if len(matches) == 1 else None
+        indices.append(index if type(index) is int and index in expected
+                       and cases[index]["id"] == result["id"] else None)
+    return indices
 
 
 def inventory_get_path(line):
@@ -45,6 +112,16 @@ def matches_case_fingerprint(result, case):
     return "case_sha256" not in result or result["case_sha256"] == case_fingerprint(case)
 
 
+def expected_probe_check(case):
+    """Require the evidence check for the specific response lifecycle step."""
+    step = case.get("response_step")
+    if step and case.get("sdk_response"):
+        return "dll_response_" + step
+    if step == "stream":
+        return "response_stream"
+    return case.get("check", "json")
+
+
 def has_backend_cases(cases, backend):
     return any(not case.get("seed") and
                ("dll_request" not in case or case["dll_request"]["backend"] == backend)
@@ -84,6 +161,10 @@ def superseded_result(directory, name, result, groups):
 
 def dll_group(name, backend, results, groups):
     explicit = {
+        "ollama-dll-pprof": "dll-live-ollama-pprof",
+        "vllm-dll-sleep-lifecycle": "dll-live-vllm-sleep-lifecycle",
+        "vllm-dll-pause-lifecycle": "dll-live-vllm-pause-lifecycle",
+        "koboldcpp-dll-batch-alternate": "dll-live-kobold-batch-alternate",
         "koboldcpp-dll-native-routes": "dll-live-kobold-native-routes",
         "koboldcpp-dll-responses-alias": "dll-live-kobold-responses-alias",
         "koboldcpp-dll-batch-unavailable": "dll-live-kobold-batch-unavailable",
@@ -95,6 +176,7 @@ def dll_group(name, backend, results, groups):
         "vllm-dll-draft-control": "dll-live-vllm-draft-control",
         "gradio-modern-dll": "dll-live-gradio-modern",
         "vllm-omni-duplex-dll": "dll-live-vllm-omni-duplex",
+        "vllm-omni-haru-native-dll": "dll-live-vllm-omni-duplex",
         "vllm-omni-controls-dll": "dll-live-vllm-omni-controls",
         "vllm-omni-run-dll": "dll-live-vllm-omni-run",
         "vllm-omni-pi0-trained-dll": "dll-live-vllm-omni-pi0",
@@ -105,6 +187,7 @@ def dll_group(name, backend, results, groups):
         "vllm-omni-audio-dll": "dll-live-vllm-omni-audio",
         "vllm-omni-video-trained-dll": "dll-live-vllm-omni-video-lifecycle",
         "koboldcpp-dll-native-stream": "dll-live-kobold-native-stream",
+        "koboldcpp-dll-music-transcribe": "dll-live-kobold-music-transcribe",
     }
     if name in explicit:
         return explicit[name]

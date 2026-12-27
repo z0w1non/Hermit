@@ -35,7 +35,7 @@
       }
     },
     {
-      "description": "Ollama account の balance JSON を取得します。",
+      "description": "Ollama account の balance JSON を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/balance はローカル server のアカウントを使用し api_key を指定しません。",
       "properties": {
         "backend": {
           "const": "ollama"
@@ -45,7 +45,12 @@
         },
         "parameters": {
           "type": "object",
-          "maxProperties": 0
+          "additionalProperties": false,
+          "properties": {
+            "http_path": {
+              "const": "/api/balance"
+            }
+          }
         }
       },
       "required": [],
@@ -64,7 +69,46 @@
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "parameters"
+            ],
+            "properties": {
+              "parameters": {
+                "required": [
+                  "http_path"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "api_key": {
+                "const": ""
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "api_key",
+              "host"
+            ],
+            "properties": {
+              "api_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "host": {
+                "type": "string",
+                "pattern": "^https://"
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "description": "parameters.digest に digest。存在確認を行う。",
@@ -95,7 +139,7 @@
       }
     },
     {
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "properties": {
         "backend": {
           "const": "ollama"
@@ -291,7 +335,7 @@
       }
     },
     {
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "properties": {
         "backend": {
           "const": "ollama"
@@ -1043,10 +1087,69 @@
         },
         "operation": {
           "const": "transcribe"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_\\[\\]-]+(?![\\s\\S])"
+          },
+          "not": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "model"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "timestamp_granularities",
+                      "timestamp_granularities[]"
+                    ]
+                  }
+                ]
+              },
+              {
+                "required": [
+                  "timestamp_granularities"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "timestamp_granularities": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
         }
       },
       "required": [
-        "data_base64"
+        "data_base64",
+        "model"
       ]
     },
     {
@@ -1057,9 +1160,85 @@
         },
         "operation": {
           "const": "translate"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "object",
+          "required": [
+            "audio"
+          ],
+          "properties": {
+            "audio": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])"
+            }
+          }
+        },
+        "body": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_\\[\\]-]+(?![\\s\\S])"
+          },
+          "not": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "model"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "timestamp_granularities",
+                      "timestamp_granularities[]"
+                    ]
+                  }
+                ]
+              },
+              {
+                "required": [
+                  "timestamp_granularities"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "timestamp_granularities": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "model",
+        "parameters",
+        "media"
+      ],
       "not": {
         "anyOf": [
           {
@@ -1078,7 +1257,7 @@
       }
     },
     {
-      "description": "parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。",
+      "description": "parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/usage はローカル server のアカウントを使用し api_key を指定しません。",
       "properties": {
         "backend": {
           "const": "ollama"
@@ -1108,6 +1287,9 @@
                 "",
                 "model"
               ]
+            },
+            "http_path": {
+              "const": "/api/usage"
             }
           }
         }
@@ -1128,7 +1310,46 @@
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "parameters"
+            ],
+            "properties": {
+              "parameters": {
+                "required": [
+                  "http_path"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "api_key": {
+                "const": ""
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "api_key",
+              "host"
+            ],
+            "properties": {
+              "api_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "host": {
+                "type": "string",
+                "pattern": "^https://"
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "description": "/api/version の version JSON を取得します。",

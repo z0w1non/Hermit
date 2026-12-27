@@ -1,13 +1,11 @@
-const { checkResult, load, valid } = require("../library/validate.cjs");
+const { checkResult, getResponseSchema, valid } = require("../library/validate.cjs");
 const fs = require("node:fs");
 const [backend, operation, action] = process.argv.slice(2);
 try {
     const value = JSON.parse(fs.readFileSync(0, "utf8"));
     if (backend === "--diagnose") {
         const { request, response } = value;
-        const route = load("index.json").routes.find(r => r.backend === request.backend && r.operation === request.operation);
-        const rule = route?.path_response_schemas?.[request.parameters?.http_path]
-            || route?.action_response_schemas?.[request.action] || route?.response_schema;
+        const rule = getResponseSchema(request)?.rule;
         const failures = [];
         function inspect(item, schema, location) {
             if (!schema || valid(item, schema, schema)) return;

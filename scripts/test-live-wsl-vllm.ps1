@@ -44,6 +44,9 @@ if ($Task -eq 'whisper') { $model = Join-Path $runtime 'models/transformers/whis
 if ($Task -eq 'realtime') { $model = Join-Path $runtime 'models/transformers/qwen3-asr' }
 if ($Task -eq 'decisions' -or ($DllSystemOne -and $Task -eq 'generation')) { $model = Join-Path $runtime 'models/transformers/qwen3-0.6b' }
 if ($Task -eq 'fault') { $model = Join-Path $runtime 'models/transformers/tiny-moe-fixture' }
+if ($Task -ne 'fault') {
+    & (Join-Path $PSScriptRoot 'prepare-live-models.ps1') -VerifyPath ("models/transformers/" + (Split-Path $model -Leaf)) | Out-Null
+}
 if (!(Test-Path -LiteralPath "$model/config.json") -or !(Test-Path -LiteralPath $hermit)) { throw 'Model or Hermit build missing.' }
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
@@ -217,11 +220,15 @@ if ($DllPlugin) { $group = @('--group', 'dll-live-vllm-plugin'); $evidence = 'vl
         $stream = & $hermit chat-completions create @common --request-json ($body | ConvertTo-Json -Depth 8 -Compress)
         if ($LASTEXITCODE -or ($stream -join '') -notmatch '\[DONE\]') { throw 'vLLM streaming failed.' }
         $artifact = Join-Path $runtime 'vllm-test.txt'
-        if (Test-Path -LiteralPath $artifact) { throw 'Test artifact already exists.' }
+        if ((Test-Path -LiteralPath $artifact) -or (Test-Path -LiteralPath "$artifact.chat.json")) { throw 'Test artifact already exists.' }
         try
         {
-            $generated = & $hermit generate @common --generation-mode chat-completions --model hermit-live --prompt 'Reply with OK.' --max-tokens 32 --output-file $artifact --chat-file "$artifact.chat.json"
-            if ($LASTEXITCODE -or [string]::IsNullOrWhiteSpace($generated)) { throw 'vLLM generate failed.' }
+            $generated = & $hermit generate @common --generation-mode chat-completions --model hermit-live --prompt 'Reply with OK.' --max-tokens 256 --output-file $artifact --chat-file "$artifact.chat.json"
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -or !(Test-Path -LiteralPath $artifact -PathType Leaf) -or !(Test-Path -LiteralPath "$artifact.chat.json" -PathType Leaf)) { throw 'vLLM generate failed to write output or chat history.' }
+            $text = Get-Content -LiteralPath $artifact -Raw
+            $history = Get-Content -LiteralPath "$artifact.chat.json" -Raw | ConvertFrom-Json
+            if ([string]::IsNullOrWhiteSpace($text) -or $history[-1].role -ne 'assistant' -or $history[-1].content -ne $text) { throw 'vLLM generate returned no text or inconsistent chat history.' }
         }
         finally { foreach ($file in @($artifact, "$artifact.chat.json")) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } } }
         Write-Output 'vllm PASS health models chat stream generate'

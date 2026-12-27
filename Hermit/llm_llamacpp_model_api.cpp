@@ -53,8 +53,7 @@ namespace hermit
                 if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                     || !response_json.at("success").get<bool>())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "llama.cpp router model " + std::string{ action } + " response must contain success=true" });
+                    hermit::ThrowBackendResponse("llama.cpp router model " + std::string{ action } + " response must contain success=true");
                 }
             }
         }

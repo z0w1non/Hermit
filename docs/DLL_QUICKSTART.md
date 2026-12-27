@@ -35,14 +35,14 @@ int main(int argc, char** argv)
         auto result = library.Execute(request);
         if (result.status != HERMIT_OK)
         {
-            std::cerr << result.data;
+            std::cerr << "Hermit status " << result.status << ", HTTP " << result.http_status << '\n';
             return 1;
         }
         std::cout << result.data;
     }
-    catch (const std::exception& error)
+    catch (const std::exception&)
     {
-        std::cerr << error.what();
+        std::cerr << "Unable to load or execute Hermit.\n";
         return 1;
     }
 }

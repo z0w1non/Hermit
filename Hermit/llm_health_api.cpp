@@ -79,8 +79,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("status") || response_json.at("status") != "ok")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp health response must contain status=ok" });
+                hermit::ThrowBackendResponse("llama.cpp health response must contain status=ok");
             }
             return response.body;
         }
@@ -106,15 +105,13 @@ namespace hermit
             {
                 if (!response.body.empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama HEAD health response must have an empty body" });
+                    hermit::ThrowBackendResponse("Ollama HEAD health response must have an empty body");
                 }
                 return {};
             }
             if (response.body != "Ollama is running")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama health response must be 'Ollama is running'" });
+                hermit::ThrowBackendResponse("Ollama health response must be 'Ollama is running'");
             }
             return response.body;
         }

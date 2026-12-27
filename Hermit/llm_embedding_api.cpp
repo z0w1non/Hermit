@@ -288,9 +288,10 @@ namespace hermit::llm
                         && item.contains("index") && item.at("index").is_number_integer();
                 })
                 || !response_json.contains("model") || !response_json.at("model").is_string()
+                || response_json.at("model").get_ref<const std::string&>().empty()
                 || !response_json.contains("usage") || !response_json.at("usage").is_object()
-                || !response_json.at("usage").contains("prompt_tokens") || !response_json.at("usage").at("prompt_tokens").is_number()
-                || !response_json.at("usage").contains("total_tokens") || !response_json.at("usage").at("total_tokens").is_number())
+                || !response_json.at("usage").contains("prompt_tokens") || !internal::IsNonnegativeInt64(response_json.at("usage").at("prompt_tokens"))
+                || !response_json.at("usage").contains("total_tokens") || !internal::IsNonnegativeInt64(response_json.at("usage").at("total_tokens")))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "LM Studio REST v0 embeddings response must contain embedding records, model, and usage" });

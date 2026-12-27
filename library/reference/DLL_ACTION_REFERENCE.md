@@ -8,6 +8,14 @@ ComfyUI の prefix は parameters.prefix で legacy（既定）または api を
 
 | action | 入力・動作 |
 | --- | --- |
+| `deploy-summary` | GET /api/deploy/summary。custom_nodes と models の件数を取得。 |
+| `deploy-bundle` | POST /api/deploy/bundle。body に任意の workflow object と name を指定。認証は headers の Authorization Bearer または X-API-Key。cloud に bundle を作成。 |
+| `chat-files` | GET /chat/files。chat extension の状態名一覧を取得。body は指定しません。 |
+| `chat-create` | POST /chat/files。body.filename で状態を作成。 |
+| `chat-history` | GET /chat/history。body.filename を query に指定。 |
+| `chat-waiting` | GET /chat/waiting。body.client_id を query に指定。 |
+| `chat-input` | POST /chat/input。body に prompt_id、request_id、client_id、text を指定。 |
+| `chat-reset` | POST /chat/reset。body.filename の状態ファイルを削除。 |
 | `queue` | ComfyUI の `GET /queue` で実行中・待機中の queue を取得 |
 | `queue-update` | body に clear または delete を含む非空 object を指定。POST /queue。 |
 | `history` | body の整数 max_items、offset を query に指定。GET /history の JSON。 |

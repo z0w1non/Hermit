@@ -42,6 +42,61 @@
         },
         "operation": {
           "const": "batch-chat"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "messages"
+          ],
+          "properties": {
+            "messages": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "role",
+                    "content"
+                  ],
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "model": {
+              "type": "string"
+            },
+            "stream": {
+              "const": false
+            },
+            "use_beam_search": {
+              "const": false
+            },
+            "n": {
+              "const": 1
+            }
+          },
+          "not": {
+            "required": [
+              "tools"
+            ]
+          }
         }
       },
       "required": [],
@@ -60,10 +115,22 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "properties": {
         "backend": {
           "const": "vllm"
@@ -1386,6 +1453,14 @@
         },
         "operation": {
           "const": "derender"
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "stream": {
+              "const": false
+            }
+          }
         }
       },
       "required": [],
@@ -1404,7 +1479,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "tokens または tokens_json の整数配列。結果は JSON。",
@@ -1491,7 +1578,7 @@
       }
     },
     {
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "properties": {
         "backend": {
           "const": "vllm"
@@ -2666,7 +2753,7 @@
       ]
     },
     {
-      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。vLLM の load/unload は上流の成功テキストを返します。SageMaker 操作の応答は上流の bytes を返します。",
       "properties": {
         "backend": {
           "const": "vllm"
@@ -3203,6 +3290,14 @@
         },
         "operation": {
           "const": "render"
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "stream": {
+              "const": false
+            }
+          }
         }
       },
       "required": [],
@@ -3221,7 +3316,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "path、任意の method、body または data_base64。結果は応答 bytes。",
@@ -4624,6 +4731,12 @@
                 }
               ]
             },
+            "model": {
+              "type": "string"
+            },
+            "user": {
+              "type": "string"
+            },
             "truncate_prompt_tokens": {
               "type": "integer",
               "minimum": -1
@@ -6018,10 +6131,67 @@
         },
         "operation": {
           "const": "transcribe"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "stream": {
+              "type": "boolean"
+            },
+            "response_format": {
+              "type": "string"
+            },
+            "stream_include_usage": {
+              "type": "boolean"
+            },
+            "stream_continuous_usage_stats": {
+              "type": "boolean"
+            }
+          }
         }
       },
       "required": [
-        "data_base64"
+        "data_base64",
+        "model"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "body"
+            ],
+            "properties": {
+              "body": {
+                "required": [
+                  "stream"
+                ],
+                "properties": {
+                  "stream": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "properties": {
+                  "response_format": {
+                    "enum": [
+                      "json",
+                      "diarized_json"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
       ]
     },
     {
@@ -6060,9 +6230,48 @@
         },
         "operation": {
           "const": "translate"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "object",
+          "required": [
+            "audio"
+          ],
+          "properties": {
+            "audio": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^(?!\\.{1,2}(?![\\s\\S]))[A-Za-z0-9._-]+(?![\\s\\S])"
+            }
+          }
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "stream": {
+              "type": "boolean"
+            },
+            "response_format": {
+              "type": "string"
+            },
+            "stream_include_usage": {
+              "type": "boolean"
+            },
+            "stream_continuous_usage_stats": {
+              "type": "boolean"
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "model",
+        "parameters",
+        "media"
+      ],
       "not": {
         "anyOf": [
           {
@@ -6078,7 +6287,41 @@
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "body"
+            ],
+            "properties": {
+              "body": {
+                "required": [
+                  "stream"
+                ],
+                "properties": {
+                  "stream": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "properties": {
+                  "response_format": {
+                    "enum": [
+                      "json"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "description": "body に生成設定、media と parameters.uploads に入力。job JSON。",

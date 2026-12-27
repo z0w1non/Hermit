@@ -142,8 +142,7 @@ namespace hermit::llm
                 : normalized_content_type.starts_with("audio/pcm") };
         if (!valid_audio_type || response.body.empty() || !response.is_binary)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "llama.cpp native TTS response must contain non-empty binary audio in the requested format" });
+            hermit::ThrowBackendResponse("llama.cpp native TTS response must contain non-empty binary audio in the requested format");
         }
         return response;
     }

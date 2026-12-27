@@ -110,49 +110,41 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (response.is_binary || !IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image segmentation response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni image segmentation response must use a JSON content type");
         const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("created") || !result.at("created").is_number_integer()
             || !result.contains("width") || !result.at("width").is_number_integer() || result.at("width") <= 0
             || !result.contains("height") || !result.at("height").is_number_integer() || result.at("height") <= 0
             || !result.contains("mask_format") || !result.at("mask_format").is_string()
             || result.at("mask_format") != mask_format || !result.contains("data") || !result.at("data").is_array())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image segmentation response requires created, positive dimensions, matching mask_format, and data" });
+            hermit::ThrowBackendResponse("vLLM-Omni image segmentation response requires created, positive dimensions, matching mask_format, and data");
         for (const nlohmann::json& instance : result.at("data"))
         {
             if (!instance.is_object() || !instance.contains("score") || !instance.at("score").is_number()
                 || !std::isfinite(instance.at("score").get<double>()) || instance.at("score") < 0 || instance.at("score") > 1
                 || !instance.contains("box") || !instance.at("box").is_array() || instance.at("box").size() != 4U
                 || !instance.contains("mask"))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image segmentation instances require score, four-value box, and mask" });
+                hermit::ThrowBackendResponse("vLLM-Omni image segmentation instances require score, four-value box, and mask");
             for (const nlohmann::json& coordinate : instance.at("box"))
                 if (!coordinate.is_number() || !std::isfinite(coordinate.get<double>()))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni image segmentation box coordinates must be finite numbers" });
+                    hermit::ThrowBackendResponse("vLLM-Omni image segmentation box coordinates must be finite numbers");
             const auto& box{ instance.at("box") };
             if (box.at(0).get<double>() < 0 || box.at(1).get<double>() < 0
                 || box.at(2).get<double>() > result.at("width").get<double>()
                 || box.at(3).get<double>() > result.at("height").get<double>()
                 || box.at(0).get<double>() > box.at(2).get<double>()
                 || box.at(1).get<double>() > box.at(3).get<double>())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni segmentation boxes must be ordered coordinates within the image dimensions" });
+                hermit::ThrowBackendResponse("vLLM-Omni segmentation boxes must be ordered coordinates within the image dimensions");
             if (mask_format == "png")
             {
                 if (!instance.at("mask").is_string())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni PNG segmentation masks must be base64 strings" });
+                    hermit::ThrowBackendResponse("vLLM-Omni PNG segmentation masks must be base64 strings");
                 const auto& encoded{ instance.at("mask").get_ref<const std::string&>() };
                 if (!string_utils::IsBase64(encoded, 12U))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni segmentation mask must be valid base64" });
+                    hermit::ThrowBackendResponse("vLLM-Omni segmentation mask must be valid base64");
                 const std::string mask{ string_utils::Base64Decode(std::string_view{ encoded }.substr(0, 12)) };
                 if (!std::string_view{ mask }.starts_with(std::string_view{ "\x89PNG\r\n\x1a\n", 8 }))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni PNG segmentation mask must have a PNG signature" });
+                    hermit::ThrowBackendResponse("vLLM-Omni PNG segmentation mask must have a PNG signature");
             }
             else
             {
@@ -160,25 +152,21 @@ namespace hermit::llm
                 if (!mask.is_object() || !mask.contains("size") || !mask.at("size").is_array()
                     || mask.at("size").size() != 2U || !mask.contains("counts") || !mask.at("counts").is_array()
                     || mask.at("size").at(0) != result.at("height") || mask.at("size").at(1) != result.at("width"))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni RLE segmentation masks require image-matched size and counts arrays" });
+                    hermit::ThrowBackendResponse("vLLM-Omni RLE segmentation masks require image-matched size and counts arrays");
                 std::uint64_t pixel_count{};
                 for (const nlohmann::json& count : mask.at("counts"))
                 {
                     if (!count.is_number_integer() || count < 0
                         || count.get<std::uint64_t>() > std::numeric_limits<std::uint64_t>::max() - pixel_count)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni RLE mask counts must be non-negative integers without overflow" });
+                        hermit::ThrowBackendResponse("vLLM-Omni RLE mask counts must be non-negative integers without overflow");
                     pixel_count += count.get<std::uint64_t>();
                 }
                 const std::uint64_t width{ result.at("width").get<std::uint64_t>() };
                 const std::uint64_t height{ result.at("height").get<std::uint64_t>() };
                 if (height > 0U && width > std::numeric_limits<std::uint64_t>::max() / height)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni image dimensions exceed the supported RLE pixel count" });
+                    hermit::ThrowBackendResponse("vLLM-Omni image dimensions exceed the supported RLE pixel count");
                 if (pixel_count != width * height)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni RLE mask counts must cover every image pixel" });
+                    hermit::ThrowBackendResponse("vLLM-Omni RLE mask counts must cover every image pixel");
             }
         }
         return result.dump();
@@ -254,19 +242,16 @@ namespace hermit::llm
         {
             if (!image.is_object() || !image.contains("b64_json") || !image.at("b64_json").is_string()
                 || image.at("b64_json").get_ref<const std::string&>().empty())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image edit response entries require non-empty b64_json" });
+                hermit::ThrowBackendResponse("vLLM-Omni image edit response entries require non-empty b64_json");
             std::string bytes;
             try { bytes = string_utils::Base64Decode(image.at("b64_json").get_ref<const std::string&>()); }
-            catch (const std::invalid_argument&) { hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image edit response b64_json must be valid base64" }); }
+            catch (const std::invalid_argument&) { hermit::ThrowBackendResponse("vLLM-Omni image edit response b64_json must be valid base64"); }
             const std::string_view view{ bytes };
             const bool valid{ output_format == "png" ? view.starts_with(std::string_view{ "\x89PNG\r\n\x1a\n", 8 })
                 : output_format == "jpeg" ? view.size() >= 3U && static_cast<unsigned char>(view[0]) == 0xffU
                     && static_cast<unsigned char>(view[1]) == 0xd8U && static_cast<unsigned char>(view[2]) == 0xffU
                 : view.size() >= 12U && view.substr(0, 4) == "RIFF" && view.substr(8, 4) == "WEBP" };
-            if (!valid) hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image edit response bytes must match output_format" });
+            if (!valid) hermit::ThrowBackendResponse("vLLM-Omni image edit response bytes must match output_format");
             return public_api::HttpResponseData{ status_code, std::move(bytes), content_type, true };
         };
 
@@ -310,13 +295,11 @@ namespace hermit::llm
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             if (response.is_binary || !IsJsonResponseContentType(response.content_type))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image edit response must use a JSON content type" });
+                hermit::ThrowBackendResponse("vLLM-Omni image edit response must use a JSON content type");
             const nlohmann::json result = llm::internal::ParseResponseJson(response.body);
             if (!result.is_object() || !result.contains("created") || !result.at("created").is_number_integer()
                 || !result.contains("data") || !result.at("data").is_array() || result.at("data").size() != expected_count)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image edit response requires created and exactly n data entries" });
+                hermit::ThrowBackendResponse("vLLM-Omni image edit response requires created and exactly n data entries");
             std::vector<public_api::HttpResponseData> images;
             for (const nlohmann::json& image : result.at("data")) images.push_back(DecodeImage(image, response.status_code));
             return images;
@@ -328,27 +311,36 @@ namespace hermit::llm
         std::string event_data;
         bool done{};
         bool saw_image{};
+        std::string stream_model;
+        std::int64_t stream_created{};
+        bool saw_metadata{};
         const auto ProcessEvent = [&]()
         {
             if (event_data.empty()) return;
             std::string data{ std::move(event_data) };
             event_data.clear();
+            if (done) hermit::ThrowBackendResponse("vLLM-Omni image edit SSE contains data after [DONE]");
             if (data == "[DONE]") { done = true; return; }
             const nlohmann::json event = internal::ParseStreamJson(data);
-            if (!event.is_object()) hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image edit SSE data must be an object" });
+            if (!event.is_object()) hermit::ThrowBackendResponse("vLLM-Omni image edit SSE data must be an object");
             if (event.value("object", std::string{}) == "error")
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image edit stream reported an engine error" });
+                hermit::ThrowBackendResponse("vLLM-Omni image edit stream reported an engine error");
             const std::string type{ event.value("type", std::string{}) };
             if (event.value("object", std::string{}) != "image.edit.chunk")
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image edit SSE event has an unsupported object" });
+                hermit::ThrowBackendResponse("vLLM-Omni image edit SSE event has an unsupported object");
+            if (!event.contains("created") || !event.at("created").is_number_integer()
+                || !event.contains("model") || !event.at("model").is_string()
+                || event.at("model").get_ref<const std::string&>().empty())
+                hermit::ThrowBackendResponse("vLLM-Omni image edit SSE requires created and model");
+            const auto created{ event.at("created").get<std::int64_t>() };
+            const auto& model{ event.at("model").get_ref<const std::string&>() };
+            if (saw_metadata && (created != stream_created || model != stream_model))
+                hermit::ThrowBackendResponse("vLLM-Omni image edit SSE metadata changed during the stream");
+            if (!saw_metadata) { stream_created = created; stream_model = model; saw_metadata = true; }
             if (type == "ar_delta")
             {
                 if (saw_image || !event.contains("delta") || !event.at("delta").is_string())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni image edit ar_delta events require string delta before the image" });
+                    hermit::ThrowBackendResponse("vLLM-Omni image edit ar_delta events require string delta before the image");
                 const std::string& delta{ event.at("delta").get_ref<const std::string&>() };
                 if (text_handler && !text_handler(delta))
                     hermit::ThrowException(CommandLineException{} << error_info::Description{
@@ -356,15 +348,18 @@ namespace hermit::llm
             }
             else if (type == "image")
             {
+                if (!event.contains("output_format") || !event.at("output_format").is_string()
+                    || (event.at("output_format") != output_format
+                        && !(output_format == "jpeg" && event.at("output_format") == "jpg")) || !event.contains("size")
+                    || !event.at("size").is_string() || event.at("size").get_ref<const std::string&>().empty())
+                    hermit::ThrowBackendResponse("vLLM-Omni image edit SSE requires matching output_format and size");
                 if (saw_image || !event.contains("data") || !event.at("data").is_array()
                     || event.at("data").size() != expected_count)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni image edit final SSE event must contain exactly n images" });
+                    hermit::ThrowBackendResponse("vLLM-Omni image edit final SSE event must contain exactly n images");
                 for (const nlohmann::json& image : event.at("data")) images.push_back(DecodeImage(image, 200));
                 saw_image = true;
             }
-            else hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image edit SSE event type must be ar_delta or image" });
+            else hermit::ThrowBackendResponse("vLLM-Omni image edit SSE event type must be ar_delta or image");
         };
         const public_api::HttpStreamHandler stream_handler{ [&](std::string_view chunk)
         {
@@ -394,8 +389,7 @@ namespace hermit::llm
             hermit::ThrowException(CommandLineException{} << error_info::Description{
                 "vLLM-Omni image edit streaming request failed with HTTP status " + std::to_string(response.status_code) });
         if (!internal::IsEventStreamContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image edit streaming response must use text/event-stream" });
+            hermit::ThrowBackendResponse("vLLM-Omni image edit streaming response must use text/event-stream");
         if (!pending.empty())
         {
             if (pending.starts_with("data:"))
@@ -408,8 +402,7 @@ namespace hermit::llm
         }
         ProcessEvent();
         if (!done || !saw_image || images.size() != expected_count)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image edit SSE response ended without final image and [DONE]" });
+            hermit::ThrowBackendResponse("vLLM-Omni image edit SSE response ended without final image and [DONE]");
         return images;
     }
 }

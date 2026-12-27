@@ -1,10 +1,13 @@
 """Regression checks for the live probe's response validation."""
+import ast
+import base64
 import importlib.util
 import io
 import pathlib
 import struct
 import unittest
 import zipfile
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("live_probe", pathlib.Path(__file__).with_name("probe-live-operations.py"))
 probe = importlib.util.module_from_spec(spec)
@@ -12,20 +15,65 @@ spec.loader.exec_module(probe)
 
 
 class GenerationContractTests(unittest.TestCase):
+    def test_kobold_forwarded_native_routes(self):
+        cases = {"KC-009": {"choices": [{"index": 0, "text": "ok"}]},
+                 "KC-042": {"data": [{"id": "model"}]},
+                 "KC-047": {"done": True, "response": "ok"},
+                 "KC-048": {"done": True, "message": {"role": "assistant", "content": "ok"}}}
+        for identity, response in cases.items():
+            self.assertTrue(probe.validate_kobold_native_route(identity, response))
+            self.assertFalse(probe.validate_kobold_native_route(identity, {}))
+        self.assertFalse(probe.validate_kobold_native_route("KC-048", {"done": True, "message": {"content": "ok"}}))
+        self.assertFalse(probe.validate_kobold_native_route("KC-042", {"data": []}))
+
+    def test_embedding_vector_decoding(self):
+        encoded = base64.b64encode(struct.pack("<2f", 1.0, -2.0)).decode()
+        self.assertEqual(probe.decode_embedding_vectors([encoded], "base64"), [[1.0, -2.0]])
+        self.assertEqual(probe.decode_embedding_vectors([[1, 2]], "float"), [[1, 2]])
+        for value in ("", "!!!!", "YQ=="):
+            with self.assertRaises(ValueError):
+                probe.decode_embedding_vectors([value], "base64")
+
+    def test_probe_does_not_shadow_shared_imports_in_main(self):
+        source = pathlib.Path(probe.__file__).read_text(encoding="utf-8")
+        main = next(node for node in ast.parse(source).body
+                    if isinstance(node, ast.FunctionDef) and node.name == "main")
+        local_imports = {alias.asname or alias.name.split(".")[0]
+                         for node in ast.walk(main) if isinstance(node, (ast.Import, ast.ImportFrom))
+                         for alias in node.names}
+        self.assertFalse(local_imports & {"base64", "struct"})
+
+    def test_path_specific_response_contract_is_checked(self):
+        request = {"backend": "llama-cpp", "operation": "embeddings",
+                   "parameters": {"http_path": "/embedding"}}
+        with mock.patch.object(probe.shutil, "which", return_value=None):
+            self.assertFalse(probe.check_sdk_response(request, b"[]"))
+        with mock.patch.object(probe.shutil, "which", return_value=None):
+            self.assertTrue(probe.check_sdk_response(
+                {"backend": "ollama", "operation": "request"}, b"anything"))
+        self.assertFalse(probe.check_sdk_response(
+            {"backend": "ollama", "operation": "unknown-operation"}, b"{}"))
+
     def test_sdk_stream_terminators(self):
         chat = {"backend": "vllm", "operation": "chat"}
-        chunk = b'data: {"choices":[{"delta":{"content":"x"}}]}\n\n'
+        chunk = (b'data: {"choices":[{"index":0,"delta":{"content":"x"}}]}\n\n'
+                 b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n')
         self.assertTrue(probe.validate_sdk_stream(chat, chunk + b"data: [DONE]\n\n"))
         self.assertFalse(probe.validate_sdk_stream(chat, chunk))
         self.assertFalse(probe.validate_sdk_stream(chat, b"data: [DONE]\n\n" + chunk))
         native = {"backend": "llama-cpp", "operation": "completion"}
-        self.assertTrue(probe.validate_sdk_stream(native, b'data: {"content":"x","stop":true}\n', True))
-        self.assertFalse(probe.validate_sdk_stream(native, b'data: {"content":"x","stop":false}\n', True))
+        self.assertTrue(probe.validate_sdk_stream(native, b'data: {"content":"x","stop":true}\n\n', True))
+        self.assertFalse(probe.validate_sdk_stream(native, b'data: {"content":"x","stop":false}\n\n', True))
         ollama = {"backend": "ollama", "operation": "generate"}
-        self.assertTrue(probe.validate_sdk_stream(ollama, b'{"response":"x","done":true}\n', True))
+        self.assertTrue(probe.validate_sdk_stream(ollama, b'{"model":"m","created_at":"now","response":"x","done":true}\n', True))
         self.assertFalse(probe.validate_sdk_stream(ollama, b'{"response":"x","done":true}\n{"done":false}\n', True))
         lm = {"backend": "lm-studio", "operation": "chat"}
         self.assertTrue(probe.validate_sdk_stream(lm,
+            b'event: chat.start\ndata: {"type":"chat.start","model_instance_id":"m"}\n\n'
+            b'event: chat.end\ndata: {"type":"chat.end","result":{"model_instance_id":"m",'
+            b'"output":[],"stats":{"input_tokens":1,"total_output_tokens":0,"reasoning_output_tokens":0,'
+            b'"tokens_per_second":1,"time_to_first_token_seconds":0}}}\n\n'))
+        self.assertFalse(probe.validate_sdk_stream(lm,
             b'data: {"type":"chat.start"}\ndata: {"type":"chat.end","result":{}}\n'))
         self.assertFalse(probe.validate_sdk_stream(lm, b'data: {"type":"chat.end","result":{}}\n'))
 

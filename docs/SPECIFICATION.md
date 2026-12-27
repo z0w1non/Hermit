@@ -242,6 +242,8 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `stable-diffusion-api server-kill`, `server-restart`, `server-stop` | A1111 の server control API。server 起動時に `--api-server-stop` が必要。body は指定しない |
 | `generate --backend style-bert-vits2` | Style-Bert-VITS2 との音声生成 |
 | `generate --backend comfyui` | ComfyUI の prompt API への送信、画像アップロード |
+| `comfyui deploy-summary`, `comfyui deploy-bundle` | cloud deploy の件数を取得、または bundle を作成。bundle の options は任意の workflow object と200文字以内の name を指定できます。認証には `--http-headers` で Bearer または X-API-Key を指定します。接続先は固定の /api/deploy route です。 |
+| `comfyui chat-files`, `comfyui chat-create`, `comfyui chat-history`, `comfyui chat-waiting`, `comfyui chat-input`, `comfyui chat-reset` | chat extension の状態一覧・作成・履歴・入力待ち・返信・初期化を実行。options は順に省略、filename、filename、client_id、prompt_id/request_id/client_id/text、filename を持つ JSON object。GET の条件は query に変換します。 |
 | `comfyui queue` | ComfyUI の `GET /queue` で実行中・待機中の queue を取得 |
 | `comfyui queue-update` | ComfyUI の `POST /queue` で pending queue を clear または prompt ID 指定で削除 |
 | `comfyui history` | ComfyUI の `GET /history` で履歴を取得。`--comfyui-api-options` で `max_items` / `offset` query を指定 |

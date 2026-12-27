@@ -36,7 +36,7 @@ int main()
 }
 ```
 
-接続先は `host` と文字列の `port` で指定します。既定は localhost と backend の既定 port です。HTTPS は host に `https://` を付け、必要に応じて port を指定します。認証には `api_key` または `headers_json` を使用します。TLS は OS/platform adapter の設定に従います。
+接続先は `host` と文字列の `port` で指定します。既定は localhost と backend の既定 port です。Ollama の hosted usage・balance・web 操作で `https://` host を指定した場合、port の既定値は 443 です。その他の HTTPS 接続では必要な port を指定してください。認証には `api_key` または `headers_json` を使用します。TLS は OS/platform adapter の設定に従います。
 
 ## リクエスト
 
@@ -128,7 +128,7 @@ int main()
 | TextGen のモデル一覧 | http_path に /v1/internal/model/list または /v1/models を指定します。前者は model_names、後者は object と data を返します。 |
 | TextGen の課金照会 | billing_start_date、billing_end_date。省略または空文字で送信しません。指定時は YYYY-MM-DD の有効な暦日を使用します。 |
 | ComfyUI | prefix、prompt_id、asset_id、asset_hash、task_id、export_name、node_class、model_folder、model_file、model_path_index、metadata_folder、user_id、setting_id、subgraph_id、userdata_path、userdata_destination、template_path、client_id、prompt_target、upload_target。 |
-| Style-Bert-VITS2 | target、audio_path、model_id、model_name、encoding、speaker_id、speaker_name、language、assist_text、assist_text_weight、style、style_weight、sdp_ratio、noise、noisew、length、auto_split、split_interval、reference_audio_path。model_name と encoding は synthesize 専用です。非空の model_name は model_id に優先します。 |
+| Style-Bert-VITS2 | synthesize は target、model_id、model_name、encoding、speaker_id、speaker_name、language、assist_text、assist_text_weight、style、style_weight、sdp_ratio、noise、noisew、length、auto_split、split_interval、reference_audio_path。非空の model_name は model_id に優先します。audio-get は audio_path を使用します。これらの指定は対応する操作でのみ受理します。 |
 | SD | negative_prompt。parameters.image と parameters.mask は media のキーを指定します。mask には image が必要です。生成 option は body で上書きできます。画像入力は parameters で指定します。 |
 | Gradio | gradio_fn_index または gradio_api_name、gradio_files、gradio_session_hash、gradio_path_prefix、gradio_output。body は入力配列。 |
 | Ollama service | query、url、digest、max_results、web_target、usage_range、usage_scope、usage_group_by、account_key。hosted web は HTTPS と API key が必要です。 |
@@ -136,6 +136,12 @@ int main()
 | vLLM session | events_file、controls_file は media の JSON データを参照します。duplex は response_count、resume_mode、resume_session_id、resume_token、last_received_server_event_seq を使用します。 |
 
 Ollama の web-search・web-fetch は `parameters.web_target` に `hosted`（既定）または `local` を指定します。local では `api_key` を指定できません。hosted は HTTPS の host と API key が必要です。web-search の max_results は1〜10です。
+
+Style-Bert-VITS2 の synthesize と phonemes は空でない prompt、audio-get は空でない parameters.audio_path を必要とします。model_id と speaker_id は 0〜2147483647 の整数、language は空文字または JP / EN / ZH、split_interval は有限の0以上です。synthesize、audio-get、sb-models、sb-refresh、sb-status、phonemes は body、body_json、data_base64 を受け付けません。HTTP body を直接送る場合は request または stream を使用してください。
+
+Style-Bert-VITS2 Editor の固定経路を request で呼ぶ場合は、経路に対応する method と JSON body を指定します。辞書更新・削除の UUID は小文字の正規形式を使用します。synthesis は正の speed、multi_synthesis は空でない lines と非最終行の非負 silenceAfter を必要とします。SDK の check はこれらの入力を送信前に検査します。
+
+SDK の checkResult は Editor の version、normalize、g2p、models_info、user_dict と辞書更新系の JSON 応答を検査します。辞書更新・削除では応答 UUID と要求 path の一致も検査します。音声 bytes は JSON 応答検査の対象外です。
 
 comfy-generate の body は workflow object です。結果は name と data_base64 の配列です。vLLM image と image-edit は content_type と data_base64 の配列、sd-generate、speech、tts、synthesize、audio-get はバイト列を返します。speech-stream は音声の base64 配列を返します。video-depth と video-bodies は metadata と base64 メディアを含む object を返します。
 

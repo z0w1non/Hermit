@@ -9,6 +9,123 @@ spec.loader.exec_module(inventory)
 
 
 class InventoryTests(unittest.TestCase):
+    def test_vllm_choice_nested_response_fields(self):
+        document = {"components": {"schemas": {
+            "ChatCompletionResponseChoice": {"properties": {"message": {"type": "object", "properties": {
+                "details": {"type": "array", "items": {"type": "object", "properties": {"count": {"type": "integer"}}}}}}}},
+            "ChatMessage": {"properties": {}}, "CompletionResponseChoice": {"properties": {}}}}}
+        message = {"type": "object", "properties": {"details": {"type": "array", "items": {
+            "type": "object", "properties": {"count": {"type": "string"}}}}}}
+        index = {"routes": [{"backend": "vllm", "operation": "chat", "response_schema": {"properties": {
+            "choices": {"items": {"properties": {"message": message}}}}}}]}
+        self.assertIn(("chat", "choices.message.details[].count <type>"),
+                      inventory.missing_vllm_nested_response_fields(document, index))
+
+    def test_union_required_fields_are_shared_across_variants(self):
+        upstream = {"anyOf": [
+            {"type": "object", "required": ["role", "content"], "properties": {"role": {}, "content": {}}},
+            {"type": "object", "required": ["role", "tool_call_id"], "properties": {"role": {}, "tool_call_id": {}}}]}
+        sdk = {"type": "object", "required": ["role"], "properties": {"role": {}, "content": {}, "tool_call_id": {}}}
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, {}), [])
+        sdk["required"] = []
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, {}), [("role", "required")])
+
+    def test_nullable_sdk_object_checks_nested_fields(self):
+        upstream = {"type": "object", "properties": {"count": {"type": "integer"}}}
+        sdk = {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"count": {"type": "string"}}}]}
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, {}), [("count", "type")])
+
+    def test_nested_fields_resolve_references_and_respect_closed_objects(self):
+        document = {"components": {"schemas": {"Message": {"type": "object", "properties": {
+            "role": {"type": "string"}, "count": {"type": "integer"}}}}}}
+        upstream = {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}
+        sdk = {"type": "array", "items": {"type": "object", "properties": {"role": {"type": "integer"}},
+                                         "additionalProperties": False}}
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, document, "messages"),
+                         [("messages[].count", "missing"), ("messages[].role", "type")])
+        sdk["items"].pop("additionalProperties")
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, document, "messages"),
+                         [("messages[].role", "type")])
+        self.assertEqual(inventory.nested_field_mismatches({"$ref": "#/missing"}, sdk, document),
+                         [("", "unresolved reference")])
+
+    def test_json_type_subset_and_constants(self):
+        self.assertEqual(inventory.missing_non_null_types({"integer", "null"}, {"number"}), set())
+        self.assertEqual(inventory.missing_non_null_types({"number"}, {"integer"}), {"number"})
+        self.assertEqual(inventory.primitive_types({"const": []}), {"array"})
+        self.assertEqual(inventory.primitive_types({"enum": [{}, True]}), {"object", "boolean"})
+        self.assertEqual(inventory.primitive_types({"type": ["string", "null"]}), {"string", "null"})
+
+    def test_enum_coverage_preserves_json_types(self):
+        self.assertEqual(inventory.missing_enum_values({"enum": [True, 1, "x", None]}, {"enum": [1, "x"]}), [True])
+        self.assertEqual(inventory.missing_enum_values({"enum": ["a"]}, {}), [])
+        self.assertEqual(inventory.missing_enum_values({"enum": ["a", "b"]}, {"const": "a"}), ["b"])
+
+    def test_explicit_bounds_and_nullable_branches(self):
+        upstream = {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 100}, {"type": "null"}]}
+        sdk = {"anyOf": [{"type": "string", "minLength": 2, "maxLength": 50}, {"type": "null"}]}
+        self.assertEqual(inventory.narrower_bounds(upstream, sdk), ["minLength", "maxLength"])
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, {}, "text"),
+                         [("text", "minLength"), ("text", "maxLength")])
+        self.assertEqual(inventory.narrower_bounds({"minimum": 0}, {"minimum": 0}), [])
+
+    def test_union_numeric_type_coverage(self):
+        upstream = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+        sdk = {"anyOf": [{"type": "number"}, {"type": "null"}]}
+        self.assertEqual(inventory.nested_field_mismatches(upstream, sdk, {}, "value"), [])
+        self.assertEqual(inventory.nested_field_mismatches(sdk, upstream, {}, "value"), [("value", "type")])
+
+    def test_local_reference_types_and_cycles(self):
+        document = {"components": {"schemas": {"A/B": {"type": "object"},
+            "Cycle": {"$ref": "#/components/schemas/Cycle"}}}}
+        self.assertEqual(inventory.primitive_types({"anyOf": [{"$ref": "#/components/schemas/A~1B"},
+                                                               {"type": "null"}]}, document), {"object", "null"})
+        self.assertIsNone(inventory.primitive_types({"$ref": "#/components/schemas/Cycle"}, document))
+        self.assertIsNone(inventory.primitive_types({"$ref": "#/missing"}, document))
+
+    def test_sd_catalog_items_require_fields_and_types(self):
+        catalogs = ("samplers", "schedulers", "upscalers", "latent-upscale-modes", "sd-models",
+                    "sd-vae", "hypernetworks", "face-restorers", "realesrgan-models",
+                    "prompt-styles", "script-info", "extensions")
+        response = {"content": {"application/json": {"schema": {
+            "type": "array", "items": {"$ref": "#/components/schemas/Item"}}}}}
+        document = {"components": {"schemas": {"Item": {"properties": {
+            "name": {"type": "string"}, "count": {"type": "integer"}}}}},
+            "paths": {"/sdapi/v1/" + name: {"get": {"responses": {"200": response}}} for name in catalogs}}
+        index = {"routes": [{"backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+            "action_response_schemas": {name: {"items": {"properties": {
+                "name": {"type": "string"}, "count": {"type": "integer"}}}} for name in (
+                    "samplers", "schedulers", "upscalers", "latent-upscale-modes",
+                    "stable-diffusion-webui-models", "stable-diffusion-webui-vae", "hypernetworks",
+                    "face-restorers", "realesrgan-models", "prompt-styles", "script-info", "extensions")}}]}
+        self.assertEqual(inventory.missing_sd_catalog_fields(document, index), [])
+        fields = index["routes"][0]["action_response_schemas"]["samplers"]["items"]["properties"]
+        del fields["name"]
+        fields["count"] = {"type": "string"}
+        self.assertEqual(inventory.missing_sd_catalog_fields(document, index),
+                         [("samplers", "items.count <type>"), ("samplers", "items.name")])
+        del document["paths"]["/sdapi/v1/samplers"]
+        self.assertEqual(inventory.missing_sd_catalog_fields(document, index), [("samplers", "<missing catalog schema>")])
+
+    def test_catalog_nested_fields_and_required_are_checked(self):
+        document = {"components": {"schemas": {"Item": {"required": ["name"], "properties": {
+            "name": {"type": "string"}, "details": {"type": "array", "items": {"type": "object",
+            "properties": {"count": {"type": "integer"}}}}}}}}, "paths": {}}
+        response = {"content": {"application/json": {"schema": {"type": "array", "items": {
+            "$ref": "#/components/schemas/Item"}}}}}
+        for endpoint in ("samplers", "schedulers", "upscalers", "latent-upscale-modes", "sd-models", "sd-vae",
+                         "hypernetworks", "face-restorers", "realesrgan-models", "prompt-styles", "script-info", "extensions"):
+            document["paths"]["/sdapi/v1/" + endpoint] = {"get": {"responses": {"200": response}}}
+        actions = ("samplers", "schedulers", "upscalers", "latent-upscale-modes", "stable-diffusion-webui-models",
+                   "stable-diffusion-webui-vae", "hypernetworks", "face-restorers", "realesrgan-models",
+                   "prompt-styles", "script-info", "extensions")
+        item = {"type": "object", "properties": {"name": {"type": "string"}, "details": {"type": "array",
+                "items": {"type": "object", "properties": {"count": {"type": "string"}}}}}}
+        index = {"routes": [{"backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+                             "action_response_schemas": {action: {"items": item} for action in actions}}]}
+        self.assertIn(("samplers", "items.name <required>"), inventory.missing_sd_catalog_fields(document, index))
+        self.assertIn(("samplers", "items.details[].count <type>"), inventory.missing_sd_catalog_fields(document, index))
+
     def test_systemone_nested_fields_and_types_require_review(self):
         document = {"components": {"schemas": {
             "StructuredDecisionRequest": {"properties": {"state": {}, "priority": {"type": "integer"}}},
@@ -19,6 +136,16 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inventory.missing_vllm_systemone_request_fields(document, contract),
                          [("systemone", "body.priority <type>"), ("systemone", "questions.future")])
 
+    def test_systemone_required_fields_require_review(self):
+        document = {"components": {"schemas": {
+            "StructuredDecisionRequest": {"properties": {"questions": {}}, "required": ["questions"]},
+            "QuestionSpec": {"properties": {"type": {}}, "required": ["type"]}}}}
+        question = {"additionalProperties": {"properties": {"type": {}}}}
+        body = {"properties": {"questions": question}}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "systemone"}, "body": body}}]}
+        self.assertEqual(inventory.missing_vllm_systemone_request_fields(document, contract),
+                         [("systemone", "body.questions <required>"), ("systemone", "questions.type <required>")])
+
     def test_decision_nested_fields_require_review(self):
         names = ("PredicateQuestion", "ChoiceQuestion", "ScoreQuestion", "DecisionInputMessage",
                  "DecisionInputText", "ChoiceOption", "ScoreLevel")
@@ -26,6 +153,32 @@ class InventoryTests(unittest.TestCase):
         document["components"]["schemas"]["ScoreLevel"]["properties"]["future"] = {}
         self.assertEqual(inventory.missing_vllm_decision_request_fields(document, {}),
                          [("decision", "questions.levels.future")])
+
+    def test_decision_nested_types_require_review(self):
+        names = ("PredicateQuestion", "ChoiceQuestion", "ScoreQuestion", "DecisionInputMessage",
+                 "DecisionInputText", "ChoiceOption", "ScoreLevel")
+        document = {"components": {"schemas": {name: {"properties": {}} for name in names}}}
+        document["components"]["schemas"]["DecisionInputMessage"]["properties"] = {
+            "role": {"type": "string"}, "future": {"type": "boolean"}}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "decision"}, "body": {"properties": {
+            "input": {"anyOf": [{"type": "array", "items": {"properties": {"role": {"type": "integer"}}}}]}}}}}]}
+        self.assertEqual(inventory.missing_vllm_decision_request_fields(document, contract),
+                         [("decision", "input.future"), ("decision", "input.role <type>")])
+
+    def test_decision_required_fields_follow_discriminator_branches(self):
+        names = ("PredicateQuestion", "ChoiceQuestion", "ScoreQuestion", "DecisionInputMessage",
+                 "DecisionInputText", "ChoiceOption", "ScoreLevel")
+        document = {"components": {"schemas": {name: {"properties": {}} for name in names}}}
+        document["components"]["schemas"]["ChoiceQuestion"] = {
+            "properties": {"type": {}, "choices": {}}, "required": ["type", "choices"]}
+        question = {"properties": {"type": {}, "choices": {}}, "required": ["type"], "allOf": [
+            {"if": {"properties": {"type": {"const": "choice"}}}, "then": {"required": ["choices"]}}]}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "decision"}, "body": {
+            "properties": {"questions": {"items": question}}}}}]}
+        self.assertEqual(inventory.missing_vllm_decision_request_fields(document, contract), [])
+        question["allOf"][0]["then"]["required"] = []
+        self.assertEqual(inventory.missing_vllm_decision_request_fields(document, contract),
+                         [("decision", "questions.choices <required>")])
 
     def test_nested_response_fields_require_review(self):
         document = {"components": {"schemas": {"ChatCompletionResponseChoice": {"properties": {"index": {}, "message": {}}},
@@ -35,6 +188,38 @@ class InventoryTests(unittest.TestCase):
             {"backend": "vllm", "operation": "generate", "response_schema": {"properties": {
                 "choices": {"items": {"properties": {"text": {}}}}}}}]}
         self.assertEqual(inventory.missing_vllm_nested_response_fields(document, index), [("chat", "choices.message.future")])
+
+    def test_nested_response_required_and_types_require_review(self):
+        document = {"components": {"schemas": {
+            "CompletionResponseChoice": {"properties": {"index": {"type": "integer"}, "text": {"type": "string"}},
+                                         "required": ["index", "text"]}}}}
+        index = {"routes": [{"backend": "vllm", "operation": "generate", "response_schema": {"properties": {
+            "choices": {"items": {"properties": {"index": {"type": "string"}, "text": {"type": "string"}},
+                                  "required": ["text"]}}}}}]}
+        self.assertEqual(inventory.missing_vllm_nested_response_fields(document, index),
+                         [("generate", "choices.index <required>"), ("generate", "choices.index <type>")])
+
+    def test_response_required_and_types_require_review(self):
+        document = {"components": {"schemas": {"CompletionResponse": {
+            "properties": {"model": {"type": "string"}, "choices": {"type": "array"}},
+            "required": ["model", "choices"]}}}}
+        index = {"routes": [{"backend": "vllm", "operation": "generate", "response_schema": {
+            "properties": {"model": {"type": "integer"}, "choices": {"type": "array"}},
+            "required": ["choices"]}}]}
+        self.assertEqual(inventory.missing_sdk_response_fields(document, index),
+                         [("chat", "<missing schema or route>"), ("generate", "model <required>"),
+                          ("generate", "model <type>"), ("decision", "<missing schema or route>")])
+
+    def test_decision_answer_and_usage_required_types(self):
+        document = {"components": {"schemas": {
+            "PredicateAnswer": {"properties": {"value": {"type": "boolean"}}, "required": ["value"]},
+            "OpenAIDecisionUsage": {"properties": {"total_tokens": {"type": "integer"}}, "required": ["total_tokens"]}}}}
+        index = {"routes": [{"backend": "vllm", "operation": "decision", "response_schema": {"properties": {
+            "answers": {"items": {"anyOf": [{"properties": {"type": {"const": "predicate"},
+                "value": {"type": "string"}}}]}}, "usage": {"properties": {"total_tokens": {"type": "integer"}}}}}}]}
+        self.assertEqual(inventory.missing_vllm_nested_response_fields(document, index), [
+            ("decision", "PredicateAnswer.value <required>"), ("decision", "PredicateAnswer.value <type>"),
+            ("decision", "usage.total_tokens <required>")])
 
     def test_sdk_type_comparison_detects_non_null_mismatch(self):
         document = {"components": {"schemas": {"ResponsesRequest": {"properties": {
@@ -65,6 +250,19 @@ class InventoryTests(unittest.TestCase):
             {"in": "header", "name": "Authorization"}]}}}}
         self.assertEqual(inventory.unreviewed_queries(document, "vllm"), [("post", "/pause", "future_option")])
 
+    def test_parameter_references_and_operation_overrides(self):
+        document = {"components": {"parameters": {
+            "a/b": {"in": "query", "name": "future"},
+            "alias": {"$ref": "#/components/parameters/a~1b"}}},
+            "paths": {"/pause": {"parameters": [{"$ref": "#/components/parameters/alias"}],
+                                "post": {"parameters": [{"in": "query", "name": "mode"}]}}}}
+        self.assertEqual(inventory.unreviewed_queries(document, "vllm"), [("post", "/pause", "future")])
+        document["components"]["parameters"]["a/b"] = {"$ref": "#/components/parameters/alias"}
+        with self.assertRaises(ValueError):
+            inventory.unreviewed_queries(document, "vllm")
+        with self.assertRaises(ValueError):
+            inventory.resolve_parameter(document, {"$ref": "#/components/parameters/missing"})
+
     def test_new_sdk_body_fields_require_review(self):
         document = {"components": {"schemas": {
             "ResponsesRequest": {"properties": {"model": {}, "input": {}, "future": {}}},
@@ -89,6 +287,45 @@ class InventoryTests(unittest.TestCase):
         index = {"routes": [{"backend": "vllm", "operation": op, "response_schema": {"properties": {"model": {}}}}
                             for op in ("chat", "generate", "decision")]}
         self.assertEqual(inventory.missing_sdk_response_fields(document, index), [("chat", "future")])
+
+    def test_sd_action_response_fields_follow_upstream(self):
+        paths = {
+            (method, path): name for method, path, name in (
+                ("get", "/sdapi/v1/progress", "progress"),
+                ("post", "/sdapi/v1/png-info", "png-info"),
+                ("post", "/sdapi/v1/extra-single-image", "extra-single-image"),
+                ("post", "/sdapi/v1/extra-batch-images", "extra-batch-images"),
+                ("get", "/sdapi/v1/embeddings", "embeddings"),
+                ("get", "/sdapi/v1/memory", "memory"),
+                ("post", "/sdapi/v1/create/embedding", "create-embedding"),
+                ("post", "/sdapi/v1/create/hypernetwork", "create-hypernetwork"),
+                ("post", "/sdapi/v1/train/embedding", "train-embedding"),
+                ("post", "/sdapi/v1/train/hypernetwork", "train-hypernetwork"))}
+        document = {"paths": {}, "components": {"schemas": {}}}
+        actions = {}
+        for (method, path), name in paths.items():
+            document["paths"][path] = {method: {"responses": {"200": {"content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/" + name}}}}}}}
+            document["components"]["schemas"][name] = {"properties": {"value": {"type": "string"}}}
+            actions[name] = {"properties": {"value": {"type": "string"}}}
+        index = {"routes": [{"backend": "stable-diffusion-webui", "operation": "stable-diffusion-api",
+                              "action_response_schemas": actions}]}
+        self.assertEqual(inventory.missing_sd_response_fields(document, index), [])
+        document["components"]["schemas"]["progress"]["properties"]["future"] = {"type": "integer"}
+        actions["png-info"]["properties"]["value"]["type"] = "number"
+        self.assertEqual(inventory.missing_sd_response_fields(document, index),
+                         [("progress", "future"), ("png-info", "value <type>")])
+
+    def test_sd_img2img_media_and_fields(self):
+        document = {"components": {"schemas": {"StableDiffusionProcessingImg2Img": {
+            "properties": {"init_images": {"type": "array"}, "mask": {"type": "string"},
+                           "steps": {"type": "integer"}, "future": {"type": "boolean"}}}}}}
+        route = {"properties": {"operation": {"const": "sd-generate"},
+                 "parameters": {"properties": {"image": {"type": "string"}}},
+                 "body": {"properties": {"steps": {"type": "string"}}}}}
+        self.assertEqual(inventory.missing_sd_img2img_fields(document, {"oneOf": [route]}),
+                         [("sd-generate", "future"), ("sd-generate", "mask <media binding>"),
+                          ("sd-generate", "steps <type>")])
 
 
 if __name__ == "__main__":

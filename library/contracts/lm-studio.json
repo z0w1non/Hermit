@@ -7,7 +7,7 @@
   ],
   "oneOf": [
     {
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "properties": {
         "backend": {
           "const": "lm-studio"
@@ -306,7 +306,7 @@
       }
     },
     {
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "properties": {
         "backend": {
           "const": "lm-studio"

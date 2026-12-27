@@ -49,7 +49,7 @@ try
             $null = Invoke-LiveLms @('load', 'text-embedding-nomic-embed-text-v1.5', '--gpu', 'off', '--context-length', '512', '--identifier', 'hermit-embedding', '-y')
         }
         $decisionFile = Join-Path $root '.tools/live-backends/models/transformers/d3-mini-Artemis-Q5_K_S.gguf'
-        if (Test-Path -LiteralPath $decisionFile)
+        if (!$DllLegacy -and (Test-Path -LiteralPath $decisionFile))
         {
             $null = Invoke-LiveLms @('load', 'd3-mini-artemis', '--gpu', 'off', '--context-length', '16384', '--identifier', 'hermit-decision', '-y')
         }
@@ -88,11 +88,15 @@ try
     $stream = & $hermit chat-completions create @common --request-json ($body | ConvertTo-Json -Depth 8 -Compress)
     if ($LASTEXITCODE -or ($stream -join '') -notmatch '\[DONE\]') { throw 'Stream failed.' }
     $artifact = Join-Path $root '.tools/live-backends/lm-studio-test.txt'
-    if (Test-Path -LiteralPath $artifact) { throw 'Test artifact already exists.' }
+    if ((Test-Path -LiteralPath $artifact) -or (Test-Path -LiteralPath "$artifact.chat.json")) { throw 'Test artifact already exists.' }
     try
     {
-        $result = & $hermit generate @common --generation-mode chat-completions --model hermit-live --prompt 'Reply with OK.' --max-tokens 32 --output-file $artifact --chat-file "$artifact.chat.json"
-        if ($LASTEXITCODE -or [string]::IsNullOrWhiteSpace($result)) { throw 'Generate failed.' }
+        $result = & $hermit generate @common --generation-mode chat-completions --model hermit-live --prompt 'Reply with OK.' --max-tokens 256 --output-file $artifact --chat-file "$artifact.chat.json"
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -or !(Test-Path -LiteralPath $artifact -PathType Leaf) -or !(Test-Path -LiteralPath "$artifact.chat.json" -PathType Leaf)) { throw 'Generate failed to write output or chat history.' }
+        $generated = Get-Content -LiteralPath $artifact -Raw
+        $history = Get-Content -LiteralPath "$artifact.chat.json" -Raw | ConvertFrom-Json
+        if ([string]::IsNullOrWhiteSpace($generated) -or $history[-1].role -ne 'assistant' -or $history[-1].content -ne $generated) { throw 'Generate returned no text or inconsistent chat history.' }
     }
     finally { foreach ($file in @($artifact, "$artifact.chat.json")) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } } }
     Write-Output 'lm-studio PASS native-models openai-models chat stream generate'

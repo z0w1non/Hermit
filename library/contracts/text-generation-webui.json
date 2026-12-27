@@ -46,7 +46,7 @@
       }
     },
     {
-      "description": "body に backend の messages を指定。stream:true には callback を指定。",
+      "description": "body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。",
       "properties": {
         "backend": {
           "const": "text-generation-webui"
@@ -730,7 +730,7 @@
       }
     },
     {
-      "description": "model、prompt または body。stream:true には callback を指定。",
+      "description": "model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。",
       "properties": {
         "backend": {
           "const": "text-generation-webui"
@@ -1246,7 +1246,7 @@
       }
     },
     {
-      "description": "action と body を指定。llama-cpp の set は JSON 配列。",
+      "description": "action と body を指定。llama-cpp の set は JSON 配列。vLLM の load/unload は上流の成功テキストを返します。SageMaker 操作の応答は上流の bytes を返します。",
       "properties": {
         "backend": {
           "const": "text-generation-webui"
@@ -1671,6 +1671,51 @@
         },
         "operation": {
           "const": "transcribe"
+        },
+        "body": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_\\[\\]-]+(?![\\s\\S])"
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "file"
+                ]
+              },
+              {
+                "required": [
+                  "model"
+                ]
+              },
+              {
+                "required": [
+                  "timestamp_granularities",
+                  "timestamp_granularities[]"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "timestamp_granularities": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
         }
       },
       "required": [

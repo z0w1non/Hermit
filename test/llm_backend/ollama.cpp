@@ -356,6 +356,26 @@ TEST(llm_backend_parameters, gets_ollama_cloud_usage_and_validates_grouped_bucke
     EXPECT_THROW(hermit::llm::GetOllamaUsage(cfg, invalid_executor), std::exception);
 }
 
+TEST(llm_backend_parameters, gets_ollama_local_cloud_proxy_without_forwarding_credentials)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "ollama";
+    cfg.llm.api_path = "/api/balance";
+    cfg.backend_connection.host = "localhost";
+    cfg.backend_connection.port = "11434";
+    const hermit::public_api::HttpExecutor executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/api/balance");
+        EXPECT_FALSE(request.options.authorization.has_value());
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"included":{"balance_usd":1,"allowance_usd":2,"period":{"from":"2026-01-01T00:00:00Z","until":"2026-02-01T00:00:00Z"}},"purchased":{"balance_usd":0}})", "application/json" };
+    } };
+    EXPECT_FALSE(hermit::llm::GetOllamaBalance(cfg, executor).empty());
+    cfg.backend_connection.api_key = "must-not-be-forwarded";
+    EXPECT_THROW(hermit::llm::GetOllamaBalance(cfg, executor), hermit::CommandLineException);
+}
+
 TEST(llm_backend_parameters, accepts_ollama_usage_with_request_counts_only)
 {
     hermit::Config cfg;

@@ -5,6 +5,10 @@ import pathlib
 import re
 
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
+# Hermit's shared vLLM cache-salt contract deliberately limits the salt to
+# 128 characters and excludes path separators, @ and NUL. See SPECIFICATION.
+REVIEWED_REQUEST_BOUNDS = {("vllm", operation, "cache_salt", "maxLength")
+                          for operation in ("generate", "chat", "responses", "decision", "systemone")}
 ROUTE = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)\s+`([^`]+)`")
 MULTI_ROUTE = re.compile(r"\b((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)(?:/(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE))+)[ ]+`([^`]+)`")
 
@@ -29,6 +33,26 @@ REVIEWED_QUERY_FIELDS = {
 }
 
 
+def resolve_parameter(document, parameter):
+    """Resolve local OpenAPI parameter references, rejecting missing or cyclic references."""
+    seen = set()
+    while isinstance(parameter, dict) and "$ref" in parameter:
+        reference = parameter["$ref"]
+        if not isinstance(reference, str) or not reference.startswith("#/") or reference in seen:
+            raise ValueError("Invalid or cyclic parameter reference")
+        seen.add(reference)
+        target = document
+        try:
+            for part in reference[2:].split("/"):
+                target = target[part.replace("~1", "/").replace("~0", "~")]
+        except (KeyError, TypeError):
+            raise ValueError("Unresolved parameter reference: " + reference) from None
+        parameter = target
+    if not isinstance(parameter, dict) or not parameter.get("in") or not parameter.get("name"):
+        raise ValueError("Invalid OpenAPI parameter")
+    return parameter
+
+
 def unreviewed_queries(document, backend):
     reviewed = REVIEWED_QUERY_FIELDS.get(backend, {})
     missing = set()
@@ -36,7 +60,11 @@ def unreviewed_queries(document, backend):
         for method, operation in entry.items():
             if method not in METHODS or not isinstance(operation, dict):
                 continue
-            for parameter in entry.get("parameters", []) + operation.get("parameters", []):
+            parameters = {}
+            for raw in entry.get("parameters", []) + operation.get("parameters", []):
+                parameter = resolve_parameter(document, raw)
+                parameters[(parameter["in"], parameter["name"])] = parameter
+            for parameter in parameters.values():
                 if parameter.get("in") == "query" and parameter.get("name") not in reviewed.get((method, path), set()):
                     missing.add((method, path, parameter.get("name", "<unnamed>")))
     return sorted(missing)
@@ -109,23 +137,179 @@ def missing_sdk_fields(document, contract, common, backend="vllm"):
     return missing
 
 
-def primitive_types(rule):
-    """Return known JSON types, or None for references/unconstrained schemas."""
-    if not isinstance(rule, dict) or "$ref" in rule:
+def primitive_types(rule, document=None, seen=frozenset()):
+    """Return known JSON types, resolving local references when a document is available."""
+    if not isinstance(rule, dict):
         return None
+    if "$ref" in rule:
+        reference = rule["$ref"]
+        if not document or not reference.startswith("#/") or reference in seen:
+            return None
+        target = document
+        try:
+            for part in reference[2:].split("/"):
+                target = target[part.replace("~1", "/").replace("~0", "~")]
+        except (KeyError, TypeError):
+            return None
+        return primitive_types(target, document, seen | {reference})
     if "type" in rule:
-        return {rule["type"]} if isinstance(rule["type"], str) else None
+        value = rule["type"]
+        if isinstance(value, str):
+            return {value}
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return set(value)
+        return None
     if "const" in rule:
         value = rule["const"]
         return {"null" if value is None else "boolean" if isinstance(value, bool) else
-                "string" if isinstance(value, str) else "integer" if isinstance(value, int) else "number"}
+                "string" if isinstance(value, str) else "integer" if isinstance(value, int) else
+                "number" if isinstance(value, float) else "array" if isinstance(value, list) else "object"}
     if "enum" in rule and rule["enum"]:
-        parts = [primitive_types({"const": value}) for value in rule["enum"]]
+        parts = [primitive_types({"const": value}, document, seen) for value in rule["enum"]]
     elif "anyOf" in rule or "oneOf" in rule:
-        parts = [primitive_types(part) for part in rule.get("anyOf", rule.get("oneOf"))]
+        parts = [primitive_types(part, document, seen) for part in rule.get("anyOf", rule.get("oneOf"))]
     else:
         return None
     return None if not parts or any(part is None for part in parts) else set().union(*parts)
+
+
+def missing_non_null_types(expected, actual):
+    """Compare known types using JSON Schema's integer subset of number."""
+    if expected is None or actual is None:
+        return set()
+    accepted = actual | ({"integer"} if "number" in actual else set())
+    return expected - accepted - {"null"}
+
+
+def missing_enum_values(upstream, sdk):
+    """Find upstream enum values excluded by an explicit SDK enum."""
+    if not isinstance(upstream, dict) or not isinstance(sdk, dict):
+        return []
+    upstream_values = upstream.get("enum", [upstream["const"]] if "const" in upstream else None)
+    sdk_values = sdk.get("enum", [sdk["const"]] if "const" in sdk else None)
+    if upstream_values is None or sdk_values is None:
+        return []
+    # JSON booleans and numbers are distinct, even though Python equates True and 1.
+    encode = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"))
+    accepted = {encode(value) for value in sdk_values}
+    return [value for value in upstream_values if value is not None and encode(value) not in accepted]
+
+
+def narrower_bounds(upstream, sdk):
+    """Report SDK bounds stricter than explicitly declared upstream bounds."""
+    if not isinstance(upstream, dict) or not isinstance(sdk, dict):
+        return []
+    result = []
+    # Compare like-typed branches of nullable schemas.
+    if "anyOf" in upstream and "anyOf" in sdk:
+        for branch in upstream["anyOf"]:
+            kinds = primitive_types(branch) or set()
+            candidates = [item for item in sdk["anyOf"] if kinds & (primitive_types(item) or set())]
+            if len(candidates) == 1:
+                result.extend(narrower_bounds(branch, candidates[0]))
+    for key in ("minimum", "minLength", "minItems", "minProperties"):
+        if key in sdk and key in upstream and sdk[key] > upstream[key]:
+            result.append(key)
+    for key in ("maximum", "maxLength", "maxItems", "maxProperties"):
+        if key in sdk and key in upstream and sdk[key] < upstream[key]:
+            result.append(key)
+    return result
+
+
+def nested_field_mismatches(upstream, sdk, document, prefix="", seen=frozenset()):
+    """Compare named nested fields and array items in directly comparable schemas."""
+    if not isinstance(upstream, dict) or not isinstance(sdk, dict):
+        return []
+    if "$ref" in upstream:
+        reference = upstream["$ref"]
+        if reference in seen:
+            return []
+        if not reference.startswith("#/"):
+            return [(prefix, "unsupported reference")]
+        target = document
+        try:
+            for part in reference[2:].split("/"):
+                target = target[part.replace("~1", "/").replace("~0", "~")]
+        except (KeyError, TypeError):
+            return [(prefix, "unresolved reference")]
+        return nested_field_mismatches(target, sdk, document, prefix, seen | {reference})
+    if ("anyOf" in sdk or "oneOf" in sdk) and "anyOf" not in upstream and "oneOf" not in upstream:
+        kinds = primitive_types(upstream, document) or set()
+        candidates = [branch for branch in sdk.get("anyOf", sdk.get("oneOf", []))
+                      if kinds & (primitive_types(branch) or set())]
+        if len(candidates) == 1:
+            return nested_field_mismatches(upstream, candidates[0], document, prefix, seen)
+    # Match nullable branches by their JSON type. Unions with several object
+    # alternatives need discriminator-specific review.
+    if "anyOf" in upstream or "oneOf" in upstream:
+        branches = upstream.get("anyOf", upstream.get("oneOf", []))
+        candidates = sdk.get("anyOf", sdk.get("oneOf", [sdk]))
+        problems = []
+        object_branches = []
+        for branch in branches:
+            if "$ref" in branch and branch["$ref"].startswith("#/"):
+                target = document
+                try:
+                    for part in branch["$ref"][2:].split("/"):
+                        target = target[part.replace("~1", "/").replace("~0", "~")]
+                except (KeyError, TypeError):
+                    continue
+            else:
+                target = branch
+            if "object" in (primitive_types(branch, document) or set()):
+                object_branches.append(target)
+        common_required = set.intersection(*(set(b.get("required", [])) for b in object_branches)) if object_branches else set()
+        for branch in branches:
+            kinds = primitive_types(branch, document) or set()
+            if not kinds or kinds == {"null"}:
+                continue
+            candidate_types = [primitive_types(candidate) for candidate in candidates]
+            accepted = set().union(*(types for types in candidate_types if types is not None))
+            # Check the whole upstream type set, including integer's inclusion
+            # in number, even when another branch already matches.
+            if all(types is not None for types in candidate_types) and missing_non_null_types(kinds, accepted):
+                problems.append((prefix, "type"))
+            matches = [candidate for candidate, types in zip(candidates, candidate_types)
+                       if kinds & ((types or set()) | ({"integer"} if "number" in (types or set()) else set()))]
+            if len(matches) == 1:
+                # Requirements of one union variant do not apply to all variants.
+                if len(object_branches) > 1 and "object" in kinds:
+                    branch = dict(branch)
+                    if "$ref" in branch:
+                        target = document
+                        try:
+                            for part in branch["$ref"][2:].split("/"):
+                                target = target[part.replace("~1", "/").replace("~0", "~")]
+                        except (KeyError, TypeError):
+                            continue
+                        branch = dict(target)
+                    branch["required"] = sorted(common_required)
+                problems.extend(nested_field_mismatches(branch, matches[0], document, prefix, seen))
+        return list(dict.fromkeys(problems))
+    problems = []
+    if missing_enum_values(upstream, sdk):
+        problems.append((prefix, "enum"))
+    for bound in narrower_bounds(upstream, sdk):
+        problems.append((prefix, bound))
+    if "properties" in upstream and ("properties" in sdk or sdk.get("additionalProperties") is False):
+        fields = sdk.get("properties", {})
+        for name in sorted(set(upstream.get("required", [])) - set(sdk.get("required", []))):
+            path = prefix + "." + name if prefix else name
+            problems.append((path, "required"))
+        for name, rule in sorted(upstream["properties"].items()):
+            path = prefix + "." + name if prefix else name
+            if name not in fields:
+                # Open SDK objects forward additional upstream fields unchanged.
+                if sdk.get("additionalProperties") is False:
+                    problems.append((path, "missing"))
+            else:
+                expected, actual = primitive_types(rule, document), primitive_types(fields[name])
+                if missing_non_null_types(expected, actual):
+                    problems.append((path, "type"))
+                problems.extend(nested_field_mismatches(rule, fields[name], document, path, seen))
+    if "items" in upstream and "items" in sdk:
+        problems.extend(nested_field_mismatches(upstream["items"], sdk["items"], document, prefix + "[]", seen))
+    return problems
 
 
 def mismatched_sdk_types(document, contract, backend):
@@ -141,12 +325,51 @@ def mismatched_sdk_types(document, contract, backend):
         upstream = schemas.get(schema, {}).get("properties", {})
         fields = routes.get(operation, {}).get("body", {}).get("properties", {})
         for field in sorted(upstream.keys() & fields.keys()):
-            expected, actual = primitive_types(upstream[field]), primitive_types(fields[field])
+            expected, actual = primitive_types(upstream[field], document), primitive_types(fields[field])
             # The SDK may reject explicit null for flags whose omission preserves
             # the upstream default. Compare non-null types here.
-            if expected is not None and actual is not None and expected - actual - {"null"}:
-                mismatches.append((operation, field, sorted(expected - actual - {"null"})))
+            if missing_non_null_types(expected, actual):
+                mismatches.append((operation, field, sorted(missing_non_null_types(expected, actual))))
+            if missing_enum_values(upstream[field], fields[field]):
+                mismatches.append((operation, field, ["enum"]))
+            for bound in narrower_bounds(upstream[field], fields[field]):
+                if (backend, operation, field, bound) not in REVIEWED_REQUEST_BOUNDS:
+                    mismatches.append((operation, field, [bound]))
+            for path, problem in nested_field_mismatches(upstream[field], fields[field], document, field):
+                if path == field and (backend, operation, field, problem) in REVIEWED_REQUEST_BOUNDS:
+                    continue
+                if path == field and problem == "enum" and missing_enum_values(upstream[field], fields[field]):
+                    continue
+                mismatches.append((operation, path, [problem]))
     return mismatches
+
+
+def missing_sd_img2img_fields(document, contract):
+    """Check img2img fields, accounting for Hermit's explicit media bindings."""
+    schemas = document.get("components", {}).get("schemas", {})
+    upstream = schemas.get("StableDiffusionProcessingImg2Img", {}).get("properties")
+    route = next((r["properties"] for r in contract.get("oneOf", [])
+                  if r["properties"]["operation"]["const"] == "sd-generate"), {})
+    if upstream is None or not route:
+        return [("sd-generate", "<missing img2img schema or route>")]
+    fields = route.get("body", {}).get("properties", {})
+    parameters = route.get("parameters", {}).get("properties", {})
+    media = {"init_images": "image", "mask": "mask"}
+    missing = []
+    for field, rule in sorted(upstream.items()):
+        if field in media:
+            if media[field] not in parameters:
+                missing.append(("sd-generate", field + " <media binding>"))
+            continue
+        if field not in fields:
+            missing.append(("sd-generate", field))
+            continue
+        expected, actual = primitive_types(rule, document), primitive_types(fields[field])
+        if missing_non_null_types(expected, actual):
+            missing.append(("sd-generate", field + " <type>"))
+        for path, problem in nested_field_mismatches(rule, fields[field], document, field):
+            missing.append(("sd-generate", path + " <" + problem + ">"))
+    return missing
 
 
 def missing_sdk_response_fields(document, index, backend="vllm"):
@@ -156,16 +379,100 @@ def missing_sdk_response_fields(document, index, backend="vllm"):
     response_names = {"chat": "ChatCompletionResponse", "generate": "CompletionResponse"}
     if backend == "vllm":
         response_names["decision"] = "DecisionResponse"
+        response_names["count-message-tokens"] = "AnthropicCountTokensResponse"
     for operation, name in response_names.items():
         upstream = schemas.get(name, {}).get("properties")
         if upstream is None or operation not in routes:
             missing.append((operation, "<missing schema or route>"))
             continue
-        fields = routes[operation].get("response_schema", {}).get("properties", {})
-        for field in sorted(upstream):
+        response = routes[operation].get("response_schema", {})
+        fields = response.get("properties", {})
+        for field in sorted(set(schemas[name].get("required", [])) - set(response.get("required", []))):
+            missing.append((operation, field + " <required>"))
+        for field, upstream_rule in sorted(upstream.items()):
             if field not in fields:
                 missing.append((operation, field))
+                continue
+            expected, actual = primitive_types(upstream_rule, document), primitive_types(fields[field])
+            if missing_non_null_types(expected, actual):
+                missing.append((operation, field + " <type>"))
+            for path, problem in nested_field_mismatches(upstream_rule, fields[field], document, field):
+                missing.append((operation, path + " <" + problem + ">"))
     return missing
+
+
+def missing_sd_response_fields(document, index):
+    """Compare upstream JSON responses for the SDK actions that preserve them."""
+    schemas = document.get("components", {}).get("schemas", {})
+    route = next((r for r in index["routes"] if r["backend"] == "stable-diffusion-webui"
+                  and r["operation"] == "stable-diffusion-api"), {})
+    actions = route.get("action_response_schemas", {})
+    paths = {
+        "progress": ("get", "/sdapi/v1/progress"),
+        "png-info": ("post", "/sdapi/v1/png-info"),
+        "extra-single-image": ("post", "/sdapi/v1/extra-single-image"),
+        "extra-batch-images": ("post", "/sdapi/v1/extra-batch-images"),
+        "embeddings": ("get", "/sdapi/v1/embeddings"),
+        "memory": ("get", "/sdapi/v1/memory"),
+        "create-embedding": ("post", "/sdapi/v1/create/embedding"),
+        "create-hypernetwork": ("post", "/sdapi/v1/create/hypernetwork"),
+        "train-embedding": ("post", "/sdapi/v1/train/embedding"),
+        "train-hypernetwork": ("post", "/sdapi/v1/train/hypernetwork"),
+    }
+    missing = []
+    for action, (method, path) in paths.items():
+        operation = document.get("paths", {}).get(path, {}).get(method, {})
+        ref = (operation.get("responses", {}).get("200", {}).get("content", {})
+               .get("application/json", {}).get("schema", {}).get("$ref", ""))
+        upstream = schemas.get(ref.removeprefix("#/components/schemas/"), {}).get("properties")
+        if not ref.startswith("#/components/schemas/") or upstream is None or action not in actions:
+            missing.append((action, "<missing response schema>"))
+            continue
+        upstream_rule = schemas[ref.removeprefix("#/components/schemas/")]
+        for field in sorted(set(upstream) - set(actions[action].get("properties", {}))):
+            missing.append((action, field))
+        for field, problem in nested_field_mismatches(upstream_rule, actions[action], document):
+            entry = (action, field + (" <" + problem + ">" if problem != "missing" else ""))
+            if entry not in missing:
+                missing.append(entry)
+    return missing
+
+
+def missing_sd_catalog_fields(document, index):
+    """Compare array item schemas for Stable Diffusion catalog actions."""
+    schemas = document.get("components", {}).get("schemas", {})
+    route = next((r for r in index["routes"] if r["backend"] == "stable-diffusion-webui"
+                  and r["operation"] == "stable-diffusion-api"), {})
+    actions = route.get("action_response_schemas", {})
+    catalogs = {
+        "samplers": "samplers", "schedulers": "schedulers", "upscalers": "upscalers",
+        "latent-upscale-modes": "latent-upscale-modes", "stable-diffusion-webui-models": "sd-models",
+        "stable-diffusion-webui-vae": "sd-vae", "hypernetworks": "hypernetworks",
+        "face-restorers": "face-restorers", "realesrgan-models": "realesrgan-models",
+        "prompt-styles": "prompt-styles", "script-info": "script-info", "extensions": "extensions",
+    }
+    missing = []
+    for action, endpoint in catalogs.items():
+        operation = document.get("paths", {}).get("/sdapi/v1/" + endpoint, {}).get("get", {})
+        response = (operation.get("responses", {}).get("200", {}).get("content", {})
+                    .get("application/json", {}).get("schema", {}))
+        ref = response.get("items", {}).get("$ref", "")
+        upstream = schemas.get(ref.removeprefix("#/components/schemas/"), {}).get("properties")
+        item = actions.get(action, {}).get("items", {})
+        if response.get("type") != "array" or not ref.startswith("#/components/schemas/") or upstream is None or not item:
+            missing.append((action, "<missing catalog schema>"))
+            continue
+        upstream_rule = {"type": "object", "properties": upstream}
+        ref_name = ref.removeprefix("#/components/schemas/")
+        upstream_rule["required"] = schemas[ref_name].get("required", [])
+        for field in sorted(set(upstream) - set(item.get("properties", {}))):
+            missing.append((action, "items." + field))
+        for field, problem in nested_field_mismatches(upstream_rule, item, document, "items"):
+            if problem != "missing":
+                missing.append((action, field + " <" + problem + ">"))
+            elif (action, field) not in missing:
+                missing.append((action, field))
+    return sorted(set(missing))
 
 
 def missing_vllm_nested_response_fields(document, index):
@@ -175,30 +482,58 @@ def missing_vllm_nested_response_fields(document, index):
     missing = []
     for operation, name in (("chat", "ChatCompletionResponseChoice"), ("generate", "CompletionResponseChoice")):
         choice = routes.get(operation, {}).get("response_schema", {}).get("properties", {}).get("choices", {}).get("items", {})
-        for field in sorted(schemas.get(name, {}).get("properties", {})):
-            if field not in choice.get("properties", {}):
-                missing.append((operation, "choices." + field))
+        checks = [(name, choice, "choices")]
         if operation == "chat":
-            message = choice.get("properties", {}).get("message", {}).get("properties", {})
-            for field in sorted(schemas.get("ChatMessage", {}).get("properties", {})):
-                if field not in message:
-                    missing.append((operation, "choices.message." + field))
+            checks.append(("ChatMessage", choice.get("properties", {}).get("message", {}), "choices.message"))
+        for schema_name, rule, prefix in checks:
+            upstream_schema = schemas.get(schema_name, {})
+            upstream = upstream_schema.get("properties", {})
+            fields = rule.get("properties", {})
+            for field in sorted(set(schemas.get(schema_name, {}).get("required", [])) - set(rule.get("required", []))):
+                missing.append((operation, prefix + "." + field + " <required>"))
+            for field, upstream_rule in sorted(upstream.items()):
+                if field not in fields:
+                    missing.append((operation, prefix + "." + field))
+                    continue
+                expected, actual = primitive_types(upstream_rule, document), primitive_types(fields[field])
+                if missing_non_null_types(expected, actual):
+                    missing.append((operation, prefix + "." + field + " <type>"))
+                for path, problem in nested_field_mismatches(upstream_rule, fields[field], document, prefix + "." + field):
+                    missing.append((operation, path + " <" + problem + ">"))
     decision = routes.get("decision", {}).get("response_schema", {}).get("properties", {})
     answers = decision.get("answers", {}).get("items", {}).get("anyOf", [])
     for name in ("PredicateAnswer", "ChoiceAnswer", "ScoreAnswer"):
         tag = {"PredicateAnswer": "predicate", "ChoiceAnswer": "choice", "ScoreAnswer": "score"}[name]
         answer = next((a for a in answers if a.get("properties", {}).get("type", {}).get("const") == tag), {})
-        for field in sorted(schemas.get(name, {}).get("properties", {})):
-            if field not in answer.get("properties", {}):
+        fields = answer.get("properties", {})
+        for field in sorted(set(schemas.get(name, {}).get("required", [])) - set(answer.get("required", []))):
+            missing.append(("decision", name + "." + field + " <required>"))
+        for field, rule in sorted(schemas.get(name, {}).get("properties", {}).items()):
+            if field not in fields:
                 missing.append(("decision", name + "." + field))
-    usage = decision.get("usage", {}).get("properties", {})
-    for name, fields, prefix in (
+                continue
+            expected, actual = primitive_types(rule, document), primitive_types(fields[field])
+            if missing_non_null_types(expected, actual):
+                missing.append(("decision", name + "." + field + " <type>"))
+            for path, problem in nested_field_mismatches(rule, fields[field], document, name + "." + field):
+                missing.append(("decision", path + " <" + problem + ">"))
+    usage = decision.get("usage", {})
+    for name, rule, prefix in (
         ("OpenAIDecisionUsage", usage, "usage"),
-        ("InputTokensDetails", usage.get("input_tokens_details", {}).get("properties", {}), "usage.input_tokens_details"),
-        ("OutputTokensDetails", usage.get("output_tokens_details", {}).get("properties", {}), "usage.output_tokens_details")):
-        for field in sorted(schemas.get(name, {}).get("properties", {})):
+        ("InputTokensDetails", usage.get("properties", {}).get("input_tokens_details", {}), "usage.input_tokens_details"),
+        ("OutputTokensDetails", usage.get("properties", {}).get("output_tokens_details", {}), "usage.output_tokens_details")):
+        fields = rule.get("properties", {})
+        for field in sorted(set(schemas.get(name, {}).get("required", [])) - set(rule.get("required", []))):
+            missing.append(("decision", prefix + "." + field + " <required>"))
+        for field, rule in sorted(schemas.get(name, {}).get("properties", {}).items()):
             if field not in fields:
                 missing.append(("decision", prefix + "." + field))
+                continue
+            expected, actual = primitive_types(rule, document), primitive_types(fields[field])
+            if missing_non_null_types(expected, actual):
+                missing.append(("decision", prefix + "." + field + " <type>"))
+            for path, problem in nested_field_mismatches(rule, fields[field], document, prefix + "." + field):
+                missing.append(("decision", path + " <" + problem + ">"))
     return missing
 
 
@@ -216,9 +551,10 @@ def missing_vllm_decision_request_fields(document, contract):
     part = content_array.get("items", {})
     checks = []
     for name, discriminator in (("PredicateQuestion", "predicate"), ("ChoiceQuestion", "choice"), ("ScoreQuestion", "score")):
-        branch = next((a.get("then", {}).get("properties", {}) for a in question.get("allOf", [])
+        branch = next((a.get("then", {}) for a in question.get("allOf", [])
                        if a.get("if", {}).get("properties", {}).get("type", {}).get("const") == discriminator), {})
-        checks.append((name, {"properties": question.get("properties", {}) | branch}, "questions"))
+        checks.append((name, {"properties": question.get("properties", {}) | branch.get("properties", {}),
+                              "required": question.get("required", []) + branch.get("required", [])}, "questions"))
     checks += [("DecisionInputMessage", message, "input"), ("DecisionInputText", part, "input.content")]
     for name, container, prefix in (("ChoiceOption", "choices", "questions.choices"),
                                      ("ScoreLevel", "levels", "questions.levels")):
@@ -228,13 +564,23 @@ def missing_vllm_decision_request_fields(document, contract):
         checks.append((name, branch.get("items", {}), prefix))
     missing = []
     for name, rule, prefix in checks:
-        upstream = schemas.get(name, {}).get("properties")
+        upstream_schema = schemas.get(name, {})
+        upstream = upstream_schema.get("properties")
         if upstream is None:
             missing.append(("decision", name + ".<missing schema>"))
             continue
-        for field in sorted(upstream):
-            if field not in rule.get("properties", {}):
+        fields = rule.get("properties", {})
+        for field in sorted(set(upstream_schema.get("required", [])) - set(rule.get("required", []))):
+            missing.append(("decision", prefix + "." + field + " <required>"))
+        for field, upstream_rule in sorted(upstream.items()):
+            if field not in fields:
                 missing.append(("decision", prefix + "." + field))
+                continue
+            expected, actual = primitive_types(upstream_rule, document), primitive_types(fields[field])
+            if missing_non_null_types(expected, actual):
+                missing.append(("decision", prefix + "." + field + " <type>"))
+            for path, problem in nested_field_mismatches(upstream_rule, fields[field], document, prefix + "." + field):
+                missing.append(("decision", path + " <" + problem + ">"))
     return missing
 
 
@@ -245,20 +591,29 @@ def missing_vllm_systemone_request_fields(document, contract):
                   if r.get("properties", {}).get("operation", {}).get("const") == "systemone"), {})
     body = route.get("body", {}).get("properties", {})
     question = body.get("questions", {}).get("additionalProperties", {})
-    checks = (("StructuredDecisionRequest", body, "body"), ("QuestionSpec", question.get("properties", {}), "questions"))
+    checks = (("StructuredDecisionRequest", route.get("body", {}), "body"), ("QuestionSpec", question, "questions"))
     problems = []
-    for name, fields, prefix in checks:
-        upstream = schemas.get(name, {}).get("properties")
+    for name, rule_schema, prefix in checks:
+        fields = rule_schema.get("properties", {})
+        upstream_schema = schemas.get(name, {})
+        upstream = upstream_schema.get("properties")
         if upstream is None:
             problems.append(("systemone", prefix + ".<missing schema>"))
             continue
+        for field in sorted(set(upstream_schema.get("required", [])) - set(rule_schema.get("required", []))):
+            problems.append(("systemone", prefix + "." + field + " <required>"))
         for field, rule in sorted(upstream.items()):
             if field not in fields:
                 problems.append(("systemone", prefix + "." + field))
                 continue
-            expected, actual = primitive_types(rule), primitive_types(fields[field])
-            if expected is not None and actual is not None and expected - actual - {"null"}:
+            expected, actual = primitive_types(rule, document), primitive_types(fields[field])
+            if missing_non_null_types(expected, actual):
                 problems.append(("systemone", prefix + "." + field + " <type>"))
+            if name == "StructuredDecisionRequest" and field == "questions":
+                upstream_item = rule.get("additionalProperties", {})
+                sdk_item = fields[field].get("additionalProperties", {})
+                for path, problem in nested_field_mismatches(upstream_item, sdk_item, document, "questions.*"):
+                    problems.append(("systemone", path + " <" + problem + ">"))
     return problems
 
 
@@ -321,6 +676,10 @@ def main():
             contract = json.loads(args.sd_sdk_contract.read_text(encoding="utf-8-sig"))
             common = json.loads(args.sd_sdk_contract.with_name("common.json").read_text(encoding="utf-8-sig"))
             fields = missing_sdk_fields(document, contract, common, path.stem)
+            fields += missing_sd_img2img_fields(document, contract)
+            index = json.loads(args.sd_sdk_contract.with_name("index.json").read_text(encoding="utf-8-sig"))
+            fields += missing_sd_response_fields(document, index)
+            fields += missing_sd_catalog_fields(document, index)
             for operation, field in fields:
                 print("Missing SDK field:", operation, field)
             failed |= bool(fields)

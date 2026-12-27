@@ -506,6 +506,60 @@ TEST(llm_backend_parameters, rejects_invalid_vllm_pooling_request_or_response)
     }
 }
 
+TEST(llm_backend_parameters, validates_vllm_pooling_result_indices_and_input_count)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"input":["first","second"]})";
+    for (const std::string response_body : {
+        R"({"data":[]})", R"({"data":[{"index":0,"data":[1]}]})",
+        R"({"data":[{"index":0,"data":[1]},{"index":0,"data":[2]}]})",
+        R"({"data":[{"index":0,"data":[1]},{"index":2,"data":[2]}]})" })
+    {
+        const hermit::public_api::HttpExecutor executor{ [response_body](const auto&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, response_body };
+        } };
+        EXPECT_THROW(hermit::llm::CreateVllmPooling(cfg, executor), hermit::CommandLineException) << response_body;
+    }
+    cfg.llm.api_options = R"({"input":[1,2,3]})";
+    const hermit::public_api::HttpExecutor executor{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"data":[{"index":0,"data":[1]}]})" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::CreateVllmPooling(cfg, executor));
+}
+
+TEST(llm_backend_parameters, distinguishes_vllm_task_response_failures_from_input_errors)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"input":"hello"})";
+    const hermit::public_api::HttpExecutor invalid_response{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"data":[]})" };
+    } };
+    try
+    {
+        hermit::llm::CreateVllmPooling(cfg, invalid_response);
+        FAIL() << "Expected invalid backend response";
+    }
+    catch (const hermit::CommandLineException& error)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        ASSERT_NE(origin, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+    }
+    cfg.llm.api_options = "{}";
+    try
+    {
+        hermit::llm::CreateVllmPooling(cfg, invalid_response);
+        FAIL() << "Expected invalid input";
+    }
+    catch (const hermit::CommandLineException& error)
+    {
+        EXPECT_EQ(boost::get_error_info<hermit::error_info::Origin>(error), nullptr);
+    }
+}
+
 TEST(llm_backend_parameters, sends_vllm_classification_request_and_validates_probabilities)
 {
     hermit::Config cfg;
@@ -1172,6 +1226,22 @@ TEST(llm_backend_parameters, streams_vllm_cohere_chat_events_and_validates_lifec
     } };
     EXPECT_TRUE(hermit::llm::StreamVllmCohereChat(cfg, executor, [](std::string_view) { return true; }).empty());
     EXPECT_EQ(forwarded, body);
+    const hermit::public_api::HttpStreamExecutor terminated_executor{ [&body](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler& handler)
+    {
+        handler(body);
+        handler("data: [DONE]\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_TRUE(hermit::llm::StreamVllmCohereChat(cfg, terminated_executor, [](std::string_view) { return true; }).empty());
+    const hermit::public_api::HttpStreamExecutor trailing_executor{ [&body](const hermit::public_api::HttpRequestData&,
+        const hermit::public_api::HttpStreamHandler& handler)
+    {
+        handler(body + "data: [DONE]\n\ndata: [DONE]\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_THROW(hermit::llm::StreamVllmCohereChat(cfg, trailing_executor, [](std::string_view) { return true; }),
+        hermit::CommandLineException);
 
     cfg.llm.api_options = "[]";
     const hermit::public_api::HttpStreamExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&,

@@ -14,16 +14,15 @@
 | --- | --- | --- | --- |
 | [ISS-030](#iss-030) | 高 | 進行中 | REQ-005 の実環境検証を進行中。操作別の残条件と保留を追跡。 |
 | [ISS-040](#iss-040) | 高 | 保留 | 非 Windows 環境の build/runtime 実測は、環境準備の見込みがないため無期限保留。 |
-| [ISS-042](#iss-042) | 中 | 保留 | Windows WSS の信頼済み証明書 handshake と一部 protocol 境界、POSIX runtime は未検証。 |
+| [ISS-042](#iss-042) | 中 | 保留 | Windows WSS の信頼済み handshake は確認済み。POSIX runtime は保留。 |
 
 ### ISS-030
 
 - **課題・影響:** 対象9 backend の API 操作は台帳化済み。実環境では版、モデル、起動設定、外部サービスにより利用可能な操作が異なる。
-- **状態メモ:** [実測証拠](LIVE_OPERATION_EVIDENCE.json) の現行542 ID に専用 CLI・DLL 操作または期待エラーの検証証拠があり、530 ID に DLL 専用操作の検証証拠がある。期待エラーと条件付き成功は区別して記録する。vLLM Responses の取得・取消は専用 CLI・DLL で確認した。Ollama hosted の balance・usage は CLI fixture、ローカル cloud proxy は DLL 汎用転送と隔離 upstream で確認した。KoboldCpp の一部は期待エラーまたは汎用転送、ComfyUI Agent の所有権移譲・購読は認証環境待ち。Ollama のローカル Web 検索・取得と隔離アカウント操作を DLL で確認した。vLLM の fault router は隔離 engine を使用した。hosted の DLL 成功には信頼済み HTTPS fixture が必要で、UDEC-033 に従い trust store は変更しない。学習済み π0 推論と reset は確認済み。全派生経路の完了数ではない。
 - **対応方針・完了条件:** 未検証操作を対応モデル・起動条件・安全に利用できる外部環境ごとに確認する。経路、alias、stream の各条件を区別し、実測結果と未検証理由を記録する。既決の保留は明示的な再開指示がある場合に対応する。認証や分散環境を要する操作は利用条件を明示し、全操作を確認するまで実環境検証完了としない。
 - **根拠・依存:** [API 対応台帳](BACKEND_WEB_API_COVERAGE.md)、[実 backend 検証](LIVE_BACKEND_GUIDE.md)。実測には対象版・モデル・起動条件が必要。
-- **次アクション:** 操作別証拠と台帳を照合し、利用可能な専用モデル・設定で未検証操作を確認する。
-- **直近検証:** Windows Hermit から Windows および WSL2 上の backend を検証。実測条件と結果は [実 backend 検証](LIVE_BACKEND_GUIDE.md) を参照。
+- **次アクション:** 認証済み Comfy アカウント、複数 GPU、学習済み SAM 3・Stable Audio のアクセスが利用可能になった場合に該当経路を再開する。Haru の自然終了は上流の終了通知が利用可能になった版で再確認する。
+- **直近検証:** Windows 全体26/26、package 1/1、実測証拠1324件の厳格監査と544専用 DLL ID の台帳照合が成功。残条件と実測範囲は [実 backend 検証](LIVE_BACKEND_GUIDE.md) を参照。
 - **更新日:** 2026-12-23
 
 ### ISS-040
@@ -38,12 +37,12 @@
 
 ### ISS-042
 
-- **課題・影響:** Windows WinHTTP の `wss://` 接続は実装済みで、未信頼証明書の拒否を確認した。信頼済み証明書チェーンで接続成功する fixture がなく、既定 trust path は未検証。POSIX は実行環境が無期限保留のため未実測。
-- **状態メモ:** Windows は WinHTTP を使い、`secure_transport` を `WINHTTP_FLAG_SECURE` に反映する。POSIX は libcurl 7.86 以降の WebSocket API を使う。Windows の smoke test は SAN が一致する自己署名証明書を HTTP Upgrade 前に拒否した。Windows の loopback で text/binary の各分割位置、ping/pong、受信 timeout を確認した。信頼済み証明書での handshake 成功と POSIX 実行時検証は未確認。2026-12-14 の workspace scan では chain-valid loopback fixture を確認できなかった。Microsoft の WinHTTP option には証明書取得と証明書エラー無視はあるが、request 単位の trust anchor 設定はない。証明書エラーを無視すると既定の検証経路を試せない ([option flags](https://learn.microsoft.com/en-us/windows/win32/winhttp/option-flags)、[SSL in WinHTTP](https://learn.microsoft.com/en-us/windows/win32/winhttp/ssl-in-winhttp))。
+- **課題・影響:** Windows WinHTTP の `wss://` 接続は信頼済み・未信頼証明書の両経路を確認した。POSIX は実行環境が無期限保留のため未実測。
+- **状態メモ:** Windows は WinHTTP を使い、`secure_transport` を `WINHTTP_FLAG_SECURE` に反映する。POSIX は libcurl 7.86 以降の WebSocket API を使う。Windows の smoke test は SAN が一致する自己署名証明書を HTTP Upgrade 前に拒否した。Windows の loopback で text/binary の各分割位置、ping/pong、受信 timeout を確認した。公開 WSS endpoint で DLL の既定 trust path による upgrade と text frame 受信が成功した。OS trust store は変更していない。POSIX 実行時検証は未確認。
 - **対応方針・完了条件:** Windows は WinHTTP、POSIX は libcurl 7.86 以降を使い、OS の証明書 trust store と TLS backend による検証を維持する。追加 TLS library は導入しない。全対応 OS で `ws://` / `wss://` に接続でき、無効・未信頼証明書を拒否する。HTTP/WS の message、認証、timeout、および session lifecycle の契約を回帰検証する。
 - **根拠・依存:** [WinHTTP secure WebSocket upgrade](https://learn.microsoft.com/en-us/windows/win32/api/winhttp/nf-winhttpwebsocketcompleteupgrade)、[libcurl WebSocket/WSS API](https://curl.se/docs/websocket.html)、[libcurl 7.86.0 minimum](https://curl.se/libcurl/c/CURLOPT_CONNECT_ONLY.html)。WinHTTP は Windows system component、POSIX は libcurl 7.86 以降と OS ごとの証明書設定に依存する。
-- **次アクション:** UDEC-033 に従いテスト用証明書ストアは変更しない。OS trust path で検証できる証明書 fixture が得られた場合に Windows の handshake 成功を確認する。POSIX runtime は ISS-040 の再開後に検証する。
-- **直近検証:** 2026-12-07: HTTPS transport の注入テスト4件が成功。WinHTTP は SAN が一致する自己署名 WSS 証明書を HTTP Upgrade 前に拒否（error 12175）。Windows CTest は11/11 suites すべて成功。信頼済みチェーンでの handshake 成功と POSIX runtime は未検証。詳細は [UDEC-033](USER_DECISIONS.md) と [ISSUE_HISTORY.md](ISSUE_HISTORY.md) を参照。
+- **次アクション:** POSIX runtime は ISS-040 の再開後に検証する。UDEC-033 に従い証明書ストアは変更しない。
+- **直近検証:** 公開 WSS endpoint で `scripts/probe-live-trusted-wss.py` の DLL 検証が成功。自己署名証明書の拒否は既存 smoke test で確認済み。POSIX runtime は未検証。
 - **更新日:** 2026-12-14
 
 ## 完了済み課題

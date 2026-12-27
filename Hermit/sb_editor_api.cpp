@@ -1,5 +1,7 @@
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -114,9 +116,13 @@ namespace hermit::llm
                         throw std::invalid_argument{ "Style-Bert-VITS2 Editor user dictionary entry requires integer '"
                             + std::string{ field } + "'" };
                 }
-                if (word.at("priority").get<int>() < 0 || word.at("priority").get<int>() > 10
-                    || word.at("accent_type").get<int>() < 0 || word.at("mora_count").get<int>() < 0
-                    || word.at("accent_type").get<int>() > word.at("mora_count").get<int>())
+                const auto nonnegative = [](const Json& value)
+                {
+                    return value.is_number_unsigned() || value.get<std::int64_t>() >= 0;
+                };
+                if (!nonnegative(word.at("priority")) || word.at("priority").get<std::uint64_t>() > 10
+                    || !nonnegative(word.at("accent_type")) || !nonnegative(word.at("mora_count"))
+                    || word.at("accent_type").get<std::uint64_t>() > word.at("mora_count").get<std::uint64_t>())
                 {
                     throw std::invalid_argument{ "Style-Bert-VITS2 Editor user dictionary numeric fields are out of range" };
                 }
@@ -199,9 +205,13 @@ namespace hermit::llm
             {
                 throw std::invalid_argument{ "Style-Bert-VITS2 Editor user dictionary request requires integer accent_type and optional integer priority" };
             }
-            if (request.at("accent_type").get<int>() < 0
-                || (request.contains("priority")
-                    && (request.at("priority").get<int>() < 0 || request.at("priority").get<int>() > 10)))
+            const auto in_range = [](const Json& value, std::uint64_t maximum)
+            {
+                return (value.is_number_unsigned() || value.get<std::int64_t>() >= 0)
+                    && value.get<std::uint64_t>() <= maximum;
+            };
+            if (!in_range(request.at("accent_type"), std::numeric_limits<int>::max())
+                || (request.contains("priority") && !in_range(request.at("priority"), 10)))
             {
                 throw std::invalid_argument{ "Style-Bert-VITS2 Editor user dictionary accent_type must be non-negative and priority must be between 0 and 10" };
             }

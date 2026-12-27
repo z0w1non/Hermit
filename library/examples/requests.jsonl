@@ -81,8 +81,8 @@
 {"backend":"koboldcpp","operation":"properties"}
 {"backend":"ollama","operation":"version"}
 {"backend":"koboldcpp","operation":"version"}
-{"backend":"ollama","operation":"usage"}
-{"backend":"ollama","operation":"balance"}
+{"backend":"ollama","operation":"usage","host":"https://ollama.com"}
+{"backend":"ollama","operation":"balance","host":"https://ollama.com"}
 {"backend":"ollama","operation":"cloud-status"}
 {"backend":"ollama","operation":"account"}
 {"backend":"ollama","operation":"signout"}
@@ -243,6 +243,9 @@
 {"backend":"lm-studio","operation":"chat","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}],"stream":false},"parameters":{"http_path":"/v1/chat/completions"}}
 {"backend":"lm-studio","operation":"chat","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}],"stream":false},"parameters":{"http_path":"/api/v0/chat/completions"}}
 {"backend":"text-generation-webui","operation":"models","parameters":{"http_path":"/v1/models"}}
+{"backend":"ollama","operation":"usage","parameters":{"http_path":"/api/usage"}}
+{"backend":"ollama","operation":"balance","parameters":{"http_path":"/api/balance"}}
+{"backend":"koboldcpp","operation":"tts","parameters":{"http_path":"/voice/vits"},"body":{"text":"Hello"}}
 {"backend":"ollama","operation":"generate","body":{"model":"MODEL","prompt":"Hello","stream":true}}
 {"backend":"text-generation-webui","operation":"generate","body":{"model":"MODEL","prompt":"Hello","stream":true}}
 {"backend":"koboldcpp","operation":"generate","body":{"model":"MODEL","prompt":"Hello","stream":true}}
@@ -348,6 +351,14 @@
 {"backend":"vllm","operation":"server-action","action":"checkpoint-prepare"}
 {"backend":"vllm","operation":"server-action","action":"omni-sleep","body":{"stage_ids":[0],"level":1}}
 {"backend":"vllm","operation":"server-action","action":"omni-wake-up","body":{"stage_ids":[0]}}
+{"backend":"comfyui","operation":"comfy","action":"deploy-summary"}
+{"backend":"comfyui","operation":"comfy","action":"deploy-bundle","headers":{"X-API-Key":"REPLACE_API_KEY"},"body":{"name":"Example","workflow":{}}}
+{"backend":"comfyui","operation":"comfy","action":"chat-files"}
+{"backend":"comfyui","operation":"comfy","action":"chat-create","body":{"filename":"example"}}
+{"backend":"comfyui","operation":"comfy","action":"chat-history","body":{"filename":"example"}}
+{"backend":"comfyui","operation":"comfy","action":"chat-waiting","body":{"client_id":"REPLACE_CLIENT_ID"}}
+{"backend":"comfyui","operation":"comfy","action":"chat-input","body":{"prompt_id":"REPLACE_PROMPT_ID","request_id":"REPLACE_REQUEST_ID","client_id":"REPLACE_CLIENT_ID","text":"Hello"}}
+{"backend":"comfyui","operation":"comfy","action":"chat-reset","body":{"filename":"example"}}
 {"backend":"comfyui","operation":"comfy","action":"queue"}
 {"backend":"comfyui","operation":"comfy","action":"queue-update","body":{"delete":["REPLACE_PROMPT_ID"]}}
 {"backend":"comfyui","operation":"comfy","action":"history"}

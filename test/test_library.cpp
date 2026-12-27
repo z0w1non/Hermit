@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <vector>
 
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
@@ -123,17 +125,63 @@ int main(int argc, char** argv)
             if (std::string_view{ request.target().data(), request.target().size() }.starts_with("/voice?"))
             {
                 const std::string target{ request.target() };
-                if (request.method() != boost::beast::http::verb::post
+                const bool inherit_language{ target.find("text=inherit-language") != std::string::npos };
+                if (inherit_language ? (request.method() != boost::beast::http::verb::post
+                        || target.find("language=") != std::string::npos)
+                    : (request.method() != boost::beast::http::verb::post
                     || target.find("model_name=voice-model") == std::string::npos
                     || target.find("model_id=") != std::string::npos
-                    || target.find("encoding=utf-8") == std::string::npos)
+                    || target.find("encoding=utf-8") == std::string::npos
+                    || (target.find("assist_text=") != std::string::npos
+                        && target.find("assist_text_weight=1.5") == std::string::npos)))
                     response.result(boost::beast::http::status::bad_request);
                 response.set(boost::beast::http::field::content_type, "audio/wav");
                 response.body() = "RIFF0000WAVE";
             }
+            else if (request.target() == "/api/deploy/summary")
+                response.body() = R"({"custom_nodes":2,"models":3})";
+            else if (request.target() == "/api/deploy/bundle")
+            {
+                if (request.method() != boost::beast::http::verb::post
+                    || request["X-API-Key"] != "fixture")
+                    response.result(boost::beast::http::status::bad_request);
+                response.body() = R"({"url":"https://example.invalid","bundle_id":"b","workspace_id":"w","expires_at":"later"})";
+            }
+            else if (request.target() == "/api/chat/files" || request.target() == "/chat/files")
+            {
+                if (request.method() == boost::beast::http::verb::post)
+                {
+                    response.result(boost::beast::http::status::created);
+                    response.body() = request.body();
+                }
+                else response.body() = R"(["example"])";
+            }
+            else if (request.target() == "/api/chat/history?filename=example" || request.target() == "/chat/history?filename=example")
+                response.body() = R"([{"kind":"user","text":"hello","message_id":"1"},{"kind":"assistant","text":"reply","message_id":"2"}])";
+            else if (request.target() == "/api/chat/history?filename=invalid")
+                response.body() = R"([{"kind":"user"}])";
+            else if (request.target() == "/api/chat/waiting?client_id=client" || request.target() == "/chat/waiting?client_id=client")
+                response.body() = R"([{"prompt_id":"p","request_id":"r","node_id":"1"}])";
+            else if (request.target() == "/api/chat/input" || request.target() == "/chat/input")
+                response.body() = R"({"request_id":"r"})";
+            else if (request.target() == "/api/chat/reset" || request.target() == "/chat/reset")
+                response.body() = request.body();
+            else if (request.target() == "/api/chat")
+            {
+                if (nlohmann::json::parse(request.body()).value("model", std::string{}) == "invalid")
+                    response.body() = R"({"model":"invalid","created_at":"now","message":{"role":false},"done":true})";
+                else if (nlohmann::json::parse(request.body()).value("stream", false))
+                {
+                    response.set(boost::beast::http::field::content_type, "application/x-ndjson");
+                    response.body() = "{\"model\":\"m\",\"created_at\":\"now\",\"message\":{\"role\":\"assistant\",\"content\":\"hello\"},\"done\":true}\n";
+                }
+                else response.body() = R"({"model":"m","created_at":"now","message":{"role":"assistant","content":"hello"},"done":true})";
+            }
             else if (request.target() == "/api/generate")
             {
-                if (nlohmann::json::parse(request.body()).value("stream", false))
+                if (nlohmann::json::parse(request.body()).value("model", std::string{}) == "invalid")
+                    response.body() = R"({"model":"invalid","created_at":"now","response":"partial","done":false})";
+                else if (nlohmann::json::parse(request.body()).value("stream", false))
                 {
                     response.set(boost::beast::http::field::content_type, "application/x-ndjson");
                     response.body() = "{\"model\":\"m\",\"created_at\":\"now\",\"response\":\"hello\",\"done\":true}\n";
@@ -176,6 +224,8 @@ int main(int argc, char** argv)
                 response.body() = R"({"embedding":[1.0,2.0]})";
             else if (request.target() == "/embeddings")
                 response.body() = R"([{"index":0,"embedding":[1.0,2.0]}])";
+            else if (request.target() == "/api/tags")
+                response.body() = R"({"models":[{"name":"m"}]})";
             else if (request.target() == "/v1/models")
                 response.body() = R"({"object":"list","data":[{"id":"m","object":"model","created":1,"owned_by":"local"}]})";
             else if (request.target() == "/api/v0/models")
@@ -200,8 +250,21 @@ int main(int argc, char** argv)
                 const auto body = nlohmann::json::parse(request.body());
                 if (body.value("prompt", std::string{}) != "hello" || body.value("model", std::string{}) != "m")
                     response.result(boost::beast::http::status::bad_request);
-                response.body() = R"({"choices":[{"text":"world"}]})";
+                if (body.value("stream", false))
+                {
+                    response.set(boost::beast::http::field::content_type, "text/event-stream");
+                    response.body() = "data: {\"choices\":[{\"index\":0,\"text\":\"world\",\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                }
+                else response.body() = R"({"choices":[{"index":0,"text":"world"}]})";
             }
+            else if (request.target() == "/v1/images/segmentations" || request.target() == "/v1/videos/segmentations"
+                || request.target() == "/v1/videos/depth" || request.target() == "/v1/videos/bodies"
+                || request.target() == "/v1/audio/generate" || request.target() == "/v1/audio/speech/batch")
+                response.body() = R"({"invalid":true})";
+            else if (request.target() == "/cohere/v2/chat" || request.target() == "/v2/embed")
+                response.body() = R"({"invalid":true})";
+            else if (request.target() == "/api/balance")
+                response.body() = R"({"invalid":true})";
             else if (request.target() == "/v1/rerank")
                 response.body() = R"({"results":[{"index":0,"relevance_score":0.9}]})";
             else if (request.target() == "/v1/responses")
@@ -329,9 +392,16 @@ int main(int argc, char** argv)
                     response.result(boost::beast::http::status::bad_request);
                 response.body() = R"({"token_ids":[1,2]})";
             }
+            else if (request.target() == "/props")
+                response.body() = "[]";
             else if (request.target() == "/api/admin/save_state")
             {
                 const auto body = nlohmann::json::parse(request.body());
+                if (body == nlohmann::json{{"slot", 999}})
+                {
+                    response.body() = R"({"success":false})";
+                    return response;
+                }
                 if (request.method() != boost::beast::http::verb::post || body != nlohmann::json{{"slot", 2}}
                     || request[boost::beast::http::field::authorization] != "Bearer fixture")
                     response.result(boost::beast::http::status::bad_request);
@@ -347,6 +417,36 @@ int main(int argc, char** argv)
             request["port"] = server.port();
             return library.Execute(request.dump());
         };
+        for (const char* operation : { "chat", "generate" })
+        {
+            Json body = {{"model", "invalid"}, {"stream", false}};
+            if (std::string_view{ operation } == "chat")
+                body["messages"] = Json::array({{{"role", "user"}, {"content", "hello"}}});
+            else body["prompt"] = "hello";
+            const auto result = run({{"backend", "ollama"}, {"operation", operation}, {"body", body}});
+            Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
+        }
+        // A valid request followed by a malformed HTTP 200 response is a
+        // backend failure even for multimodal operations that use multipart.
+        for (const auto& request : std::vector<Json>{
+            {{"operation", "image-segment"}, {"media", {{"input.png", "YQ=="}}},
+                {"parameters", {{"image", "input.png"}}}, {"body", {{"prompt", "person"}}}},
+            {{"operation", "video-segment"}, {"media", {{"input.mp4", "YQ=="}}},
+                {"parameters", {{"video", "input.mp4"}}}, {"body", {{"prompt", "person"}}}},
+            {{"operation", "video-depth"}, {"media", {{"input.mp4", "YQ=="}}},
+                {"parameters", {{"video", "input.mp4"}}}},
+            {{"operation", "video-bodies"}, {"media", {{"input.mp4", "YQ=="}}},
+                {"parameters", {{"video", "input.mp4"}}},
+                {"body", {{"frames", {{{"frame_index", 0}, {"instances", {{{"id", 0}, {"box", {0, 0, 10, 10}}}}}}}}}}},
+            {{"operation", "audio-generate"}, {"body", {{"input", "hello"}}}},
+            {{"operation", "speech-batch"}, {"body", {{"items", {{{"input", "hello"}}}}}}}
+        })
+        {
+            Json input = request;
+            input["backend"] = "vllm";
+            const auto result = run(input);
+            Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
+        }
         {
             const auto getter = boost::dll::import_alias<hermit_get_api_v1>(
                 boost::dll::fs::path{ std::filesystem::path{ argv[1] }.native() }, "hermit_get_api_v1");
@@ -358,6 +458,29 @@ int main(int argc, char** argv)
             Require(raw.status == HERMIT_OK && raw.http_status == 200 && raw.data && raw.size);
             Require(Json::parse(raw.data, raw.data + raw.size).at("ok") == true);
             api->release(&raw);
+            // Exercise ownership and callback cancellation directly through the C ABI.
+            const std::string streaming = Json{ {"backend", "ollama"}, {"operation", "stream"},
+                {"host", "127.0.0.1"}, {"port", server.port()}, {"method", "GET"}, {"path", "/stream"} }.dump();
+            struct CallbackState
+            {
+                unsigned int calls{};
+                std::string bytes;
+            } state;
+            const auto cancel = [](void* user, const char* bytes, size_t size) -> int
+            {
+                auto& current = *static_cast<CallbackState*>(user);
+                ++current.calls;
+                current.bytes.append(bytes, size);
+                return 0;
+            };
+            for (unsigned int iteration = 0; iteration < 8; ++iteration)
+            {
+                state = {};
+                auto cancelled = api->execute(streaming.data(), streaming.size(), cancel, &state);
+                Require(cancelled.status == HERMIT_CANCELLED && state.calls == 1 && state.bytes == "stream-data");
+                api->release(&cancelled);
+                Require(!cancelled.data && cancelled.size == 0 && cancelled.status == 0 && cancelled.http_status == 0);
+            }
             raw = api->execute(with_trailer.data(), with_trailer.size(), nullptr, nullptr);
             Require(raw.status == HERMIT_INVALID_REQUEST && raw.http_status == 0);
             api->release(&raw);
@@ -380,6 +503,36 @@ int main(int argc, char** argv)
         Require(result.status == 0 && Json::parse(result.data).at("response") == "hello");
         result = run({ {"backend", "ollama"}, {"operation", "generate"}, {"model", "m"}, {"prompt", "hello"} });
         Require(result.status == 0 && Json::parse(result.data).at("response") == "hello");
+        for (const char* backend : { "ollama", "koboldcpp" })
+        {
+            Json chat = { {"backend", backend}, {"operation", "chat"}, {"host", "127.0.0.1"},
+                {"port", server.port()}, {"body", {{"model", "m"}, {"messages", Json::array({{{"role", "user"}, {"content", "hello"}}})}}} };
+            if (std::string_view{ backend } == "koboldcpp") chat["parameters"] = {{"http_path", "/api/chat"}};
+            Require(library.Execute(chat.dump()).status == HERMIT_OK);
+            auto invalid = chat;
+            invalid["prompt"] = "ignored";
+            Require(library.Execute(invalid.dump()).status == HERMIT_INVALID_REQUEST);
+            invalid = chat;
+            invalid["model"] = "other";
+            Require(library.Execute(invalid.dump()).status == HERMIT_INVALID_REQUEST);
+            invalid["model"] = "m";
+            Require(library.Execute(invalid.dump()).status == HERMIT_OK);
+        }
+        {
+            Json chat = { {"backend", "lm-studio"}, {"operation", "chat"}, {"host", "127.0.0.1"},
+                {"port", server.port()}, {"body", {{"model", "m"}, {"input", "hello"}}} };
+            for (const char* path : { "/api/v1/chat", "" })
+            {
+                if (*path) chat["parameters"] = {{"http_path", path}};
+                else chat.erase("parameters");
+                auto invalid = chat;
+                invalid["prompt"] = "ignored";
+                Require(library.Execute(invalid.dump()).status == HERMIT_INVALID_REQUEST);
+                invalid.erase("prompt");
+                invalid["model"] = "other";
+                Require(library.Execute(invalid.dump()).status == HERMIT_INVALID_REQUEST);
+            }
+        }
         result = run({ {"backend", "ollama"}, {"operation", "generate"}, {"model", "different"},
             {"body", {{"model", "m"}}} });
         Require(result.status == HERMIT_INVALID_REQUEST);
@@ -389,6 +542,37 @@ int main(int argc, char** argv)
             {"body", {{"model", "m"}, {"prompt", "hello"}, {"stream", true}}} }.dump(),
             [&](std::string_view chunk) { generated += chunk; return true; });
         Require(result.status == 0 && result.http_status == 200 && generated.find("hello") != std::string::npos);
+        {
+            Json completion = { {"backend", "koboldcpp"}, {"operation", "generate"}, {"host", "127.0.0.1"},
+                {"port", server.port()}, {"parameters", {{"http_path", "/v1/completions"}}},
+                {"model", "m"}, {"prompt", "hello"}, {"body", {{"stream", false}}} };
+            result = library.Execute(completion.dump());
+            Require(result.status == HERMIT_OK && Json::parse(result.data).at("choices").at(0).at("text") == "world");
+            completion["body"]["stream"] = true;
+            generated.clear();
+            result = library.Execute(completion.dump(), [&](std::string_view bytes) { generated += bytes; return true; });
+            Require(result.status == HERMIT_OK && generated.find("[DONE]") != std::string::npos);
+            result = library.Execute(completion.dump(), [](std::string_view) { return false; });
+            Require(result.status == HERMIT_CANCELLED);
+        }
+        for (const auto& [operation, path, field] : std::vector<std::tuple<std::string, std::string, std::string>>{
+            {"generate", "/api/generate", "response"}, {"chat", "/api/chat", "message"} })
+        {
+            Json native = { {"backend", "koboldcpp"}, {"operation", operation}, {"host", "127.0.0.1"},
+                {"port", server.port()}, {"parameters", {{"http_path", path}}}, {"body", {{"model", "m"}, {"stream", false}}} };
+            if (operation == "generate") native["body"]["prompt"] = "hello";
+            else native["body"]["messages"] = Json::array({{{"role", "user"}, {"content", "hello"}}});
+            result = library.Execute(native.dump());
+            Require(result.status == HERMIT_OK && Json::parse(result.data).contains(field));
+            native["body"]["stream"] = true;
+            generated.clear();
+            result = library.Execute(native.dump(), [&](std::string_view bytes) { generated += bytes; return true; });
+            Require(result.status == HERMIT_OK && generated.find("hello") != std::string::npos);
+            result = library.Execute(native.dump(), [](std::string_view) { return false; });
+            Require(result.status == HERMIT_CANCELLED);
+            native["parameters"]["http_path"] = "/invalid";
+            Require(library.Execute(native.dump()).status == HERMIT_INVALID_REQUEST);
+        }
         generated.clear();
         const auto chat_stream = Json{ {"backend", "llama-cpp"}, {"operation", "chat"},
             {"host", "127.0.0.1"}, {"port", server.port()},
@@ -399,8 +583,63 @@ int main(int argc, char** argv)
         result = library.Execute(chat_stream, [](std::string_view) { return false; });
         Require(result.status == HERMIT_CANCELLED);
         result = run({ {"backend", "style-bert-vits2"}, {"operation", "synthesize"}, {"prompt", "hello"},
-            {"parameters", {{"model_name", "voice-model"}, {"model_id", 2}, {"encoding", "utf-8"}}} });
+            {"parameters", {{"model_name", "voice-model"}, {"model_id", 2}, {"encoding", "utf-8"},
+                {"assist_text", "example"}, {"assist_text_weight", 1.5}}} });
         Require(result.status == HERMIT_OK && result.http_status == 200);
+        for (const Json& request : {
+            Json{{"path", "/api/g2p"}, {"method", "POST"}, {"body", Json::object()}},
+            Json{{"path", "/api/synthesis"}, {"method", "POST"}, {"body", {{"speed", 0}}}},
+            Json{{"path", "/api/multi_synthesis"}, {"method", "POST"}, {"body", {{"lines", Json::array()}}}},
+            Json{{"path", "/api/user_dict_word"}, {"method", "POST"},
+                {"body", {{"surface", "a"}, {"pronunciation", "a"}, {"accent_type", 4294967296LL}}}},
+            Json{{"path", "/api/user_dict_word/not-a-uuid"}, {"method", "DELETE"}},
+            Json{{"path", "/api/version"}, {"method", "POST"}} })
+        {
+            auto invalid = request;
+            invalid["backend"] = "style-bert-vits2";
+            invalid["operation"] = "request";
+            result = run(invalid);
+            Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+        }
+        result = run({ {"backend", "style-bert-vits2"}, {"operation", "synthesize"}, {"prompt", "inherit-language"} });
+        Require(result.status == HERMIT_OK && result.http_status == 200);
+        for (const char* operation : { "synthesize", "phonemes", "audio-get" })
+        {
+            result = run({ {"backend", "style-bert-vits2"}, {"operation", operation} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+        }
+        for (const Json& parameters : { Json{{"language", "invalid"}}, Json{{"language", "jp"}},
+            Json{{"split_interval", -0.01}}, Json{{"model_id", -1}}, Json{{"speaker_id", -1}},
+            Json{{"model_id", 2147483648LL}}, Json{{"speaker_id", 1.5}} })
+        {
+            result = run({ {"backend", "style-bert-vits2"}, {"operation", "synthesize"},
+                {"prompt", "hello"}, {"parameters", parameters} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+        }
+        const Json synthesis_parameters{ {"target", "/voice"}, {"model_id", 1}, {"speaker_id", 2},
+            {"speaker_name", "speaker"}, {"language", "JP"}, {"assist_text", "example"},
+            {"assist_text_weight", 1.5}, {"style", "Neutral"}, {"style_weight", 1}, {"sdp_ratio", 0.2},
+            {"noise", 0.6}, {"noisew", 0.8}, {"length", 1}, {"auto_split", true},
+            {"split_interval", 0.5}, {"reference_audio_path", "/server/reference.wav"} };
+        for (const auto& [name, value] : synthesis_parameters.items())
+        {
+            result = run({ {"backend", "style-bert-vits2"}, {"operation", "phonemes"},
+                {"parameters", {{name, value}}} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+            result = run({ {"backend", "ollama"}, {"operation", "generate"},
+                {"parameters", {{name, value}}} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+        }
+        result = run({ {"backend", "style-bert-vits2"}, {"operation", "synthesize"},
+            {"parameters", {{"audio_path", "/server/audio.wav"}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST);
+        for (const char* operation : { "synthesize", "audio-get", "sb-models", "sb-refresh", "sb-status", "phonemes" })
+        {
+            result = run({ {"backend", "style-bert-vits2"}, {"operation", operation}, {"body", Json::object()} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+            result = run({ {"backend", "style-bert-vits2"}, {"operation", operation}, {"body_json", "{}"} });
+            Require(result.status == HERMIT_INVALID_REQUEST);
+        }
         result = run({ {"backend", "ollama"}, {"operation", "generate"},
             {"parameters", {{"encoding", "utf-8"}}} });
         Require(result.status == HERMIT_INVALID_REQUEST);
@@ -436,10 +675,24 @@ int main(int argc, char** argv)
         Require(result.status == HERMIT_OK && result.http_status == 200
             && Json::parse(result.data).at("new_state_size") == 12);
         result = run({ {"backend", "koboldcpp"}, {"operation", "admin-state"}, {"action", "save"},
+            {"api_key", "fixture"}, {"body", {{"slot", 999}}} });
+        Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
+        result = run({ {"backend", "koboldcpp"}, {"operation", "properties"} });
+        Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
+        result = run({ {"backend", "koboldcpp"}, {"operation", "admin-state"}, {"action", "save"},
             {"api_key", "fixture"}, {"body", {{"slot", -1}}} });
         Require(result.status == HERMIT_INVALID_REQUEST);
         result = run({ {"backend", "vllm"}, {"operation", "generate"}, {"model", "m"}, {"prompt", "hello"} });
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("choices").size() == 1);
+        result = run({ {"backend", "vllm"}, {"operation", "cohere-chat"},
+            {"body", {{"model", "m"}, {"messages", {{{"role", "user"}, {"content", "hello"}}}}}} });
+        Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
+        result = run({ {"backend", "vllm"}, {"operation", "cohere-embed"},
+            {"body", {{"model", "m"}, {"texts", {"hello"}}}} });
+        Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
+        result = run({ {"backend", "ollama"}, {"operation", "balance"},
+            {"parameters", {{"http_path", "/api/balance"}}} });
+        Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200);
         result = run({ {"backend", "vllm"}, {"operation", "rerank"},
             {"body", {{"model", "m"}, {"query", "hello"}, {"documents", {"hello"}}}} });
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("results").size() == 1);
@@ -465,6 +718,12 @@ int main(int argc, char** argv)
         Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
         result = run({ {"backend", "lm-studio"}, {"operation", "responses"}, {"body", {{"model", "m"}, {"input", "hi"}}} });
         Require(result.status == 0 && Json::parse(result.data).at("id") == "r");
+        result = run({ {"backend", "koboldcpp"}, {"operation", "models"}, {"parameters", {{"http_path", "/v1/models"}}} });
+        Require(result.status == HERMIT_OK && Json::parse(result.data).at("data").at(0).at("id") == "m");
+        result = run({ {"backend", "koboldcpp"}, {"operation", "models"} });
+        Require(result.status == HERMIT_OK && Json::parse(result.data).at("models").size() == 1);
+        result = run({ {"backend", "koboldcpp"}, {"operation", "models"}, {"parameters", {{"http_path", "/invalid"}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
         for (const auto* path : { "/api/v0/models", "/v1/models" })
         {
             result = run({ {"backend", "lm-studio"}, {"operation", "models"}, {"parameters", {{"http_path", path}}} });
@@ -514,6 +773,35 @@ int main(int argc, char** argv)
         result = run({ {"backend", "llama-cpp"}, {"operation", "model"}, {"action", "download"}, {"model", "m"},
             {"body", {{"model", "other"}}} });
         Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+        result = run({ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", "deploy-summary"} });
+        Require(result.status == HERMIT_OK && Json::parse(result.data).at("models") == 3);
+        result = run({ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", "deploy-bundle"},
+            {"headers", {{"X-API-Key", "fixture"}}}, {"body", {{"name", "test"}, {"workflow", Json::object()}}} });
+        Require(result.status == HERMIT_OK && Json::parse(result.data).at("bundle_id") == "b");
+        result = run({ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", "deploy-bundle"},
+            {"body", {{"name", 42}}} });
+        Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+        for (const auto& entry : std::vector<std::pair<std::string, Json>>{
+            {"chat-files", nullptr}, {"chat-create", {{"filename", "example"}}},
+            {"chat-history", {{"filename", "example"}}}, {"chat-waiting", {{"client_id", "client"}}},
+            {"chat-input", {{"prompt_id", "p"}, {"request_id", "r"}, {"client_id", "client"}, {"text", "hello"}}},
+            {"chat-reset", {{"filename", "example"}}} })
+        {
+            Json request{ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", entry.first},
+                {"parameters", {{"prefix", "api"}}} };
+            if (!entry.second.is_null()) request["body"] = entry.second;
+            result = run(request);
+            Require(result.status == HERMIT_OK);
+            if (!entry.second.is_null())
+            {
+                request["body"] = Json::object();
+                result = run(request);
+                Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+            }
+        }
+        result = run({ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", "chat-history"},
+            {"parameters", {{"prefix", "api"}}}, {"body", {{"filename", "invalid"}}} });
+        Require(result.status == HERMIT_BACKEND_ERROR);
         result = run({ {"backend", "llama-cpp"}, {"operation", "router-models"}, {"parameters", {{"reload", true}}} });
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("data").is_array());
         std::string events;

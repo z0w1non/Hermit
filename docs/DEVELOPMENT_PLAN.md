@@ -2,7 +2,158 @@
 
 ## 現行段階と次の作業
 
+Stable Diffusion のカタログ・操作応答と vLLM の選択肢応答を OpenAPI の入れ子 field・必須指定まで照合します。回帰29件と保存 OpenAPI 4種の照合が成功しました。Windows 全体26/26はカタログ照合追加後に成功しました。
+
+画像編集 SSE の上流 serializer が段階失敗を通知する経路を追加検証しました。DLL と SDK はエラーを拒否し、正常時と取消の回帰も成功しました。SDK の JSON 値比較と boolean propertyNames を修正し、独立 schema 検査137179件と package 1/1 が成功しました。実モデルの複数段階推論は未検証です。
+
+DLL と SDK の実測・契約検査を継続しています。Windows 全体26/26、package 1/1、実測証拠1324件の厳格監査、544専用 DLL ID の台帳照合が成功しました。Haru の取消なし自然終了は未確認です。認証済み Comfy 操作、実 GPU recovery、学習済み SAM 3・Stable Audio の検証には既決の環境制約が残ります。再開条件は [実 backend 検証](LIVE_BACKEND_GUIDE.md) と [ISS-030](ISSUES.md#iss-030) に従います。
+
+未補正 vLLM-Omni 0.35.0rc1 と学習済み Haru-4B で DLL duplex を実測しました。VLLM-063 の音声 delta・応答完了・session close が成功し、DLL 実サーバー成功は519、条件付き成功は24 ID になりました。証拠監査1324件、分類回帰19件、台帳再生成の照合が成功しました。
+
+
+vLLM の task・render・derender・token 生成 stream の不正応答を backend 応答エラーに分類しました。入力エラーとの出所の区別を回帰で確認し、Windows 全体26/26と package 1/1 が成功しました。
+
+vLLM pooling の DLL 応答で入力件数と index の範囲・一意性を検証するよう修正しました。token ID 配列と複数入力の回帰を追加し、Windows 全体26/26と package 1/1 が成功しました。
+
+llama.cpp rerank の SDK 契約で documents・texts の排他と要素型を検査し、texts 指定時も応答 index を照合します。SDK 回帰と DLL 境界を含む package テストが成功しました。
+
+vLLM render・derender の SDK に経路別の入力と token context の制約を追加し、DLL の通信前拒否を package テストで確認しました。
+
+vLLM batch-chat の SDK schema に会話配列と非対応オプションの制約を追加しました。SDK と DLL の拒否境界、生成契約の再生成一致、package テストを確認しました。
+
+vLLM 動画ストリームの SDK 検証にイベント順序、制御時刻、再生位置と session 設定の制約を追加しました。無効な入力を DLL が送信前に拒否する package 回帰も成功しました。
+
+SDK の媒体参照検査を DLL と揃え、動画ストリームの events・controls と ComfyUI の upload も media 内の存在を確認します。動画 bodies の frames・intrinsics と併せて回帰を追加しました。
+
+TextGen 4.9 の静的 API 宣言25件を台帳と照合し、欠落0件を確認しました。抽出器の回帰を CTest に追加し、Windows 全体26/26が成功しました。
+
+動画 bodies の SDK 検証で、frames・intrinsics の JSON file に含まれる不正 UTF-8 と 32 MiB 超過を拒否するよう修正しました。応答照合にも同じ解析を適用し、回帰と Windows 全体25/25を確認しました。
+
+Style-Bert-VITS2 の server と Editor の静的 route 17件を台帳と照合し、欠落0件を確認しました。抽出器の回帰を CTest に追加し、Windows 全体25/25が成功しました。動的 route と実応答は別途検証します。
+
+SDK クイックスタートの失敗例を status と HTTP status の表示に統一しました。配布検証では導入ガイドとクイックスタートを別々にビルドし、成功・HTTP 500・DLL 読み込み失敗を確認します。Windows 全体24/24、package 1/1 が成功しました。
+
+llama.cpp、KoboldCpp、Ollama、LM Studio、Stable Diffusion、vLLM と Omni の対象経路を隔離環境で再実測しました。Comfy Agent の拒否経路は送信する SDK 要求を共通定義に結び付けました。実測1324件の厳格監査は定義指紋の欠落・不一致ともに0件です。DLL 専用544 ID と追跡台帳の分類も一致しました。環境条件による未検証は [ISS-030](ISSUES.md#iss-030) に残します。
+
+Windows 全体24/24、package 1/1、CLI inventory・統合 gate、独立 schema 136507件と応答343 schema の照合が成功しました。開発履歴の契約比較は差分を検出し、旧入力例459件中6件に認証入力の移行が必要でした。公開配布物との実比較は初回 release 後の確認です。
+
+実測ギャップ集計で DLL 操作を CLI・転送と分離しました。現行548 ID のうち DLL の実サーバー成功518、条件付き25、恒久非対応確認1、期待エラーのみ4です。ID 単位の成功は全派生経路の保証を意味しません。動画削除の空応答を SDK でも受理するよう修正しました。
+
+vLLM-Omni の動画ジョブ取得・削除で応答 ID を要求 ID と照合し、作成・一覧・取得・削除と同期動画の不正応答を backend error に分類しました。DLL・SDK の ID 不一致回帰、Windows 全体24/24、package 1/1 が成功しました。
+
+動画 bodies の SDK 入力でフレーム・ID・RLE とカメラ行列の制約を DLL と照合し、埋め込み JSON と提供された frames・intrinsics ファイルの境界回帰を追加しました。SDK 検査、Windows 全体24/24、package 1/1 が成功しました。実 backend の未確認条件は維持します。
+
+動画 bodies の SDK 応答検査に要求フレームの重複、box と RLE の寸法・画素数の照合を追加しました。depth の stride 境界も検査し、Windows 全体24/24が成功しました。
+
+独立 schema 比較を応答343 schema の入れ子にも拡張し、136507件で不一致0件でした。動画応答の不正形式を backend error に分類し、Windows 全体24/24、package 1/1 が成功しました。
+
+公開入力 schema の入れ子制約を独立 Draft 2020-12 検査に追加し、base64 の不正長を schema でも拒否するよう修正しました。83287構造ケースと応答343 schema の検査で不一致は0件です。操作固有の意味と実環境の確認は別途必要です。
+
+実測台帳の再生成で fixture・補正済み server の環境分類が失われる箇所を修正しました。専用 DLL 544 ID と証拠分類1252件の照合、Windows 全体24/24、package 1/1 が成功しました。旧記録103件の定義指紋は未確認です。
+
+SDK 互換性比較で選択肢の順序と否定・条件式の変更を区別しました。比較の回帰と Windows package 1/1 が成功しました。公開配布物との実比較は引き続き未実施です。
+
+Ollama の会話・モデル管理・音声文字起こし、llama.cpp の runtime・音声、KoboldCpp の画像で、不正な backend 応答の例外分類を修正しました。入力不正との区別を維持し、Windows 全体24/24、package 1/1 が成功しました。認証・分散環境などの既決保留は継続します。
+
+vLLM-Omni の画像・動画 segmentation、depth、bodies、音声生成・batch の不正応答を backend error として分類します。DLL loopback で HTTP 200 の不正応答を検査し、Windows 全体24/24が成功しました。入力不正は引き続き入力エラーです。
+
+Ollama pprof 5経路を強化した形式検査で DLL 実測しました。配布版の 404 と補正済みソースの結果は区別します。Stable Diffusion の kill・restart はプロセス終了と restart marker を確認してから成功証拠に計上します。実測台帳の再生成で専用 DLL 544 ID、分類1252件が一致しました。
+
+SDK 互換性比較で、開いた入力 object への型制約追加と数値型の包含関係を検査しました。配布資料を再生成し、Windows 全体22/22、package 1/1 が成功しました。公開済み配布物との比較は未実施です。次は既決の保留条件を維持し、利用可能な環境で未確認の操作別経路を照合します。
+
+Ollama と KoboldCpp の native chat で無視される prompt と競合 model を DLL・SDK で拒否し、メッセージと tool call の入力境界を照合しました。OpenAI 互換 chat の競合入力も SDK と DLL で検査しました。Windows 全体22/22、package 1/1が成功しました。
+
+OpenAPI の入れ子 field と配列要素をローカル参照・nullable union を通して照合します。複数の object 分岐では共通必須 field を比較します。明示 enum と値域の縮小も検出し、既決の cache salt 上限を区別します。vLLM の speculative metrics の必須 field を SDK 応答契約に反映し、package 1/1、Windows 全体22/22が成功しました。分岐固有の制約と参照循環は個別検証が残ります。
+
+保存 OpenAPI と SDK の照合を拡張し、vLLM decision の質問・回答分岐と生成応答の必須 field、比較可能な型を検査します。整数と数値の包含関係とローカル参照の型も照合します。4 backend の保存 schema と回帰21件を確認しました。循環・未解決参照と複合型の全制約は引き続き個別確認が必要です。
+
+実測監査は1324件を照合し、不一致は0件でした。指紋のない旧記録103件は厳格検査で未確認として扱います。LM Studio の download job は未取得の量子化版で job ID と status を確認し、モデル lifecycle と messages も実測しました。Windows 全体22/22、package 1/1 が成功しました。次は既存環境で実行できる未検証の意味・派生経路を優先し、認証・GPU・公開旧版が必要な範囲は保留条件を維持します。
+
+vLLM LoRA の load/unload は要求した adapter 名を成功テキストと照合します。DLL・SDK の不一致拒否を回帰検査し、隔離 vLLM の DLL 状態遷移、Windows 全体22/22、package 1/1 が成功しました。
+
+vLLM-Omni 音声生成で MIME と実データの形式を照合するようにしました。異常形式の回帰、Windows 全体22/22、package 1/1、未学習モデルの DLL 4形式が成功しました。
+
+48 kHz 補正済み vLLM-Omni の Opus を DLL 経由で実測しました。Ogg/Opus ヘッダーの検査が成功しました。未変更 server の 44.1 kHz 制約は残ります。
+
+補正済み SAM3 tracker の画像 RLE と複数フレーム動画を DLL で実測し、2/2成功しました。未学習モデルと補正済み server の条件を証拠に記録しました。
+
+vLLM-Omni の音声 DLL 実測を WAV、MP3、FLAC、PCM に拡張しました。未学習モデルで4/4成功しました。学習済み Stable Audio の互換性は未確認です。
+
+LM Studio REST v0 の SDK 応答検査を DLL に合わせ、単一の数値ベクトルを要求します。文字列形式と複数レコードの拒否を回帰検査し、Windows package 1/1 が成功しました。
+
+LM Studio REST v0 embedding は `user` field を含む要求で DLL と SDK 応答検査を実測しました。専用検証で無関係な decision モデルを読み込まないようにしました。field 自体の効果は未確認です。
+
+ComfyUI chat の SDK 応答検査で作成・入力・初期化の識別子を要求と照合しました。履歴の正常・不正応答の回帰と隔離 ComfyUI の DLL chat を確認しました。Windows 全体22/22、package 1/1が成功しました。定向 interrupt による待機解除は確認できていません。
+
+実測監査と集計で probe の index 解決を共通化しました。重複 ID・seed・backend 別 index を回帰検査し、専用 DLL の544 ID が台帳と一致しました。定義指紋のない旧記録229件は対応未確認のまま扱います。
+
+SDK 応答 schema の選択を診断ツールと共通化しました。動的な Editor 辞書 UUID 経路の診断と実 server の8件を再確認しました。
+
+Style-Bert-VITS2 Editor の DLL 実測に SDK の経路別 JSON 応答検査を接続しました。隔離 server で8件が成功し、辞書作成・一覧・更新・削除後の消去を確認しました。
+
+Style-Bert-VITS2 Editor の JSON 応答を SDK の経路別 schema に追加しました。辞書の UUID・アクセント値の整合を検査し、DLL の応答整数比較を範囲安全にしました。
+
+Style-Bert-VITS2 Editor の固定経路に対する SDK の入力検証を DLL と照合し、本文・method・辞書 UUID の境界回帰を追加しました。辞書数値の整数変換前に範囲を検査します。
+
+Style-Bert-VITS2 の model_id・speaker_id の CLI 制約を DLL・SDK・schema にも適用し、負数・整数範囲外・小数の回帰を追加しました。
+
+Style-Bert-VITS2 の合成・音素変換の空テキストと音声取得の空 path を DLL・SDK・schema で処理前に拒否するようにしました。上流の必須入力と取得操作の意味に合わせ、境界回帰を追加しました。
+
+Style-Bert-VITS2 の DLL が言語省略時に JP を送信していた問題を修正し、server 設定を継承するようにしました。言語と分割間隔の検証を CLI、DLL、SDK、schema で揃えました。
+
+Style-Bert-VITS2 の実 DLL 合成で補助テキストと重みの HTTP query を観測し、WAV 全フレームを読み取りました。隔離 CPU モデルの検証が成功しました。
+
+Style-Bert-VITS2 の専用操作で無視されていた body を DLL・SDK・生成 schema で拒否し、送信前の境界検査を追加しました。Windows 全体22/22、package 1/1が成功しました。
+
+Style-Bert-VITS2 の合成設定と音声取得 path の適用範囲を DLL・SDK で統一し、適用外指定の拒否と合成 query を回帰検査しました。Windows 全体22/22、package 1/1が成功しました。
+
+Stable Diffusion WebUI の保存 OpenAPI と SDK を照合し、img2img の入力 field・画像 binding と管理 action 10件の応答 field を検査対象に追加しました。型を直接判定できる範囲で欠落は0件、Windows 全体22/22が成功しました。
+
+ComfyUI の定向 interrupt を HTTP で送信し、2秒以内に待機が解除されないことを確認しました。隔離ノードは chat input で解放し、後続処理と reset を確認しました。取消成功には計上しません。
+
+Ollama の Gin route 宣言41件を台帳と照合し、欠落は0件でした。抽出器の回帰を CTest に追加しました。認証と応答の動作は実環境検証の対象です。
+
+ComfyUI の実 registry 227件を照合し、chat API 6操作を台帳へ追加しました。隔離待機ノードで入力返信から出力履歴まで SDK 経由で確認し、重複返信の拒否も検査しました。定向 interrupt の待機解除は未確認です。
+
+ComfyUI 0.49.0 の Python route 宣言59件を台帳と照合し、欠落は0件でした。OpenAPI の parameter 参照解決と ComfyUI 宣言抽出の回帰を CTest に追加し、Windows 全体21/21が成功しました。動的 route と実行時の意味は別途検証が必要です。
+
+旧 C/C++ header の consumer で現行 DLL の成功応答・stream 取消・結果解放を確認しました。KoboldCpp の不正管理応答の error 分類も回帰 test に追加しました。認証付き管理例は4 action の送信内容を loopback で確認し、Ollama の例から実行時に重複する鍵を除きました。Windows package test は成功しました。
+
+全327応答 schema の定義を独立検証し、SDK package 1/1 が成功しました。開発履歴の入力459例を現行 validator に照合したところ6例を拒否しました。Ollama の hosted 認証と KoboldCpp の管理認証を省略した旧例です。公開版の互換性判定には使用しません。
+
+配布 SDK の入力・応答 schema を独立した Draft 2020-12 実装と比較し、25,240件で差異は0件でした。互換性比較では説明文の変更を構造変更と区別し、条件の並び替えによる誤検出を抑えました。過去の repository 契約との比較では入力制約の変更が検出されます。公開配布物との互換性は引き続き未確認です。
+
+vLLM-Omni の画像編集 SSE を上流 serializer の合成 stage 出力から生成し、DLL・SDK で確認しました。モデル・時刻の一貫性と出力形式を検査し、Windows 全体19/19、package 1/1 が成功しました。実モデルの複数段階推論は未検証です。
+
+Ollama cloud の schema 不一致と vLLM Cohere の不正 JSON 応答を DLL の backend error として分類し、HTTP 200 の不正応答と入力拒否を loopback で区別しました。Windows 全体19/19、package 1/1 が成功しました。
+
+Windows 全体19/19、package 1/1 が成功しました。実測証拠1316件の監査で問題は0件でした。うち229件は旧記録で probe 定義との対応が未確認です。専用 DLL の画像編集 stream で入力・応答エラーと取消を区別し、配布 SDK のイベント検査を追加しました。Windows の信頼済み WSS は公開 echo endpoint で初期フレームと応答を確認しました。
+
+配布 SDK に vLLM-Omni の音声 SSE の形式・usage・終端検査を追加しました。実 Qwen3 TTS で DLL の SSE 合成と WAV の有効なフレームを確認しました。実測集計では通信到達だけの記録を操作成功に含めないようにしました。現在の542操作は局所成功517、条件付き成功22、非対応確認1、期待エラーのみ2です。各 ID の一経路の集計であり、全派生経路の完了率ではありません。
+
+実 Qwen3 TTS の PCM SSE、vLLM の sleep・cache 解放・wake と pause・resume、score・rerank alias と plugin、KoboldCpp の音声 alias、Style-Bert-VITS2 の editor 合成と runtime を専用 DLL で再確認しました。状態遷移は実測集計で DLL 操作として分類します。
+
+Qwen3 TTS の raw WAV・PCM、Stable Diffusion の旧 Gradio・画像拡張・作成、KoboldCpp の MCP 初期化・一覧・echo も専用 DLL で再確認しました。
+
+実 vLLM Cohere の message-end 後の `[DONE]` 処理を修正し、stream と取消を確認しました。Cohere と llama.cpp router SSE の SDK 検査を追加し、router の状態遷移も DLL で再確認しました。
+
+専用 DLL の成功操作証拠は538/542 ID です。KC-024 は SD WebUI の batch endpoint に対する KoboldCpp DLL client の PNG 2枚を確認しました。実 KoboldCpp の route は 404 です。OLL-008・OLL-022 は無効な合成キーで実 hosted API の HTTP 401 を DLL 経由で確認しました。認証済み成功には利用可能なキーまたは信頼済み HTTPS fixture が必要です。CU-049・CU-050 は DLL の認証拒否を確認し、認証済み成功には所有権環境を要します。ローカル cloud の fixture 成功は実アカウントの認証成功を意味しません。
+
 **第3段階を進行中**。project-local の実 backend 環境で全9 backend の代表経路と追加操作を検証しています。操作別証拠と再現条件は [実 backend 検証](LIVE_BACKEND_GUIDE.md) に記録します。
+
+埋め込み SDK の入力制約、ネイティブベクトルの数・次元・metadata の検査を追加しました。Ollama 実測と Windows package 1/1 が成功しました。既存の `--embedding-input` 優先規則を維持しています。
+
+LM Studio の埋め込み応答に経路別 SDK schema を適用し、DLL の5経路と生成結果・会話履歴の保存を確認しました。TextGen の4経路、llama.cpp の埋め込み2経路、vLLM LoRA の状態遷移と数値・base64 埋め込みも実測しました。SDK のベクトル次元、token ID 入力件数、経路別の入力競合と単一入力制約を検査します。KoboldCpp の転送5経路を再確認し、専用操作との証拠分類を修正しました。Windows 全体19/19、package 1/1、証拠再集計1243分類の一致を確認しました。残る認証・分散環境と派生経路は第3・13段階の保留条件に従います。
+
+SDK package の異常入力検証を全操作・管理 action に拡張しました。2374件で SDK と DLL の拒否と loopback 未到達を確認し、メタデータを backend と誤認する validator の問題を修正しました。配布検証では Node.js 不在を失敗として扱います。汎用 stream・WebSocket の17例を通常完了と取消で検証しました。C ABI の取消と解放を反復し、vLLM Responses の状態遷移と不正応答を SDK loopback で確認しました。Windows 全テスト19/19、package 1/1 が成功しました。
+
+応答互換性比較で保証強化を破壊的変更と判定する問題を修正しました。生成済み request schema のキーワードと参照解決を package gate に追加し、比較の両方向を含む package 検証が成功しました。
+
+vLLM LoRA の load/unload の応答形式を上流 0.35.0 の実装と照合し、配布契約と操作資料に反映しました。未使用の Ollama 検証コードを LoRA 実装から除去し、Windows 全テスト19/19が成功しました。
+
+隔離 vLLM で LoRA の通常・SageMaker 操作を再実測しました。成功テキストとモデル一覧の追加・削除を確認し、失敗時の後始末も状態確認に基づくよう変更しました。
+
+実測 probe が経路別応答 schema を見落とす問題を修正しました。llama.cpp の埋め込み2経路を実測し、検証器の回帰8件と隔離サーバーの検証が成功しました。
 
 実測結果に probe 定義の SHA-256 を付与し、定義変更時の古い証拠を監査・集計で検出します。System One を含む多数の経路を再実測しました。ローカル監査は1302件を照合し、問題0件、定義との対応が未確認の旧記録249件を報告しました。重複する実測を含むため、操作の完了数とは異なります。旧記録は厳格監査の成功証拠に含めません。
 
@@ -63,9 +214,11 @@ Windows x64/MSYS2/GCC で full test 18/18、SDK package test 1/1、CLI inventory
 
 環境がない場合は第3段階の未検証項目を残し、第4段階以降の独立した作業を進めます。loopback の成功で実環境の確認を代替しません。新しい版・route・実測の根拠がある範囲で台帳を更新し、汎用転送だけで操作固有の対応済みとしません。代表経路の成功だけで REQ-005 を完了にしません。
 
-非 Windows の Hermit 全体実測は再開指示を待ちます。ISS-042 の trusted WSS は UDEC-033 に従い、適切な証明書 fixture が利用できる場合に確認します。OS trust store は変更しません。全面的な再設計、廃止した macro 制御構文の再導入、網羅率だけを目的とするテスト追加、根拠のない競合追従は対象外です。
+非 Windows の Hermit 全体実測は再開指示を待ちます。ISS-042 の Windows trusted WSS は公開 endpoint で確認済みです。UDEC-033 に従い、OS trust store は変更しません。全面的な再設計、廃止した macro 制御構文の再導入、網羅率だけを目的とするテスト追加、根拠のない競合追従は対象外です。
 
 ## DLL と SDK の全操作契約と品質保証
+
+Windows の公開 WSS endpoint で DLL の TLS upgrade、初期フレーム、送信した JSON の echo を確認しました。画像編集 stream の順序・欠落・画像数・取消を package 回帰に追加し、異常応答の終了状態を修正しました。Windows 全体19/19と package 1/1 が成功しました。CLI 起動の実測は [build 計測](../build-profile/README.md#cli-startup-measurement) に記録しました。
 
 配布 SDK と公開資料だけで、利用者が全操作を選択・実行し、結果を解釈して失敗から復旧できることを目指します。操作の意味、入出力、利用例、テスト、互換性の根拠を同じ操作から追跡できるようにします。操作台帳と配布用契約、入力例の照合は実装済みです。操作別応答・上流 schema・実測の網羅は引き続き検証が必要です。
 
@@ -119,7 +272,15 @@ operation × backend を基本単位とし、action、method、通信方式、st
 
 ### 現在の検証範囲
 
-実測証拠の再生成と公開台帳の操作種別別集計を照合しました。専用 DLL 操作530 ID です。残る12 ID は汎用転送、期待エラー、認証条件を含みます。vLLM Responses の取得・取消を型付き CLI・DLL に追加し、実 server で作成から取消後の取得と streaming 再取得まで確認しました。KoboldCpp の MCP・停止・Responses alias、Ollama の隔離アカウント操作、vLLM の fault router を DLL で確認しました。全体回帰19/19、package 1/1、台帳参照374テストが成功しました。認証済み hosted、所有権移譲、分散 GPU、信頼済み WSS と公開済み旧版との比較は引き続き未完了です。
+Stable Diffusion WebUI の11種類の一覧応答について、保存 OpenAPI の配列要素と SDK の field・型を照合しました。欠落と型不一致の検出を回帰検査に追加しました。参照先の全制約は検証対象に含みません。
+
+ComfyUI の deploy summary と bundle を専用 CLI・DLL action に追加しました。summary の件数と bundle 応答を検証し、隔離 builder で認証ヘッダーと workflow の転送を確認しました。実 cloud への送信は未実施です。
+
+ComfyUI の chat extension の6経路を CLI・DLL の専用 action に追加しました。隔離 server で作成、履歴、待機、返信、初期化を検証し、応答形式と識別子の一致を DLL で検査します。Windows 全体22/22が成功しました。上流の定向 interrupt は待機中の node を解除しないため、返信による後片付けを行い、取消成功には数えません。
+
+音声 multipart の入力境界と Ollama transcript の終端を SDK に追加し、実モデルの通常・stream・取消を5/5経路で確認しました。 vLLM 音声 stream の usage 必須指定と、Ollama・vLLM の error field の拒否を DLL と SDK で照合しました。Windows 全体19/19、package 1/1 が成功しました。 KoboldCpp native SSE の終端・エラー・取消を DLL と SDK で実測しました。 KoboldCpp の OpenAI モデル一覧を専用 DLL 操作と SDK 契約で実測しました。 Ollama 互換 generate/chat の JSON 応答も専用 DLL 操作で確認しました。 OpenAI completion の JSON・stream・取消を専用 DLL 経路で実測しました。 LM Studio の旧 REST と既定生成 stream の終了順序と取消も実測しました。vLLM Whisper の文字起こし・翻訳 stream と取消を SDK で実測しました。話者分離は回帰検査のみです。 LM Studio REST v0 の埋め込み応答でモデル名と token 数の妥当性を検査し、Windows 全体19/19と package 1/1を確認しました。
+
+実測証拠の再生成と公開台帳の操作種別別集計を照合しました。専用 DLL 操作538 ID です。残る4 ID は汎用転送、期待エラー、認証条件を含みます。vLLM Responses の取得・取消を型付き CLI・DLL に追加し、実 server で作成から取消後の取得と streaming 再取得まで確認しました。KoboldCpp の MCP・停止・Responses alias、Ollama の隔離アカウント操作、vLLM の fault router を DLL で確認しました。全体回帰19/19、package 1/1、台帳参照374テストが成功しました。認証済み hosted、所有権移譲、分散 GPU、公開済み旧版との比較は引き続き未完了です。
 
 vLLM の生成・chat・tokenize・Responses、TextGen の生成・chat、Stable Diffusion の画像生成について、取得した OpenAPI の field と SDK 契約を照合しました。直接判定できる非 null の JSON 型も比較します。画像入力の競合、tool choice の構造、Responses の出力項目と stream の整合を検査し、実 server の生成・画像入出力を確認しました。現行ビルドに登録された台帳参照374テストも実行しました。OpenAPI の照合は参照先や入れ子の全制約、明示 null、全派生経路の保証を含みません。
 
@@ -135,7 +296,7 @@ vLLM-Omni の画像生成を DLL から PNG/JPEG/WebP と複数画像 ZIP で確
 
 SDK の chat streaming と callback 取消を Ollama、llama.cpp、KoboldCpp、TextGen、LM Studio、vLLM で確認しました。OpenAI 互換 streaming の Content-Type 設定を修正し、loopback 回帰を追加しました。Ollama と llama.cpp の SDK 埋め込みは2入力の件数・次元・索引を実測しました。vLLM scoring・decisions、Anthropic Messages、音声文字起こし、動画・音声管理など156組の成功 JSON 応答 schema を追加しました。chat、モデル一覧、埋め込み、tokenize と detokenize、Messages の実測でも照合しました。LM Studio の embedding モデルの load・利用・unload を確認しました。Ollama の一時モデル名のコピー、詳細取得、削除、一覧からの消去を SDK 経由で確認しました。llama.cpp と vLLM の token count、6 backend の非 streaming 生成を実測しました。TextGen の SDK tokenize dispatch を修正し、loopback と実環境で確認しました。Ollama と vLLM の System One も SDK 経由で確認しました。画像カタログと Style-Bert-VITS2 の音素・状態も実測し、GPU メモリの小数値を拒否する問題を修正しました。サーバー情報と LoRA 一覧も SDK 経由で確認しました。ComfyUI の asset 一覧・タグ・scan 状態・subgraph、model、extension と queue catalogと一時 asset の作成・更新・削除・ZIP exportも SDK で確認しました。vLLM の読み取り専用管理操作9件は開発モードで確認しました。llama.cpp の SDK stream lookup・offset 再生・取消を確認しました。llama.cpp の router load・unload の SDK 経由実測を追加しました。llama.cpp の slot 一覧・保存・復元・消去、専用 rerank、vLLM の batch chat・derender も SDK 経由で確認しました。KoboldCpp の状態保存・復元・消去と共有ストーリー・保存データの往復を SDK で確認しました。Stable Diffusion WebUI の16カタログ操作を SDK で確認しました。ComfyUI の system・ユーザー・job・設定も SDK で確認しました。管理 action の応答を schema と形式に分類し、全197 action の副作用分類とサンプル網羅を gate で検査します。配布 SDK に入力・JSON 応答 validator を追加し、ComfyUI の一部の入力制約を構造化・JSON 文字列の両形式で検証します。TextGen のモデル unload・load を SDK で確認しました。TextGen の空 LoRA 一覧による load・unload を SDK で確認しました。SDK の実測証拠は処理途中の183 ID にあります。KoboldCpp の先頭特殊トークンは個別復号と連結結果を確認します。メディアの bytes・base64 応答形式と管理 action の副作用を索引で区別し、C ABI 宣言の差分検査を追加しました。Ollama の cloud usage・balance・account・web・blob の応答形式は静的に検査し、認証済み実測は未実施です。応答 schema は binary・stream・汎用転送を含む全237組の JSON 応答を一律には定義しません。公開済み旧版の互換性比較には比較対象の配布物が必要です。
 
-残る実環境条件には Comfy Agent の認証済み所有権移譲・購読、vLLM の複数 GPU rank recovery、利用権限が必要なモデル、trusted WSS fixture があります。ユーザーが用意できないと回答した環境と UDEC-033 の制約を維持します。既存環境で検証できる操作は引き続き独立して進めます。
+残る実環境条件には Comfy Agent の認証済み所有権移譲・購読、vLLM の複数 GPU rank recovery、利用権限が必要なモデル、POSIX runtime があります。ユーザーが用意できないと回答した環境と UDEC-033 の制約を維持します。既存環境で検証できる操作は引き続き独立して進めます。
 
 LM Studio の旧 API と OpenAI 互換モデル一覧を DLL の経路指定で利用可能にし、5経路を実測し、chat と completion の streaming・取消も確認しました。LM Studio の Responses、Decision、System One も SDK 実測を追加しました。TextGen のモデル一覧、課金、音声認識、埋め込み、画像生成、llama.cpp の metrics、LoRA、infill、Vertex prediction を SDK で確認しました。配布 validator は JSON 文字列入力の正規化、base64 の形式、入力の競合、WebSocket のフレーム順序を検査します。応答検証では action ごとの形式を優先し、JSON 以外の結果を検証済みと扱いません。Windows の全 test 18/18 と package 1/1、SDK の正例427件と境界検査が成功しました。
 
@@ -190,7 +351,7 @@ B～D は測定で利益が確認でき、ABI・保守性を維持できる変�
 
 ### 評価結果
 
-Windows x64/GCC の依存ファイル136件では lru.hpp 110件、log.hpp 25件、parser.hpp 24件、grammar と visitor の実装 header は各1件でした。LRU の MultiIndex を実装へ移し、log の source location 属性を実装へ局所化しました。source location 有効構成の build と log test、通常構成の全 test を確認しました。差分 build は連続実行で 40.18秒と3.84秒でしたが、再リンクと無変更の比較のため変更前後の高速化率には使いません。代表翻訳単位の現行時間・最大プロセス working set は [測定資料](../build-profile/README.md#翻訳単位の-gcc-測定) に記録しました。変更前後の同条件比較は未測定です。
+Windows x64/GCC の依存ファイル136件では lru.hpp 110件、log.hpp 25件、parser.hpp 24件、grammar と visitor の実装 header は各1件でした。LRU の MultiIndex を実装へ移し、log の source location 属性を実装へ局所化しました。source location 有効構成の build と log test、通常構成の全 test を確認しました。依存整理前の Git 基準版との同条件比較と working set は [測定資料](../build-profile/README.md#git-基準版との翻訳単位比較) に記録しました。代表翻訳単位の時間差は一定せず、全体 build の高速化率は確定していません。
 
 parser の grammar と visitor は既に各1翻訳単位に隔離されており、追加分割は採用しません。URL の多重 decode は traversal 拒否に必要です。stream は消費ごとに移動せず、まとまった処理後に先頭を削除します。検証 benchmark では chunk 1/64/4096 bytes の中央値は 0.852/0.085/0.062 ms でした。入力分割と安全性の回帰 test を維持します。
 
@@ -224,17 +385,17 @@ REQ-002〜004 は個別の完了 task ではなく、変更や観測に応じて
 
 以下の集計は REQ-005・006 の台帳記載と監査に限ります。第8～16段階は DLL の組み合わせと派生経路を単位に[別途集計](#互換性と完了判定)します。
 
-2026-12-25 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳の operation 表には固定 ID を持つ行が545件あり、KC-040、LCP-028、LCP-046 の3行は各 KC-019、LCP-003、LCP-038 と重複する退役行です。表末尾にはさらに LCP-050 と LCP-051 の退役 ID を再利用防止の参照として記録しますが、これらの operation 行はありません。したがって計上対象は現行 API operation 542件と現行 option 346件の合計 **888単位**です。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
+2026-12-26 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳の operation 表には固定 ID を持つ行が551件あり、KC-040、LCP-028、LCP-046 の3行は各 KC-019、LCP-003、LCP-038 と重複する退役行です。表末尾にはさらに LCP-050 と LCP-051 の退役 ID を再利用防止の参照として記録しますが、これらの operation 行はありません。したがって計上対象は現行 API operation 548件と現行 option 346件の合計 **894単位**です。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
 
 | 作業領域 | 対象 | 現在の根拠・監査済み | 残り | 進捗 |
 | --- | ---: | ---: | ---: | ---: |
-| REQ-005 backend API operation の test/evidence 記載 | 542 | 540 | 2 | 99.6 % |
+| REQ-005 backend API operation の test/evidence 記載 | 548 | 548 | 0 | 100.0 % |
 | REQ-006 CLI option の意味・consumer・scope 監査 | 346 | 346 | 0 | 100.0 % |
-| 計上作業合計 | 888 | 886 | 2 | 99.8 % |
+| 計上作業合計 | 894 | 894 | 0 | 100.0 % |
 
 launcher inventory gate は source option 数、direct Config binding、recognized GTest reference、API ID の一意性、退役重複の除外、および計画集計を照合します。gate の通過だけでは option の意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
 
-未完了事項には、認証・分散環境を要する操作、UDEC-033 の trusted WSS test fixture、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility があります。これらは単純な option/API 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、課題の直近 action は [`ISSUES.md`](ISSUES.md)、option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
+未完了事項には、認証・分散環境を要する操作、POSIX runtime、backend/API 版・起動条件・model・extension による可変 availability と未確認 live compatibility があります。これらは単純な option/API 数だけでは完了判定できません。operation の証拠は [`BACKEND_WEB_API_COVERAGE.md`](BACKEND_WEB_API_COVERAGE.md)、課題の直近 action は [`ISSUES.md`](ISSUES.md)、option ごとの根拠は [`CLI_OPTION_INVENTORY.md`](CLI_OPTION_INVENTORY.md)、採択済み方針は [`USER_DECISIONS.md`](USER_DECISIONS.md) を正本とします。
 
 ## CLI option 意味監査
 

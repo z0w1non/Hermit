@@ -899,6 +899,9 @@ TEST(llm_backend_parameters, creates_lmstudio_legacy_rest_v0_embeddings)
 
     for (const std::string invalid_response : {
         R"({"object":"list","data":[{"object":"embedding","embedding":"not-a-vector","index":0}],"model":"embed-model","usage":{"prompt_tokens":1,"total_tokens":1}})",
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":0}],"model":"","usage":{"prompt_tokens":0,"total_tokens":0}})",
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":0}],"model":"m","usage":{"prompt_tokens":-1,"total_tokens":0}})",
+        R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":0}],"model":"m","usage":{"prompt_tokens":0,"total_tokens":0.5}})",
         R"({"object":"list","data":[],"model":"embed-model","usage":{"prompt_tokens":0,"total_tokens":0}})",
         R"({"object":"list","data":[{"object":"embedding","embedding":[],"index":0}],"model":"embed-model","usage":{"prompt_tokens":0,"total_tokens":0}})",
         R"({"object":"list","data":[{"object":"embedding","embedding":[0.1],"index":1}],"model":"embed-model","usage":{"prompt_tokens":0,"total_tokens":0}})",

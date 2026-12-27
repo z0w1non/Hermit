@@ -1,6 +1,6 @@
 # CLI option inventory
 
-`Hermit/cli/command_line_options.cpp` と command-specific schema TU の登録宣言を整理した long option 台帳です。340件のうち339件は通常 long option、残る1件は `--help` です。直接の C++ Config member binding は266件です。ほかに5 option は notifier を介して optional Config 値を設定します。登録 group、default expression、直接のC++ `Config` member binding と scope gate はsourceに基づいて記録します（例:公開backend `koboldcpp` の内部memberは `cfg.kc`）。binding欄の `notifier:` はoption notifierが更新する値、`consumer:` は `variables_map` などから後段が読む値です。INI parser は同じ scoped option description を `parse_config_file` に渡すため、INI key はlong option名と同じです。台帳の機械的な確認は、source・台帳・SPECIFICATION の option 名集合、台帳内の重複名、各 source option 名の test source 内での独立した直接参照、直接 Config binding の option/member 対応、および本台帳/API coverage 台帳内の suite-qualified GTest 参照と既知の test 名接頭辞を持つ未修飾参照を Windows では `.\build.ps1 check-cli-option-inventory`、POSIX では `bash ./bootstrap-posix-toolchain.sh check-cli-option-inventory` で検証します。launcher が選択するプロジェクトの CMake を使い、`make` や `cmake` を直接呼びません。option 名が test source にあることは契約テストの意味上の十分性を保証せず、suite 名自体の typo も検査しません。
+`Hermit/cli/command_line_options.cpp` と command-specific schema TU の登録宣言を整理した long option 台帳です。346件のうち345件は通常 long option、残る1件は `--help` です。直接の C++ Config member binding は272件です。notifier を介して値を設定する option もあります。登録 group、default expression、直接のC++ `Config` member binding と scope gate はsourceに基づいて記録します（例:公開backend `koboldcpp` の内部memberは `cfg.kc`）。binding欄の `notifier:` はoption notifierが更新する値、`consumer:` は `variables_map` などから後段が読む値です。INI parser は同じ scoped option description を `parse_config_file` に渡すため、INI key はlong option名と同じです。台帳の機械的な確認は、source・台帳・SPECIFICATION の option 名集合、台帳内の重複名、各 source option 名の test source 内での独立した直接参照、直接 Config binding の option/member 対応、および本台帳/API coverage 台帳内の suite-qualified GTest 参照と既知の test 名接頭辞を持つ未修飾参照を Windows では `.\build.ps1 check-cli-option-inventory`、POSIX では `bash ./bootstrap-posix-toolchain.sh check-cli-option-inventory` で検証します。launcher が選択するプロジェクトの CMake を使い、`make` や `cmake` を直接呼びません。option 名が test source にあることは契約テストの意味上の十分性を保証せず、suite 名自体の typo も検査しません。
 
 ## Backend ごとの網羅状況
 
@@ -13,7 +13,7 @@ API operation ごとの対応範囲と live compatibility の残件は [`BACKEND
 | 機械的な登録照合 | source・本台帳・SPECIFICATION の option 名、重複、直接 Config binding、各 source option 名の test source 内の独立した直接参照、および台帳内の認識対象 test 参照を inventory gate で照合 | 登録漏れ、台帳の binding 不整合、test に独立した option 参照がない状態、照合対象となる test 名 typo を検出する。option 名が test にあるだけでは意味上の契約、suite 名自体の typo、consumer が値を正しく使うことを保証しない |
 | consumer map | 下記の backend 別・共通 option 表で、登録 scope から adapter/処理への値の流れを記録 | 表の根拠欄にある parser/API test と仕様を確認する。記載がない組合せを対応済みと推測しない |
 | CLI から request までの回帰 | ISS-038 の完了記録では六 text backend 共通の chat input/post-processing、LM Studio の typed API/model operation、Ollama の native generate sampling と model/account/web operation、KoboldCpp grammar などを CLI→loopback で確認 | これは記録された operation と option の範囲に限る。全 leaf option、全 backend/version の実 server 動作を意味しない |
-| 意味監査 | ISS-038 で現行 source の公開 option 340件について意味・owner・command/backend applicability を監査済み | 登録 gate、consumer map、個別契約 test は別の確認事項。backend の live compatibility は ISS-030 で追跡 |
+| 意味監査 | ISS-038 でISS-038 時点の公開 option 340件について意味・owner・command/backend applicability を監査済み | 登録 gate、consumer map、個別契約 test は別の確認事項。backend の live compatibility は ISS-030 で追跡 |
 
 ### Backend 別の監査入口
 

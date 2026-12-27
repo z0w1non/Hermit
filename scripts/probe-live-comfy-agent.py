@@ -7,6 +7,8 @@ import sys
 import urllib.error
 import urllib.request
 import uuid
+from comfy_agent_probe_cases import agent_dll_cases
+from live_evidence_groups import case_fingerprint
 
 
 def main():
@@ -47,8 +49,9 @@ def main():
     root = hermit.parent.parent
     env["PATH"] = os.pathsep.join([str(root / ".tools/msys64/ucrt64/bin"),
                                   str(root / ".tools/msys64/usr/bin"), env.get("PATH", "")])
-    body = {"type": "doc_subscribe", "data": {"v": 1, "workflow_id": workflow_id,
-        "state_vector_b64": "AA==", "known_lineage_seq": 0, "supports_reseed": True, "schema_version": 1}}
+    requests = [case["dll_request"] for case in agent_dll_cases(workflow_id, base)]
+    body = json.loads(requests[1]["messages"][0]["text"])
+    requests[1]["messages"][0]["text"] = json.dumps(body)
     command = [str(hermit), "comfyui", "websocket", "--comfyui-host", "127.0.0.1", "--comfyui-port", str(port),
         "--config", "", "--comfyui-api-path", "/api/agent/events", "--http-headers",
         json.dumps({"Origin": base}), "--comfyui-api-websocket-send", json.dumps(body),
@@ -69,10 +72,41 @@ def main():
     if result.returncode or not (subscribed or (message_rejected and refused)):
         raise RuntimeError("Unexpected workflow subscription response")
     print("subscription", "accepted" if subscribed else "unauthorized", flush=True)
+    consumer = hermit.parent / "library-package-test/installed-consumer/hermit_execute_example.exe"
+    dll = hermit.parent / "hermit_library.dll"
+    request_file = root / ".tools/live-backends" / ("comfy-agent-" + uuid.uuid4().hex + ".jsonl")
+    def execute_sdk(payload, stream=False):
+        request_file.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+        args = [str(consumer), str(dll), str(request_file), "1", "--host", "127.0.0.1", "--port", str(port)]
+        if stream:
+            args.extend(["--stream", "--json-lines"])
+        return subprocess.run(args, capture_output=True, timeout=30, env=env)
+    try:
+        owner = execute_sdk(requests[0])
+        owner_refused = owner.returncode == 1 and b"HTTP 403" in owner.stderr
+        subscription = execute_sdk(requests[1], stream=True)
+        sdk_frames = [json.loads(line).get("text", "") for line in subscription.stdout.splitlines() if line.strip()]
+        sdk_frames = [json.loads(frame) for frame in sdk_frames]
+        subscription_refused = subscription.returncode == 0 and any(
+            frame.get("type") == "doc_subscribed" and frame.get("data", {}).get("workflow_id") == workflow_id
+            and frame.get("data", {}).get("ok") is False
+            and frame.get("data", {}).get("code") == "unauthorized" for frame in sdk_frames)
+    finally:
+        request_file.unlink(missing_ok=True)
+    if not owner_refused or not subscription_refused:
+        raise RuntimeError("Unexpected SDK agent authorization response")
+    print("SDK ownership and subscription rejection verified", flush=True)
     output = root / ".tools/live-backends/evidence/comfyui-local-subscribe-operations.json"
     output.write_text(json.dumps({"backend": "comfyui-local-subscribe", "results": [
         {"id": "CU-050", "valid": refused and result.returncode == 0, "exit": result.returncode}
     ]}, indent=2), encoding="utf-8")
+    definitions = agent_dll_cases()
+    results = [{"id": definition["id"], "valid": valid, "exit": code, "check": definition["check"],
+                "case_index": index, "case_sha256": case_fingerprint(definition)}
+               for index, (definition, valid, code) in enumerate(zip(definitions,
+                   (owner_refused, subscription_refused), (owner.returncode, subscription.returncode)))]
+    (output.parent / "comfyui-agent-dll-auth-operations.json").write_text(json.dumps({
+        "backend": "comfyui-agent-dll-auth", "results": results}, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,19 @@
 """Verify hosted Ollama rejects a synthetic credential, without using an account."""
 import json
+import argparse
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dll", action="store_true")
+    args = parser.parse_args()
     root = pathlib.Path(__file__).resolve().parent.parent
     hermit = root / "build-network/hermit.exe"
     env = os.environ.copy()
@@ -34,14 +39,31 @@ def main():
                 status = response.status
         except urllib.error.HTTPError as error:
             status = error.code
-        result = subprocess.run([str(hermit), *command, "--backend", "ollama", "--api-key", key,
-                                 "--config", "", "--network-request-timeout", "30"],
-                                capture_output=True, timeout=40, env=env)
-        valid = status in (401, 403) and result.returncode == 1
+        if args.dll:
+            operations = {"OLL-008": {"operation": "usage", "parameters": {"usage_range": "24h"}},
+                          "OLL-022": {"operation": "balance"},
+                          "OLL-009": {"operation": "web-search", "parameters": {"query": "public astronomy"}},
+                          "OLL-023": {"operation": "web-fetch", "parameters": {"url": "https://example.com"}}}
+            env["HERMIT_LIVE_SYNTHETIC_KEY"] = key
+            with tempfile.TemporaryDirectory(dir=root / ".tools/live-backends") as directory:
+                request_file = pathlib.Path(directory) / "request.jsonl"
+                request_file.write_text(json.dumps({"backend": "ollama", **operations[identifier]}) + "\n", encoding="utf-8")
+                build = root / "build-network"
+                result = subprocess.run([str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
+                    str(build / "hermit_library.dll"), str(request_file), "1", "--host", "https://ollama.com", "--key-env",
+                    "HERMIT_LIVE_SYNTHETIC_KEY"], capture_output=True, timeout=40, env=env)
+            valid = status in (401, 403) and result.returncode == 1 and (
+                f"HTTP {status}".encode() in result.stderr)
+        else:
+            result = subprocess.run([str(hermit), *command, "--backend", "ollama", "--api-key", key,
+                                     "--config", "", "--network-request-timeout", "30"],
+                                    capture_output=True, timeout=40, env=env)
+            valid = status in (401, 403) and result.returncode == 1
         print(identifier, "HTTP", status, "exit", result.returncode, "verified" if valid else "unverified")
         results.append({"id": identifier, "status": status, "valid": valid, "exit": result.returncode})
-    output = root / ".tools/live-backends/evidence/ollama-hosted-auth-operations.json"
-    output.write_text(json.dumps({"backend": "ollama-hosted-auth", "results": results}, indent=2), encoding="utf-8")
+    name = "ollama-hosted-dll-auth" if args.dll else "ollama-hosted-auth"
+    output = root / (".tools/live-backends/evidence/" + name + "-operations.json")
+    output.write_text(json.dumps({"backend": name, "results": results}, indent=2), encoding="utf-8")
     return 0 if all(result["valid"] for result in results) else 1
 
 

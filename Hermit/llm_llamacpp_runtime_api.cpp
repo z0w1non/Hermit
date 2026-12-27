@@ -43,8 +43,7 @@ namespace hermit
                             || slot.at("id") < 0 || !slot.contains("is_processing") || !slot.at("is_processing").is_boolean();
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp slots response must be an array of records with non-negative id and boolean is_processing" });
+                hermit::ThrowBackendResponse("llama.cpp slots response must be an array of records with non-negative id and boolean is_processing");
             }
             return response.body;
         }
@@ -93,15 +92,13 @@ namespace hermit
                 && response_json.at("filename").get_ref<const std::string&>() == cfg.llama_cpp.slot_cache_file) };
             if (!has_slot_id || !has_count || ((is_save || is_restore) && (!has_io_count || !has_filename)))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp slot-cache response must contain the requested id_slot and non-negative action counters; save/restore also require the requested filename" });
+                hermit::ThrowBackendResponse("llama.cpp slot-cache response must contain the requested id_slot and non-negative action counters; save/restore also require the requested filename");
             }
             if ((is_save || is_restore) && response_json.contains("timings")
                 && (!response_json.at("timings").is_object() || !response_json.at("timings").contains(is_save ? "save_ms" : "restore_ms")
                     || !response_json.at("timings").at(is_save ? "save_ms" : "restore_ms").is_number()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp slot-cache timings must contain numeric save_ms or restore_ms when present" });
+                hermit::ThrowBackendResponse("llama.cpp slot-cache timings must contain numeric save_ms or restore_ms when present");
             }
             return response.body;
         }
@@ -124,8 +121,7 @@ namespace hermit
             if (response.body.empty() || response.body.find("# TYPE llamacpp:") == std::string::npos
                 || response.body.find("llamacpp:") == std::string::npos)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp metrics response must contain Prometheus llamacpp metric records" });
+                hermit::ThrowBackendResponse("llama.cpp metrics response must contain Prometheus llamacpp metric records");
             }
             return response.body;
         }
@@ -152,8 +148,7 @@ namespace hermit
                 || !response_json.contains("modalities") || !response_json.at("modalities").is_object()
                 || !response_json.contains("is_sleeping") || !response_json.at("is_sleeping").is_boolean())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp properties response must contain generation settings, total_slots, modalities, and is_sleeping" });
+                hermit::ThrowBackendResponse("llama.cpp properties response must contain generation settings, total_slots, modalities, and is_sleeping");
             }
             return response.body;
         }
@@ -181,8 +176,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp apply-template response must contain a string prompt" });
+                hermit::ThrowBackendResponse("llama.cpp apply-template response must contain a string prompt");
             }
             return response.body;
         }

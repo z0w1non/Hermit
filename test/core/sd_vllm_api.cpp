@@ -406,8 +406,8 @@ TEST(ExceptionSafeMain, streams_vllm_omni_image_edit_to_cli_and_saves_image)
     { std::ofstream mask{ root / "mask.png", std::ios::binary }; mask << "mask-image"; }
     const std::string png_base64{ "iVBORw0KGgo=" };
     const std::string events{
-        "data: {\"object\":\"image.edit.chunk\",\"type\":\"ar_delta\",\"delta\":\"edited text\"}\n\n"
-        "data: {\"object\":\"image.edit.chunk\",\"type\":\"image\",\"data\":[{\"b64_json\":\"" + png_base64
+        "data: {\"object\":\"image.edit.chunk\",\"type\":\"ar_delta\",\"created\":1,\"model\":\"fixture\",\"delta\":\"edited text\"}\n\n"
+        "data: {\"object\":\"image.edit.chunk\",\"type\":\"image\",\"created\":1,\"model\":\"fixture\",\"output_format\":\"png\",\"size\":\"1x1\",\"data\":[{\"b64_json\":\"" + png_base64
         + "\"}]}\n\n"
         "data: [DONE]\n\n" };
     LoopbackHttpServer server{ [&events](const LoopbackHttpServer::Request& request)
@@ -1695,9 +1695,9 @@ TEST(ExceptionSafeMain, maps_vllm_lora_mutation_options_to_cli_requests)
         { "load", R"({"lora_name":"sql-adapter","lora_path":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
             boost::beast::http::verb::post, "/v1/load_lora_adapter",
             R"({"lora_name":"sql-adapter","lora_path":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
-            "Success: LoRA adapter added" },
+            "Success: LoRA adapter 'sql-adapter' added successfully." },
         { "unload", R"({"lora_name":"sql-adapter"})", boost::beast::http::verb::post, "/v1/unload_lora_adapter",
-            R"({"lora_name":"sql-adapter"})", "Success: LoRA adapter removed" },
+            R"({"lora_name":"sql-adapter"})", "Success: LoRA adapter 'sql-adapter' removed successfully." },
         { "sagemaker-load", R"({"lora_name":"sql adapter","lora_path":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
             boost::beast::http::verb::post, "/adapters",
             R"({"name":"sql adapter","src":"/models/sql","load_inplace":true,"is_3d_lora_weight":false})",
@@ -1736,6 +1736,14 @@ TEST(ExceptionSafeMain, maps_vllm_lora_mutation_options_to_cli_requests)
         server.Finish();
         EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.action;
     }
+    hermit::Config cfg;
+    cfg.llm.model_action = "load";
+    cfg.llm.model_action_options = R"({"lora_name":"expected","lora_path":"/models/sql"})";
+    const hermit::public_api::HttpExecutor wrong_adapter{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "Success: LoRA adapter 'other' added successfully.", "text/plain", false };
+    } };
+    EXPECT_THROW(hermit::llm::ManageVllmLora(cfg, wrong_adapter), hermit::CommandLineException);
 }
 
 TEST(ExceptionSafeMain, maps_llama_cpp_lora_list_and_set_cli_requests)

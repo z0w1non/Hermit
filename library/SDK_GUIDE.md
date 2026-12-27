@@ -9,15 +9,27 @@ Use the installed C header `hermit/abi.h` or the C++20 header `hermit/library.hp
 int main(int argc, char** argv)
 {
     if (argc != 3) return 2;
-    hermit::Library library{ argv[1] };
-    hermit::LibraryRequest request;
-    request.backend = "ollama";
-    request.operation = "models";
-    request.host = "127.0.0.1";
-    request.port = argv[2];
-    const auto result = library.Execute(request);
-    if (result.status != HERMIT_OK) return 1;
-    std::cout << result.data;
+    try
+    {
+        hermit::Library library{ argv[1] };
+        hermit::LibraryRequest request;
+        request.backend = "ollama";
+        request.operation = "models";
+        request.host = "127.0.0.1";
+        request.port = argv[2];
+        const auto result = library.Execute(request);
+        if (result.status != HERMIT_OK)
+        {
+            std::cerr << "Hermit status " << result.status << ", HTTP " << result.http_status << '\n';
+            return 1;
+        }
+        std::cout << result.data;
+    }
+    catch (const std::exception&)
+    {
+        std::cerr << "Unable to load or execute Hermit.\n";
+        return 1;
+    }
 }
 ```
 
@@ -37,6 +49,8 @@ The installed `contracts/index.json` lists routes, actions and one-based line nu
 With Node.js, validate a request from standard input using `node validate.cjs` in the installed Hermit data directory. Exit codes are 0 for accepted, 1 for rejected and 2 for invalid input or a validator error. Structured and JSON-string bodies receive the same schema checks. The SDK performs additional parsing and runtime checks, including rejection of duplicate JSON keys. To validate a JSON response, use `node validate.cjs --response <backend> <operation> [action]`. Binary and callback results require separate checks. The module also exports `check`, `load` and `valid` for use from JavaScript.
 
 Use `node validate.cjs --result` with an object containing `request` and `response` to check both the response schema and supported relationships. These include embedding dimensions and counts, batch chat indices, rerank indices and speech batch totals. For vLLM server actions, the validator also checks fault-tolerance request IDs, weight version acknowledgments and the requested weight-checker result. The exported `checkResult` returns null when no JSON response schema is available. These checks do not assess generated content quality.
+
+For a successful vLLM `video-delete` with no response body, pass an empty string to `checkResult` or `--result`. When the JSON response includes an ID, it must match `parameters.video_id`.
 
 For complete captured chat, Responses, or llama.cpp native completion and infill streams, use `node validate.cjs --stream` with `request` and `data_base64`, or call `checkStream(request, bytes)` from JavaScript. Concatenate callback bytes before validation. The validator checks NDJSON or SSE framing, terminal events, OpenAI chat deltas and usage counts, and LM Studio native chat event ordering and results. It returns null for other operations. Runtime validation remains authoritative for backend-specific event fields. Cancelled or truncated streams are not complete streams and fail this check.
 

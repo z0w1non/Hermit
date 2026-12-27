@@ -3,9 +3,13 @@ import argparse
 import json
 import pathlib
 import re
-from live_evidence_groups import dll_group, inventory_get_path, matches_case_fingerprint, matches_inventory_path, superseded_result
+from live_evidence_groups import dll_group, inventory_get_path, matches_case_fingerprint, matches_inventory_path, process_control_evidence_kind, resolve_case_indices, superseded_result
+from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
 
 VERSIONS = {
+    "comfyui-dll-comfy-chat": "dd235f0d / built-in chat extension",
+    "comfyui-agent-dll-auth": "dd235f0d / local agent, unauthorized through DLL",
+    "koboldcpp-dll-batch-alternate": "1937682a / SD WebUI batch endpoint with KoboldCpp DLL client",
     "koboldcpp-dll-native-routes": "1.127 / native API transport",
     "koboldcpp-dll-responses-alias": "1.127 / Responses alias",
     "koboldcpp-dll-batch-unavailable": "1.127 / batch route unavailable",
@@ -16,6 +20,7 @@ VERSIONS = {
     "koboldcpp-dll-shutdown": "1.127 / isolated server",
     "koboldcpp-dll-native-stream": "1.127",
     "vllm-omni-duplex-dll": "0.34.0 / Haru 4B duplex configuration",
+    "vllm-omni-haru-native-dll": "0.35.0rc1 / trained Haru-4B, unmodified runner",
     "vllm-dll-draft-control": "0.35.0 / speculative draft model",
     "stable-diffusion-webui-dll-interrogate": "1937682a / CLIP",
     "stable-diffusion-webui-dll-gradio-status": "1937682a / Gradio",
@@ -42,6 +47,8 @@ VERSIONS = {
     "vllm-dll-classify": "0.35.0 / MiniLM classification",
     "ollama-dll-openai-embedding": "0.40.24",
     "vllm-omni-audio-dll": "0.34.0 / untrained Stable Audio fixture",
+    "vllm-omni-audio-dll-formats": "0.35.0rc1 / untrained Stable Audio format checks",
+    "vllm-omni-audio-dll-opus": "0.35.0rc1 / untrained Stable Audio, Opus resampling correction",
     "vllm-omni-tts-dll": "0.34.0 / Qwen3 TTS CustomVoice",
     "vllm-omni-voices-dll": "0.34.0 / Qwen3 TTS CustomVoice",
     "vllm-omni-edit-trained-dll": "0.34.0 / trained FLUX.2 Klein 4B",
@@ -69,6 +76,8 @@ VERSIONS = {
     "vllm-omni-segment-tracker": "0.35.0rc1 / untrained SAM3 with tracker shape correction",
     "vllm-pause-lifecycle": "0.35.0 / pause and resume state",
     "vllm-sleep-lifecycle": "0.35.0 / sleep, cache release and wake",
+    "vllm-dll-pause-lifecycle": "0.35.0 / DLL pause and resume state",
+    "vllm-dll-sleep-lifecycle": "0.35.0 / DLL sleep, cache release and wake",
     "vllm-weight-checker-reset": "0.35.0 / disposable model reset",
     "vllm-weight-checker": "0.35.0 / checksum and comparison",
     "llama-cpp-session-offset": "b13603 / byte-offset replay",
@@ -98,14 +107,18 @@ VERSIONS = {
     "ollama-hosted-fixture": "HTTPS loopback / temporary current-user trust anchor and synthetic credential",
     "ollama-hosted-dll-fixture": "HTTPS loopback / existing trusted certificate",
     "ollama-local-web-dll-fixture": "Ollama local experimental web routes / isolated HTTP fixture",
+    "ollama-local-cloud-dll-fixture": "Ollama local cloud proxy / isolated HTTP fixture",
     "ollama-dll-proxy": "0.40.24 / real local proxy with isolated upstream fixture",
     "comfyui-dll-bundle": "dd235f0d / real local route with isolated builder fixture",
+    "comfyui-dll-deploy": "dd235f0d",
     "ollama-account-fixture": "0.40.24 / isolated account URL overlay and upstream fixture",
     "comfyui-bundle-fixture": "dd235f0d / real local route with isolated builder fixture",
     "ollama-proxy-fixture": "0.40.24 / real local proxy with isolated upstream fixture",
     "ollama-pprof-source": "0.40.24 / source build with net/http/pprof import",
+    "ollama-dll-pprof": "source build / Linux",
     "comfyui-local-subscribe": "dd235f0d / local workflow, unauthorized",
     "ollama-hosted-auth": "hosted API / invalid synthetic credential",
+    "ollama-hosted-dll-auth": "hosted API / invalid synthetic credential through DLL",
     "ollama-pprof": "0.40.14 / Windows release",
     "text-generation-webui-dll-models": "4.9", "koboldcpp-dll-models": "1.127",
     "lm-studio-dll-models": "llmster 0.1.6-1", "llama-cpp-dll-models": "b13603",
@@ -177,8 +190,12 @@ VERSIONS = {
 # These probes deliberately change an upstream dependency or use a substitute.
 # Keep that provenance visible even when the Hermit command succeeds.
 ENVIRONMENT = {
+    "comfyui-agent-dll-auth": "local_server",
+    "koboldcpp-dll-batch-alternate": "alternate_backend_server",
+    "ollama-hosted-dll-auth": "external_service",
     "vllm-omni-edit-trained-dll": "local_server",
     "vllm-omni-duplex-dll": "server_with_patched_deploy_config",
+    "vllm-omni-haru-native-dll": "local_server",
     "gradio-modern-dll": "local_gradio_fixture",
     "vllm-omni-image-formats-dll": "local_server",
     "vllm-omni-video-trained-dll": "local_server",
@@ -196,11 +213,19 @@ ENVIRONMENT = {
     "ollama-hosted-fixture": "loopback_fixture",
     "ollama-hosted-dll-fixture": "loopback_fixture",
     "ollama-local-web-dll-fixture": "loopback_fixture",
+    "ollama-local-cloud-dll-fixture": "server_with_upstream_fixture",
     "ollama-dll-proxy": "server_with_upstream_fixture",
+    "ollama-dll-account-fixture": "patched_server_with_fixture",
+    "ollama-dll-proxy": "server_with_upstream_fixture",
+    "vllm-dll-fault-router": "router_with_engine_fixture",
+    "koboldcpp-dll-mcp-real": "server_with_upstream_fixture",
+    "koboldcpp-mcp-real": "server_with_upstream_fixture",
+    "vllm-omni-audio-dll": "server_with_untrained_model",
     "comfyui-dll-bundle": "server_with_upstream_fixture",
     "ollama-account-fixture": "patched_server_with_fixture",
     "ollama-proxy-fixture": "server_with_upstream_fixture",
     "ollama-pprof-source": "patched_server",
+    "ollama-dll-pprof": "wsl_source",
     "comfyui-bundle-fixture": "server_with_upstream_fixture",
     "vllm-fault-router-fixture": "router_with_engine_fixture",
     "style-bert-extension": "server_with_extension_fixture",
@@ -217,6 +242,12 @@ ENVIRONMENT = {
 }
 
 
+def evidence_classifications(items):
+    """Include provenance when comparing the regenerated and published ledger."""
+    return {(row["id"], e["kind"], e["status"], e["environment"])
+            for row in items for e in row["evidence"]}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("evidence", type=pathlib.Path)
@@ -229,7 +260,12 @@ def main():
     get_paths = {}
     case_files = pathlib.Path(__file__).with_name("live-operation-cases.json")
     groups = json.loads(case_files.read_text(encoding="utf-8-sig"))
-    cases = {case["id"]: case for group in groups.values() for case in group}
+    fixture_groups = {
+        "comfyui-dll-bundle": "comfyui-users",
+        "ollama-dll-account-fixture": "ollama-account-fixture",
+        "ollama-dll-proxy": "ollama-proxy-fixture",
+        "ollama-local-cloud-dll-fixture": "ollama-proxy-fixture",
+    }
     for line in args.inventory.read_text(encoding="utf-8-sig").splitlines():
         match = re.match(r"^\| ([A-Z]+-\d{3}) \|", line)
         if match:
@@ -241,11 +277,58 @@ def main():
         data = json.loads(file.read_text(encoding="utf-8-sig"))
         group_name = file.name.removesuffix("-operations.json")
         backend = group_name if group_name in VERSIONS else data["backend"]
+        if group_name in ("ollama-hosted-auth", "ollama-hosted-dll-auth", "comfyui-bundle-fixture", "vllm-fault-router-fixture"):
+            for result in data["results"]:
+                if result["id"] not in rows or not result.get("valid"):
+                    continue
+                if group_name.startswith("ollama-hosted") and (result.get("status") != 401 or result.get("exit") != 1):
+                    continue
+                kind = "expected_error" if group_name.startswith("ollama-hosted") else "hermit_operation"
+                rows[result["id"]].append({"backend": group_name, "version": VERSIONS[group_name],
+                    "environment": ENVIRONMENT.get(group_name, "local_server"), "kind": kind, "status": "passed"})
+            continue
+        fixture_cases = {"ollama-dll-account-fixture": ACCOUNT_CASES, "ollama-dll-proxy": PROXY_CASES,
+                         "ollama-local-cloud-dll-fixture": LOCAL_CLOUD_CASES,
+                         "ollama-local-web-dll-fixture": LOCAL_WEB_CASES}.get(group_name)
+        if fixture_cases is not None:
+            for result in data["results"]:
+                index = result.get("case_index")
+                if (type(index) is not int or not 0 <= index < len(fixture_cases)
+                        or result["id"] != fixture_cases[index][0] or not result.get("valid")
+                        or result.get("exit") != 0
+                        or not matches_case_fingerprint(result, fixture_definition(*fixture_cases[index]))):
+                    continue
+                identifier = result["id"]
+                if identifier in rows:
+                    kind = ("dll_transport" if group_name == "ollama-dll-proxy" and identifier in ("OLL-042", "OLL-043")
+                            else "dll_operation")
+                    rows[identifier].append({"backend": group_name, "version": VERSIONS[group_name],
+                        "environment": ENVIRONMENT.get(group_name, "server_with_upstream_fixture"),
+                        "kind": kind, "status": "passed", "check": result["check"]})
+            continue
+        if group_name == "ollama-dll-pprof":
+            backend = group_name
+        if group_name == "comfyui-dll-deploy-summary":
+            for result in data["results"]:
+                if result["id"] == "CU-020" and result.get("valid") and result.get("exit") == 0:
+                    rows[result["id"]].append({"backend": "comfyui-dll-deploy", "version": VERSIONS["comfyui-dll-deploy"],
+                        "environment": "local_server", "kind": "dll_operation", "status": "passed",
+                        "check": "dll_comfy_deploy", "path": "/api/deploy/summary", "method": "GET"})
+            continue
+        if group_name == "comfyui-agent-dll-auth":
+            for result in data["results"]:
+                if result["id"] in rows and result.get("valid") and result["exit"] == (1 if result["id"] == "CU-049" else 0):
+                    rows[result["id"]].append({"backend": group_name, "version": VERSIONS[group_name],
+                        "environment": "local_server", "kind": "expected_error", "status": "passed",
+                        "check": "http_auth_rejection" if result["id"] == "CU-049" else "websocket_unauthorized"})
+            continue
         if group_name == "dll-live-vllm-omni-video-lifecycle":
             backend = "vllm-omni-video"
         if group_name == "dll-live-vllm-omni-edit":
             backend = "vllm-omni-edit"
         if group_name == "vllm-dll-classify":
+            backend = group_name
+        if group_name in ("vllm-dll-sleep-lifecycle", "vllm-dll-pause-lifecycle"):
             backend = group_name
         if group_name in ("ollama-dll-openai-embedding", "vllm-omni-audio-dll"):
             backend = group_name
@@ -261,7 +344,7 @@ def main():
             backend = group_name
         if group_name == "vllm-omni-video-output-dll":
             backend = group_name
-        if group_name == "vllm-omni-duplex-dll":
+        if group_name in ("vllm-omni-duplex-dll", "vllm-omni-haru-native-dll"):
             backend = group_name
         if group_name == "stable-diffusion-webui-dll-sd-png-info":
             backend = group_name
@@ -275,7 +358,7 @@ def main():
             backend = "vllm-omni-image-formats-dll"
         if group_name == "vllm-omni-video-trained-dll":
             backend = group_name
-        if group_name in ("dll-live-vllm-omni-segment-variants", "dll-live-vllm-omni-segment-video-single", "dll-live-vllm-omni-depth-da3", "dll-live-vllm-omni-bodies"):
+        if group_name in ("dll-live-vllm-omni-segment-tracker", "dll-live-vllm-omni-segment-variants", "dll-live-vllm-omni-segment-video-single", "dll-live-vllm-omni-depth-da3", "dll-live-vllm-omni-bodies"):
             backend = group_name.removeprefix("dll-live-")
         case_group = ("dll-live-vllm-omni-video-lifecycle" if group_name == "vllm-omni-video-trained-dll" else
                       "dll-live-vllm-draft-control" if group_name == "vllm-dll-draft-control" else
@@ -323,19 +406,25 @@ def main():
                       "dll-live-models" if group_name.endswith("-dll-models") else
                       "dll-live-chat" if group_name.endswith("-dll-chat") else group_name)
         case_group = dll_group(group_name, data["backend"], data["results"], groups) or case_group
+        if group_name in fixture_groups:
+            case_group = fixture_groups[group_name]
+        group_list = groups.get(case_group, [])
+        indices = resolve_case_indices(group_list, data["results"],
+                                       data["backend"] if case_group.startswith("dll-live-") else None)
         for result_index, result in enumerate(data["results"]):
             if not result.get("valid") and superseded_result(args.evidence, group_name, result, groups):
                 continue
             if result["id"] in rows:
-                group_cases = {case["id"]: case for case in groups.get(case_group, [])}
-                group_list = groups.get(case_group, [])
-                visible_cases = [c for c in group_list if not c.get("seed")]
-                index = result.get("case_index")
-                case = (group_list[index] if isinstance(index, int) and 0 <= index < len(group_list)
-                        and group_list[index]["id"] == result["id"] else
-                        visible_cases[result_index] if result_index < len(visible_cases)
-                        and visible_cases[result_index]["id"] == result["id"]
-                        else group_cases.get(result["id"], cases.get(result["id"], {})))
+                index = indices[result_index]
+                if index is None:
+                    # These external fixture probes have no checked-in case definition.
+                    external = {"ollama-hosted-fixture": {"OLL-008", "OLL-009", "OLL-022", "OLL-023"},
+                                "ollama-local-web-dll-fixture": {"OLL-009", "OLL-023"}}
+                    if result["id"] not in external.get(group_name, set()) or "case_sha256" in result:
+                        continue
+                    case = {}
+                else:
+                    case = group_list[index]
                 if not matches_case_fingerprint(result, case):
                     continue
                 command = result.get("command", case.get("command", []))
@@ -346,6 +435,12 @@ def main():
                 if command == ["backend-api", "mcp"]:
                     kind = "hermit_operation"
                 if case.get("dll_request"):
+                    kind = "dll_operation"
+                if result.get("check") == "dll_comfy_chat":
+                    kind = "dll_operation"
+                if group_name == "comfyui-bundle-fixture":
+                    kind = "hermit_operation"
+                if result.get("check") == "dll_style_synthesis_assist":
                     kind = "dll_operation"
                 if result.get("check") in ("dll_video_lifecycle", "dll_video_sync"):
                     kind = "dll_operation"
@@ -359,24 +454,35 @@ def main():
                     kind = "expected_error"
                 if result.get("check") == "dll_kobold_batch_unavailable":
                     kind = "expected_error"
-                if result.get("check") in ("dll_kobold_native_route", "dll_kobold_legacy_voice"):
+                if result.get("check") == "dll_kobold_batch_alternate":
+                    kind = "dll_operation"
+                    backend = "koboldcpp-dll-batch-alternate"
+                if result.get("check") == "dll_kobold_native_route":
                     kind = "dll_transport"
-                if backend in ("ollama-hosted-auth", "comfyui-local-subscribe"):
+                if backend in ("ollama-hosted-auth", "ollama-hosted-dll-auth", "comfyui-local-subscribe", "comfyui-agent-dll-auth"):
                     kind = "expected_error"
                 if backend == "comfyui-bundle-fixture":
-                    kind = "hermit_transport"
+                    kind = "hermit_operation"
                 if backend == "ollama-hosted-fixture":
                     kind = "hermit_operation"
-                if backend in ("ollama-hosted-dll-fixture", "ollama-local-web-dll-fixture"):
+                if backend in ("ollama-hosted-dll-fixture", "ollama-local-web-dll-fixture", "ollama-local-cloud-dll-fixture"):
                     kind = "dll_operation"
                 if backend == "ollama-dll-proxy":
                     kind = "dll_operation" if result["id"] in ("OLL-019", "OLL-026") else "dll_transport"
                 if group_name == "ollama-dll-account-fixture":
                     backend = group_name
                     kind = "dll_operation"
+                if group_name in ("stable-diffusion-webui-dll-sd-kill", "stable-diffusion-webui-dll-sd-restart"):
+                    # A lost response alone cannot prove process termination.
+                    kind = process_control_evidence_kind(result)
+                if group_name in ("vllm-dll-sleep-lifecycle", "vllm-dll-pause-lifecycle"):
+                    kind = "dll_operation"
                 if group_name == "vllm-dll-fault-router":
                     backend = group_name
                 if group_name == "comfyui-dll-bundle":
+                    backend = group_name
+                    kind = "dll_operation"
+                if group_name == "comfyui-dll-deploy":
                     backend = group_name
                     kind = "dll_operation"
                 if group_name in ("koboldcpp-dll-mcp-real", "koboldcpp-dll-shutdown"):
@@ -390,6 +496,20 @@ def main():
                 evidence = {"backend": backend, "version": VERSIONS[backend],
                     "environment": ENVIRONMENT.get(backend, "local_server"),
                     "kind": kind, "status": "passed" if result["valid"] else "failed"}
+                if group_name == "vllm-dll-fault-router":
+                    evidence["environment"] = "router_with_engine_fixture"
+                if group_name == "vllm-omni-audio-dll":
+                    evidence["environment"] = "server_with_untrained_model"
+                if group_name == "dll-live-vllm-omni-audio":
+                    evidence.update(backend="vllm-omni-audio-dll-formats",
+                                    version=VERSIONS["vllm-omni-audio-dll-formats"],
+                                    environment="server_with_untrained_model", kind="dll_operation")
+                if group_name == "dll-live-vllm-omni-audio-opus-overlay":
+                    evidence.update(backend="vllm-omni-audio-dll-opus",
+                                    version=VERSIONS["vllm-omni-audio-dll-opus"],
+                                    environment="patched_server_with_untrained_model", kind="dll_operation")
+                if group_name == "ollama-dll-proxy":
+                    evidence["environment"] = "server_with_upstream_fixture"
                 if case.get("expected_behavior"):
                     evidence["expected_behavior"] = case["expected_behavior"]
                 if result.get("check") == "dll_image_stream_single_stage_rejection":
@@ -400,12 +520,12 @@ def main():
                         else case["dll_request"]["body"].get("output_format", "png"))
                 if backend == "koboldcpp-utilities" and result.get("check", case.get("check", "")).startswith("kobold_mcp_"):
                     evidence["environment"] = "server_with_upstream_fixture"
-                if backend == "koboldcpp-dll-mcp-real":
-                    evidence["environment"] = "server_with_upstream_fixture"
                 if backend == "ollama-dll-account-fixture":
                     evidence["environment"] = "patched_server_with_fixture"
-                if backend == "vllm-dll-fault-router":
-                    evidence["environment"] = "server_with_upstream_fixture"
+                if group_name == "dll-live-vllm-omni-segment-tracker":
+                    evidence["environment"] = "patched_server_with_untrained_model"
+                if group_name == "dll-live-vllm-omni-audio-opus-overlay":
+                    evidence["environment"] = "patched_server_with_untrained_model"
                 if generic:
                     route_options = result.get("route_options")
                     options = (list(item for pair in route_options.items() for item in pair)
@@ -499,6 +619,11 @@ def main():
         if actual != recorded:
             print("Only generated:", sorted(actual - recorded))
             print("Only tracked:", sorted(recorded - actual))
+            raise SystemExit(1)
+        generated_classes, tracked_classes = evidence_classifications(output), evidence_classifications(tracked)
+        if generated_classes != tracked_classes:
+            print("Only generated classifications:", sorted(generated_classes - tracked_classes))
+            print("Only tracked classifications:", sorted(tracked_classes - generated_classes))
             raise SystemExit(1)
         print(f"{len(actual)} dedicated DLL IDs match the tracked ledger")
     lines = ["["] + ["  " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) +

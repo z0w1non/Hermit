@@ -301,8 +301,8 @@ TEST(llm_backend_parameters, edits_vllm_omni_images_with_multipart_and_sse_contr
         EXPECT_THAT(request.body, testing::HasSubstr("name=\"mask_image\"; filename=\"image.png\""));
         EXPECT_THAT(request.body, testing::HasSubstr("name=\"prompt\"\r\n\r\nmake it blue"));
         EXPECT_THAT(request.body, testing::HasSubstr("name=\"stream\"\r\n\r\ntrue"));
-        const std::string events{ "data: {\"object\":\"image.edit.chunk\",\"type\":\"ar_delta\",\"delta\":\"edited text\"}\n\n"
-            "data: {\"object\":\"image.edit.chunk\",\"type\":\"image\",\"data\":[{\"b64_json\":\"" + png_base64
+        const std::string events{ "data: {\"object\":\"image.edit.chunk\",\"type\":\"ar_delta\",\"created\":1,\"model\":\"fixture\",\"delta\":\"edited text\"}\n\n"
+            "data: {\"object\":\"image.edit.chunk\",\"type\":\"image\",\"created\":1,\"model\":\"fixture\",\"output_format\":\"png\",\"size\":\"1x1\",\"data\":[{\"b64_json\":\"" + png_base64
             + "\"}]}\n\n"
             "data: [DONE]\n\n" };
         EXPECT_FALSE(handler(events));
@@ -474,6 +474,27 @@ TEST(llm_backend_parameters, manages_vllm_omni_video_jobs_and_content)
         return hermit::public_api::HttpResponseData{ 204, {}, {}, false };
     } };
     EXPECT_TRUE(hermit::llm::DeleteVllmOmniVideo(cfg, delete_executor).empty());
+    const hermit::public_api::HttpExecutor wrong_delete_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"id":"other","deleted":true})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::llm::DeleteVllmOmniVideo(cfg, wrong_delete_executor), hermit::CommandLineException);
+
+    const hermit::public_api::HttpExecutor wrong_id_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"id":"other","status":"completed"})", "application/json" };
+    } };
+    try
+    {
+        hermit::llm::GetVllmOmniVideo(cfg, wrong_id_executor);
+        FAIL() << "Expected a backend response failure";
+    }
+    catch (const hermit::CommandLineException& error)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        ASSERT_NE(origin, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+    }
 
     cfg.llm.api_options = R"({"prompt":""})";
     EXPECT_THROW(hermit::llm::CreateVllmOmniVideo(cfg, create_executor, reader), hermit::CommandLineException);

@@ -206,6 +206,12 @@ CTest runs up to four modules concurrently by default, bounded by the build job 
 
 Use `.\build.ps1 test-package` to build the shared library and run the installed-package consumer test alone. The full `test` target still includes this test. Google Test filters that match no cases fail the selected module. Filters do not apply to the standalone library test executable.
 
+The installed SDK package test also checks invalid input across operation and action routes. The SDK validator and DLL must reject each case before any loopback request is received. The generated boundary cases cover unknown fields and actions, conflicting bodies, duplicate JSON keys, and timeouts. Required body fields are also omitted in published examples. Generic HTTP stream and WebSocket examples exercise both completion and cancellation.
+
+The package loopback also exercises the vLLM Responses background lifecycle through the DLL, including retrieval after cancellation and rejection of mismatched response IDs and cancellation statuses. This fixture checks client behavior without requiring a running vLLM server. Transport tests verify that an interrupted or timed-out stream reports a backend error after partial output.
+
+The package gate checks the generated request schemas for supported validator keywords and resolvable references. Compatibility tests cover both widened responses and strengthened guarantees.
+
 Run `scripts/measure-test-validation.ps1` for separate `build-tests` launcher elapsed time, test launcher elapsed time and CTest wall time. The test launcher performs an incremental build before running CTest. Add `-Serial` for a serial comparison. Run `scripts/report-test-timings.ps1` after CTest to rank modules and successful Google Test cases from the latest CTest log. Parallel module durations overlap. Keep build configuration and cache state comparable when measuring.
 
 When a requested test target is absent from an existing build tree, `test-affected` first reconfigures CMake to discover newly added test files. An unknown target still fails the build.
@@ -289,4 +295,36 @@ Run multiple affected modules and filter to a specific suite/case pattern:
 
 JSON 抽出の検査には `node --test tools/test_select_json.cjs` を使います。
 
+共有モデルの一覧とハッシュ照合、リンク、破損時の動作は project-local Python で検査します。テストは一時ファイルを使用し、配布元や backend へ接続しません。
+
+```powershell
+& .\.tools\live-backends\python\cpython-3.12-local\python.exe .\scripts\test-live-model-cache.py
+```
+
 比較 CLI の実行ファイルを明示できる環境では `tools/test_cli_comparison.cjs` で同一の loopback 応答を比較できます。`HERMIT_TEST_EXECUTABLE`、`OLLAMA_TEST_EXECUTABLE`、`CURL_TEST_EXECUTABLE` に実行ファイルを指定します。未指定時はこの検査を skip します。モデルの起動や外部接続は不要です。
+## KoboldCpp native stream の SDK 検証
+
+`-Backend koboldcpp -DllKoboldNativeStream` は native SSE を DLL から取得し、配布 SDK の `checkStream` で検査します。各 message の token と finish_reason を検証し、終端欠落、error、終端後の追加イベントを拒否します。通常の OpenAI 互換 stream の `[DONE]` は要求しません。
+
+LM Studio の生成 stream は旧 REST と OpenAI 互換経路で選択肢の index、終了理由、[DONE] の順序を検査します。専用 llmster の DLL 検証では callback 取消も実行します。
+
+vLLM Whisper の SDK stream 検査は文字起こし・翻訳の chunk 型、ID、usage、終端を照合します。話者分離 JSON は delta・segment・done の構造と順序を回帰テストで確認します。専用 Whisper 実測は通常の文字起こし・翻訳と callback 取消を対象とします。
+
+音声 multipart の SDK 検査は file/model の競合、field 名、timestamp 配列を確認します。KoboldCpp の音声形式と Ollama の transcript done 終端も検査します。Ollama の実測には `-ProbeOperations -DllOllamaAudio` を指定します。
+## SDK schema の独立検証
+
+`scripts/test-live-sdk-json-schema.ps1` は掲載例の入力・応答と境界値を Draft 2020-12 の独立実装で検査します。隔離 vLLM 環境の Python、`jsonschema`、WSL が必要です。通常の package test は Node.js の schema keyword 検査を実行します。構造検査は操作固有の意味や実 backend の動作を保証しません。
+
+独立比較では公開入力・応答 schema の入れ子の制約も走査し、文字数・数値・配列長の境界と基本型を各 subschema で比較します。base64 の構文は schema の pattern で表し、SDK は大容量データを線形に検査します。
+
+OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。Stable Diffusion WebUI では11種類の一覧応答の配列要素について field と直接判定できる JSON 型を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
+
+Stable Diffusion WebUI の SDK 契約を指定した場合、管理 action 10件の JSON 応答について上流の field と直接判定できる型を照合します。画像生成は画像 bytes を返すため、上流 JSON の全 field を SDK の返却契約には含めません。
+
+ComfyUI の Python route 宣言は `scripts/check-comfy-source-inventory.py <source> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。隔離した ComfyUI source を指定します。動的な拡張、static mount、実行時の prefix・認証・応答は別途検証します。抽出器の回帰は CTest に含まれます。
+
+Style-Bert-VITS2 の server と Editor の静的な route 宣言は `scripts/check-style-bert-source-inventory.py <source> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。Editor の `/api` prefix を含めて照合します。FastAPI が自動登録する文書 route と実行時の応答は別途確認します。抽出器の回帰は CTest に含まれます。
+
+TextGen の静的な route 宣言は `scripts/check-textgen-source-inventory.py <modules/api> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。動的な登録と実行時の応答は別途確認します。抽出器の回帰は CTest に含まれます。
+
+Ollama の Gin route 宣言は `scripts/check-ollama-source-inventory.py <routes.go> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。隔離した upstream source を指定します。抽出器の回帰は CTest に含まれます。実行時の認証・応答は別途検証します。

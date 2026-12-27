@@ -225,6 +225,18 @@ TEST(backend_contract, video_media_decoder_checks_format_and_preserves_bytes)
     EXPECT_THROW(DecodeVideoMedia(encode(mp4), "depth", "depth", true), hermit::CommandLineException);
     EXPECT_THROW(DecodeVideoMedia(nlohmann::json("%%% !"), "depth", "video", false), hermit::CommandLineException);
     EXPECT_THROW(DecodeVideoMedia(nlohmann::json(""), "depth", "video", false), hermit::CommandLineException);
+    EXPECT_THROW(DecodeVideoMedia(nlohmann::json(nullptr), "depth", "video", false), hermit::CommandLineException);
+    try
+    {
+        DecodeVideoMedia(encode(zip), "depth", "video", false);
+        FAIL() << "Invalid media was accepted";
+    }
+    catch (const boost::exception& error)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        ASSERT_NE(origin, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+    }
 }
 
 TEST(backend_contract, event_stream_media_type_is_exact_and_case_insensitive)
@@ -337,6 +349,41 @@ TEST(backend_contract, identifies_malformed_backend_responses)
             ASSERT_NE(origin, nullptr);
             EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
         }
+    }
+}
+
+TEST(backend_contract, identifies_health_response_errors_separately_from_input)
+{
+    hermit::Config cfg;
+    const hermit::public_api::HttpExecutor invalid_response{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "invalid", "text/plain" };
+    } };
+    for (const bool ollama : { false, true })
+    {
+        try
+        {
+            if (ollama) hermit::llm::CheckOllamaHealth(cfg, invalid_response);
+            else hermit::llm::CheckLlamaCppHealth(cfg, invalid_response);
+            FAIL() << "Invalid health response was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            ASSERT_NE(origin, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+        }
+    }
+    cfg.llm.model_action = "invalid";
+    try
+    {
+        hermit::llm::CheckVllmHealth(cfg, invalid_response);
+        FAIL() << "Invalid action was accepted";
+    }
+    catch (const boost::exception& error)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        EXPECT_EQ(origin, nullptr);
     }
 }
 

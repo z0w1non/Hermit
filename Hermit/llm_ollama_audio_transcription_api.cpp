@@ -76,22 +76,18 @@ namespace hermit::llm
         if (data == "[DONE]") return OllamaTranscriptionEvent::kTerminator;
         const nlohmann::json event = internal::ParseStreamJson(data);
         if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama transcription stream event requires a string type" });
+            hermit::ThrowBackendResponse("Ollama transcription stream event requires a string type");
         if (event.contains("error") || event.at("type") == "error")
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama transcription stream returned an error event" });
+            hermit::ThrowBackendResponse("Ollama transcription stream returned an error event");
         const std::string& type{ event.at("type").get_ref<const std::string&>() };
         if (type == "transcript.text.delta"
             && (!event.contains("delta") || !event.at("delta").is_string()))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama transcript delta event requires string delta" });
+            hermit::ThrowBackendResponse("Ollama transcript delta event requires string delta");
         if (type == "transcript.text.done")
         {
             if (!event.contains("text") || !event.at("text").is_string()
                 || (event.contains("usage") && !event.at("usage").is_object()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama transcript done event requires string text and object optional usage" });
+                hermit::ThrowBackendResponse("Ollama transcript done event requires string text and object optional usage");
             return OllamaTranscriptionEvent::kDone;
         }
         return OllamaTranscriptionEvent::kData;
@@ -126,8 +122,7 @@ namespace hermit::llm
             if (event == OllamaTranscriptionEvent::kIgnored) return;
             if (saw_terminator || (saw_done_event && event != OllamaTranscriptionEvent::kTerminator)
                 || (!saw_done_event && event == OllamaTranscriptionEvent::kTerminator))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama transcription stream has an invalid terminal event sequence" });
+                hermit::ThrowBackendResponse("Ollama transcription stream has an invalid terminal event sequence");
             if (event == OllamaTranscriptionEvent::kDone) saw_done_event = true;
             if (event == OllamaTranscriptionEvent::kTerminator) saw_terminator = true;
         } };
@@ -148,15 +143,13 @@ namespace hermit::llm
         public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
         if (response.stopped_by_handler) return true;
         if (!internal::IsEventStreamContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama audio streaming response must use text/event-stream" });
+            hermit::ThrowBackendResponse("Ollama audio streaming response must use text/event-stream");
         if (!event_buffer.empty())
         {
             consume_event(event_buffer);
         }
         if (!saw_done_event)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Ollama audio stream ended without transcript.text.done" });
+            hermit::ThrowBackendResponse("Ollama audio stream ended without transcript.text.done");
         return true;
     }
 

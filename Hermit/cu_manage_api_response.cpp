@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -18,6 +19,61 @@ namespace hermit
             std::string ValidateManageApiResponse(const Config& cfg, const public_api::HttpResponseData& response)
             {
                 const bool settings_set{ cfg.cu.api_action == "settings-set" };
+                const auto& action{ cfg.cu.api_action };
+                if (action == "deploy-summary" || action == "deploy-bundle")
+                {
+                    public_api::EnsureSuccess(response);
+                    if (response.status_code != 200) throw std::invalid_argument{ "deploy status" };
+                    const auto result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
+                    if (!result.is_object()) throw std::invalid_argument{ "deploy response" };
+                    if (action == "deploy-summary")
+                    {
+                        for (const char* field : { "custom_nodes", "models" })
+                            if (!result.contains(field) || !result.at(field).is_number_integer()
+                                || result.at(field).get<double>() < 0) throw std::invalid_argument{ "deploy summary" };
+                    }
+                    else
+                    {
+                        for (const char* field : { "url", "bundle_id", "workspace_id", "expires_at" })
+                            if (!result.contains(field) || !result.at(field).is_string()
+                                || result.at(field).get_ref<const std::string&>().empty())
+                                throw std::invalid_argument{ "deploy bundle response" };
+                    }
+                    return response.body;
+                }
+                if (action == "chat-files" || action == "chat-history" || action == "chat-waiting"
+                    || action == "chat-create" || action == "chat-input" || action == "chat-reset")
+                {
+                    public_api::EnsureSuccess(response);
+                    if (response.status_code != (action == "chat-create" ? 201 : 200))
+                        throw std::invalid_argument{ "ComfyUI chat returned an unexpected status" };
+                    const auto result = hermit::internal::ParseJsonWithUniqueKeys(response.body);
+                    const auto string_field = [](const nlohmann::json& value, const char* key)
+                    {
+                        return value.is_object() && value.contains(key) && value.at(key).is_string();
+                    };
+                    bool valid{};
+                    if (action == "chat-files")
+                        valid = result.is_array() && std::all_of(result.begin(), result.end(),
+                            [](const auto& item) { return item.is_string(); });
+                    else if (action == "chat-history" || action == "chat-waiting")
+                        valid = result.is_array() && std::all_of(result.begin(), result.end(), [&](const auto& item)
+                        {
+                            if (action == "chat-waiting")
+                                return string_field(item, "prompt_id") && string_field(item, "request_id")
+                                    && string_field(item, "node_id");
+                            return string_field(item, "kind") && (item.at("kind") == "user" || item.at("kind") == "assistant")
+                                && string_field(item, "text") && string_field(item, "message_id");
+                        });
+                    else
+                    {
+                        const char* key{ action == "chat-input" ? "request_id" : "filename" };
+                        const auto body = hermit::internal::ParseJsonWithUniqueKeys(cfg.cu.api_options);
+                        valid = string_field(result, key) && result.at(key) == body.at(key);
+                    }
+                    if (!valid) throw std::invalid_argument{ "ComfyUI chat returned an invalid response" };
+                    return response.body;
+                }
                 if (cfg.cu.api_action == "asset-hash-exists")
                 {
                     if (response.status_code == 404)

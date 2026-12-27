@@ -203,6 +203,30 @@ TEST(llm_backend_parameters, creates_koboldcpp_xtts_audio_with_public_route_cont
     EXPECT_THROW(hermit::llm::CreateKcTts(cfg, invalid_response_executor), hermit::CommandLineException);
 }
 
+TEST(llm_backend_parameters, creates_koboldcpp_legacy_vits_audio_with_encoded_text)
+{
+    hermit::Config cfg;
+    cfg.llm.api_path = "/voice/vits";
+    cfg.llm.api_options = R"({"text":"Hello & world"})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        const boost::urls::url_view target{ request.target };
+        EXPECT_EQ(target.path(), "/voice/vits");
+        const auto value{ target.params().find("text") };
+        EXPECT_NE(value, target.params().end());
+        if (value != target.params().end()) EXPECT_EQ((*value).value, "Hello & world");
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 200, "RIFFaudioWAVE", "audio/wav", true };
+    } };
+    EXPECT_EQ(hermit::llm::CreateKcTts(cfg, executor).body, "RIFFaudioWAVE");
+    for (const std::string invalid : { R"({})", R"({"text":""})", R"({"text":1})", R"({"text":"hi","voice":"a"})" })
+    {
+        cfg.llm.api_options = invalid;
+        EXPECT_THROW(hermit::llm::CreateKcTts(cfg, executor), hermit::CommandLineException);
+    }
+}
+
 TEST(llm_backend_parameters, creates_koboldcpp_openai_compatible_speech)
 {
     hermit::Config cfg;

@@ -1,5 +1,13 @@
 # DLL 操作ガイド
 
+vLLM-Omni の `image-edit` で `body.stream=true` を指定する場合は callback が必要です。callback は AR の text delta を UTF-8 bytes で受け取ります。成功時の最終結果は通常時と同じ画像配列です。callback が 0 を返すと取消状態になります。単一段階の画像編集 pipeline は上流が HTTP 400 を返します。対応する多段階 pipeline が必要です。
+
+配布 `validate.cjs` の `checkStream(request, bytes)` は上流 SSE の AR delta、画像の件数と形式、終端を検査します。DLL callback の bytes は上流 SSE そのものではありません。最終画像は実行結果から取得します。
+
+vLLM-Omni の `speech` で SSE を使用する場合、`checkStream` は上流の音声 delta、形式、usage と終端を検査します。DLL の実行結果は合成した音声 bytes です。上流 SSE の検査には上流のイベント列を渡します。
+
+vLLM の `cohere-chat-stream` は callback で SSE bytes を返します。SDK の `checkStream` は message-start から message-end までの順序を検査し、末尾の `[DONE]` を許容します。callback が 0 を返すと取消状態になります。llama.cpp の `router-model-events` では model・event・任意の data の型を検査します。購読は取消または接続終了まで続きます。
+
 vLLM の tokenize は prompt または body.messages のどちらかを指定します。body には add_special_tokens、return_token_strs、chat_template、chat_template_kwargs などの tokenizer 設定を指定できます。model は request の model に指定します。返却される count と tokens の件数は一致し、token_strs がある場合も同じ件数です。
 
 vLLM の responses は prompt または body.input に入力を指定します。body には background、store、stream、生成条件、tool 設定などを指定できます。stream が true の場合は streaming callback が必要です。利用可能な機能は server の設定と版に依存します。
@@ -31,6 +39,8 @@ HTTP の結果は status と http_status を確認し、成功時の data を by
 ```
 
 generate と responses の body に model または prompt/input を重複指定する場合、値が異なると入力エラーになります。backend 固有の field は上流 API の契約に従います。認証には api_key または headers を使用します。秘密値をログへ記録しないでください。
+
+Ollama の chat と KoboldCpp の `/api/chat` は `body.model` と `body.messages` を指定します。トップレベルの model を併記する場合は一致が必要です。prompt は指定できません。メッセージには role を指定し、content は文字列、tool_calls は配列で指定します。
 
 JSON の body は操作により object または配列です。省略できる field の server default は上流に従います。操作固有の parameters は [操作一覧と入力指定](CPP_LIBRARY.md#入出力の指定) にまとめています。未対応の backend と operation の組合せは入力エラーです。
 
@@ -76,7 +86,7 @@ JSON request は最大 128 MiB です。重複キー、未知の最上位 field 
 
 WebSocket の receive_count は 1〜10000 です。messages の text を binary_base64 より先に指定します。callback は同期実行され、false を返した後は結果を HERMIT_CANCELLED として扱います。通信先が切断した場合は backend error になります。
 
-Style-Bert-VITS2 の model_id と speaker_id は 0、language は JP、assist_text_weight は 1、auto_split は true が既定です。slot_id は明示指定が必要です。vLLM の server-action で pause_mode は abort、pause_clear_cache は true、server_info_format は json、checkpoint_mode は wait、sleep_level は 1 が既定です。info の text 形式では vllm_config が文字列になります。
+Style-Bert-VITS2 の model_id と speaker_id は 0、assist_text_weight は 1、auto_split は true が既定です。language の省略または空文字は server 設定を継承します。JP / EN / ZH を指定できます。split_interval は有限の0以上です。slot_id は明示指定が必要です。vLLM の server-action で pause_mode は abort、pause_clear_cache は true、server_info_format は json、checkpoint_mode は wait、sleep_level は 1 が既定です。info の text 形式では vllm_config が文字列になります。
 
 モデルや API の版によって利用可能な option が異なります。body の backend 固有 field は上流の仕様に従い、省略時は server の既定値を使用します。入力エラーと backend 応答検証の失敗は status と http_status を併せて判定してください。
 

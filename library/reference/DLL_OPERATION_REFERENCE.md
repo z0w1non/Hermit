@@ -10,8 +10,8 @@
 | `router-model-events` | llama-cpp | callback 必須。SSE bytes を通知。method は省略または `GET`。 |
 | `tokenize` | text-generation-webui、koboldcpp、llama-cpp、vllm | prompt または body。結果は token JSON。 |
 | `detokenize` | text-generation-webui、koboldcpp、llama-cpp、vllm | tokens または tokens_json の整数配列。結果は JSON。 |
-| `generate` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | model、prompt または body。stream:true には callback を指定。 |
-| `chat` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body に backend の messages を指定。stream:true には callback を指定。 |
+| `generate` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | model、prompt または body。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/generate または /v1/completions で API を選択できます。 |
+| `chat` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body に backend の messages を指定。stream:true には callback を指定。KoboldCpp は parameters.http_path=/api/chat で Ollama 互換 API を選択できます。 |
 | `completion` | llama-cpp | body に prompt と生成設定。stream:true なら callback で SSE を受信。 |
 | `infill` | llama-cpp | body に input_prefix、input_suffix と生成設定。stream:true は callback。 |
 | `apply-template` | llama-cpp | body に messages 配列。prompt JSON を返す。 |
@@ -37,8 +37,8 @@
 | `stream-resume` | llama-cpp | parameters.conversation_id、offset と callback。SSE bytes。 |
 | `properties` | llama-cpp、koboldcpp | backend の server properties JSON を取得します。 |
 | `version` | ollama、koboldcpp | /api/version の version JSON を取得します。 |
-| `usage` | ollama | parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。 |
-| `balance` | ollama | Ollama account の balance JSON を取得します。 |
+| `usage` | ollama | parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/usage はローカル server のアカウントを使用し api_key を指定しません。 |
+| `balance` | ollama | Ollama account の balance JSON を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/balance はローカル server のアカウントを使用し api_key を指定しません。 |
 | `cloud-status` | ollama | Ollama cloud 接続状態 JSON を取得します。 |
 | `account` | ollama | Ollama account の情報 JSON を取得します。 |
 | `signout` | ollama | Ollama account の signout を実行します。 |
@@ -66,7 +66,7 @@
 | `decision` | vllm、lm-studio | body に backend の decision 入力。JSON 応答。 |
 | `systemone` | vllm、lm-studio、ollama | body に backend の systemone 入力。JSON 応答。 |
 | `loras` | vllm、llama-cpp、text-generation-webui、koboldcpp | backend の LoRA 一覧 JSON。llama-cpp では model による router 選択が可能。 |
-| `lora` | vllm、text-generation-webui | action と body を指定。llama-cpp の set は JSON 配列。 |
+| `lora` | vllm、text-generation-webui | action と body を指定。llama-cpp の set は JSON 配列。vLLM の load/unload は上流の成功テキストを返します。SageMaker 操作の応答は上流の bytes を返します。 |
 | `model-info` | text-generation-webui | text-generation-webui のモデル情報 JSON を取得します。 |
 | `billing` | text-generation-webui | text-generation-webui の billing usage JSON を取得します。 |
 | `logits` | text-generation-webui | body に text-generation-webui の logits 入力。JSON 応答。 |
@@ -107,7 +107,7 @@
 | `music-prepare` | koboldcpp | body に music 準備設定。backend の JSON 応答。 |
 | `music` | koboldcpp | body と media の音声入力。音声 bytes。 |
 | `music-transcribe` | koboldcpp | media と parameters.audio を指定。転写 JSON。 |
-| `tts` | llama-cpp、koboldcpp | backend の音声設定を body に指定。音声 bytes を返す。 |
+| `tts` | llama-cpp、koboldcpp | backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。 |
 | `transcribe` | ollama、vllm、llama-cpp、text-generation-webui、koboldcpp | data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。 |
 | `translate` | ollama、vllm | media に音声、parameters.audio と body にモデル設定。転写 JSON または callback。 |
 | `transcribe-realtime` | llama-cpp、vllm | media に音声、parameters.audio と sample_rate、callback。WebSocket でイベントを通知。 |
@@ -178,7 +178,7 @@ body と body_json、headers と headers_json、inputs と inputs_json、tokens 
 | target, audio_path | string、/voice と空 | Style-Bert API と server audio path |
 | model_id, speaker_id | integer、0 | Style-Bert model と speaker |
 | model_name, encoding, speaker_name, style, assist_text, reference_audio_path | string、空 | Style-Bert 音声設定。model_name は model_id に優先 |
-| language | string、JP | Style-Bert 言語 |
+| language | string、空 | Style-Bert 言語。空は server 設定を継承。JP / EN / ZH を指定可能 |
 | assist_text_weight, style_weight, length | number、1 | Style-Bert 音声設定 |
 | sdp_ratio, noise, noisew, split_interval | number、0.2 / 0.6 / 0.8 / 0.5 | Style-Bert 音声設定 |
 | auto_split | boolean、true | Style-Bert 分割 |

@@ -65,9 +65,10 @@ namespace hermit
 
             bool saw_start{};
             bool saw_end{};
+            bool saw_done{};
             std::string event_buffer;
             std::size_t scanned{};
-            const auto consume_event = [&saw_start, &saw_end](std::string_view event)
+            const auto consume_event = [&saw_start, &saw_end, &saw_done](std::string_view event)
             {
                 std::string data;
                 std::size_t start{};
@@ -87,27 +88,31 @@ namespace hermit
                     start = end + 1;
                 }
                 if (data.empty()) return;
+                if (data == "[DONE]" && saw_end && !saw_done)
+                {
+                    saw_done = true;
+                    return;
+                }
+                if (saw_done)
+                    hermit::ThrowBackendResponse("vLLM Cohere chat stream contains data after its terminal marker");
                 const nlohmann::json value = internal::ParseStreamJson(data);
                 static constexpr auto event_types{ std::to_array<std::string_view>({
                     "message-start", "content-start", "content-delta", "content-end", "tool-plan-delta",
                     "tool-call-start", "tool-call-delta", "tool-call-end", "citation-start", "citation-end", "debug", "message-end" }) };
                 if (!value.is_object() || !value.contains("type") || !value.at("type").is_string()
                     || std::ranges::find(event_types, value.at("type").get_ref<const std::string&>()) == event_types.end())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM Cohere chat stream contains an unsupported event type or malformed event" });
+                    hermit::ThrowBackendResponse("vLLM Cohere chat stream contains an unsupported event type or malformed event");
                 const std::string& type{ value.at("type").get_ref<const std::string&>() };
                 if (type == "message-start")
                 {
                     if (saw_start || saw_end || !value.contains("id") || !value.at("id").is_string()
                         || value.at("id").get_ref<const std::string&>().empty())
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM Cohere chat stream requires one initial message-start event with a non-empty id" });
+                        hermit::ThrowBackendResponse("vLLM Cohere chat stream requires one initial message-start event with a non-empty id");
                     saw_start = true;
                 }
                 else if (!saw_start || saw_end)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM Cohere chat stream events must follow message-start and precede message-end" });
+                    hermit::ThrowBackendResponse("vLLM Cohere chat stream events must follow message-start and precede message-end");
                 }
                 if (type == "message-end") saw_end = true;
             };
@@ -140,8 +145,7 @@ namespace hermit
                 return static_cast<char>(std::tolower(character));
             });
             if (content_type != "text/event-stream" || !event_buffer.empty() || !saw_start || !saw_end)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Cohere chat stream requires text/event-stream and a complete message-start/message-end event sequence" });
+                hermit::ThrowBackendResponse("vLLM Cohere chat stream requires text/event-stream and a complete message-start/message-end event sequence");
             return {};
         }
 
@@ -195,8 +199,8 @@ namespace hermit
                 || (response_json.contains("logprobs") && !response_json.at("logprobs").is_array()
                     && !response_json.at("logprobs").is_null()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Cohere chat response must contain a non-empty id, finish_reason, message object, and valid optional usage/logprobs fields" });
+                hermit::ThrowBackendResponse(
+                    "vLLM Cohere chat response must contain a non-empty id, finish_reason, message object, and valid optional usage/logprobs fields");
             }
             return response.body;
         }
@@ -272,8 +276,8 @@ namespace hermit
                     || response_json.at("texts").size() != input_count
                     || response_json.at("texts") != body.at("texts"))))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Cohere embed response must contain an id, per-input embedding vectors, and metadata" });
+                hermit::ThrowBackendResponse(
+                    "vLLM Cohere embed response must contain an id, per-input embedding vectors, and metadata");
             }
             return response.body;
         }

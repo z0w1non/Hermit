@@ -124,10 +124,24 @@ if(HERMIT_BUILD_TESTS)
     target_compile_features(hermit_abi_example PRIVATE c_std_11)
     enable_testing()
     if(Python3_Interpreter_FOUND)
+        add_test(NAME hermit_live_evidence_checks
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-live-evidence-groups.py")
+        add_test(NAME hermit_live_gap_checks
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-live-operation-gaps.py")
         add_test(NAME hermit_api_inventory_tests
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-api-test-execution-list.py"
                 "${CMAKE_CURRENT_BINARY_DIR}/api-inventory-tests-$<CONFIG>.txt" --run)
         set_tests_properties(hermit_api_inventory_tests PROPERTIES TIMEOUT 600)
+        add_test(NAME hermit_openapi_inventory_checks
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-openapi-inventory.py")
+        add_test(NAME hermit_comfy_inventory_checks
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-comfy-source-inventory.py")
+        add_test(NAME hermit_ollama_inventory_checks
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-ollama-source-inventory.py")
+          add_test(NAME hermit_style_bert_inventory_checks
+              COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-style-bert-source-inventory.py")
+          add_test(NAME hermit_textgen_inventory_checks
+              COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-textgen-source-inventory.py")
     endif()
     if(HERMIT_NODE_EXECUTABLE)
         add_test(NAME hermit_sdk_example_inventory

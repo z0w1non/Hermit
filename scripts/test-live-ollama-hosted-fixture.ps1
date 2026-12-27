@@ -1,11 +1,20 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$CertificatePem,
-    [Parameter(Mandatory = $true)][string]$PrivateKeyPem,
-    [switch]$Dll
+    [string]$CertificatePem,
+    [string]$PrivateKeyPem,
+    [switch]$Dll,
+    [switch]$LocalCloud
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ($LocalCloud)
+{
+    if (!$Dll -or $CertificatePem -or $PrivateKeyPem) { throw 'LocalCloud requires Dll and no certificate arguments.' }
+    & (Join-Path $root '.tools/live-backends/python/cpython-3.12-local/python.exe') (Join-Path $PSScriptRoot 'test-live-ollama-hosted-fixture.py') --dll --local-cloud
+    if ($LASTEXITCODE) { throw 'Local cloud fixture probes failed.' }
+    return
+}
+if (!$CertificatePem -or !$PrivateKeyPem) { throw 'A trusted certificate and private key are required.' }
 $certificatePath = (Resolve-Path -LiteralPath $CertificatePem).Path
 $keyPath = (Resolve-Path -LiteralPath $PrivateKeyPem).Path
 # Require an already trusted localhost certificate. Never modify an OS trust store.

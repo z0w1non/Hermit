@@ -2,6 +2,7 @@
 param([int]$TimeoutSeconds = 900, [switch]$ProbeOperations, [switch]$Dll,
     [ValidateSet('image', 'image-formats', 'tts', 'tts-voices', 'controls', 'run', 'video-list', 'depth', 'depth-outputs', 'depth-da3', 'video', 'video-trained', 'video-output', 'audio', 'audio-native', 'audio-formats', 'audio-opus-overlay', 'segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single', 'edit', 'edit-trained', 'pi0', 'pi0-native', 'pi0-trained', 'video-input', 'video-input-trained', 'haru', 'haru-native', 'bodies-route', 'bodies')][string]$Task = 'image')
 $ErrorActionPreference = 'Stop'
+if ($Task -eq 'video-output' -and !$Dll) { throw 'Video output probe requires -Dll.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
 $model = Join-Path $runtime 'models/omni-sdxl-converted'
@@ -31,6 +32,24 @@ if ($Task -eq 'video-input') { $model = Join-Path $runtime 'models/transformers/
 if ($Task -eq 'video-input-trained') { $model = Join-Path $runtime 'models/transformers/qwen2_5_omni_3b' }
 if ($Task -eq 'haru') { $model = Join-Path $runtime 'models/transformers/haru-4b' }
 if ($Task -eq 'haru-native') { $model = Join-Path $runtime 'models/transformers/haru-4b' }
+$verifiedGroup = switch ($Task) {
+    'bodies' { 'sam3d-body' }
+    'tts' { 'vllm-tts' }
+    'tts-voices' { 'vllm-tts' }
+    'depth' { 'vllm-depth' }
+    'depth-outputs' { 'vllm-depth' }
+    'depth-da3' { 'da3' }
+    'video-trained' { 'vllm-video' }
+    'video-output' { 'vllm-video' }
+    'edit-trained' { 'flux-klein' }
+    'pi0-trained' { 'pi0-trained' }
+    'video-input-trained' { 'qwen-omni' }
+    'haru' { 'haru' }
+    'haru-native' { 'haru' }
+}
+if ($verifiedGroup) {
+    & (Join-Path $PSScriptRoot 'prepare-live-models.ps1') -VerifyGroup $verifiedGroup | Out-Null
+}
 $hermit = Join-Path $root 'build-network/hermit.exe'
 if (!(Test-Path -LiteralPath $model) -or !(Test-Path -LiteralPath $hermit)) { throw 'Omni model or Hermit build missing.' }
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -44,7 +63,7 @@ $info.CreateNoWindow = $true
 $info.RedirectStandardOutput = $true
 $info.RedirectStandardError = $true
 $relativeModel = [IO.Path]::GetRelativePath($root, $model).Replace('\', '/')
-$serverModel = if ($Task -in @('haru', 'haru-native')) { '/opt/hermit-live-profiles/haru-4b' } elseif ($Task -in @('video-trained', 'video-output')) { '/opt/hermit-live-profiles/wan21-t2v-1.3b' } else { "$linuxRoot/$relativeModel" }
+$serverModel = "$linuxRoot/$relativeModel"
 foreach ($arg in @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm-omni.sh", "$port", $serverModel, $pidFile, $Task)) { $info.ArgumentList.Add($arg) }
 $server = [Diagnostics.Process]::Start($info)
 $stdout = $server.StandardOutput.ReadToEndAsync()
@@ -119,7 +138,7 @@ try
         if (!$evidenceGroup) { $evidenceGroup = $group }
         if ($Dll)
         {
-            if ($Task -notin @('segment-variants', 'segment-video-single', 'depth-da3', 'bodies', 'video', 'video-trained', 'video-output', 'edit', 'edit-trained', 'image-formats', 'audio', 'tts', 'tts-voices', 'controls', 'run', 'pi0-trained', 'video-input-trained', 'haru')) { throw 'DLL probe is unavailable for this task.' }
+            if ($Task -notin @('segment-tracker', 'segment-variants', 'segment-video-single', 'depth-da3', 'bodies', 'video', 'video-trained', 'video-output', 'edit', 'edit-trained', 'image-formats', 'audio', 'audio-opus-overlay', 'tts', 'tts-voices', 'controls', 'run', 'pi0-trained', 'video-input-trained', 'haru', 'haru-native')) { throw 'DLL probe is unavailable for this task.' }
             $group = "dll-live-$group"
             if ($Task -in @('video', 'video-trained')) { $group = 'dll-live-vllm-omni-video-lifecycle' }
             $evidenceGroup = $group
@@ -134,6 +153,7 @@ try
             if ($Task -eq 'video-input-trained') { $group = 'dll-live-vllm-omni-video-input'; $evidenceGroup = 'vllm-omni-video-input-dll' }
             if ($Task -eq 'video-output') { $group = 'dll-live-vllm-omni-video-output'; $evidenceGroup = 'vllm-omni-video-output-dll' }
             if ($Task -eq 'haru') { $group = 'dll-live-vllm-omni-duplex'; $evidenceGroup = 'vllm-omni-duplex-dll' }
+            if ($Task -eq 'haru-native') { $group = 'dll-live-vllm-omni-duplex'; $evidenceGroup = 'vllm-omni-haru-native-dll' }
             if ($Task -eq 'edit-trained') { $evidenceGroup = 'vllm-omni-edit-trained-dll' }
         }
         & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidenceGroup-operations.json") --group $group

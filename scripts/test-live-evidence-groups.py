@@ -5,10 +5,96 @@ import pathlib
 import tempfile
 import subprocess
 import sys
-from live_evidence_groups import case_fingerprint, dll_group, has_backend_cases, inventory_get_path, matches_case_fingerprint, matches_inventory_path, superseded_result, valid_vllm_abort_response
+import gzip
+import importlib.util
+from live_evidence_groups import attach_voice_fixture, valid_ollama_pprof, process_control_evidence_kind
+from live_evidence_groups import case_fingerprint, dll_group, expected_probe_check, has_backend_cases, inventory_get_path, matches_case_fingerprint, matches_inventory_path, resolve_case_indices, superseded_result, valid_vllm_abort_response
+from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
+from comfy_agent_probe_cases import agent_dll_cases
 
 
 class EvidenceGroupTests(unittest.TestCase):
+    def test_voice_fixture_preserves_public_parameters(self):
+        request = {"parameters": {"audio": "sample.wav", "voice": "test", "consent": "test"}}
+        attach_voice_fixture(request, b"audio")
+        self.assertEqual(request["parameters"], {"audio": "sample.wav", "voice": "test", "consent": "test"})
+        self.assertEqual(request["media"], {"sample.wav": "YXVkaW8="})
+
+    def test_comfy_agent_fingerprints_bind_request_and_check(self):
+        definitions = agent_dll_cases()
+        self.assertEqual([case["id"] for case in definitions], ["CU-049", "CU-050"])
+        self.assertEqual(case_fingerprint(definitions[1]), case_fingerprint(agent_dll_cases()[1]))
+        self.assertNotEqual(case_fingerprint(definitions[1]),
+                            case_fingerprint(agent_dll_cases("different-workflow")[1]))
+        self.assertFalse(matches_case_fingerprint({"case_sha256": case_fingerprint(definitions[0])},
+                                                  {**definitions[0], "check": "different"}))
+
+    def test_published_classifications_include_environment(self):
+        path = pathlib.Path(__file__).with_name("summarize-live-evidence.py")
+        spec = importlib.util.spec_from_file_location("summarize_live_evidence", path)
+        summary = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(summary)
+        rows = [{"id": "A", "evidence": [{"kind": "dll_operation", "status": "passed",
+                                           "environment": "local_server"}]}]
+        changed = [{"id": "A", "evidence": [{"kind": "dll_operation", "status": "passed",
+                                              "environment": "loopback_fixture"}]}]
+        self.assertNotEqual(summary.evidence_classifications(rows), summary.evidence_classifications(changed))
+
+    def test_process_control_requires_observed_exit(self):
+        self.assertEqual(process_control_evidence_kind({"valid": True, "exit": 1}), "expected_error")
+        self.assertEqual(process_control_evidence_kind({"valid": False, "process_exit_verified": True}), "expected_error")
+        self.assertEqual(process_control_evidence_kind({"valid": True, "process_exit_verified": True}), "dll_operation")
+
+    def test_ollama_pprof_dll_group_is_explicit(self):
+        self.assertEqual(dll_group("ollama-dll-pprof", "ollama", [], {}), "dll-live-ollama-pprof")
+
+    def test_haru_native_dll_uses_duplex_definition(self):
+        self.assertEqual(dll_group("vllm-omni-haru-native-dll", "vllm", [], {}),
+                         "dll-live-vllm-omni-duplex")
+
+    def test_ollama_pprof_checks_actual_payload_formats(self):
+        samples = {"OLL-018": b"Types of profiles available: goroutine",
+                   "OLL-047": b"ollama serve", "OLL-048": gzip.compress(b"profile"),
+                   "OLL-049": b"num_symbols: 1\n", "OLL-050": b"go 1.26 trace\x00\x00"}
+        for identifier, data in samples.items():
+            self.assertTrue(valid_ollama_pprof(identifier, data))
+            self.assertFalse(valid_ollama_pprof(identifier, b"<html>error</html>"))
+        self.assertFalse(valid_ollama_pprof("OLL-048", b"\x1f\x8btruncated"))
+        self.assertFalse(valid_ollama_pprof("OLL-049", b"num_symbols: invalid"))
+        self.assertFalse(valid_ollama_pprof("unknown", b"ollama"))
+
+    def test_response_lifecycle_requires_matching_step(self):
+        for step in ("create", "create_stream", "retrieve", "cancel", "verify_cancel", "stream"):
+            self.assertEqual(expected_probe_check({"response_step": step, "sdk_response": True}),
+                             "dll_response_" + step)
+        self.assertEqual(expected_probe_check({"response_step": "stream"}), "response_stream")
+        self.assertEqual(expected_probe_check({"check": "dll_json"}), "dll_json")
+
+    def test_ollama_fixture_fingerprints_bind_request_and_check(self):
+        for cases in (ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES):
+            self.assertEqual(len(cases), len({case[0] for case in cases}))
+            for case in cases:
+                definition = fixture_definition(*case)
+                result = {"case_sha256": case_fingerprint(definition)}
+                self.assertTrue(matches_case_fingerprint(result, definition))
+                self.assertFalse(matches_case_fingerprint(result, {**definition, "check": "changed"}))
+                self.assertFalse(matches_case_fingerprint(result, {**definition, "dll_request": {}}))
+
+    def test_indices_resolve_seeds_duplicates_and_filtered_backend(self):
+        cases = [{"id": "seed", "seed": True},
+                 {"id": "A", "dll_request": {"backend": "one"}},
+                 {"id": "B", "dll_request": {"backend": "two"}},
+                 {"id": "A", "dll_request": {"backend": "one"}, "check": "second"}]
+        results = [{"id": "A"}, {"id": "A"}]
+        self.assertEqual(resolve_case_indices(cases, results, "one"), [1, 3])
+        self.assertEqual(resolve_case_indices(cases, [{"id": "A", "case_index": 0},
+                                                      {"id": "A", "case_index": 1}], "one"), [1, 1])
+        self.assertEqual(resolve_case_indices(cases, [{"id": "missing", "case_index": 99}], "one"), [None])
+        self.assertEqual(resolve_case_indices(cases, [{"id": "A", "case_index": 1,
+                         "case_sha256": case_fingerprint(cases[3])}], "one"), [3])
+        self.assertFalse(matches_case_fingerprint({"case_sha256": "0" * 64}, cases[1]))
+        self.assertFalse(matches_case_fingerprint({"case_sha256": case_fingerprint(cases[1])}, cases[3]))
+
     def test_inventory_get_path_preserves_escaped_alternatives(self):
         self.assertEqual(inventory_get_path(
             r"| VLLM-020 | vllm | GET `/server_info?config_format=json\|text` | response |"),
@@ -63,7 +149,7 @@ class EvidenceGroupTests(unittest.TestCase):
             self.assertNotIn("probe definition changed", run())
             result["case_sha256"] = "0" * 64
             evidence.write_text(json.dumps({"backend": "vllm", "results": [result]}), encoding="utf-8")
-            self.assertIn("probe definition changed", run())
+            self.assertTrue("probe definition changed" in run() or "unmatched probe fingerprint" in run())
             del result["case_sha256"]
             evidence.write_text(json.dumps({"backend": "vllm", "results": [result]}), encoding="utf-8")
             self.assertIn("unbound historical result", run("--require-fingerprints"))

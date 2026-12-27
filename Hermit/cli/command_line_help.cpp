@@ -158,6 +158,8 @@ namespace hermit
                     << "  Hermit comfyui request --comfyui-api-path <path> [--comfyui-api-method <method>] [options]\n"
                     << "  Hermit comfyui websocket --comfyui-api-path <path> --comfyui-api-websocket-receive-count <n> [--comfyui-api-websocket-send <JSON frame> ...] [--comfyui-api-websocket-send-binary-file <file> ...] [options]\n"
                     << "  Hermit comfyui <queue|queue-update|history|history-item|history-update|prompt-status|events|interrupt|free|default-workflow|workflow-templates|system-stats|view|view-metadata|i18n|web-ui> [options]\n"
+                    << "  Hermit comfyui <chat-files|chat-create|chat-history|chat-waiting|chat-input|chat-reset> [--comfyui-api-options <JSON>] [options]\n"
+                    << "  Hermit comfyui <deploy-summary|deploy-bundle> [--comfyui-api-options <JSON>] [--http-headers <JSON>] [options]\n"
                     << "  Hermit comfyui <object-info|models|models-folder|models-experimental|models-experimental-folder|model-preview|embeddings|extensions|features> [options]\n"
                     << "  Hermit comfyui <upload-image|upload-mask|asset-upload|asset-create-from-hash|asset-list|asset-get|asset-content|asset-update|asset-delete|asset-hash-exists|asset-tags|asset-tags-refine|asset-tags-add|asset-tags-remove|asset-seed|asset-seed-status|asset-seed-cancel|asset-prune|asset-export|asset-export-status|asset-export-url|asset-export-download> [options]\n"
                     << "  Hermit comfyui <users|user-create|userdata-list|userdata-list-v2|userdata-get|userdata-put|userdata-delete|userdata-move|settings-get|settings-set|subgraphs|subgraph|node-replacements> [options]\n"

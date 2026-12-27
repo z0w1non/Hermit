@@ -1,5 +1,11 @@
 # 実 backend 検証
 
+Windows の信頼済み WSS 接続は、初期 text frame を返す公開 endpoint を指定して
+`scripts/probe-live-trusted-wss.py --host https://echo-websocket.fly.dev`
+で確認できます。固定の非機密 JSON を送信し、DLL の upgrade、初期フレームと echo の一致を検査します。公開サービスの可用性に依存します。証明書ストアは変更しません。
+
+vLLM LoRA の状態遷移は `test-live-wsl-vllm.ps1 -Task adapters -ProbeOperations -DllAdapters` で検証します。専用 DLL 操作で追加・削除し、モデル一覧の ID と通常 API の成功テキストを照合します。失敗時も隔離 server の一覧を確認して残った検証用 adapter を削除します。SageMaker alias の応答 bytes は上流依存のため、状態遷移で効果を確認します。
+
 OpenAPI を取得した後、project-local Python で `scripts/check-openapi-inventory.py <capture-directory> docs/BACKEND_WEB_API_COVERAGE.md` を実行すると、取得した method/path と台帳の照合ができます。台帳上の対応記載を確認する検査で、実装や応答の成功は別途検証します。検査自体の回帰は `scripts/test-openapi-inventory.py` で確認できます。
 
 Windows backend と WSL vLLM の launcher で `-CaptureOpenApi` を指定すると、取得した schema を台帳と自動照合します。未記載の経路や取得失敗は検証を失敗させます。
@@ -52,7 +58,7 @@ llama.cpp の `-LlamaMetrics` は Prometheus 指標を検証します。`-LlamaT
 
 LM Studio の `test-live-wsl-lm-studio.ps1 -ProbeOperations -Catalog` は native 一覧の loaded instance とモデル詳細、OpenAI 互換一覧を確認します。
 
-`-ProbeOperations -DllLegacy` は DLL から LM Studio の native v0・OpenAI モデル一覧、v0 chat・completion・embedding を検証します。既存の embedding モデルを一時ロードし、終了時に隔離 server とともに解放します。
+`-ProbeOperations -DllLegacy` は DLL から LM Studio の native v0・OpenAI モデル一覧、v0 chat・completion・embedding を検証します。既存の embedding モデルを一時ロードし、終了時に隔離 server とともに解放します。生成 smoke は出力ファイルと会話履歴の assistant 内容の一致を確認します。
 
 一覧の再生成には project-local Python で `scripts/summarize-live-evidence.py <evidence-directory> docs/BACKEND_WEB_API_COVERAGE.md docs/LIVE_OPERATION_EVIDENCE.json` を実行します。版と操作の対応は実行環境を確認して更新します。出力には応答内容を含めません。外部認証、専用モデル、起動条件を要する操作は、それぞれの環境で検証が必要です。
 
@@ -68,9 +74,11 @@ KoboldCpp 1.127.1 は `setup-live-kobold.ps1 -Version 1.127.1` で配置し、`t
 
 新しい probe 結果は定義の SHA-256 を含みます。質問や選択肢の順序を含む定義が変わると監査は不一致を報告し、集計から除外します。旧記録は定義との対応が未確認です。再実測した記録だけを要求する場合は `--require-fingerprints` を指定します。
 
+Ollama の隔離 proxy・account・local cloud・local web の DLL 検証は `ollama_dll_fixture_cases.py` の要求と検査名を指紋に含めます。専用 fixture の定義は通常の CLI probe と分けて照合します。指紋付き結果が現行定義に対応しない場合、監査は失敗します。
+
 通常の監査は旧記録も照合し、未結合件数を別に表示します。失敗記録を置換する場合は、対応する現行定義の fingerprint と成功結果の検査種別を確認します。記録件数には同じ操作の複数経路や重複が含まれ、全操作の成功率を表しません。
 
-`scripts/report-live-operation-gaps.py --gaps` は台帳の ID ごとに実サーバー成功、条件付き成功、仕様上の恒久非対応確認、期待エラーのみ、未確認、退役重複を区別します。2026-12-24 時点で 545 ID 中、実サーバー成功 517、条件付き成功 22、仕様上の恒久非対応確認 1、期待エラーのみ 2、退役重複 3 です。実サーバー成功は少なくとも一経路の証拠です。認証、alias、モデル、起動条件ごとの完了は個別に確認します。分類の回帰は `scripts/test-live-operation-gaps.py` で確認できます。
+`scripts/report-live-operation-gaps.py --gaps` は台帳の ID ごとに実サーバー成功、条件付き成功、仕様上の恒久非対応確認、期待エラーのみ、未確認、退役重複を区別します。`--dll-gaps` は DLL 操作の証拠を独立して表示し、CLI 成功や転送だけの証拠を DLL 成功に数えません。2026-12-27 時点で 551 ID 中、DLL の実サーバー成功 519、条件付き成功 24、恒久非対応確認 1、期待エラーのみ 4、退役重複 3 です。実サーバー成功は少なくとも一経路の証拠です。認証、alias、モデル、起動条件ごとの完了は個別に確認します。分類の回帰は `scripts/test-live-operation-gaps.py` で確認できます。
 
 `hermit_transport` は `backend-api` 経由の到達確認です。専用 adapter の証拠とは区別します。成功した ID も alias、stream、異なるモデルや設定をすべて検証したことにはなりません。台帳の各条件と照合して追加検証します。
 
@@ -112,6 +120,8 @@ FLUX.2 Klein 4B は `scripts/setup-live-flux-klein.py` で固定 revision と SH
 
 画像の DLL 検証は `test-live-wsl-omni.ps1 -Task image-formats -ProbeOperations -Dll` で PNG/JPEG/WebP と ZIP を確認します。`-Task edit -ProbeOperations -Dll` と `-Task edit-trained -ProbeOperations -Dll` は通常編集と単一段階 pipeline の streaming 拒否を確認します。vLLM-Omni 0.34.0 は単一段階で `stream:true` を HTTP 400 にします。複数段階の実 streaming は未検証です。
 
+`test-live-image-edit-serializer.ps1` は上流の SSE serializer に合成した段階出力を渡し、その結果を DLL と SDK で検証します。途中で段階が失敗した場合のエラーイベントと終端も検査します。実モデルによる複数段階推論の検証には対応モデルと GPU 資源が必要です。
+
 SAM 3 と Stable Audio Open の学習済みモデルは HF アクセスを用意できないため保留です。小型の未学習モデルによる API 検証は成功しています。学習済みモデルの推論品質と互換性は未確認です。アクセス権が得られた場合に限り、各モデルの利用条件を確認して再開します。
 
 π0 は Gemma 条件の確認と取得・隔離利用の承認後、`setup-live-pi0-trained.py` で固定 revision と重みの SHA-256 を照合しました。WSL の `convert-live-pi0-tokenizer.py` で tokenizer を変換し、`test-live-wsl-omni.ps1 -Task pi0-trained -ProbeOperations` で学習済みモデルの推論・50×32 action・reset を確認しました。2026-12-24 に再検証し、`VLLM-064` が成功しました。合成観測を使用し、物理機器は接続しません。
@@ -144,6 +154,12 @@ KC-024 は専用 batch CLI から実 KoboldCpp 1.127 の未実装 route へ送�
 
 CU-050 は隔離 ComfyUI の userdata に workflow を保存し、Agent の一覧 ID を取得して購読しました。Agent は `unauthorized` を返しました。thread へのメッセージも HTTP 403 でした。再現には `test-live-comfy-agent-local.ps1` を使います。認証済みの購読と所有権移譲は未検証です。
 
+`-Backend comfyui -ProbeOperations -DllComfyChat` は隔離モデル directory と待機ノードを使い、chat の作成、一覧、履歴、入力待機、返信、別 client と prompt 不一致の拒否、reset を DLL 経由で確認します。返信後のノード出力、待機解除、重複返信の拒否も確認します。実際の生成モデルは使用しません。定向 interrupt は直接 HTTP で送信し、2秒以内に待機が解除されない場合は chat input でノードを解放します。固定版の上流では解除されないことを確認しました。この経路は取消成功の証拠には含めません。`test-live-comfy-route-registry.py` は CPU server の登録 route と台帳を比較します。static mount と alias は別に扱います。
+
+KC-024 は `test-live-backends.ps1 -Backend stable-diffusion-webui -ProbeOperations -DllKoboldBatchAlternate` で、SD WebUI の batch endpoint を KoboldCpp DLL client から呼び出し、PNG 2枚を確認しました。実 KoboldCpp の成功を示す証拠ではありません。
+
+同じ ComfyUI 隔離環境で DLL の CU-049 は HTTP 403、CU-050 は workflow ID が一致する unauthorized フレームを確認しました。
+
 隔離 Comfy アカウントと追加 GPU は用意できないことを確認しました。CU-049/050 の認証済み成功と VLLM-040/084 の実 GPU recovery は環境が変わるまで未検証です。router fixture の成功は GPU recovery を保証しません。
 
 OLL-018、047～050 は公式配布の Windows/Linux 0.40.24 と Windows 0.40.14 で HTTP 404 でした。固定 revision の 0.40.24 ソースに Go 標準の `net/http/pprof` import を追加した Linux 検証ビルドでは、5経路の応答形式を確認しました。配布版の対応を示す証拠には含めません。再現には `setup-live-wsl-ollama-pprof-source.ps1` と `test-live-wsl-ollama-pprof-source.ps1` を使います。公式 Windows 配布の 404 は `setup-live-ollama-pprof.ps1` と `test-live-ollama-pprof.ps1` で再現できます。
@@ -154,11 +170,15 @@ OLL-041、046 は signout の固定接続先だけを loopback に差し替え�
 
 VLLM-062 は Wan fixture の動画出力 stream で MP4 保存を確認しました。Windows で終端イベント受信後の切断を内部エラーとして扱う問題を修正し、再実行で成功しました。
 
-公式 Wan 2.1 T2V 1.3B Diffusers の固定 revision を `scripts/setup-live-vllm-video.py` で取得し、全重みの SHA-256 を確認しました。`scripts/stage-live-wan.sh <project-root>` は WSL 内へ配置してハッシュを照合します。`verify` を第2引数に指定すると配置済み重みだけを照合します。`test-live-wsl-omni.ps1 -Task video-trained -ProbeOperations` で動画の生成・取得・削除・stream 保存の 6 probe が成功しました。保存 MP4 の container、video track、media data を検査します。実測は `vllm-omni-video-trained` に分離して記録します。生成品質の評価は実施していません。
+公式 Wan 2.1 T2V 1.3B Diffusers の固定 revision を `scripts/setup-live-vllm-video.py` で取得し、全重みの SHA-256 を確認しました。`scripts/stage-live-wan.sh <project-root>` は共有モデルへの project-local リンクを照合します。WSL はその path を使用します。`test-live-wsl-omni.ps1 -Task video-trained -ProbeOperations` で動画の生成・取得・削除・stream 保存の 6 probe が成功しました。保存 MP4 の container、video track、media data を検査します。実測は `vllm-omni-video-trained` に分離して記録します。生成品質の評価は実施していません。
 
 VLLM-061 は未学習の小型 Qwen2.5-Omni thinker で動画入力、テキスト応答、session 終了を確認しました。`test-live-wsl-omni.ps1 -Task video-input -ProbeOperations` で再実行できます。公式 3B モデルは `setup-live-qwen-omni.ps1` で取得し、`-Task video-input-trained -ProbeOperations` で動画入力から応答・session 終了まで確認しました。12GB GPU では KV cache を 128 MiB、最大文脈長を 1024 に設定して検証しました。小型 fixture は `-ConfigOnly` で設定と tokenizer を取得後、WSL の Omni Python で `create-live-tiny-qwen-omni.py <source> <target>` を実行して再生成します。
 
 ## 残る実測条件
+
+未補正 Haru DLL の取消なし試験では、入力 commit と音声 delta まで到達しましたが、応答上限を指定しても180秒以内に response.done は届きませんでした。0.35.0rc1 の Haru duplex の data plane は `end_of_turn` に常に `False` を返し、plugin は外部 turn signal と client commit を非対応と宣言します。上流はフレーム単位の継続入力を前提とします。自然終了は未確認です。既存の取消付き成功を自然終了の証拠には数えません。
+
+未補正の vLLM-Omni 0.35.0rc1 と学習済み Haru-4B の DLL duplex は `test-live-wsl-omni.ps1 -Task haru-native -ProbeOperations -Dll` で確認します。VLLM-063 は音声 delta、応答完了、session close を照合します。自然な応答終了の検証は引き続き別条件です。
 
 - Ollama の compaction は Qwen3 4B で成功しました。小型モデルでは HTTP 500 / 400 でした。クラウド認証を要する検索・アカウント操作は未実施です。pprof は Windows/Linux 0.40.24 と Windows 0.40.14 で HTTP 404 でした。Linux の検証は `setup-live-ollama-linux.ps1` と `test-live-wsl-ollama-profile.ps1` で再現できます。クラウド残高・使用量は認証条件に依存します。
 - ComfyUI は `setup-live-comfy-agent.ps1` で公式 Agent 0.2.3 を追加し、`-ComfyAgent` で identity と workflow 一覧を確認しました。events は公式形式の文書購読に対する unauthorized 応答を確認しました。所有権移譲は既存 credential が必要なため未実施です。offline 構成のクラウド操作は 403 でした。Stable Diffusion の拡張転送は隔離した拡張で確認しました。Gradio の経路は導入版と生成する component に依存します。
@@ -174,7 +194,7 @@ Omni の `test-live-wsl-omni.ps1 -Task video-list -ProbeOperations` は既存モ
 
 llama.cpp の音声検証には `setup-live-llama-audio.ps1` と `setup-live-llama-stream-audio.ps1` を使用します。`-LlamaAudio` は Qwen3-ASR の通常文字起こし、`-LlamaStreamAudio` は LFM3 の realtime、`-LlamaTts` は Kokoro の WAV 合成を確認します。各指定に `-Backend llama-cpp -ProbeOperations` を組み合わせます。
 
-KoboldCpp の vision と upscale は `setup-live-kobold-vision.ps1` で既存モデルを複製し、`-KoboldVision` と `-KoboldImages` で検証します。音声は `setup-live-kobold-audio.ps1` と `-KoboldAudio` を使用します。v1.127 の batch upscale は対象 route が 404 のため成功に含めません。
+KoboldCpp の vision と upscale は `setup-live-kobold-vision.ps1` で配布ハッシュを照合し、`-KoboldVision` と `-KoboldImages` で検証します。音声は `setup-live-kobold-audio.ps1` と `-KoboldAudio` を使用します。v1.127 の batch upscale は対象 route が 404 のため成功に含めません。
 
 llama.cpp の Vertex、proxy、task は `-LlamaVertex`、`-LlamaProxy`、`-LlamaTasks` を使用します。task は隔離 server の shell tool を明示的に有効化します。Stable Diffusion の `-StableDiffusionRestart` は restart 要求と process 終了までを確認します。外部 supervisor の再起動は対象外です。
 
@@ -236,9 +256,23 @@ Haru-4B の duplex は `setup-live-haru.ps1` の後に `test-live-wsl-omni.ps1 -
 
 ## 準備
 
-構築済み環境は `.tools/live-backends/` に永続化します。Git の管理対象外です。backend runtime、Python 本体、仮想環境、モデルの複製、Ollama store をここに保持します。同じ workspace では再インストールせず検証を再実行できます。仮想環境は絶対 path を持つため、workspace を移動した場合は再構築してください。Windows、PowerShell 7、Hermit の build が必要です。
+構築済み環境は `.tools/live-backends/` に永続化します。Git の管理対象外です。backend runtime、Python 本体、仮想環境、モデルへのリンク、Ollama store をここに保持します。同じ workspace では再インストールせず検証を再実行できます。仮想環境は絶対 path を持つため、workspace を移動した場合は再構築してください。Windows、PowerShell 7、Hermit の build が必要です。
 
-モデルは初回に `MODELS_DIRECTORY` から複製します。コピー後は同変数なしで検証できます。Ollama 用モデルは manifest と必要な blob を project-local store へコピーします。埋め込み GGUF の import も同 store に限定します。モデルの削除や既存 server の停止は行いません。
+### 共有モデル
+
+`MODELS_DIRECTORY` を共有領域に設定します。配布元の固定リビジョン、取得 URL、SHA-256、検証根拠は [live-model-manifest.json](../scripts/live-model-manifest.json) に記録します。共有ファイルの配置は `sha256/<先頭2桁>/<SHA-256>` です。セットアップは共有ファイルの内容を照合し、存在しなければ検証済みの既存ファイルを取り込むか、配布元から取得します。検証時も使用するモデルのハッシュを確認します。
+
+既存の project-local ファイルを登録するには次を実行します。配布ハッシュに一致しないファイルは変更せず、相対 path を表示してスキップします。取り込みはネットワークに接続しません。共有領域と workspace が同じボリュームの場合はハードリンクを使用します。別ボリュームでは共有領域への取り込みにコピーが必要です。実行用リンクにはシンボリックリンク権限が必要になる場合があります。リンク先のモデルは読み取り専用として扱ってください。
+
+```powershell
+.\scripts\prepare-live-models.ps1 -ImportExisting
+.\scripts\prepare-live-models.ps1 -Group 'vllm-realtime'
+.\scripts\prepare-live-models.ps1 -VerifyGroup 'vllm-realtime'
+```
+
+既存ファイルが配布ハッシュと異なる場合、通常のセットアップは停止します。配布版への切り替えを選ぶ場合は `-Group <group> -ReplaceMismatched` を指定します。元の project-local ファイルは `.unverified-<ID>` に退避します。共有 blob 自体が不一致の場合は自動修復しません。Ollama の可変 manifest は独立したファイルとして扱い、隔離 store の blob はリンクします。
+
+一覧の更新には `update-live-model-manifest.py` を明示的に実行し、配布元の固定リビジョンと差分を確認します。Ollama の tag が変わった場合は更新を停止します。既存の固定値を変更する際は新しい manifest とモデルハッシュを確認してください。Git/LFS メタデータから得た値、配布 URL に含まれる値、既存の固定値は `evidence` で区別します。配布元のハッシュは `source_hash` に記録します。Git 管理ファイルの SHA-256 は Git blob の SHA-1 を照合した内容から計算します。
 
 ```powershell
 .\build.ps1 build -Compact
@@ -253,9 +287,9 @@ Haru-4B の duplex は `setup-live-haru.ps1` の後に `test-live-wsl-omni.ps1 -
 .\scripts\test-live-backends.ps1
 ```
 
-再利用時は `.\scripts\test-live-backends.ps1` のみ実行します。Ollama の初回コピーには既存 CLI、Python backend の初回構築には Git と uv が必要です。環境とモデルは自動削除しません。再構築用 script は取得元と版を確認してから実行してください。
+再利用時は `.\scripts\test-live-backends.ps1` のみ実行します。Python backend の初回構築には Git と uv が必要です。環境とモデルは自動削除しません。再構築用 script は取得元と版を確認してから実行してください。
 
-セットアップは公式配布から取得します。llama.cpp と KoboldCpp は版と SHA-256、ComfyUI と Stable Diffusion WebUI は commit と CPU PyTorch 版を固定します。Python 依存は完全な lock ではありません。Ollama は初回に PATH の CLI と runtime を複製します。取得物、仮想環境、検証用モデルは `.tools/live-backends/` に保存されます。ComfyUI は CPU、custom node 無効、offline で起動します。
+セットアップは公式配布から取得します。llama.cpp と KoboldCpp は版と SHA-256、ComfyUI と Stable Diffusion WebUI は commit と CPU PyTorch 版を固定します。Python 依存は完全な lock ではありません。Ollama は初回に PATH の CLI と runtime を複製します。取得物と仮想環境は `.tools/live-backends/` に保存されます。検証用モデルの共有実体は `MODELS_DIRECTORY` に配置します。ComfyUI は CPU、custom node 無効、offline で起動します。
 
 `-Backend ollama,llama-cpp` のように対象を選択できます。`-LlamaModel` と `-EmbeddingModel` はモデル保存先からの相対 path、`-OllamaModel` はローカル manifest の `model:tag` です。`-TimeoutSeconds` は起動・各操作の上限です。検証 server は空き port の loopback に bind し、終了時に起動した process tree を終了します。失敗時は対象と段階を表示し、終了コード 1 を返します。
 
@@ -348,13 +382,19 @@ vLLM の SDK 実測は `test-live-wsl-vllm.ps1` に `-ProbeOperations` と次の
 
 llama.cpp の realtime は `-Backend llama-cpp -ProbeOperations -DllLlamaRealtime` で確認します。LFM3 Audio を使用します。native embedding の `/embedding` と `/embeddings` は `-DllLlamaEmbeddingRoutes` で確認します。
 
-llama.cpp の隔離 router のモデル取得・削除は `-DllLlamaDownload`、TextGen の停止は `-DllTextGenStop` を指定します。LM Studio は `-DllOpenAiChat` と `-DllDownload` を指定できます。既取得モデルでは download job ID が返らない場合があります。status の実測には job ID が必要です。
+llama.cpp の隔離 router のモデル取得・削除は `-DllLlamaDownload`、TextGen の停止は `-DllTextGenStop` を指定します。LM Studio は `-DllOpenAiChat` と `-DllDownload` を指定できます。`-DllDownloadJob` は未取得モデルの job ID と status を検証します。取得後の再実行では `already_downloaded` が返るため、未取得の量子化版を `live-operation-cases.json` の該当 probe に指定してから実行します。既存モデルは削除しません。
 
 llama.cpp の `-DllLlamaGeneric` は props と tool の汎用転送、`-DllLlamaRouterEvents` は SDK callback を通した load・unload の SSE を確認します。TextGen の `-DllTextGenTokenCount` は token count の汎用転送を確認します。
 Ollama の SDK 生成・stream・compaction は `-Backend ollama -ProbeOperations -DllOllamaGeneration` と `-DllOllamaCompact` でそれぞれ確認します。KoboldCpp の画像カタログと生成・編集・拡大は `-Backend koboldcpp -ProbeOperations -DllKoboldImageCatalog` と `-DllKoboldImageGeneration` で確認します。画像生成には隔離した checkpoint が必要です。
 
 
 ### 追加の DLL 実測
+
+`test-live-wsl-omni.ps1 -Task audio-opus-overlay -ProbeOperations -Dll` は 48 kHz 補正済み server の Opus を DLL 経由で検証します。Ogg と OpusHead を確認します。
+
+`test-live-wsl-omni.ps1 -Task segment-tracker -ProbeOperations -Dll` は補正済み SAM3 tracker の画像 RLE と複数フレーム動画を DLL・SDK で検証します。未学習モデルを使用します。
+
+`test-live-wsl-omni.ps1 -Task audio -ProbeOperations -Dll` は未学習 Stable Audio の WAV、MP3、FLAC、PCM を DLL 経由で検証します。各形式のヘッダーまたは PCM のバイト長を確認します。
 
 各コマンドは隔離環境を起動して終了時に停止します。複数の切替を同時に指定せず、対象ごとに実行してください。
 
@@ -370,7 +410,7 @@ Ollama の SDK 生成・stream・compaction は `-Backend ollama -ProbeOperation
 | Ollama | `test-live-backends.ps1 -Backend ollama -ProbeOperations -DllOllamaCodex` | HEAD と Codex 状態 |
 | Ollama | `test-live-wsl-ollama-pprof-source.ps1 -DllPprof` | Linux source build の pprof |
  
-Ollama hosted の CLI は隔離 upstream fixture で確認済みです。DLL の hosted 成功は未確認です。UDEC-033 により OS の trust store を変更する検証は実行しません。ComfyUI Agent の認証済み所有権移譲・購読には隔離アカウントと所有 workflow が必要です。
+Ollama hosted の CLI は隔離 upstream fixture で確認済みです。DLL は実 hosted API の認証拒否を確認しました。認証済み成功には有効な API key と利用可能なアカウント、または既に信頼された HTTPS fixture が必要です。UDEC-033 により OS の trust store を変更する検証は実行しません。ComfyUI Agent の認証済み所有権移譲・購読には隔離アカウントと所有 workflow が必要です。
 
 Ollama のローカル Web 検索・取得は、隔離 HTTP fixture で DLL の要求と応答を確認しました。再現には `scripts/test-live-ollama-hosted-fixture.py --dll --local-web` を project-local Python で実行します。hosted の DLL 検証は既存の信頼済み localhost 証明書と秘密鍵を指定して `test-live-ollama-hosted-fixture.ps1 -CertificatePem <certificate> -PrivateKeyPem <key> -Dll` を実行します。証明書ストアは変更しません。
 
@@ -383,3 +423,5 @@ Ollama の未ログイン状態は `test-live-backends.ps1 -Backend ollama -Prob
 KoboldCpp の native API は `-DllKoboldNativeRoutes` で汎用転送を検証します。Responses alias は `-DllKoboldResponsesAlias`、batch upscale の非対応応答は `-DllKoboldBatchUnavailable` で確認します。いずれも `test-live-backends.ps1 -Backend koboldcpp -ProbeOperations` に指定します。
 
 取得済みの証拠を再確認する場合は project-local Python で `scripts/audit-live-evidence.py .tools/live-backends/evidence` を実行します。旧失敗結果の置換は対応する成功結果が確認できる場合に限ります。`scripts/summarize-live-evidence.py` は証拠 directory、API 台帳、出力 JSON の順に引数を取ります。ID 単位の証拠と派生経路の網羅は別に評価します。
+
+`--verify-tracked docs/LIVE_OPERATION_EVIDENCE.json` は専用 DLL 操作 ID と、操作ごとの証拠種別・状態・環境分類を再生成結果と照合します。fixture を使用した成功は実 server 単独の成功と区別します。

@@ -400,7 +400,7 @@ TEST(llm_backend_parameters, generates_vllm_omni_audio_and_validates_binary_resp
     cfg.http_headers = R"({"X-Proxy-Token":"audio"})";
     cfg.llm.model = "stabilityai/stable-audio-open-1.0";
     cfg.llm.api_options = R"({"input":"Ocean waves","audio_length":5,"seed":42,"extra_params":{"steps":12}})";
-    const std::string audio{ "RIFF\0WAVE\x01\x02", 10 };
+    const std::string audio{ "RIFF\0\0\0\0WAVE\x01\x02", 14 };
     const hermit::public_api::HttpExecutor executor{ [&audio](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.host, "omni-host");
@@ -428,12 +428,20 @@ TEST(llm_backend_parameters, generates_vllm_omni_audio_and_validates_binary_resp
         const std::string& format{ body.at("response_format").get_ref<const std::string&>() };
         const std::string content_type{ format == "mp3" ? "audio/mpeg" : format == "flac" ? "audio/flac"
             : format == "pcm" ? "audio/pcm" : format == "opus" ? "audio/opus" : "audio/wav" };
-        return hermit::public_api::HttpResponseData{ 200, "audio", content_type, true };
+        const std::string bytes = format == "mp3" ? "ID3audio"
+            : format == "flac" ? "fLaC" + std::string(40, 'x')
+            : format == "opus" ? "OggS....OpusHead" : format == "pcm" ? "ab" : "RIFF....WAVE";
+        return hermit::public_api::HttpResponseData{ 200, bytes, content_type, true };
     } };
     for (const auto& format : { "wav", "mp3", "flac", "pcm", "opus" })
     {
         cfg.llm.api_options = nlohmann::json{ {"input", "Ocean waves"}, {"response_format", format} }.dump();
-        EXPECT_EQ(hermit::llm::GenerateVllmOmniAudio(cfg, format_executor).body, "audio");
+        EXPECT_FALSE(hermit::llm::GenerateVllmOmniAudio(cfg, format_executor).body.empty());
+        const hermit::public_api::HttpExecutor invalid_format{ [](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, "invalid audio", "audio/wav", true };
+        } };
+        EXPECT_THROW(hermit::llm::GenerateVllmOmniAudio(cfg, invalid_format), hermit::CommandLineException);
     }
 
     for (const auto& request_body : { "{}", R"({"input":3})", R"({"input":"sound","speed":5})",
