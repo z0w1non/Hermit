@@ -689,7 +689,7 @@ TEST(ExceptionSafeMain, maps_lmstudio_chat_completions_stream_to_cli_sse)
 TEST(ExceptionSafeMain, maps_textgen_embeddings_options_to_cli_request)
 {
     const std::string response_body{
-        R"({"data":[{"embedding":[0.1,0.2]},{"embedding":[0.3,0.4]}]})" };
+        R"({"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]},{"object":"embedding","index":1,"embedding":[0.3,0.4]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -718,7 +718,7 @@ TEST(ExceptionSafeMain, maps_textgen_embeddings_options_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_textgen_embedding_prompt_to_cli_request)
 {
-    const std::string response_body{ R"({"data":[{"embedding":[0.1,0.2]}]})" };
+    const std::string response_body{ R"({"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -742,7 +742,7 @@ TEST(ExceptionSafeMain, maps_textgen_embedding_prompt_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_textgen_embedding_token_ids_to_cli_request)
 {
-    const std::string response_body{ R"({"data":[{"embedding":[0.1]},{"embedding":[0.2]}]})" };
+    const std::string response_body{ R"({"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1]},{"object":"embedding","index":1,"embedding":[0.2]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);

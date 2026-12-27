@@ -23,7 +23,7 @@
         }
       },
       "example_lines": [
-        128
+        124
       ]
     },
     {
@@ -127,7 +127,7 @@
       },
       "example_lines": [
         29,
-        255
+        251
       ]
     },
     {
@@ -151,48 +151,7 @@
         }
       },
       "example_lines": [
-        132
-      ]
-    },
-    {
-      "backend": "text-generation-webui",
-      "operation": "count-message-tokens",
-      "actions": [],
-      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
-      "response": "operation_specific",
-      "effects": "operation_dependent",
-      "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
-      "response_schema": {
-        "type": "object",
-        "required": [
-          "input_tokens"
-        ],
-        "properties": {
-          "input_tokens": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "context_management": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "original_input_tokens": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "example_lines": [
-        54
+        128
       ]
     },
     {
@@ -387,7 +346,7 @@
       },
       "example_lines": [
         23,
-        250
+        246
       ]
     },
     {
@@ -423,7 +382,7 @@
         }
       },
       "example_lines": [
-        66
+        62
       ]
     },
     {
@@ -447,7 +406,7 @@
         }
       },
       "example_lines": [
-        68
+        64
       ]
     },
     {
@@ -484,7 +443,7 @@
         ]
       },
       "example_lines": [
-        129
+        125
       ]
     },
     {
@@ -521,8 +480,8 @@
         "const": "OK"
       },
       "example_lines": [
-        125,
-        297
+        121,
+        293
       ]
     },
     {
@@ -549,7 +508,7 @@
         }
       },
       "example_lines": [
-        122
+        118
       ]
     },
     {
@@ -707,7 +666,7 @@
       },
       "example_lines": [
         48,
-        270
+        266
       ]
     },
     {
@@ -744,8 +703,8 @@
         "const": "OK"
       },
       "example_lines": [
-        65,
-        293
+        61,
+        289
       ]
     },
     {
@@ -776,7 +735,7 @@
         }
       },
       "example_lines": [
-        127
+        123
       ]
     },
     {
@@ -845,7 +804,7 @@
       },
       "example_lines": [
         1,
-        245
+        241
       ]
     },
     {
@@ -895,7 +854,7 @@
         "description": "Result count must match input except for the disabled moderation stub."
       },
       "example_lines": [
-        130
+        126
       ]
     },
     {
@@ -908,7 +867,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        210
+        206
       ]
     },
     {
@@ -924,7 +883,7 @@
         "const": "OK"
       },
       "example_lines": [
-        133
+        129
       ]
     },
     {
@@ -937,7 +896,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        228
+        224
       ]
     },
     {
@@ -990,7 +949,7 @@
         }
       },
       "example_lines": [
-        131
+        127
       ]
     },
     {
@@ -1121,7 +1080,7 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        177
+        173
       ]
     },
     {
@@ -1134,7 +1093,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        219
+        215
       ]
     },
     {
@@ -1147,7 +1106,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        232
+        228
       ]
     },
     {
@@ -1167,7 +1126,7 @@
         }
       },
       "example_lines": [
-        135
+        131
       ]
     },
     {
@@ -1340,10 +1299,10 @@
         }
       },
       "example_lines": [
-        137,
+        133,
+        294,
         298,
-        302,
-        303
+        299
       ]
     },
     {
@@ -1449,48 +1408,7 @@
       },
       "example_lines": [
         30,
-        256
-      ]
-    },
-    {
-      "backend": "koboldcpp",
-      "operation": "count-message-tokens",
-      "actions": [],
-      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
-      "response": "operation_specific",
-      "effects": "operation_dependent",
-      "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
-      "response_schema": {
-        "type": "object",
-        "required": [
-          "input_tokens"
-        ],
-        "properties": {
-          "input_tokens": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "context_management": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "original_input_tokens": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "example_lines": [
-        55
+        252
       ]
     },
     {
@@ -1703,7 +1621,7 @@
       },
       "example_lines": [
         24,
-        251
+        247
       ]
     },
     {
@@ -1716,7 +1634,7 @@
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "example_lines": [
-        69
+        65
       ]
     },
     {
@@ -1729,7 +1647,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        146
+        142
       ]
     },
     {
@@ -1742,7 +1660,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        148
+        144
       ]
     },
     {
@@ -1755,7 +1673,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        157
+        153
       ]
     },
     {
@@ -1772,7 +1690,7 @@
         "maxItems": 0
       },
       "example_lines": [
-        166
+        162
       ]
     },
     {
@@ -1818,7 +1736,7 @@
         }
       },
       "example_lines": [
-        162
+        158
       ]
     },
     {
@@ -1883,7 +1801,7 @@
         }
       },
       "example_lines": [
-        161
+        157
       ]
     },
     {
@@ -1899,7 +1817,7 @@
         "type": "object"
       },
       "example_lines": [
-        160
+        156
       ]
     },
     {
@@ -1954,7 +1872,7 @@
         }
       },
       "example_lines": [
-        158
+        154
       ]
     },
     {
@@ -1970,7 +1888,7 @@
         "type": "object"
       },
       "example_lines": [
-        159
+        155
       ]
     },
     {
@@ -2012,7 +1930,7 @@
         }
       },
       "example_lines": [
-        163
+        159
       ]
     },
     {
@@ -2077,7 +1995,7 @@
         }
       },
       "example_lines": [
-        164
+        160
       ]
     },
     {
@@ -2090,7 +2008,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        167
+        163
       ]
     },
     {
@@ -2121,7 +2039,7 @@
         }
       },
       "example_lines": [
-        168
+        164
       ]
     },
     {
@@ -2189,7 +2107,7 @@
         }
       },
       "example_lines": [
-        165
+        161
       ]
     },
     {
@@ -2202,7 +2120,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        134
+        130
       ]
     },
     {
@@ -2245,7 +2163,7 @@
         ]
       },
       "example_lines": [
-        142
+        138
       ]
     },
     {
@@ -2313,9 +2231,9 @@
         "check": "server_bytes"
       },
       "example_lines": [
-        140,
-        299,
-        304
+        136,
+        295,
+        300
       ]
     },
     {
@@ -2328,7 +2246,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        141
+        137
       ]
     },
     {
@@ -2374,7 +2292,7 @@
         }
       },
       "example_lines": [
-        123
+        119
       ]
     },
     {
@@ -2535,7 +2453,7 @@
         ]
       },
       "example_lines": [
-        139
+        135
       ]
     },
     {
@@ -2690,7 +2608,7 @@
       },
       "example_lines": [
         49,
-        271
+        267
       ]
     },
     {
@@ -2759,7 +2677,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        170
+        166
       ]
     },
     {
@@ -2775,7 +2693,7 @@
         "type": "object"
       },
       "example_lines": [
-        169
+        165
       ]
     },
     {
@@ -2803,7 +2721,7 @@
         }
       },
       "example_lines": [
-        171
+        167
       ]
     },
     {
@@ -2819,7 +2737,7 @@
         "type": "object"
       },
       "example_lines": [
-        81
+        77
       ]
     },
     {
@@ -2849,7 +2767,7 @@
         }
       },
       "example_lines": [
-        136
+        132
       ]
     },
     {
@@ -2862,7 +2780,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        211
+        207
       ]
     },
     {
@@ -3086,7 +3004,7 @@
       },
       "example_lines": [
         41,
-        265
+        261
       ]
     },
     {
@@ -3113,7 +3031,7 @@
         }
       },
       "example_lines": [
-        95
+        91
       ]
     },
     {
@@ -3279,13 +3197,13 @@
         "shared-story-get": "server_bytes"
       },
       "example_lines": [
-        138,
+        134,
+        301,
+        302,
+        303,
+        304,
         305,
-        306,
-        307,
-        308,
-        309,
-        310
+        306
       ]
     },
     {
@@ -3298,7 +3216,7 @@
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "example_lines": [
-        97
+        93
       ]
     },
     {
@@ -3311,7 +3229,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        229
+        225
       ]
     },
     {
@@ -3457,7 +3375,7 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        178
+        174
       ]
     },
     {
@@ -3470,8 +3388,8 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        173,
-        248
+        169,
+        244
       ]
     },
     {
@@ -3496,7 +3414,7 @@
         }
       },
       "example_lines": [
-        83
+        79
       ]
     },
     {
@@ -3544,7 +3462,7 @@
         "description": "Format depends on the selected speaker endpoint."
       },
       "example_lines": [
-        155
+        151
       ]
     },
     {
@@ -3560,7 +3478,7 @@
         "type": "array"
       },
       "example_lines": [
-        100
+        96
       ]
     },
     {
@@ -3573,7 +3491,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        220
+        216
       ]
     },
     {
@@ -3586,7 +3504,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        233
+        229
       ]
     },
     {
@@ -3899,52 +3817,11 @@
       },
       "example_lines": [
         31,
-        243,
-        244,
-        257,
-        281,
-        282
-      ]
-    },
-    {
-      "backend": "lm-studio",
-      "operation": "count-message-tokens",
-      "actions": [],
-      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
-      "response": "operation_specific",
-      "effects": "operation_dependent",
-      "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
-      "response_schema": {
-        "type": "object",
-        "required": [
-          "input_tokens"
-        ],
-        "properties": {
-          "input_tokens": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "context_management": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "original_input_tokens": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "example_lines": [
-        56
+        239,
+        240,
+        253,
+        277,
+        278
       ]
     },
     {
@@ -3968,7 +3845,7 @@
         }
       },
       "example_lines": [
-        116
+        112
       ]
     },
     {
@@ -4200,7 +4077,7 @@
       },
       "example_lines": [
         9,
-        241
+        237
       ]
     },
     {
@@ -4251,9 +4128,9 @@
       },
       "example_lines": [
         25,
-        242,
-        252,
-        280
+        238,
+        248,
+        276
       ]
     },
     {
@@ -4408,7 +4285,7 @@
       },
       "example_lines": [
         50,
-        272
+        268
       ]
     },
     {
@@ -4669,10 +4546,10 @@
         }
       },
       "example_lines": [
-        64,
-        290,
-        291,
-        292
+        60,
+        286,
+        287,
+        288
       ]
     },
     {
@@ -5013,8 +4890,8 @@
       },
       "example_lines": [
         3,
-        239,
-        240
+        235,
+        236
       ]
     },
     {
@@ -5027,7 +4904,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        209
+        205
       ]
     },
     {
@@ -5251,7 +5128,7 @@
       },
       "example_lines": [
         43,
-        267
+        263
       ]
     },
     {
@@ -5303,7 +5180,7 @@
         }
       },
       "example_lines": [
-        98
+        94
       ]
     },
     {
@@ -5316,7 +5193,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        227
+        223
       ]
     },
     {
@@ -5341,7 +5218,7 @@
         "description": "Answer keys correspond to the submitted question IDs."
       },
       "example_lines": [
-        118
+        114
       ]
     },
     {
@@ -5354,7 +5231,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        218
+        214
       ]
     },
     {
@@ -5367,7 +5244,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        234
+        230
       ]
     },
     {
@@ -5380,7 +5257,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        151
+        147
       ]
     },
     {
@@ -5430,7 +5307,7 @@
         "description": "One uniquely indexed choice per submitted conversation."
       },
       "example_lines": [
-        107
+        103
       ]
     },
     {
@@ -6120,7 +5997,7 @@
       },
       "example_lines": [
         32,
-        258
+        254
       ]
     },
     {
@@ -6181,7 +6058,7 @@
         }
       },
       "example_lines": [
-        104
+        100
       ]
     },
     {
@@ -6234,7 +6111,7 @@
         }
       },
       "example_lines": [
-        111
+        107
       ]
     },
     {
@@ -6247,7 +6124,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        112
+        108
       ]
     },
     {
@@ -6303,7 +6180,7 @@
         "description": "Requested embedding types and input counts must match the response."
       },
       "example_lines": [
-        113
+        109
       ]
     },
     {
@@ -6337,14 +6214,17 @@
                     "type": "integer",
                     "minimum": 0
                   }
-                }
+                },
+                "required": [
+                  "original_input_tokens"
+                ]
               }
             ]
           }
         }
       },
       "example_lines": [
-        57
+        54
       ]
     },
     {
@@ -6561,7 +6441,7 @@
         }
       },
       "example_lines": [
-        115
+        111
       ]
     },
     {
@@ -6599,7 +6479,7 @@
         "description": "Completion choices contain text; chat choices contain a message with a role."
       },
       "example_lines": [
-        109
+        105
       ]
     },
     {
@@ -6636,7 +6516,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        183
+        179
       ]
     },
     {
@@ -7237,7 +7117,7 @@
       },
       "example_lines": [
         26,
-        253
+        249
       ]
     },
     {
@@ -7282,7 +7162,7 @@
         }
       },
       "example_lines": [
-        106
+        102
       ]
     },
     {
@@ -7295,7 +7175,7 @@
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "example_lines": [
-        71
+        67
       ]
     },
     {
@@ -7326,7 +7206,7 @@
         }
       },
       "example_lines": [
-        147
+        143
       ]
     },
     {
@@ -7357,7 +7237,7 @@
         }
       },
       "example_lines": [
-        149
+        145
       ]
     },
     {
@@ -7458,7 +7338,7 @@
         "description": "Mask format, box bounds and RLE dimensions must match the request and image."
       },
       "example_lines": [
-        150
+        146
       ]
     },
     {
@@ -7500,10 +7380,10 @@
         "sagemaker-unload": "server_bytes"
       },
       "example_lines": [
-        124,
+        120,
+        292,
         296,
-        300,
-        301
+        297
       ]
     },
     {
@@ -7542,7 +7422,7 @@
         }
       },
       "example_lines": [
-        120
+        116
       ]
     },
     {
@@ -7664,7 +7544,13 @@
             }
           },
           "stop_reason": {
-            "type": "string"
+            "enum": [
+              "end_turn",
+              "max_tokens",
+              "stop_sequence",
+              "tool_use",
+              null
+            ]
           },
           "stop_sequence": {
             "anyOf": [
@@ -7677,27 +7563,34 @@
             ]
           },
           "usage": {
-            "type": "object",
-            "required": [
-              "input_tokens",
-              "output_tokens"
-            ],
-            "properties": {
-              "input_tokens": {
-                "type": "integer",
-                "minimum": 0
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "input_tokens",
+                  "output_tokens"
+                ],
+                "properties": {
+                  "input_tokens": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "output_tokens": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
               },
-              "output_tokens": {
-                "type": "integer",
-                "minimum": 0
+              {
+                "type": "null"
               }
-            }
+            ]
           }
         }
       },
       "example_lines": [
         51,
-        273
+        269
       ]
     },
     {
@@ -7749,7 +7642,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        184
+        180
       ]
     },
     {
@@ -7786,7 +7679,7 @@
         }
       },
       "example_lines": [
-        103
+        99
       ]
     },
     {
@@ -7839,7 +7732,7 @@
         ]
       },
       "example_lines": [
-        108
+        104
       ]
     },
     {
@@ -7852,7 +7745,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        208
+        204
       ]
     },
     {
@@ -7908,7 +7801,7 @@
         }
       },
       "example_lines": [
-        101
+        97
       ]
     },
     {
@@ -8684,7 +8577,7 @@
       },
       "example_lines": [
         44,
-        268
+        264
       ]
     },
     {
@@ -9072,7 +8965,7 @@
       },
       "example_lines": [
         42,
-        266
+        262
       ]
     },
     {
@@ -9117,7 +9010,7 @@
         }
       },
       "example_lines": [
-        105
+        101
       ]
     },
     {
@@ -9879,7 +9772,11 @@
         "update-weights": "server_bytes"
       },
       "example_lines": [
-        114,
+        110,
+        308,
+        309,
+        310,
+        311,
         312,
         313,
         314,
@@ -9917,11 +9814,7 @@
         346,
         347,
         348,
-        349,
-        350,
-        351,
-        352,
-        353
+        349
       ]
     },
     {
@@ -9934,7 +9827,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        145
+        141
       ]
     },
     {
@@ -10068,7 +9961,7 @@
         "description": "Results are ordered by input index. Counts and token totals must agree."
       },
       "example_lines": [
-        152
+        148
       ]
     },
     {
@@ -10087,7 +9980,7 @@
         }
       },
       "example_lines": [
-        187
+        183
       ]
     },
     {
@@ -10100,7 +9993,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        226
+        222
       ]
     },
     {
@@ -10307,7 +10200,7 @@
         }
       },
       "example_lines": [
-        117
+        113
       ]
     },
     {
@@ -10370,7 +10263,7 @@
         }
       },
       "example_lines": [
-        110
+        106
       ]
     },
     {
@@ -10519,8 +10412,8 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        175,
-        277
+        171,
+        273
       ]
     },
     {
@@ -10533,7 +10426,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        182
+        178
       ]
     },
     {
@@ -10631,8 +10524,8 @@
         "description": "JSON translation response only. Other formats and streaming are selected by the request."
       },
       "example_lines": [
-        180,
-        279
+        176,
+        275
       ]
     },
     {
@@ -10665,7 +10558,7 @@
         }
       },
       "example_lines": [
-        188
+        184
       ]
     },
     {
@@ -10891,7 +10784,7 @@
         }
       },
       "example_lines": [
-        193
+        189
       ]
     },
     {
@@ -10908,7 +10801,7 @@
         "description": "The response body may be empty."
       },
       "example_lines": [
-        196
+        192
       ]
     },
     {
@@ -11060,7 +10953,7 @@
         }
       },
       "example_lines": [
-        192
+        188
       ]
     },
     {
@@ -11073,7 +10966,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        190
+        186
       ]
     },
     {
@@ -11106,7 +10999,7 @@
         }
       },
       "example_lines": [
-        195
+        191
       ]
     },
     {
@@ -11177,7 +11070,7 @@
         ]
       },
       "example_lines": [
-        194
+        190
       ]
     },
     {
@@ -11311,7 +11204,7 @@
         "description": "Frame indices, object IDs and masks must match the submitted video and requested format."
       },
       "example_lines": [
-        191
+        187
       ]
     },
     {
@@ -11324,7 +11217,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        185
+        181
       ]
     },
     {
@@ -11337,7 +11230,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        186
+        182
       ]
     },
     {
@@ -11350,7 +11243,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        189
+        185
       ]
     },
     {
@@ -11374,7 +11267,7 @@
         }
       },
       "example_lines": [
-        154
+        150
       ]
     },
     {
@@ -11410,7 +11303,7 @@
         }
       },
       "example_lines": [
-        153
+        149
       ]
     },
     {
@@ -11468,7 +11361,7 @@
         }
       },
       "example_lines": [
-        156
+        152
       ]
     },
     {
@@ -11481,7 +11374,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        217
+        213
       ]
     },
     {
@@ -11494,7 +11387,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        235
+        231
       ]
     },
     {
@@ -11587,7 +11480,7 @@
       },
       "example_lines": [
         33,
-        259
+        255
       ]
     },
     {
@@ -11643,7 +11536,7 @@
       },
       "example_lines": [
         35,
-        261
+        257
       ]
     },
     {
@@ -11672,7 +11565,7 @@
         }
       },
       "example_lines": [
-        61
+        57
       ]
     },
     {
@@ -11713,7 +11606,7 @@
         }
       },
       "example_lines": [
-        58
+        55
       ]
     },
     {
@@ -11742,7 +11635,7 @@
         }
       },
       "example_lines": [
-        60
+        56
       ]
     },
     {
@@ -11972,7 +11865,7 @@
       },
       "example_lines": [
         27,
-        254
+        250
       ]
     },
     {
@@ -11996,7 +11889,7 @@
         }
       },
       "example_lines": [
-        70
+        66
       ]
     },
     {
@@ -12052,7 +11945,7 @@
       },
       "example_lines": [
         36,
-        262
+        258
       ]
     },
     {
@@ -12097,7 +11990,7 @@
         }
       },
       "example_lines": [
-        126
+        122
       ]
     },
     {
@@ -12142,7 +12035,7 @@
         }
       },
       "example_lines": [
-        121
+        117
       ]
     },
     {
@@ -12297,7 +12190,7 @@
       },
       "example_lines": [
         52,
-        274
+        270
       ]
     },
     {
@@ -12310,7 +12203,7 @@
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "example_lines": [
-        73
+        69
       ]
     },
     {
@@ -12397,10 +12290,10 @@
         }
       },
       "example_lines": [
-        63,
-        287,
-        288,
-        289
+        59,
+        283,
+        284,
+        285
       ]
     },
     {
@@ -12476,7 +12369,7 @@
         }
       },
       "example_lines": [
-        80
+        76
       ]
     },
     {
@@ -12489,7 +12382,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        207
+        203
       ]
     },
     {
@@ -12591,7 +12484,7 @@
         "description": "TEI array or Jina results. Indices must be unique and refer to submitted documents."
       },
       "example_lines": [
-        102
+        98
       ]
     },
     {
@@ -12815,7 +12708,7 @@
       },
       "example_lines": [
         40,
-        264
+        260
       ]
     },
     {
@@ -13091,9 +12984,9 @@
         ]
       },
       "example_lines": [
-        75,
-        294,
-        295
+        71,
+        290,
+        291
       ]
     },
     {
@@ -13125,7 +13018,7 @@
         }
       },
       "example_lines": [
-        74
+        70
       ]
     },
     {
@@ -13138,7 +13031,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        144
+        140
       ]
     },
     {
@@ -13151,7 +13044,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        225
+        221
       ]
     },
     {
@@ -13164,7 +13057,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        78
+        74
       ]
     },
     {
@@ -13191,7 +13084,7 @@
         }
       },
       "example_lines": [
-        76
+        72
       ]
     },
     {
@@ -13234,7 +13127,7 @@
         }
       },
       "example_lines": [
-        77
+        73
       ]
     },
     {
@@ -13247,7 +13140,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        79
+        75
       ]
     },
     {
@@ -13405,7 +13298,7 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        176
+        172
       ]
     },
     {
@@ -13418,7 +13311,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        181
+        177
       ]
     },
     {
@@ -13431,7 +13324,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        172
+        168
       ]
     },
     {
@@ -13469,7 +13362,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        216
+        212
       ]
     },
     {
@@ -13482,7 +13375,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        236
+        232
       ]
     },
     {
@@ -13550,7 +13443,7 @@
         ]
       },
       "example_lines": [
-        87
+        83
       ]
     },
     {
@@ -13673,8 +13566,8 @@
         }
       },
       "example_lines": [
-        85,
-        247
+        81,
+        243
       ]
     },
     {
@@ -13698,7 +13591,7 @@
         }
       },
       "example_lines": [
-        90
+        86
       ]
     },
     {
@@ -13773,7 +13666,7 @@
       },
       "example_lines": [
         34,
-        260
+        256
       ]
     },
     {
@@ -13814,7 +13707,7 @@
         }
       },
       "example_lines": [
-        86
+        82
       ]
     },
     {
@@ -13875,47 +13768,6 @@
     },
     {
       "backend": "ollama",
-      "operation": "count-message-tokens",
-      "actions": [],
-      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
-      "response": "operation_specific",
-      "effects": "operation_dependent",
-      "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
-      "response_schema": {
-        "type": "object",
-        "required": [
-          "input_tokens"
-        ],
-        "properties": {
-          "input_tokens": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "context_management": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "original_input_tokens": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "example_lines": [
-        59
-      ]
-    },
-    {
-      "backend": "ollama",
       "operation": "create-blob",
       "actions": [],
       "description": "data_base64 に非空の bytes。digest を指定して upload。",
@@ -13924,7 +13776,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        91
+        87
       ]
     },
     {
@@ -13937,7 +13789,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        89
+        85
       ]
     },
     {
@@ -14113,7 +13965,7 @@
       },
       "example_lines": [
         28,
-        249
+        245
       ]
     },
     {
@@ -14149,7 +14001,7 @@
         }
       },
       "example_lines": [
-        67
+        63
       ]
     },
     {
@@ -14162,7 +14014,7 @@
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "example_lines": [
-        72
+        68
       ]
     },
     {
@@ -14289,7 +14141,8 @@
             "enum": [
               "end_turn",
               "max_tokens",
-              "tool_use"
+              "tool_use",
+              "stop_sequence"
             ]
           },
           "stop_sequence": {
@@ -14323,7 +14176,7 @@
       },
       "example_lines": [
         53,
-        275
+        271
       ]
     },
     {
@@ -14482,11 +14335,11 @@
         }
       },
       "example_lines": [
-        62,
-        283,
-        284,
-        285,
-        286
+        58,
+        279,
+        280,
+        281,
+        282
       ]
     },
     {
@@ -14766,7 +14619,7 @@
       },
       "example_lines": [
         46,
-        269
+        265
       ]
     },
     {
@@ -14839,7 +14692,7 @@
         }
       },
       "example_lines": [
-        92
+        88
       ]
     },
     {
@@ -14852,7 +14705,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        206
+        202
       ]
     },
     {
@@ -15076,7 +14929,7 @@
       },
       "example_lines": [
         39,
-        263
+        259
       ]
     },
     {
@@ -15142,7 +14995,7 @@
         }
       },
       "example_lines": [
-        94
+        90
       ]
     },
     {
@@ -15380,7 +15233,7 @@
         }
       },
       "example_lines": [
-        96
+        92
       ]
     },
     {
@@ -15393,7 +15246,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        88
+        84
       ]
     },
     {
@@ -15406,7 +15259,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        143
+        139
       ]
     },
     {
@@ -15419,7 +15272,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        224
+        220
       ]
     },
     {
@@ -15470,7 +15323,7 @@
         "description": "The model must match the request and each question ID must have an answer object."
       },
       "example_lines": [
-        119
+        115
       ]
     },
     {
@@ -15568,8 +15421,8 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        174,
-        276
+        170,
+        272
       ]
     },
     {
@@ -15667,8 +15520,8 @@
         "description": "JSON translation response only. Other formats and streaming are selected by the request."
       },
       "example_lines": [
-        179,
-        278
+        175,
+        274
       ]
     },
     {
@@ -15931,8 +15784,8 @@
         ]
       },
       "example_lines": [
-        84,
-        246
+        80,
+        242
       ]
     },
     {
@@ -15957,7 +15810,7 @@
         }
       },
       "example_lines": [
-        82
+        78
       ]
     },
     {
@@ -15987,7 +15840,7 @@
         }
       },
       "example_lines": [
-        93
+        89
       ]
     },
     {
@@ -16025,7 +15878,7 @@
         }
       },
       "example_lines": [
-        99
+        95
       ]
     },
     {
@@ -16038,7 +15891,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        215
+        211
       ]
     },
     {
@@ -16051,7 +15904,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        237
+        233
       ]
     },
     {
@@ -16064,7 +15917,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        198
+        194
       ]
     },
     {
@@ -16095,7 +15948,7 @@
         }
       },
       "example_lines": [
-        202
+        198
       ]
     },
     {
@@ -16259,7 +16112,7 @@
         }
       },
       "example_lines": [
-        212
+        208
       ]
     },
     {
@@ -16337,7 +16190,7 @@
         }
       },
       "example_lines": [
-        199
+        195
       ]
     },
     {
@@ -16415,7 +16268,7 @@
         }
       },
       "example_lines": [
-        200
+        196
       ]
     },
     {
@@ -16515,7 +16368,7 @@
         }
       },
       "example_lines": [
-        201
+        197
       ]
     },
     {
@@ -16528,7 +16381,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        230
+        226
       ]
     },
     {
@@ -16541,7 +16394,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        197
+        193
       ]
     },
     {
@@ -16554,7 +16407,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        221
+        217
       ]
     },
     {
@@ -16567,7 +16420,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        238
+        234
       ]
     },
     {
@@ -16595,8 +16448,8 @@
         "gradio-call": "callback_bytes"
       },
       "example_lines": [
-        204,
-        311
+        200,
+        307
       ]
     },
     {
@@ -16609,7 +16462,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        213
+        209
       ]
     },
     {
@@ -16622,7 +16475,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        203
+        199
       ]
     },
     {
@@ -17711,6 +17564,10 @@
         "server-stop": "server_bytes"
       },
       "example_lines": [
+        422,
+        423,
+        424,
+        425,
         426,
         427,
         428,
@@ -17755,11 +17612,7 @@
         467,
         468,
         469,
-        470,
-        471,
-        472,
-        473,
-        474
+        470
       ]
     },
     {
@@ -17772,7 +17625,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        231
+        227
       ]
     },
     {
@@ -17785,7 +17638,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        222
+        218
       ]
     },
     {
@@ -19566,6 +19419,10 @@
         }
       },
       "example_lines": [
+        350,
+        351,
+        352,
+        353,
         354,
         355,
         356,
@@ -19633,11 +19490,7 @@
         418,
         419,
         420,
-        421,
-        422,
-        423,
-        424,
-        425
+        421
       ]
     },
     {
@@ -19668,7 +19521,7 @@
         }
       },
       "example_lines": [
-        205
+        201
       ]
     },
     {
@@ -19681,7 +19534,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        214
+        210
       ]
     },
     {
@@ -19694,7 +19547,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        223
+        219
       ]
     }
   ]

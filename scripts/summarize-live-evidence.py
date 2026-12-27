@@ -581,7 +581,7 @@ def main():
                     options = case.get("options", [])
                     if "--comfyui-api-path" in options:
                         evidence["path"] = options[options.index("--comfyui-api-path") + 1]
-                if check in ("sse", "responses_sse", "tool_stream", "fixture_sse"):
+                if check in ("sse", "responses_sse", "tool_stream", "fixture_sse", "dll_stream"):
                     evidence["format"] = "sse"
                 if "websocket" in command:
                     evidence["format"] = "websocket"

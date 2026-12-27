@@ -22,7 +22,7 @@
 | `ollama-response` | ollama | body に Responses 入力。stream:true は callback。 |
 | `compact` | ollama | body に Responses の圧縮入力。圧縮結果 JSON。 |
 | `messages` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body に model、messages、max_tokens。stream:true は callback。 |
-| `count-message-tokens` | text-generation-webui、koboldcpp、lm-studio、vllm、llama-cpp、ollama | body は Anthropic Messages の入力 object。token count JSON を返す。 |
+| `count-message-tokens` | vllm、llama-cpp | body は Anthropic Messages の入力 object。token count JSON を返す。 |
 | `count-response-tokens` | llama-cpp | body は Responses の入力 object。input_tokens 応答。 |
 | `count-chat-tokens` | llama-cpp | body に messages。input_tokens JSON。 |
 | `model` | ollama、llama-cpp、lm-studio、text-generation-webui | action を指定。load/unload/delete は model、download は backend に応じ body が必要。 |

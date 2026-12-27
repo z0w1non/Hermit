@@ -223,34 +223,6 @@
       }
     },
     {
-      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
-      "properties": {
-        "backend": {
-          "const": "ollama"
-        },
-        "operation": {
-          "const": "count-message-tokens"
-        }
-      },
-      "required": [],
-      "not": {
-        "anyOf": [
-          {
-            "required": [
-              "body",
-              "data_base64"
-            ]
-          },
-          {
-            "required": [
-              "body_json",
-              "data_base64"
-            ]
-          }
-        ]
-      }
-    },
-    {
       "description": "data_base64 に非空の bytes。digest を指定して upload。",
       "properties": {
         "backend": {
@@ -426,6 +398,70 @@
         },
         "operation": {
           "const": "messages"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "max_tokens",
+            "messages"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stream": {
+              "type": "boolean"
+            },
+            "messages": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "properties": {
+                  "role": {
+                    "enum": [
+                      "user",
+                      "assistant"
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "tool_choice"
+                ]
+              },
+              {
+                "required": [
+                  "metadata"
+                ]
+              }
+            ]
+          }
         }
       },
       "required": [],
@@ -444,7 +480,42 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "body": {
+              "$ref": "common.json#/$defs/noCacheControl",
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "tool_choice"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "metadata"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "description": "action を指定。load/unload/delete は model、download は backend に応じ body が必要。",

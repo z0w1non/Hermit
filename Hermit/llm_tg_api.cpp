@@ -2,6 +2,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +18,7 @@
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
+#include "string_utils.hpp"
 
 namespace hermit
 {
@@ -116,6 +119,25 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Text Generation Web UI image generation requires a non-empty prompt" });
             }
+            const auto positive_integer = [&body](const char* field, bool nullable = false)
+            {
+                if (!body.contains(field) || (nullable && body.at(field).is_null())) return true;
+                return body.at(field).is_number_integer() && body.at(field) >= 1;
+            };
+            const auto optional_string = [&body](const char* field, bool nullable = false)
+            {
+                return !body.contains(field) || (nullable && body.at(field).is_null()) || body.at(field).is_string();
+            };
+            if (!positive_integer("steps") || !positive_integer("batch_size", true) || !positive_integer("n")
+                || !positive_integer("batch_count") || !optional_string("negative_prompt") || !optional_string("size")
+                || !optional_string("model", true) || !optional_string("user", true) || !optional_string("response_format")
+                || (body.contains("image_seed") && !body.at("image_seed").is_number_integer())
+                || (body.contains("cfg_scale") && (!body.at("cfg_scale").is_number()
+                    || !std::isfinite(body.at("cfg_scale").get<double>()) || body.at("cfg_scale").get<double>() < 0)))
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Text Generation Web UI image generation options have invalid types or ranges" });
+            }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
@@ -127,14 +149,39 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
+            const bool base64_format{ !body.contains("response_format") || body.at("response_format") == "b64_json" };
+            const auto valid_count = [&body](std::size_t count)
+            {
+                const auto size = body.contains("batch_size") && !body.at("batch_size").is_null()
+                    ? body.at("batch_size") : body.value("n", nlohmann::json(1));
+                const auto batches = body.value("batch_count", nlohmann::json(1));
+                const auto per_batch = size.get<std::uint64_t>();
+                const auto batch_count = batches.get<std::uint64_t>();
+                return count % per_batch == 0 && count / per_batch == batch_count;
+            };
+            const auto valid_image = [base64_format](const nlohmann::json& image)
+            {
+                if (!image.is_object()) return false;
+                const char* field = base64_format ? "b64_json" : "url";
+                if (!image.contains(field) || !image.at(field).is_string()) return false;
+                std::string_view encoded{ image.at(field).get_ref<const std::string&>() };
+                if (!base64_format)
+                {
+                    constexpr std::string_view prefix{ "data:image/png;base64," };
+                    if (!encoded.starts_with(prefix)) return false;
+                    encoded.remove_prefix(prefix.size());
+                }
+                try
+                {
+                    return std::string_view{ string_utils::Base64Decode(encoded) }.starts_with(
+                        std::string_view{ "\x89PNG\r\n\x1a\n", 8 });
+                }
+                catch (const std::invalid_argument&) { return false; }
+            };
             if (!response_json.is_object() || !response_json.contains("created") || !response_json.at("created").is_number_integer()
                 || !response_json.contains("data") || !response_json.at("data").is_array()
-                || std::any_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& image)
-                {
-                    return !image.is_object()
-                        || !((image.contains("b64_json") && image.at("b64_json").is_string())
-                            || (image.contains("url") && image.at("url").is_string()));
-                }))
+                || response_json.at("data").empty() || !valid_count(response_json.at("data").size())
+                || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), valid_image))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Text Generation Web UI image generation response must contain created and image data" });
@@ -270,6 +317,47 @@ namespace hermit
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Text Generation Web UI logits requires a string prompt" });
             }
+            const auto nullable_integer = [&body](const char* field)
+            {
+                return !body.contains(field) || body.at(field).is_null() || body.at(field).is_number_integer();
+            };
+            const auto nullable_number = [&body](const char* field)
+            {
+                return !body.contains(field) || body.at(field).is_null() || body.at(field).is_number();
+            };
+            bool invalid_sampler{ false };
+            for (const char* field : { "dynatemp_low", "dynatemp_high", "dynatemp_exponent", "smoothing_factor",
+                "smoothing_curve", "min_p", "typical_p", "xtc_threshold", "xtc_probability", "epsilon_cutoff",
+                "eta_cutoff", "tfs", "top_a", "top_n_sigma", "adaptive_target", "adaptive_decay", "dry_multiplier",
+                "dry_base", "repetition_penalty", "encoder_repetition_penalty", "penalty_alpha", "guidance_scale",
+                "mirostat_tau", "mirostat_eta" })
+                invalid_sampler |= body.contains(field) && !body.at(field).is_number();
+            for (const char* field : { "top_k", "dry_allowed_length", "no_repeat_ngram_size", "repetition_penalty_range",
+                "mirostat_mode", "prompt_lookup_num_tokens", "max_tokens_second", "truncation_length", "seed" })
+                invalid_sampler |= body.contains(field) && !body.at(field).is_number_integer();
+            for (const char* field : { "do_sample", "dynamic_temperature", "temperature_last", "auto_max_new_tokens",
+                "ban_eos_token", "add_bos_token", "enable_thinking", "preserve_thinking", "skip_special_tokens", "static_cache" })
+                invalid_sampler |= body.contains(field) && !body.at(field).is_boolean();
+            for (const char* field : { "custom_token_bans", "negative_prompt", "dry_sequence_breakers",
+                "grammar_string", "reasoning_effort" })
+                invalid_sampler |= body.contains(field) && !body.at(field).is_string();
+            if (body.contains("preset") && !body.at("preset").is_null() && !body.at("preset").is_string())
+                invalid_sampler = true;
+            if (body.contains("sampler_priority") && !body.at("sampler_priority").is_null()
+                && !body.at("sampler_priority").is_string())
+            {
+                const auto& priority = body.at("sampler_priority");
+                invalid_sampler |= !priority.is_array() || !std::all_of(priority.begin(), priority.end(),
+                    [](const auto& entry) { return entry.is_string(); });
+            }
+            if ((body.contains("use_samplers") && !body.at("use_samplers").is_boolean())
+                || !nullable_integer("top_logits") || !nullable_integer("max_tokens")
+                || !nullable_number("frequency_penalty") || !nullable_number("presence_penalty")
+                || !nullable_number("temperature") || !nullable_number("top_p") || invalid_sampler)
+            {
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Text Generation Web UI logits options have invalid types" });
+            }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
             options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
@@ -302,7 +390,24 @@ namespace hermit
                 || body.at("messages").empty()
                 || std::any_of(body.at("messages").begin(), body.at("messages").end(), [](const auto& message)
                 {
-                    return !message.is_object();
+                    if (!message.is_object() || !message.contains("role") || !message.at("role").is_string()
+                        || message.at("role") == "function") return true;
+                    if (!message.contains("content") || message.at("content").is_null())
+                        return message.at("role") != "assistant" || !message.contains("tool_calls")
+                            || !message.at("tool_calls").is_array() || message.at("tool_calls").empty();
+                    const auto& content = message.at("content");
+                    if (content.is_string()) return false;
+                    if (!content.is_array()) return true;
+                    return std::any_of(content.begin(), content.end(), [](const auto& part)
+                    {
+                        if (!part.is_object() || !part.contains("type") || !part.at("type").is_string()) return true;
+                        if (part.at("type") == "text")
+                            return !part.contains("text") || !part.at("text").is_string();
+                        if (part.at("type") == "image_url")
+                            return !part.contains("image_url") || !part.at("image_url").is_object()
+                                || !part.at("image_url").contains("url") || !part.at("image_url").at("url").is_string();
+                        return true;
+                    });
                 }))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{

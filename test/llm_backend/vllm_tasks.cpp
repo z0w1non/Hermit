@@ -109,7 +109,10 @@ TEST(llm_backend_parameters, streams_vllm_anthropic_messages_with_bearer_auth)
     {
         EXPECT_EQ(request.target, "/v1/messages");
         EXPECT_EQ(request.options.authorization, "Bearer vllm-token");
-        const std::string chunk{ "event: message_start\ndata: {\"type\":\"message_start\"}\n\n" };
+        const std::string chunk{
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"m\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n"
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" };
         EXPECT_TRUE(handler(chunk));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
     } };
@@ -120,6 +123,22 @@ TEST(llm_backend_parameters, streams_vllm_anthropic_messages_with_bearer_auth)
     } };
     EXPECT_TRUE(hermit::llm::CreateAnthropicMessages(cfg, unused_executor, stream_executor, handler).empty());
     EXPECT_NE(received.find("message_start"), std::string::npos);
+}
+
+TEST(llm_backend_parameters, rejects_vllm_anthropic_stop_sequences_before_transport)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"x"}],"stop_sequences":["a","b","c","d","e"]})";
+    const hermit::public_api::HttpExecutor unused{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "invalid request reached transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"x"}],"stop_sequences":[1],"stream":true})";
+    EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused, {}, [](std::string_view) { return true; }),
+        hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, counts_anthropic_message_tokens_for_vllm_and_llama_cpp)

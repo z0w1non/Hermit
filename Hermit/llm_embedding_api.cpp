@@ -111,6 +111,14 @@ namespace hermit::llm
             }
         }
 
+        if (cfg.llm.backend_name == "text-generation-webui" && cfg.llm.embedding_target == "/v1/embeddings"
+            && cfg.llm.embedding_token_ids.empty() && ((input.is_string() && input.get_ref<const std::string&>().empty())
+                || (input.is_array() && input.empty())))
+        {
+            hermit::ThrowException(CommandLineException{} << error_info::Description{
+                "Text Generation Web UI embeddings requires non-empty input" });
+        }
+
         nlohmann::json body = nlohmann::json::object();
         body[input_key] = std::move(input);
         if (!cfg.llm.embedding_token_ids.empty()) body[input_key] = std::move(token_id_input);
@@ -130,6 +138,11 @@ namespace hermit::llm
                     "--embedding-options requires unique JSON keys and at most 128 nesting levels" });
             }
             const bool has_input_override{ extra_options.is_object() && extra_options.contains(input_key) };
+            if (cfg.llm.backend_name == "text-generation-webui" && cfg.llm.embedding_target == "/v1/embeddings"
+                && extra_options.is_object() && ((extra_options.contains("encoding_format") && !extra_options.at("encoding_format").is_string())
+                    || (extra_options.contains("user") && !extra_options.at("user").is_null() && !extra_options.at("user").is_string())))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "Text Generation Web UI embedding encoding_format must be a string and user must be a string or null" });
             if (!extra_options.is_object() || extra_options.contains("model")
                 || (ollama_legacy_embeddings && extra_options.contains("prompt"))
                 || (input_key != "input" && extra_options.contains("input"))
@@ -297,7 +310,8 @@ namespace hermit::llm
                     "LM Studio REST v0 embeddings response must contain embedding records, model, and usage" });
             }
         }
-        else if (openai_compatible_embeddings)
+        else if (openai_compatible_embeddings || (cfg.llm.backend_name == "text-generation-webui"
+            && cfg.llm.embedding_target == "/v1/embeddings"))
         {
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             const nlohmann::json& request_input{ body.at("input") };
@@ -333,7 +347,7 @@ namespace hermit::llm
                     || response_json.at("usage").at("total_tokens").get<std::int64_t>() >= 0) };
             // Each index identifies an input; response order may differ from input order.
             bool valid_indices{ valid_records };
-            if (valid_indices && dimension_contract && !expects_base64)
+            if (valid_indices && (dimension_contract || cfg.llm.backend_name == "text-generation-webui") && !expects_base64)
             {
                 const auto& records{ response_json.at("data") };
                 const auto size{ records.front().at("embedding").size() };
@@ -429,11 +443,6 @@ namespace hermit::llm
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics" });
             }
-        }
-        else if (cfg.llm.backend_name == "text-generation-webui" && cfg.llm.embedding_target == "/v1/embeddings")
-        {
-            // Preserve the upstream response while rejecting ambiguous JSON at the boundary.
-            static_cast<void>(internal::ParseResponseJson(response.body));
         }
         return response.body;
     }

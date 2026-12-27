@@ -418,7 +418,7 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `cohere-chat create\|stream --backend vllm` | vLLM の任意 `POST /cohere/v2/chat` に Cohere Chat v2 JSON を送り、通常 JSON response envelope または Cohere SSE `message-start` → `message-end` event lifecycle を検証。Streaming は元 event chunk を標準出力へ転送し、明示 `--model` は body の model を上書きする。server には Cohere SDK と `VLLM_ENABLE_COHERE_API=1` が必要 |
 | `render create --backend vllm --http-path /cohere/v2/chat/render` | Cohere Chat v2 request を vLLM token-in renderer に送り、token IDs を検証。Cohere SDK・`VLLM_ENABLE_COHERE_API=1` に加え、server の scale-out または tokens-only 設定が必要 |
 | `moderations create --backend text-generation-webui` | Text Generation Web UI `POST /v1/moderations` へ input を送り、moderation results JSON を標準出力へ出力 |
-| `images generate --backend text-generation-webui` | Text Generation Web UI `POST /v1/images/generations` へ prompt と任意の画像生成 JSON fields を送り、`created` と `data[]` の画像 JSON 応答を検証して標準出力へ出す。endpoint は固定で `--http-path` は受け付けず、画像を直接保存しないため `--output-file` も受け付けない |
+| `images generate --backend text-generation-webui` | Text Generation Web UI `POST /v1/images/generations` へ prompt と任意の画像生成 JSON fields を送る。steps・n・batch_size・batch_count は指定時に1以上、cfg_scale は0以上とする。batch_size 省略または null 時は n を使う。created と data[] の PNG Base64 または data URI、要求枚数を検証して標準出力へ出す。endpoint は固定で `--http-path` は受け付けず、画像を直接保存しないため `--output-file` も受け付けない |
 | `images generate --backend koboldcpp` | KoboldCpp OpenAI-compatible `POST /v1/images/generations` または `/images/generations` は `created` と単一 base64 PNG を検証して保存する。`--http-path /sdapi/v1/txt2img` は A1111 JSON request を送信し、単一画像応答 envelope を検証して PNG を保存する。A1111 animated/video response は全 JSON を保持する `backend-api request` で扱う。追加 HTTP headers を `--http-headers` で指定可能 |
 | `images generate --backend vllm` | vLLM-Omni `POST /v1/images/generations` へ OpenAI-compatible JSON を送り、`n` は1〜10を指定できる。PNG/JPEG/WebP base64 を形式署名検証・復号して連番保存する。`--http-headers` で reverse proxy 用の追加 header を指定できる。`output_compression` は0〜100。`response_format:"file"` は1件なら指定画像形式、複数なら ZIP 応答を検証して保存。`model` は `--model` で上書き可能。形式・拡張 parameter はモデル依存 |
 | `images segment --backend vllm` | vLLM-Omni `POST /v1/images/segmentations` へ画像1件と JSON parameter を multipart 送信する。画像は `--input-image` で指定し、`--request-json` の `image` と `image[]` は拒否する。`--http-headers` で reverse proxy 用の追加 header を指定できる。prompt または最大64件の exemplar boxes が必要。score/mask threshold、box labels、PNG base64/RLE mask の response schema を検証して JSON を標準出力へ返す。Segmentation 対応モデルが必要 |
@@ -474,8 +474,8 @@ Text Generation Web UI と Ollama の `models openai-show` は `--http-headers` 
 | `server weight-checker --backend vllm` | vLLM `POST /weight_checker` に `action=checksum\|reset\|compare` を送り、checksum map、reset status、または baseline 比較結果を検証する。`reset` は checker 対象の model parameter をゼロ化する（buffer、draft model、LoRA adapter は対象外）。操作中は inference を pause し、weight restore と compare 完了まで resume しない |
 | `token-generation create --backend vllm` | token ID prompt と `sampling_params` を vLLM `POST /inference/v1/generate` へ渡す。`output_mode` に応じ token IDs、text、または `parse_context` を使った assistant message/delta を検証する。`stream:true` では SSE choices、usage chunk、`[DONE]` を検証し、raw bytes を逐次出力する。route は `--enable-scale-out` または `--tokens-only` で利用可能 |
 | `generation stop --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/stop-generation` を呼び、JSON string `"OK"` を受け取る |
-| `logits get --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/logits` へ prompt/options を送り、数値マップまたは `logits` に数値マップを持つ JSON を検証してそのまま出力 |
-| `chat-prompt create --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/chat-prompt` へ messages/options を送り、整形済み prompt JSON を出力 |
+| `logits get --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/logits` へ文字列 prompt と任意の sampler options を送る。use_samplers は boolean、top_logits・max_tokens は整数または null、temperature・top_p・penalty は数値または null とする。数値マップまたは logits に数値マップを持つ JSON を検証してそのまま出力 |
+| `chat-prompt create --backend text-generation-webui` | Text Generation Web UI `POST /v1/internal/chat-prompt` へ messages/options を送る。messages は空でない配列とし、各 role と content を指定する。function role は受け付けず、assistant の content 省略・null は tool_calls がある場合に限る。content 配列は text または image_url を使う。整形済み prompt JSON を出力 |
 | `loras list --backend text-generation-webui` | Text Generation Web UI の admin API `GET /v1/internal/lora/list` から LoRA 名一覧を取得 |
 | `loras load --backend text-generation-webui` | admin API `POST /v1/internal/lora/load` に `lora_names` 配列を送り、`"OK"` を受け取る |
 | `loras unload --backend text-generation-webui` | admin API `POST /v1/internal/lora/unload` を呼び、`"OK"` を受け取る |
@@ -583,6 +583,8 @@ Hermit のローカル反復予算は KoboldCpp では `/api/v1/config/max_lengt
 temperature/top-p の Config 初期値は1.0だが、6 text backend は API が server/model default を使う未指定 field として扱い、明示値だけ送信する。API create も未指定値を JSON に追加せず、明示値のみ対応 field を上書きする。
 
 vLLM Chat Completions は `max_completion_tokens`、KoboldCpp Responses は `max_tokens`、他の Responses API は `max_output_tokens` を使います。各 command の field mapping は、この節の option 表に記載します。Anthropic Messages create は `--max-tokens` のみを受け付け、sampling option は受け付けません。
+
+TextGen の Messages 本文では system の配列は text block を使います。message content の配列は text、thinking、assistant の tool_use、user の base64 image または tool_result を使えます。tool_result の content は文字列または text block 配列です。上流で処理されない block や不正な tool 定義・tool_choice は送信前に拒否します。上流は入力の thinking block を会話本文から除きます。SDK の本文 JSON では上流の sampling fields も指定できます。
 
 これらの option は上記 operation scope 外の command と画像・音声・workflow backend では受け付けない。`--stop-sequence` は `generate` の6 backendで共通化する。
 
@@ -752,6 +754,8 @@ vLLM の `chat-completions create` で JSON に両 token limit field を指定�
 
 #### Text Generation Web UI (`text-generation-webui`)
 
+`embeddings create` の `/v1/embeddings` は空の入力を送信前に拒否します。成功応答は入力ごとの index、同一次元の数値ベクトルまたは指定した base64 float32、model と usage を検査し、元の JSON を出力します。埋め込みモデルは TextGen server の設定を使用します。
+
 | オプション名 | 省略形 | 機能 |
 | --- | --- | --- |
 | `--text-generation-webui-echo` | `generate --backend text-generation-webui --generation-mode completions` | 既定 false は completion request から省略し、明示した true/false だけ `echo` に送る。true で上流が対応する場合は応答に prompt を含める。chat-completions mode では拒否する。token-count request の `echo: true` は独立した内部設定。 |
@@ -856,6 +860,8 @@ Ollama (`ollama`) は native `/api/generate`、`/api/chat`、`/api/embed` を使
 
 Ollama の OpenAI Responses API は v0.13.3 以降 `/v1/responses` から利用でき、JSON と `stream:true` の SSE に対応します。stateful continuation field は受け付けません。Anthropic Messages compatibility は `messages create --backend ollama` で `/v1/messages` の JSON/SSE を使い、既定で `anthropic-version: 2023-06-01` を送ります。`tool_choice`、`metadata`、prompt cache fields は受け付けません。Ollama には count-tokens route がないため、`messages count-tokens` は vLLM/llama.cpp のみ対応します。tool execution は呼び出し側で行い、結果を次の messages に含めます。
 vLLM `pooling create` は model の pooling task を `/pooling` へ送り、任意の入れ子構造を持つ `data` を保ちます。`classify create` は `/classify` へ input を送り、各結果の index、label、probability vector、class 数を検証します。pooling/classification model と task の組み合わせは vLLM の版と model config に依存します。
+
+Messages の JSON 応答では、6 backend の message 外枠と content block の型を検査します。text、thinking、tool_use を受け付けます。llama.cpp、vLLM、LM Studio、KoboldCpp では stop_reason、stop_sequence、usage は省略可能です。指定された場合は型と token 数を検査します。stream の SSE は block の順序と message_stop を検査し、TextGen 以外では初期 stop field と delta の stop_sequence の省略を許容します。
 
 #### Stable Diffusion (`stable-diffusion-webui`)
 
@@ -1222,6 +1228,12 @@ Gradio の upload 応答は入力ファイル数と一致する非空の path st
 `--stable-diffusion-api-gradio-files` の入力 index は数値として一意である必要があります。`0` と `00` のように同じ index を指す指定は拒否します。
 
 vLLM-Omni 画像生成の `response_format: "file"` で `n` が2以上の場合、ZIP のディレクトリ構造と指定画像形式の拡張子を持つ項目数を検査します。画像の展開・復号や CRC 検証は行いません。ZIP64 と分割 ZIP は受理しません。
+
+vLLM Messages の `stop_sequences` は省略、null、または最大4件の文字列配列です。`cache_salt` は省略、null、または `@`、`/`、バックスラッシュ、NUL を含まない1〜128文字の文字列です。CLI・DLL・SDK は不正な値を送信前に拒否します。
+vLLM Messages の `stream` は null も指定できます。null と省略は通常応答です。DLL で streaming を使う場合は `stream:true` と callback の両方を指定します。
+vLLM Messages の message role は `user`、`assistant`、`system` を指定できます。`tool_addition` と `tool_removal` は `system` message 内で使用します。
+Messages の SSE で tool 入力が `input_json_delta` に分割される場合、block 終了時に連結した内容を重複キーのない JSON object として検査します。tool 入力の累積上限は16 MiBです。
+vLLM の custom tool は `name` と `input_schema` を指定します。`tool_choice.type` が `tool` の場合は `name` が必要です。`thinking.type` が `enabled` の場合、`budget_tokens` は1024以上で `max_tokens` 未満とします。`kv_transfer_params.do_remote_decode:true` の prefill では後者の制約を適用しません。
 
 ## エラーと終了状態
 

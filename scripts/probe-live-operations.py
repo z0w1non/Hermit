@@ -34,6 +34,52 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from live_evidence_groups import attach_voice_fixture, case_fingerprint, has_backend_cases, valid_ollama_pprof, valid_vllm_abort_response
 
 
+def valid_textgen_image_response(request, response):
+    """Verify the generated PNGs for the fixed TextGen live probe request."""
+    try:
+        body = request.get("body", {})
+        count = body.get("batch_size")
+        count = (body.get("n", 1) if count is None else count) * body.get("batch_count", 1)
+        size = tuple(int(part) for part in body.get("size", "1024x1024").lower().split("x"))
+        images = response["data"]
+        if (type(response.get("created")) is not int or len(size) != 2 or not all(size)
+                or not isinstance(images, list) or len(images) != count or count < 1):
+            return False
+        for image in images:
+            if body.get("response_format", "b64_json") == "b64_json":
+                encoded = image["b64_json"]
+            else:
+                uri = image["url"]
+                if not uri.startswith("data:image/png;base64,"):
+                    return False
+                encoded = uri.split(",", 1)[1]
+            png = base64.b64decode(encoded, validate=True)
+            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                return False
+            offset, has_data, ended = 8, False, False
+            while offset + 12 <= len(png):
+                length = struct.unpack_from(">I", png, offset)[0]
+                kind = png[offset + 4:offset + 8]
+                end = offset + 12 + length
+                if end > len(png):
+                    return False
+                chunk = png[offset + 8:end - 4]
+                if zlib.crc32(kind + chunk) != struct.unpack_from(">I", png, end - 4)[0]:
+                    return False
+                if offset == 8 and (kind != b"IHDR" or length != 13 or struct.unpack_from(">II", chunk) != size):
+                    return False
+                has_data |= kind == b"IDAT" and length > 0
+                offset = end
+                if kind == b"IEND":
+                    ended = length == 0 and offset == len(png)
+                    break
+            if not has_data or not ended:
+                return False
+        return True
+    except (KeyError, TypeError, ValueError, AttributeError, struct.error):
+        return False
+
+
 def decode_embedding_vectors(vectors, encoding):
     """Decode float32 vectors without accepting malformed or incomplete payloads."""
     if not isinstance(vectors, list):
@@ -109,6 +155,7 @@ def validate_sdk_stream(request, payload, generation=False):
     try:
         operation = request["operation"]
         if operation in ("chat", "responses", "ollama-response", "response-get", "cohere-chat-stream", "router-model-events") or (
+                request["backend"] in ("text-generation-webui", "ollama", "llama-cpp", "vllm", "lm-studio", "koboldcpp") and operation == "messages") or (
                 request["backend"] == "llama-cpp" and operation in ("completion", "infill")) or (
                 request["backend"] == "koboldcpp" and operation == "kc-generation-stream") or (
                 request["backend"] == "vllm" and operation in ("transcribe", "translate")) or (
@@ -124,8 +171,9 @@ def validate_sdk_stream(request, payload, generation=False):
             if result.returncode:
                 print("SDK stream contract rejected", flush=True)
                 return False
-            if operation in ("cohere-chat-stream", "router-model-events"):
-                return True  # These protocols use their own terminal semantics.
+            if operation in ("cohere-chat-stream", "router-model-events") or (
+                    request["backend"] in ("text-generation-webui", "ollama", "llama-cpp", "vllm", "lm-studio", "koboldcpp") and operation == "messages"):
+                return True  # The SDK has already checked the protocol-specific terminal semantics.
         text = payload.decode("utf-8")
         backend = request["backend"]
         if (backend == "koboldcpp" and operation == "kc-generation-stream") or (
@@ -2608,6 +2656,9 @@ def main():
                         cancel = subprocess.run(arguments[:-1] + ["--cancel"], capture_output=True,
                                                 timeout=case.get("timeout", 300), env=env)
                         valid = cancel.returncode == 0 and bool(cancel.stdout)
+                        if not valid:
+                            print(case["id"], "DLL cancellation exit", cancel.returncode,
+                                  "callback bytes", len(cancel.stdout), flush=True)
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_native_completion_stream"})
                     continue
@@ -3524,8 +3575,14 @@ def main():
                         elif operation == "messages":
                             valid = (value.get("type") == "message" and value.get("role") == "assistant"
                                      and isinstance(value.get("content"), list) and bool(value["content"])
-                                     and any(block.get("type") == "text" and isinstance(block.get("text"), str)
+                                     and any(block.get("type") in ("text", "thinking", "tool_use")
                                              for block in value["content"] if isinstance(block, dict)))
+                            choice = request.get("body", {}).get("tool_choice") or {}
+                            if backend == "vllm" and choice.get("type") == "tool":
+                                valid = valid and any(isinstance(block, dict) and block.get("type") == "tool_use"
+                                                      and block.get("name") == choice.get("name")
+                                                      and isinstance(block.get("input"), dict)
+                                                      for block in value["content"])
                         elif operation == "chat":
                             if backend == "ollama":
                                 valid = value.get("done") is True and isinstance(value.get("message", {}).get("content"), str)
@@ -3539,11 +3596,7 @@ def main():
                         elif operation in ("transcribe", "translate"):
                             valid = isinstance(value.get("text"), str) and bool(value["text"].strip())
                         elif operation == "tg-image":
-                            images = value.get("data")
-                            valid = isinstance(images, list) and bool(images) and all(
-                                isinstance(image.get("b64_json"), str) and bool(image["b64_json"])
-                                or isinstance(image.get("url"), str) and image["url"].startswith("data:image/")
-                                for image in images if isinstance(image, dict)) and all(isinstance(image, dict) for image in images)
+                            valid = valid_textgen_image_response(request, value) and check_sdk_response(request, result.stdout)
                         elif operation == "embeddings":
                             valid = (isinstance(value.get("data"), list) and bool(value["data"])
                                      and check_sdk_response(request, result.stdout))

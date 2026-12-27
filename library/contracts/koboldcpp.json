@@ -198,34 +198,6 @@
       }
     },
     {
-      "description": "body は Anthropic Messages の入力 object。token count JSON を返す。",
-      "properties": {
-        "backend": {
-          "const": "koboldcpp"
-        },
-        "operation": {
-          "const": "count-message-tokens"
-        }
-      },
-      "required": [],
-      "not": {
-        "anyOf": [
-          {
-            "required": [
-              "body",
-              "data_base64"
-            ]
-          },
-          {
-            "required": [
-              "body_json",
-              "data_base64"
-            ]
-          }
-        ]
-      }
-    },
-    {
       "description": "tokens または tokens_json の整数配列。結果は JSON。",
       "properties": {
         "backend": {
@@ -1050,6 +1022,56 @@
         },
         "operation": {
           "const": "messages"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "max_tokens",
+            "messages"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stream": {
+              "type": "boolean"
+            },
+            "messages": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "properties": {
+                  "role": {
+                    "enum": [
+                      "user",
+                      "assistant"
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "required": [],
@@ -1068,7 +1090,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。",

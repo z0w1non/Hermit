@@ -6,6 +6,7 @@ import io
 import pathlib
 import struct
 import unittest
+import zlib
 import zipfile
 from unittest import mock
 
@@ -15,6 +16,25 @@ spec.loader.exec_module(probe)
 
 
 class GenerationContractTests(unittest.TestCase):
+    def test_textgen_image_response_checks_png_dimensions_count_and_encoding(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 1, 1, 8, 2, 0, 0, 0))
+               + chunk(b"IDAT", zlib.compress(b"\x00\x01\x02\x03")) + chunk(b"IEND", b""))
+        encoded = base64.b64encode(png).decode("ascii")
+        request = {"body": {"size": "1x1"}}
+        response = {"created": 1, "data": [{"b64_json": encoded}]}
+        self.assertTrue(probe.valid_textgen_image_response(request, response))
+        self.assertFalse(probe.valid_textgen_image_response({"body": {"size": "2x1"}}, response))
+        self.assertFalse(probe.valid_textgen_image_response({"body": {"size": "1x1", "n": 2}}, response))
+        self.assertFalse(probe.valid_textgen_image_response(request, {"created": 1, "data": [{"b64_json": "!!!!"}]}))
+        broken = base64.b64encode(png[:-1] + bytes([png[-1] ^ 1])).decode("ascii")
+        self.assertFalse(probe.valid_textgen_image_response(request, {"created": 1, "data": [{"b64_json": broken}]}))
+        request["body"]["response_format"] = "url"
+        self.assertTrue(probe.valid_textgen_image_response(request, {
+            "created": 1, "data": [{"url": "data:image/png;base64," + encoded}]}))
+
     def test_kobold_forwarded_native_routes(self):
         cases = {"KC-009": {"choices": [{"index": 0, "text": "ok"}]},
                  "KC-042": {"data": [{"id": "model"}]},

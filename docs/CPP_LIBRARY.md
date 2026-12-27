@@ -75,7 +75,8 @@ int main()
 | responses | ollama、llama-cpp、koboldcpp、vllm、lm-studio |
 | response-get, response-cancel | vllm |
 | ollama-response, compact | ollama |
-| messages, count-message-tokens | 6 種の text backend |
+| messages | 6 種の text backend |
+| count-message-tokens | vllm、llama-cpp |
 | count-response-tokens, count-chat-tokens | llama-cpp |
 | model | ollama、llama-cpp、lm-studio、text-generation-webui |
 | get-model | text-generation-webui、ollama |

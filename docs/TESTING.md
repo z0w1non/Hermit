@@ -317,7 +317,7 @@ vLLM Whisper の SDK stream 検査は文字起こし・翻訳の chunk 型、ID�
 
 独立比較では公開入力・応答 schema の入れ子の制約も走査し、文字数・数値・配列長の境界と基本型を各 subschema で比較します。base64 の構文は schema の pattern で表し、SDK は大容量データを線形に検査します。
 
-OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。Stable Diffusion WebUI では11種類の一覧応答の配列要素について field と直接判定できる JSON 型を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
+OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。Stable Diffusion WebUI の一覧、vLLM と Text Generation Web UI の選択した応答では入れ子の field・型・必須指定を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
 
 Stable Diffusion WebUI の SDK 契約を指定した場合、管理 action 10件の JSON 応答について上流の field と直接判定できる型を照合します。画像生成は画像 bytes を返すため、上流 JSON の全 field を SDK の返却契約には含めません。
 

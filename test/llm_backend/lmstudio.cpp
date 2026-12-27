@@ -564,6 +564,7 @@ TEST(llm_backend_parameters, rejects_invalid_lmstudio_anthropic_messages_request
 TEST(llm_backend_parameters, streams_lmstudio_anthropic_messages_sse_as_received)
 {
     hermit::Config cfg;
+    cfg.llm.backend_name = "lm-studio";
     cfg.backend_connection.api_key = "secret";
     cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"x"}],"stream":true})";
     std::string received;
@@ -577,7 +578,10 @@ TEST(llm_backend_parameters, streams_lmstudio_anthropic_messages_sse_as_received
     {
         EXPECT_EQ(request.target, "/v1/messages");
         EXPECT_EQ(request.headers.at("x-api-key"), "secret");
-        const std::string chunk{ "event: message_start\ndata: {\"type\":\"message_start\"}\n\n" };
+        const std::string chunk{
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"m\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n"
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" };
         EXPECT_TRUE(handler(chunk));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
     } };

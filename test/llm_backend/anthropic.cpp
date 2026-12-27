@@ -117,6 +117,52 @@ TEST(llm_backend_parameters, validates_textgen_anthropic_messages_response_block
     }
 }
 
+TEST(llm_backend_parameters, validates_compatible_anthropic_messages_response)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hello"}]})";
+    nlohmann::json response = nlohmann::json::parse(
+        R"({"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"hello"}]})");
+    const hermit::public_api::HttpExecutor executor{ [&response](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, response.dump(), "application/json" };
+    } };
+    for (const char* backend : { "llama-cpp", "vllm", "lm-studio", "koboldcpp" })
+    {
+        cfg.llm.backend_name = backend;
+        const auto valid = response;
+        EXPECT_NO_THROW(hermit::llm::CreateAnthropicMessages(cfg, executor));
+        for (const auto& patch : {
+            R"({"content":[{"type":"text","text":2}]})",
+            R"({"content":[{"type":"tool_use","id":"x","name":"f","input":[]}]})",
+            R"({"content":[{"type":"unknown"}]})",
+            R"({"stop_reason":false})", R"({"stop_sequence":1})",
+            R"({"usage":{"input_tokens":-1,"output_tokens":1}})" })
+        {
+            response = valid;
+            response.update(nlohmann::json::parse(patch));
+            EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, executor), hermit::CommandLineException) << backend << patch;
+        }
+        response = valid;
+    }
+}
+
+TEST(llm_backend_parameters, accepts_unsigned_anthropic_token_limit_without_signed_conversion)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "llama-cpp";
+    cfg.llm.api_options = R"({"model":"m","max_tokens":9223372036854775808,"messages":[{"role":"user","content":"x"}]})";
+    bool sent{};
+    const hermit::public_api::HttpExecutor executor{ [&sent](const hermit::public_api::HttpRequestData& request)
+    {
+        sent = nlohmann::json::parse(request.body).at("max_tokens").get<std::uint64_t>() == (std::uint64_t{1} << 63);
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"m","type":"message","role":"assistant","model":"m","content":[]})" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::CreateAnthropicMessages(cfg, executor));
+    EXPECT_TRUE(sent);
+}
+
 TEST(llm_backend_parameters, rejects_duplicate_anthropic_response_keys)
 {
     hermit::Config cfg;
@@ -223,6 +269,12 @@ TEST(llm_backend_parameters, rejects_invalid_textgen_anthropic_sse_lifecycle)
             "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}\n\n" },
         { message_start, block_start,
             "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n" },
+        { message_start,
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"lookup\",\"input\":{}}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"[]\"}}\n\n", block_stop },
+        { message_start,
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"lookup\",\"input\":{}}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"x\\\":1,\\\"x\\\":2}\"}}\n\n", block_stop },
         { message_start, block_start, block_delta, block_stop, message_delta }
     };
     for (const std::vector<std::string>& invalid_stream : invalid_streams)
@@ -291,9 +343,156 @@ TEST(llm_backend_parameters, rejects_invalid_textgen_anthropic_stream_messages_b
     }
 }
 
+TEST(llm_backend_parameters, rejects_invalid_textgen_anthropic_option_types)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "text-generation-webui";
+    const hermit::public_api::HttpExecutor unused{ [](const auto&)
+    {
+        ADD_FAILURE() << "Invalid options reached transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    for (const char* field : { "model", "temperature", "top_p", "system", "stop_sequences", "tools", "tool_choice", "thinking", "metadata" })
+    {
+        nlohmann::json body{ {"max_tokens", 10}, {"messages", nlohmann::json::array({{{"role", "user"}, {"content", "x"}}})} };
+        body[field] = false;
+        cfg.llm.api_options = body.dump();
+        EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused), hermit::CommandLineException) << field;
+    }
+    cfg.llm.api_options = R"({"max_tokens":10,"messages":[{"role":"user","content":"x"}],"model":null,"temperature":null,"tools":[],"stop_sequences":[1]})";
+    EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, rejects_unsupported_textgen_anthropic_blocks_before_transport)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "text-generation-webui";
+    const hermit::public_api::HttpExecutor unused{ [](const auto&)
+    {
+        ADD_FAILURE() << "Invalid content reached transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    const nlohmann::json base = nlohmann::json::parse(
+        R"({"max_tokens":10,"messages":[{"role":"user","content":"hello"}]})");
+    for (const std::string patch : {
+        R"({"system":[{"type":"image","source":{}}]})",
+        R"({"messages":[{"role":"user","content":[null]}]})",
+        R"({"messages":[{"role":"user","content":[{"type":"image","source":{"type":"url","url":"https://example.test"}}]}]})",
+        R"({"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":[{"type":"image"}]}]}]})",
+        R"({"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"x","name":"f","input":1}]}]})",
+        R"({"tools":[{}]})", R"({"tool_choice":{"type":"unknown"}})", R"({"tool_choice":{"type":"tool"}})" })
+    {
+        auto body = base;
+        body.update(nlohmann::json::parse(patch));
+        cfg.llm.api_options = body.dump();
+        EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused), hermit::CommandLineException) << patch;
+    }
+}
+
+TEST(llm_backend_parameters, rejects_invalid_vllm_messages_cache_salt_before_transport)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    const hermit::public_api::HttpExecutor unused{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "Invalid cache salt reached transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    for (const auto& salt : std::vector<nlohmann::json>{ "", "a/b", "a@b", "a\\b", 1, std::string(129, 'x') })
+    {
+        nlohmann::json body = { { "model", "m" }, { "max_tokens", 10 },
+            { "messages", nlohmann::json::array({ { { "role", "user" }, { "content", "hello" } } }) },
+            { "cache_salt", salt } };
+        cfg.llm.api_options = body.dump();
+        EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused), hermit::CommandLineException);
+    }
+}
+
+TEST(llm_backend_parameters, accepts_null_vllm_messages_stream)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"stream":null,"messages":[{"role":"user","content":"hello"}]})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_TRUE(nlohmann::json::parse(request.body).at("stream").is_null());
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"msg","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}]})" };
+    } };
+    EXPECT_FALSE(hermit::llm::CreateAnthropicMessages(cfg, executor).empty());
+}
+
+TEST(llm_backend_parameters, accepts_system_role_for_vllm_messages)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"system","content":"policy"}]})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(nlohmann::json::parse(request.body).at("messages").at(0).at("role"), "system");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"msg","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}]})" };
+    } };
+    EXPECT_FALSE(hermit::llm::CreateAnthropicMessages(cfg, executor).empty());
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":[{"type":"tool_removal"}]}]})";
+    EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, rejects_invalid_vllm_messages_tools_and_thinking)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    const hermit::public_api::HttpExecutor unused{ [](const hermit::public_api::HttpRequestData&)
+    {
+        ADD_FAILURE() << "Invalid tool configuration reached transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    for (const char* patch : { R"({"tools":[{}]})", R"({"tool_choice":{"type":"tool"}})", R"({"output_config":{"effort":"invalid"}})",
+        R"({"system":[{"type":"tool_removal"}]})", R"({"top_k":"1"})",
+        R"({"thinking":{"type":"enabled"}})", R"({"thinking":{"type":"enabled","budget_tokens":1024}})" })
+    {
+        auto body = nlohmann::json::parse(R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hello"}]})");
+        body.update(nlohmann::json::parse(patch));
+        cfg.llm.api_options = body.dump();
+        EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, unused), hermit::CommandLineException) << patch;
+    }
+}
+
+TEST(llm_backend_parameters, validates_vllm_messages_nullable_response_metadata)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hello"}]})";
+    auto response = nlohmann::json::parse(R"({"id":"msg","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":null,"usage":null})");
+    const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, response.dump() };
+    } };
+    EXPECT_FALSE(hermit::llm::CreateAnthropicMessages(cfg, executor).empty());
+    response["stop_reason"] = "unknown";
+    EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, validates_vllm_requested_tool_response)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hello"}],"tool_choice":{"type":"tool","name":"lookup"}})";
+    auto response = nlohmann::json::parse(R"({"id":"msg","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}]})");
+    const hermit::public_api::HttpExecutor executor{ [&response](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, response.dump() };
+    } };
+    EXPECT_THROW(hermit::llm::CreateAnthropicMessages(cfg, executor), hermit::CommandLineException);
+    response["content"] = nlohmann::json::array({ { { "type", "tool_use" }, { "id", "t" },
+        { "name", "lookup" }, { "input", nlohmann::json::object() } } });
+    EXPECT_FALSE(hermit::llm::CreateAnthropicMessages(cfg, executor).empty());
+}
+
 TEST(llm_backend_parameters, rejects_invalid_anthropic_token_count_contracts)
 {
     hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
     const hermit::public_api::HttpExecutor unused_executor{ [](const hermit::public_api::HttpRequestData&)
     {
         ADD_FAILURE() << "invalid count-tokens request must be rejected before transport";
@@ -311,6 +510,12 @@ TEST(llm_backend_parameters, rejects_invalid_anthropic_token_count_contracts)
         return hermit::public_api::HttpResponseData{ 200, R"({"input_tokens":-1})" };
     } };
     EXPECT_THROW(hermit::llm::CountAnthropicMessageTokens(cfg, invalid_response), hermit::CommandLineException);
+    cfg.llm.backend_name = "vllm";
+    const hermit::public_api::HttpExecutor missing_original{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"input_tokens":0,"context_management":{}})" };
+    } };
+    EXPECT_THROW(hermit::llm::CountAnthropicMessageTokens(cfg, missing_original), hermit::CommandLineException);
     const std::string large_count{ R"({"input_tokens":18446744073709551615,"context_management":{"original_input_tokens":18446744073709551615}})" };
     const hermit::public_api::HttpExecutor large_response{ [&large_count](const hermit::public_api::HttpRequestData&)
     {

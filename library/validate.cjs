@@ -177,8 +177,9 @@ function valid(value, rule, document) {
         if (branch !== undefined && !valid(value, branch, document)) return false;
     }
     const object = value !== null && typeof value === "object" && !Array.isArray(value);
-    if (rule.type && !(rule.type === "null" ? value === null : rule.type === "object" ? object : rule.type === "array" ? Array.isArray(value)
-        : rule.type === "integer" ? Number.isInteger(value) : typeof value === rule.type)) return false;
+    const matchesType = type => type === "null" ? value === null : type === "object" ? object
+        : type === "array" ? Array.isArray(value) : type === "integer" ? Number.isInteger(value) : typeof value === type;
+    if (rule.type && !(Array.isArray(rule.type) ? rule.type.some(matchesType) : matchesType(rule.type))) return false;
     let stringLength = 0;
     if (typeof value === "string" && (rule.minLength || rule.maxLength !== undefined))
         for (const character of value) ++stringLength;
@@ -227,6 +228,30 @@ function check(request) {
         }
     }
     if (!valid(normalized, schema, schema)) return false;
+    if (request.backend === "vllm" && request.operation === "messages" && normalized.body?.thinking?.type === "enabled"
+        && normalized.body.kv_transfer_params?.do_remote_decode !== true
+        && normalized.body.thinking.budget_tokens >= normalized.body.max_tokens) return false;
+    if (request.backend === "ollama" && request.operation === "messages") {
+        const hasCacheControl = value => value !== null && typeof value === "object"
+            && (Object.hasOwn(value, "cache_control") || Object.values(value).some(hasCacheControl));
+        if (!normalized.body || Object.hasOwn(normalized.body, "tool_choice") || Object.hasOwn(normalized.body, "metadata")
+            || hasCacheControl(normalized.body)) return false;
+    }
+    if (request.backend === "text-generation-webui" && request.operation === "detokenize"
+        && (!Array.isArray(normalized.tokens) || !normalized.tokens.length || !normalized.tokens.every(
+            token => Number.isInteger(token) && token >= 0 && token <= 2147483647))) return false;
+    if (request.backend === "text-generation-webui" && request.operation === "chat-prompt") {
+        for (const message of normalized.body.messages) {
+            const content = message.content;
+            if (content == null) {
+                if (message.role !== "assistant" || !Array.isArray(message.tool_calls) || !message.tool_calls.length) return false;
+            } else if (typeof content !== "string") {
+                if (!Array.isArray(content) || !content.every(part => part && typeof part === "object"
+                    && (part.type === "text" && typeof part.text === "string"
+                        || part.type === "image_url" && typeof part.image_url?.url === "string"))) return false;
+            }
+        }
+    }
     if (request.backend === "style-bert-vits2" && request.operation === "request") {
         const path = request.path.split("?")[0];
         const method = request.method || "POST";
@@ -318,6 +343,7 @@ function check(request) {
         const inputField = route === "/embedding" ? "content" : route === "/api/embeddings" ? "prompt" : "input";
         const options = normalized.body;
         if (backend !== "text-generation-webui" && !request.model) return false;
+        if (backend === "text-generation-webui" && !(request.prompt || normalized.inputs?.length)) return false;
         if (scalar && normalized.inputs?.length > 1) return false;
         if (options !== undefined) {
             if (!options || typeof options !== "object" || Array.isArray(options) || Object.hasOwn(options, "model")) return false;
@@ -698,10 +724,106 @@ function validOllamaMetrics(record) {
         && (record.done_reason === undefined || typeof record.done_reason === "string")
         && (record.thinking === undefined || typeof record.thinking === "string");
 }
+function checkAnthropicMessagesStream(bytes, allowOmittedStopFields, requiredToolName = null) {
+    if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+    try {
+        const buffer = Buffer.from(bytes);
+        if (buffer.length > 128 * 1024 * 1024) return false;
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+        if (!text.endsWith("\n\n")) return false;
+        const count = n => Number.isSafeInteger(n) && n >= 0;
+        const string = v => typeof v === "string";
+        const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
+        let started = false, delta = false, stopped = false, error = false, index = 0, block = null;
+        let toolInput = null, toolBytes = 0, sawRequiredTool = false;
+        for (const frame of text.slice(0, -2).split("\n\n")) {
+            let name = "";
+            const data = [];
+            for (const line of frame.split("\n")) {
+                if (line.startsWith("event:")) name = line.slice(6).replace(/^ /, "");
+                if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+            }
+            if (!data.length) continue;
+            const event = parseUnique(data.join("\n"));
+            if (!object(event) || !string(event.type) || name && name !== event.type || stopped || error) return false;
+            switch (event.type) {
+            case "error":
+                if (!object(event.error) || !string(event.error.type) || !string(event.error.message)) return false;
+                error = true;
+                break;
+            case "ping":
+                if (!started || delta) return false;
+                break;
+            case "message_start": {
+                const m = event.message;
+                if (started || !object(m) || !string(m.id) || !m.id || m.type !== "message" || m.role !== "assistant"
+                    || !Array.isArray(m.content) || !string(m.model)
+                    || (m.stop_reason !== null && !(allowOmittedStopFields && m.stop_reason === undefined))
+                    || (m.stop_sequence !== null && !(allowOmittedStopFields && m.stop_sequence === undefined))
+                    || !object(m.usage) || !count(m.usage.input_tokens) || !count(m.usage.output_tokens)) return false;
+                started = true;
+                break;
+            }
+            case "content_block_start": {
+                const b = event.content_block;
+                if (!started || delta || block || event.index !== index || !object(b)) return false;
+                if (!(b.type === "text" && string(b.text) || b.type === "thinking" && string(b.thinking)
+                    || b.type === "tool_use" && string(b.id) && b.id && string(b.name) && b.name && object(b.input))) return false;
+                if (b.type === "tool_use" && b.name === requiredToolName) sawRequiredTool = true;
+                block = b.type;
+                toolInput = null;
+                toolBytes = 0;
+                break;
+            }
+            case "content_block_delta": {
+                const d = event.delta;
+                if (!started || !block || event.index !== index || !object(d)) return false;
+                if (!(block === "text" && d.type === "text_delta" && string(d.text)
+                    || block === "thinking" && d.type === "thinking_delta" && string(d.thinking)
+                    || block === "thinking" && d.type === "signature_delta" && string(d.signature)
+                    || block === "tool_use" && d.type === "input_json_delta" && string(d.partial_json))) return false;
+                if (d.type === "input_json_delta") {
+                    toolBytes += Buffer.byteLength(d.partial_json, "utf8");
+                    if (toolBytes > 16 * 1024 * 1024) return false;
+                    toolInput = (toolInput ?? "") + d.partial_json;
+                }
+                break;
+            }
+            case "content_block_stop":
+                if (!block || event.index !== index) return false;
+                if (toolInput !== null && !object(parseUnique(toolInput))) return false;
+                block = null;
+                ++index;
+                break;
+            case "message_delta": {
+                const d = event.delta;
+                if (!started || delta || block || !object(d) || !string(d.stop_reason)
+                    || !(d.stop_sequence === null || string(d.stop_sequence) || allowOmittedStopFields && d.stop_sequence === undefined)
+                    || !object(event.usage) || !count(event.usage.output_tokens)) return false;
+                delta = true;
+                break;
+            }
+            case "message_stop":
+                if (!delta || block) return false;
+                stopped = true;
+                break;
+            default: return false;
+            }
+        }
+        return stopped && !error && (!requiredToolName || sawRequiredTool);
+    } catch { return false; }
+}
 function checkStream(request, bytes) {
     if (!request || typeof request.backend !== "string" || typeof request.operation !== "string") return null;
     const { backend, operation } = request;
     if (!load("index.json").routes.some(r => r.backend === backend && r.operation === operation)) return null;
+    if (["text-generation-webui", "ollama", "llama-cpp", "vllm", "lm-studio", "koboldcpp"].includes(backend) && operation === "messages") {
+        let body = request.body;
+        if (!body && request.body_json) { try { body = parseUnique(request.body_json); } catch { return false; } }
+        const choice = body?.tool_choice;
+        return checkAnthropicMessagesStream(bytes, backend !== "text-generation-webui",
+            backend === "vllm" && choice?.type === "tool" ? choice.name : null);
+    }
       if ((backend === "vllm" && operation === "cohere-chat-stream")
           || (backend === "llama-cpp" && operation === "router-model-events")) {
           if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
@@ -1094,6 +1216,19 @@ function checkResult(request, response) {
             && ["text", "srt", "vtt"].includes(body?.response_format)) return null;
     }
     if (!valid(response, rule, rule)) return false;
+    if (request.backend === "vllm" && request.operation === "messages" && body?.tool_choice?.type === "tool"
+        && !response.content.some(block => block.type === "tool_use" && block.name === body.tool_choice.name)) return false;
+    if (request.backend === "text-generation-webui" && request.operation === "tg-image") {
+        const count = (body?.batch_size ?? body?.n ?? 1) * (body?.batch_count ?? 1);
+        if (!response.data.length || Number.isSafeInteger(count) && count > 0 && response.data.length !== count) return false;
+        const base64 = (body?.response_format ?? "b64_json") === "b64_json";
+        return response.data.every(image => {
+            const prefix = "data:image/png;base64,";
+            const encoded = base64 ? image.b64_json
+                : typeof image.url === "string" && image.url.startsWith(prefix) ? image.url.slice(prefix.length) : null;
+            return typeof encoded === "string" && hasImageSignature(encoded, "png");
+        });
+    }
     if (request.backend === "vllm" && request.operation === "lora" && ["load", "unload"].includes(request.action)) {
         if (typeof body?.lora_name !== "string") return false;
         return response === "Success: LoRA adapter '" + body.lora_name
@@ -1233,6 +1368,8 @@ function checkResult(request, response) {
         if (usage && ["prompt_tokens", "completion_tokens", "total_tokens"].every(key => Number.isSafeInteger(usage[key]))
             && usage.total_tokens !== usage.prompt_tokens + usage.completion_tokens) return false;
     }
+    if (request.backend === "text-generation-webui" && request.operation === "tokenize"
+        && response.length !== response.tokens.length) return false;
     if (request.backend === "vllm" && request.operation === "tokenize") {
         if (response.count !== response.tokens.length || (response.token_strs != null
             && response.token_strs.length !== response.tokens.length)
@@ -1318,6 +1455,11 @@ function checkResult(request, response) {
         }
         const data = response.data;
         if (!Array.isArray(data)) return false;
+        if (request.backend === "text-generation-webui" && (response.object !== "list"
+            || typeof response.model !== "string" || !response.model.length
+            || !response.usage || !["prompt_tokens", "total_tokens"].every(key =>
+                Number.isSafeInteger(response.usage[key]) && response.usage[key] >= 0)
+            || !data.every(item => item && item.object === "embedding"))) return false;
         if (!indexed(data, count ?? data.length, true)) return false;
         if (request.backend === "lm-studio" && request.parameters?.http_path === "/api/v0/embeddings")
             return count === 1 && data.length === 1 && Array.isArray(data[0].embedding)

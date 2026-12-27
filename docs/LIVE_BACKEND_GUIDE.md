@@ -1,5 +1,9 @@
 # 実 backend 検証
 
+vLLM Messages の DLL 実測では system role、custom tool と自動 tool 選択設定を使用します。専用 launcher は `-DllMessages` 時に Hermes tool parser を有効にします。ほかの検証で必要な場合は `-EnableAutoToolChoice` を指定できます。応答の成功は tool 呼出しの生成自体を保証しません。
+
+vLLM の隔離検証では `-GpuMemoryUtilization 0.24` のように GPU 利用枠を指定できます。既定は 0.75、fault 検証は 0.35 です。他の GPU 利用に応じて空き容量を確認し、起動できない場合は利用中のプロセスを維持して検証を延期します。利用枠を下げてもモデルと KV cache に必要な容量は確保する必要があります。
+
 Windows の信頼済み WSS 接続は、初期 text frame を返す公開 endpoint を指定して
 `scripts/probe-live-trusted-wss.py --host https://echo-websocket.fly.dev`
 で確認できます。固定の非機密 JSON を送信し、DLL の upgrade、初期フレームと echo の一致を検査します。公開サービスの可用性に依存します。証明書ストアは変更しません。
@@ -198,7 +202,7 @@ KoboldCpp の vision と upscale は `setup-live-kobold-vision.ps1` で配布ハ
 
 llama.cpp の Vertex、proxy、task は `-LlamaVertex`、`-LlamaProxy`、`-LlamaTasks` を使用します。task は隔離 server の shell tool を明示的に有効化します。Stable Diffusion の `-StableDiffusionRestart` は restart 要求と process 終了までを確認します。外部 supervisor の再起動は対象外です。
 
-TextGen の画像生成は `setup-live-textgen-images.ps1` と変換済み SDXL を使い、`-Backend text-generation-webui -TextGenImages -ProbeOperations` で検証します。CPU 実行には時間がかかります。
+TextGen の画像生成は `setup-live-textgen-images.ps1` と変換済み SDXL を使い、`-Backend text-generation-webui -TextGenImages -ProbeOperations` で検証します。DLL 経由の生成には `-DllTextGenImage` を指定します。PNG のチャンク CRC、寸法、枚数、応答形式を照合します。TextGen 4.9 の Windows CPU 環境で画像生成が成功しています。CPU 実行には時間がかかります。
 
 KoboldCpp の音楽操作は `setup-live-kobold-music.ps1` で公式モデルを取得します。`-KoboldMusic` は計画と WAV 生成、`-KoboldTranscribeMusic` は既存 WAV fixture の SheetSage2 文字起こしを確認します。各指定に `-Backend koboldcpp -ProbeOperations` を組み合わせます。fixture が 24 kHz mono PCM16 でなければ、ffmpeg で形式だけを変換します。検証コードは合成音を作りません。
 
@@ -365,6 +369,8 @@ Stable Diffusion WebUI の SDK カタログ16操作は `-Backend stable-diffusio
 ComfyUI の SDK カタログは `-Backend comfyui -ProbeOperations -DllComfyCatalog` で検証します。
 
 `-Backend comfyui -ProbeOperations -DllComfyGeneration` は隔離した CPU workflow を実行し、SDK が取得した PNG の寸法を確認します。
+
+TextGen の DLL 埋め込みは `-Backend text-generation-webui -ProbeOperations -DllTextGenEmbeddings` で確認できます。隔離環境のローカル埋め込みモデルで float と base64 の入力件数・索引・次元を検査します。
 
 TextGen の SDK model unload・load は `-Backend text-generation-webui -ProbeOperations -DllTextGenLifecycle` で確認できます。
 

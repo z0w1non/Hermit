@@ -32,6 +32,11 @@ const nonemptyBase64 = { ...base64, minLength: 4 };
 const common = {
     $schema: schema,
     $defs: {
+        noCacheControl: { anyOf: [
+            { type: "object", not: { required: ["cache_control"] }, additionalProperties: { $ref: "#/$defs/noCacheControl" } },
+            { type: "array", items: { $ref: "#/$defs/noCacheControl" } },
+            { type: ["string", "number", "boolean", "null"] }
+        ] },
         parameters: { type: "object", properties: parameters, additionalProperties: false },
         media: { type: "object", propertyNames: filename, additionalProperties: nonemptyBase64 },
         message: { oneOf: [
@@ -792,10 +797,11 @@ for (const backend of ["text-generation-webui", "ollama"]) responseSchemas[backe
 const tokenCount = { type: "object", required: ["object", "input_tokens"], properties: {
     object: { const: "response.input_tokens" }, input_tokens: unsigned } };
 for (const operation of ["count-chat-tokens", "count-response-tokens"]) responseSchemas["llama-cpp/" + operation] = tokenCount;
-for (const backend of ["text-generation-webui", "koboldcpp", "lm-studio", "vllm", "llama-cpp", "ollama"])
+for (const backend of ["vllm", "llama-cpp"])
     responseSchemas[backend + "/count-message-tokens"] = { type: "object", required: ["input_tokens"], properties: {
         input_tokens: unsigned, context_management: { anyOf: [{ type: "null" }, { type: "object", properties: {
             original_input_tokens: unsigned } }] } } };
+responseSchemas["vllm/count-message-tokens"].properties.context_management.anyOf[1].required = ["original_input_tokens"];
 responseSchemas["llama-cpp/vertex-predict"] = { type: "object", required: ["predictions"], properties: {
     predictions: { type: "array", minItems: 1 } } };
 responseSchemas["text-generation-webui/billing"] = { type: "object", required: ["total_usage"], properties: { total_usage: number } };
@@ -916,9 +922,12 @@ const anthropicMessage = { type: "object", required: ["id", "type", "role", "mod
         properties: { input_tokens: unsigned, output_tokens: unsigned } } } };
 for (const backend of ["llama-cpp", "koboldcpp", "lm-studio", "vllm"])
     responseSchemas[backend + "/messages"] = anthropicMessage;
+responseSchemas["vllm/messages"] = { ...anthropicMessage, properties: { ...anthropicMessage.properties,
+    stop_reason: { enum: ["end_turn", "max_tokens", "stop_sequence", "tool_use", null] },
+    usage: { anyOf: [anthropicMessage.properties.usage, { type: "null" }] } } };
 responseSchemas["ollama/messages"] = { ...anthropicMessage,
     required: [...anthropicMessage.required, "stop_reason", "usage"],
-    properties: { ...anthropicMessage.properties, stop_reason: { enum: ["end_turn", "max_tokens", "tool_use"] } } };
+    properties: { ...anthropicMessage.properties, stop_reason: { enum: ["end_turn", "max_tokens", "tool_use", "stop_sequence"] } } };
 responseSchemas["text-generation-webui/messages"] = { ...anthropicMessage,
     required: [...anthropicMessage.required, "stop_reason", "stop_sequence", "usage"] };
 const openAiChat = { type: "object", required: ["choices"], properties: {
@@ -1268,7 +1277,7 @@ for (const backend of backends) {
             };
             properties.body = { type: "object", properties: { ...common, ...specific } };
         }
-        if (backend === "text-generation-webui" && ["generate", "chat"].includes(operation)) {
+        if (backend === "text-generation-webui" && ["generate", "chat", "logits", "chat-prompt", "messages"].includes(operation)) {
             const nullableField = rule => ({ anyOf: [rule, { type: "null" }] });
             const fields = (names, rule) => Object.fromEntries(names.split(" ").map(name => [name, rule]));
             const sampler = {
@@ -1284,17 +1293,52 @@ for (const backend of backends) {
                 ...fields("max_tokens n", nullableField(integer)), user: nullableField(string),
                 logit_bias: nullableField({ type: "object", additionalProperties: number }),
                 stop: nullableField({ anyOf: [string, strings] }) };
-            const specific = operation === "generate" ? {
+            const specific = operation === "logits" ? {
+                prompt: string, use_samplers: boolean, top_logits: nullableField(integer),
+                ...fields("frequency_penalty presence_penalty temperature top_p", nullableField(number)),
+                max_tokens: nullableField(integer)
+            } : operation === "generate" ? {
                 prompt: nullableField({ anyOf: [string, { type: "array" }] }), messages: nullableField({ type: "array", items: { type: "object" } }),
                 best_of: nullableField(integer), echo: nullableField(boolean), logprobs: nullableField(integer), suffix: nullableField(string)
             } : {
-                messages: { type: "array", items: { type: "object", required: ["role"], properties: { role: string } } },
+                messages: { type: "array", ...(operation === "chat-prompt" ? { minItems: 1 } : {}),
+                    items: { type: "object", required: ["role"], properties: {
+                        role: operation === "chat-prompt" ? { type: "string", not: { const: "function" } } : string } } },
                 ...fields("mode", string), ...fields("instruction_template instruction_template_str character name2 context greeting name1 user_bio chat_template_str chat_instruct_command", nullableField(string)),
                 ...fields("logprobs", nullableField(boolean)), ...fields("top_logprobs max_completion_tokens", nullableField(integer)),
                 ...fields("function_call tool_choice", nullableField({ anyOf: [string, { type: "object" }] })),
                 ...fields("functions tools", nullableField({ type: "array", items: { type: "object" } })), continue_: boolean
             };
-            properties.body = { type: "object", properties: { ...common, ...specific } };
+            const textBlock = { type: "object", required: ["type", "text"], properties: { type: { const: "text" }, text: string } };
+            const thinkingBlock = { type: "object", required: ["type", "thinking"], properties: { type: { const: "thinking" }, thinking: string } };
+            const toolUse = { type: "object", required: ["type", "id", "name", "input"], properties: {
+                type: { const: "tool_use" }, id: string, name: string, input: { type: "object" } } };
+            const imageBlock = { type: "object", required: ["type", "source"], properties: {
+                type: { const: "image" }, source: { type: "object", required: ["type", "data"],
+                    properties: { type: { const: "base64" }, data: string, media_type: string } } } };
+            const toolResult = { type: "object", required: ["type", "tool_use_id", "content"], properties: {
+                type: { const: "tool_result" }, tool_use_id: string,
+                content: { anyOf: [string, { type: "array", items: textBlock }] } } };
+            const messageFor = (role, blocks) => ({ type: "object", required: ["role", "content"], properties: {
+                role: { const: role }, content: { anyOf: [string, { type: "array", items: { anyOf: blocks } }] } } });
+            properties.body = operation === "messages" ? { type: "object", required: ["messages", "max_tokens"], properties: {
+                ...sampler, model: nullableField(string), messages: { type: "array", minItems: 1, items: {
+                    anyOf: [messageFor("user", [textBlock, thinkingBlock, imageBlock, toolResult]),
+                        messageFor("assistant", [textBlock, thinkingBlock, toolUse])] } },
+                max_tokens: { type: "integer", minimum: 1 }, system: nullableField({ anyOf: [string, { type: "array", items: textBlock }] }),
+                temperature: nullableField(number), top_p: nullableField(number), stop_sequences: nullableField(strings), stream: boolean,
+                tools: nullableField({ type: "array", items: { type: "object", required: ["name"],
+                    properties: { name: { type: "string", minLength: 1 }, description: string, input_schema: { type: "object" } } } }),
+                tool_choice: nullableField({ anyOf: [
+                    { type: "object", required: ["type"], properties: { type: { enum: ["auto", "any", "none"] } } },
+                    { type: "object", required: ["type", "name"], properties: { type: { const: "tool" }, name: { type: "string", minLength: 1 } } }
+                ] }),
+                ...fields("thinking metadata", nullableField({ type: "object" }))
+            } } : operation === "chat-prompt"
+                ? { type: "object", required: ["messages"], properties: { ...common, ...specific } }
+                : operation === "logits"
+                ? { type: "object", required: ["prompt"], properties: { ...sampler, ...specific } }
+                : { type: "object", properties: { ...common, ...specific } };
         }
         if (backend === "stable-diffusion-webui" && operation === "sd-generate") {
             const fields = (names, rule) => Object.fromEntries(names.split(" ").map(name => [name, rule]));
@@ -1308,7 +1352,97 @@ for (const backend of backends) {
                 styles: strings, script_args: { type: "array" }, send_images: { const: true }
             } };
         }
+        if (backend === "text-generation-webui" && operation === "embeddings")
+            properties.body = { type: "object", properties: { encoding_format: string,
+                user: { anyOf: [string, { type: "null" }] } }, not: { anyOf: [
+                    { required: ["input"] }, { required: ["model"] }] } };
+        if (operation === "count-message-tokens") {
+            properties.body = { type: "object", required: ["model", "messages"], properties: {
+                model: nonempty, messages: { type: "array", items: { type: "object", required: ["role", "content"],
+                    properties: { role: { enum: ["user", "assistant"] }, content: { anyOf: [string, { type: "array" }] } } } },
+                stream: boolean
+            } };
+        }
+        if (operation === "messages" && ["koboldcpp", "lm-studio", "vllm", "llama-cpp", "ollama"].includes(backend)) {
+            properties.body = { type: "object", required: ["model", "max_tokens", "messages"], properties: {
+                model: nonempty, max_tokens: { type: "integer", minimum: 1 }, stream: boolean,
+                messages: { type: "array", minItems: 1, items: { type: "object", required: ["role", "content"], properties: {
+                    role: { enum: ["user", "assistant"] }, content: { anyOf: [string, { type: "array" }] } } } }
+            }, ...(backend === "ollama" ? { not: { anyOf: [{ required: ["tool_choice"] }, { required: ["metadata"] }] } } : {}) };
+            const vllmToolChange = { type: "object", required: ["type"], properties: {
+                type: { enum: ["tool_reference", "tool_definition"] }, name: string,
+                definition: { type: "object", required: ["name", "input_schema"], properties: {
+                    name: string, input_schema: { type: "object" }, type: { enum: ["custom", null] } } } },
+                if: { properties: { type: { const: "tool_reference" } } }, then: { required: ["name"] },
+                else: { required: ["definition"] } };
+            const vllmBlock = { type: "object", required: ["type"], properties: {
+                type: { enum: ["text", "image", "tool_use", "tool_result", "tool_reference", "thinking", "redacted_thinking", "tool_addition", "tool_removal"] } },
+                allOf: [
+                    { if: { properties: { type: { enum: ["tool_addition", "tool_removal"] } } },
+                        then: { required: ["tool"], properties: { tool: vllmToolChange } } },
+                    { if: { properties: { type: { const: "tool_removal" } } },
+                        then: { properties: { tool: { properties: { type: { const: "tool_reference" } } } } } }
+                ] };
+            const noToolChange = { allOf: [vllmBlock, { not: { type: "object", required: ["type"],
+                properties: { type: { enum: ["tool_addition", "tool_removal"] } } } }] };
+            const vllmMessage = { type: "object", required: ["role", "content"], properties: {
+                role: { enum: ["user", "assistant", "system"] }, content: { anyOf: [string, { type: "array" }] } },
+                if: { properties: { role: { enum: ["user", "assistant"] } } },
+                then: { properties: { content: { items: noToolChange } } }, else: { properties: { content: { items: vllmBlock } } } };
+            const vllmTool = { type: "object", required: ["name", "input_schema"], properties: {
+                type: { enum: ["custom", null] }, name: string, input_schema: { type: "object" },
+                description: { anyOf: [string, { type: "null" }] }, strict: { anyOf: [boolean, { type: "null" }] },
+                defer_loading: { anyOf: [boolean, { type: "null" }] } } };
+            const vllmChoice = { type: "object", required: ["type"], properties: { type: { enum: ["auto", "any", "tool", "none"] },
+                name: { anyOf: [string, { type: "null" }] }, disable_parallel_tool_use: { anyOf: [boolean, { type: "null" }] } },
+                if: { properties: { type: { const: "tool" } } }, then: { required: ["name"], properties: { name: nonempty } } };
+            const vllmThinking = { type: "object", required: ["type"], properties: {
+                type: { enum: ["enabled", "disabled", "adaptive", "between_tools"] } },
+                allOf: [
+                    { if: { properties: { type: { const: "enabled" } } }, then: { required: ["budget_tokens"],
+                        properties: { budget_tokens: { type: "integer", minimum: 1024 }, display: { enum: ["summarized", "omitted", "updates", null] } } } },
+                    { if: { properties: { type: { const: "adaptive" } } }, then: { properties: { display: { enum: ["summarized", "omitted", "updates", null] } } } }
+                ] };
+            const vllmOutput = { type: "object", properties: { effort: { enum: ["low", "medium", "high", "xhigh", "max", null] },
+                format: { anyOf: [{ type: "object", required: ["type"], properties: { type: { const: "json_schema" },
+                    schema: { anyOf: [{ type: "object" }, { type: "null" }] } } }, { type: "null" }] } } };
+            if (backend === "vllm") Object.assign(properties.body.properties, {
+                messages: { type: "array", minItems: 1, items: vllmMessage },
+                stream: { anyOf: [boolean, { type: "null" }] },
+                metadata: { anyOf: [{ type: "object" }, { type: "null" }] },
+                system: { anyOf: [string, { type: "array", items: noToolChange }, { type: "null" }] },
+                temperature: { anyOf: [number, { type: "null" }] }, top_p: { anyOf: [number, { type: "null" }] },
+                top_k: { anyOf: [integer, { type: "null" }] },
+                stop_sequences: { anyOf: [{ type: "array", items: string, maxItems: 4 }, { type: "null" }] },
+                ...Object.fromEntries(["kv_transfer_params", "ec_transfer_params", "vllm_xargs", "chat_template_kwargs"]
+                    .map(key => [key, { anyOf: [{ type: "object" }, { type: "null" }] }])),
+                output_config: { anyOf: [vllmOutput, { type: "null" }] },
+                thinking: { anyOf: [vllmThinking, { type: "null" }] }, tool_choice: { anyOf: [vllmChoice, { type: "null" }] },
+                tools: { anyOf: [{ type: "array", items: vllmTool }, { type: "null" }] },
+                mm_payload: { enum: ["tensors", "metadata", "none"] },
+                return_mm_kwargs: { anyOf: [boolean, { type: "null" }] },
+                watermarking: { anyOf: [boolean, { type: "null" }] },
+                cache_salt: vllmCacheSalt, min_tokens: integer
+            });
+        }
         const required = [];
+        if (["messages", "count-message-tokens"].includes(operation)) required.push("body");
+        if (backend === "text-generation-webui" && ["tokenize", "detokenize"].includes(operation)) {
+            if (operation === "tokenize") required.push("prompt");
+        }
+        if (backend === "text-generation-webui" && ["chat-prompt", "messages"].includes(operation)) required.push("body");
+        if (backend === "text-generation-webui" && operation === "logits") required.push("body");
+        if (backend === "text-generation-webui" && operation === "tg-image") {
+            const positive = { type: "integer", minimum: 1 };
+            const nullable = rule => ({ anyOf: [rule, { type: "null" }] });
+            properties.body = { type: "object", required: ["prompt"], properties: {
+                prompt: nonempty, negative_prompt: string, size: string, steps: positive,
+                cfg_scale: { type: "number", minimum: 0 }, image_seed: integer,
+                batch_size: nullable(positive), n: positive, batch_count: positive,
+                model: nullable(string), response_format: string, user: nullable(string)
+            } };
+            required.push("body");
+        }
         if (backend === "llama-cpp" && operation === "rerank") {
             const item = { anyOf: [string, { type: "object" }] };
             const items = { type: "array", minItems: 1, items: item };
@@ -1439,6 +1573,9 @@ for (const backend of backends) {
         if (backend === "llama-cpp" && operation === "slots")
             properties.parameters = { type: "object", properties: { fail_on_no_slot: boolean }, additionalProperties: false };
         const conditions = [];
+        if (backend === "ollama" && operation === "messages")
+            conditions.push({ properties: { body: { $ref: "common.json#/$defs/noCacheControl",
+                not: { anyOf: [{ required: ["tool_choice"] }, { required: ["metadata"] }] } } } });
         if (backend === "vllm" && ["transcribe", "translate"].includes(operation)) {
             conditions.push({ if: { required: ["body"], properties: { body: { required: ["stream"],
                 properties: { stream: { const: true } } } } },
@@ -1515,7 +1652,15 @@ for (const backend of backends) {
             when("unload", bodyField("instance_id", nonempty));
             when("download-status", bodyField("job_id", nonempty));
         }
-        if (operation === "model" && backend === "text-generation-webui") when("load", bodyField("model_name", nonempty));
+        if (backend === "text-generation-webui" && ["model", "lora"].includes(operation)) {
+            const nullable = rule => ({ anyOf: [rule, { type: "null" }] });
+            if (operation === "model") when("load", { required: ["body"], properties: { body: {
+                type: "object", required: ["model_name"], properties: { model_name: nonempty,
+                    args: nullable({ type: "object" }), instruction_template: nullable(string),
+                    instruction_template_str: nullable(string) } } } });
+            else when("load", bodyField("lora_names", strings));
+            when("unload", { not: { anyOf: [{ required: ["body"] }, { required: ["body_json"] }] } });
+        }
         if (operation === "lora" && backend === "llama-cpp") {
             when("set", { required: ["body"], properties: { body: { type: "array", items: {
                 type: "object", required: ["id", "scale"], properties: { id: unsigned, scale: number } } } } });
@@ -1770,6 +1915,14 @@ for (const backend of backends) {
         const routeRule = { required, ...(operation !== "transcribe" ? {
             not: { anyOf: [["body", "data_base64"], ["body_json", "data_base64"]].map(required => ({ required })) }
         } : {}) };
+        if (backend === "text-generation-webui" && ["tokenize", "detokenize"].includes(operation)) {
+            routeRule.not = { anyOf: ["body", "body_json", "inputs", "inputs_json", ...(operation === "tokenize"
+                ? ["tokens", "tokens_json"] : ["prompt"])].map(field => ({ required: [field] })) };
+            if (operation === "detokenize") {
+                properties.tokens = { type: "array", minItems: 1, items: { type: "integer", minimum: 0, maximum: 2147483647 } };
+                routeRule.oneOf = [{ required: ["tokens"] }, { required: ["tokens_json"] }];
+            }
+        }
         if (backend === "style-bert-vits2" && ["synthesize", "audio-get", "sb-models", "sb-refresh", "sb-status", "phonemes"].includes(operation))
             routeRule.not = { anyOf: ["body", "body_json", "data_base64"].map(field => ({ required: [field] })) };
         allowJsonBody(routeRule);

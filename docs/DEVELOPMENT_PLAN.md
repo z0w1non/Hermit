@@ -2,6 +2,44 @@
 
 ## 現行段階と次の作業
 
+vLLM Messages の custom tool、tool change、thinking と出力設定を上流モデルに照合し、DLL と SDK の入力検査を追加しました。Windows 全体26/26、package 1/1が成功しました。隔離 vLLM で指定 tool の名前と入力 object、system role と streaming を実測しました。次は残る backend の契約を確認します。
+
+vLLM Messages の cache salt を上流 ChatCompletion の検証条件に合わせ、DLL・SDK の境界回帰を追加しました。Windows 全体26/26、package 1/1、vLLM Messages の実測2/2、実測証拠1335件の監査が成功しました。WSL 検証では GPU 利用枠を指定できるようにしました。残る認証・分散・学習済みモデルの条件は ISS-030 に従います。
+
+Messages の SDK 契約で token count の対応 backend と Ollama の禁止 field を明確化しました。再帰的な JSON Schema と SDK の型配列検査を同期し、独立 Draft 2020-12 検査144,305件で不一致0件、配布テストが成功しました。
+
+TextGen、Ollama、llama.cpp、vLLM、LM Studio、KoboldCpp の Messages SSE を DLL・SDK で検査し、実環境の JSON・stream 経路を確認しました。Windows 全体26/26、package 1/1、実測証拠1335件の厳格監査が成功しました。次は既決の環境制約を維持し、未確認の操作別経路を検証します。
+
+Ollama Messages の SSE で上流が省略する stop field を許容し、DLL・SDK の順序検査と JSON の stop_sequence を同期しました。実 JSON・stream・取消3/3、Windows 全体26/26が成功しました。TextGen の同経路は追加3回成功しました。
+
+TextGen Messages の SSE 順序・block・終端を SDK でも検査し、実 DLL の JSON・stream・取消3経路を確認しました。SDK 配布テスト1/1、実測証拠1329件の厳格監査が成功しました。
+
+TextGen Messages の block・tool 定義を配布 JSON Schema にも定義しました。独立 Draft 2020-12 検証143,844件で不一致0件、SDK 配布テスト1/1が成功しました。
+
+TextGen Messages の system・message・tool 定義を上流変換と照合し、処理できない block を DLL・SDK で拒否する回帰を追加しました。Windows 全体26/26、隔離 Messages 1/1が成功しました。
+
+TextGen Anthropic Messages の公開入力型を DLL・SDK に反映し、上流 OpenAPI と照合しました。Windows 全体26/26、隔離 TextGen Messages 1/1が成功しました。
+
+TextGen の model/LoRA load の本文型と unload の本文禁止を DLL・SDK で照合し、上流 OpenAPI の変更検出を追加しました。Windows 全体26/26、隔離 TextGen の lifecycle 2/2が成功しました。
+
+TextGen の tokenize/detokenize は DLL・SDK で入力競合、token ID の整数範囲、encode 応答の length を検査します。実 TextGen の往復1/1と Windows 全体26/26が成功しました。埋め込み option の型も上流 OpenAPI と照合しました。
+
+TextGen 埋め込みの件数・索引・次元・encoding・metadata を DLL と SDK で照合しました。隔離 4.9 の float/base64 実測2/2、Windows 全体26/26が成功しました。残る環境依存の検証条件は第3・13段階の記載を維持します。
+
+TextGen chat prompt の role・content・画像 URL の入力条件を DLL・SDK に反映しました。Windows 全体26/26、package 1/1、隔離 TextGen の DLL chat prompt 1/1が成功しました。
+
+TextGen logits の prompt と sampler 入力型を DLL・SDK に反映し、保存 OpenAPI と照合しました。Windows 全体26/26、package 1/1、隔離 TextGen の DLL core 3/3が成功しました。
+
+TextGen 画像生成の入力 field と範囲を DLL・SDK で検査し、OpenAPI の入力型と照合しました。Windows 全体26/26、package 1/1、隔離 TextGen 4.9 の DLL 実生成1/1が成功しました。
+
+TextGen の DLL・SDK で画像応答の形式と枚数を要求に照合し、空配列や非 PNG データを拒否します。Windows 全体26/26、package 1/1、隔離 TextGen 4.9 の DLL 画像生成1/1が成功しました。
+
+TextGen 4.9 の変換済み SDXL による DLL 画像生成が Windows CPU で成功しました。OpenAPI の embedding item と実際の list 応答の SDK 契約を分けて照合し、配列要素型の回帰も追加しました。OpenAPI 回帰31件と保存 schema 4種の照合が成功しました。
+
+TextGen の画像・内部操作・モデル一覧などの応答を保存 OpenAPI と追加照合しました。logits は上流の wrapped object と既存の数値 map の両形式を区別します。回帰30件と保存 OpenAPI 4種の照合が成功しました。
+
+vLLM の token count 応答で `context_management` が object の場合、`original_input_tokens` を必須にしました。上流 OpenAPI、DLL・SDK 回帰、隔離 vLLM の DLL 実測を照合し、Windows 全体26/26と package 1/1 が成功しました。SDK 互換性比較の複合 JSON 値の扱いも修正しました。
+
 Stable Diffusion のカタログ・操作応答と vLLM の選択肢応答を OpenAPI の入れ子 field・必須指定まで照合します。回帰29件と保存 OpenAPI 4種の照合が成功しました。Windows 全体26/26はカタログ照合追加後に成功しました。
 
 画像編集 SSE の上流 serializer が段階失敗を通知する経路を追加検証しました。DLL と SDK はエラーを拒否し、正常時と取消の回帰も成功しました。SDK の JSON 値比較と boolean propertyNames を修正し、独立 schema 検査137179件と package 1/1 が成功しました。実モデルの複数段階推論は未検証です。

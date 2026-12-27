@@ -608,7 +608,10 @@ TEST(llm_backend_parameters, streams_koboldcpp_anthropic_messages_with_bearer_au
         EXPECT_EQ(request.target, "/v1/messages");
         EXPECT_EQ(request.options.authorization, "Bearer kobold-token");
         EXPECT_FALSE(request.headers.contains("x-api-key"));
-        const std::string event{ "event: message_start\ndata: {\"type\":\"message_start\"}\n\n" };
+        const std::string event{
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"m\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n"
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" };
         EXPECT_TRUE(handler(event));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
     } };
@@ -618,7 +621,7 @@ TEST(llm_backend_parameters, streams_koboldcpp_anthropic_messages_with_bearer_au
         return true;
     } };
     EXPECT_TRUE(hermit::llm::CreateAnthropicMessages(cfg, unused_executor, stream_executor, handler).empty());
-    EXPECT_EQ(received, "event: message_start\ndata: {\"type\":\"message_start\"}\n\n");
+    EXPECT_NE(received.find("event: message_stop"), std::string::npos);
 }
 
 TEST(llm_backend_parameters, checks_koboldcpp_ping_status)

@@ -28,7 +28,8 @@ function inspect(rule, document, location) {
             const resolved = (fragment || "").split("/").slice(1)
                 .reduce((v, k) => v?.[k.replace(/~1/g, "/").replace(/~0/g, "~")], target);
             if (resolved === undefined) throw new Error(at + " unresolved reference " + value);
-        } else if (key === "type" && !["object", "array", "string", "number", "integer", "boolean", "null"].includes(value))
+        } else if (key === "type" && !(Array.isArray(value) ? value : [value])
+            .every(type => ["object", "array", "string", "number", "integer", "boolean", "null"].includes(type)))
             throw new Error(at + " unsupported type");
         else if (key === "contentEncoding" && value !== "base64") throw new Error(at + " unsupported encoding");
     }

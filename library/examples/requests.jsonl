@@ -51,12 +51,8 @@
 {"backend":"vllm","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}
 {"backend":"llama-cpp","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}
 {"backend":"ollama","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}]}}
-{"backend":"text-generation-webui","operation":"count-message-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
-{"backend":"koboldcpp","operation":"count-message-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
-{"backend":"lm-studio","operation":"count-message-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
 {"backend":"vllm","operation":"count-message-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
 {"backend":"llama-cpp","operation":"count-message-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
-{"backend":"ollama","operation":"count-message-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
 {"backend":"llama-cpp","operation":"count-response-tokens","body":{"model":"MODEL","input":"Hello"}}
 {"backend":"llama-cpp","operation":"count-chat-tokens","body":{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}}
 {"backend":"ollama","operation":"model","action":"pull","body":{"model":"MODEL"}}

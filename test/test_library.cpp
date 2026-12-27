@@ -485,6 +485,12 @@ int main(int argc, char** argv)
             Require(raw.status == HERMIT_INVALID_REQUEST && raw.http_status == 0);
             api->release(&raw);
         }
+        for (const char* backend : { "text-generation-webui", "koboldcpp", "lm-studio", "ollama" })
+        {
+            const auto unsupported = run({ {"backend", backend}, {"operation", "count-message-tokens"},
+                {"body", {{"model", "m"}, {"messages", Json::array({{{"role", "user"}, {"content", "hello"}}})}}} });
+            Require(unsupported.status == HERMIT_INVALID_REQUEST && unsupported.http_status == 0);
+        }
         auto defaults = run({ {"backend", "ollama"}, {"operation", "health"} });
         Require(defaults.status == HERMIT_OK && defaults.data == "Ollama is running");
         defaults = run({ {"backend", "vllm"}, {"operation", "health"} });
@@ -824,6 +830,28 @@ int main(int argc, char** argv)
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("length") == 2);
         result = run({ {"backend", "text-generation-webui"}, {"operation", "detokenize"}, {"tokens", {1, 2}} });
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("text") == "hello");
+        for (const Json& invalid : { Json{{"operation", "model"}, {"action", "load"}, {"body", {{"model_name", "m"}, {"args", 1}}}},
+            Json{{"operation", "model"}, {"action", "load"}, {"body", {{"model_name", "m"}, {"instruction_template", false}}}},
+            Json{{"operation", "lora"}, {"action", "load"}, {"body", {{"lora_names", {1}}}}},
+            Json{{"operation", "model"}, {"action", "unload"}, {"body", Json::object()}},
+            Json{{"operation", "lora"}, {"action", "unload"}, {"body_json", "{}"}} })
+        {
+            auto request = invalid;
+            request["backend"] = "text-generation-webui";
+            result = run(request);
+            Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+        }
+        for (const Json& invalid : { Json{{"operation", "detokenize"}, {"tokens", Json::array()}},
+            Json{{"operation", "detokenize"}, {"tokens", {-1}}}, Json{{"operation", "detokenize"}, {"tokens", {1.5}}},
+            Json{{"operation", "detokenize"}, {"tokens_json", "[4294967297]"}},
+            Json{{"operation", "detokenize"}, {"tokens", {1}}, {"prompt", "ignored"}},
+            Json{{"operation", "tokenize"}}, Json{{"operation", "tokenize"}, {"prompt", "hello"}, {"body", Json::object()}} })
+        {
+            auto request = invalid;
+            request["backend"] = "text-generation-webui";
+            result = run(request);
+            Require(result.status == HERMIT_INVALID_REQUEST && result.http_status == 0);
+        }
         result = run({ {"backend", "ollama"}, {"operation", "tokenize"}, {"prompt", "hello"} });
         Require(result.status == HERMIT_INVALID_REQUEST);
         result = run({ {"backend", "ollama"}, {"operation", "transcribe"}, {"model", "m"}, {"data_base64", "UklGRg=="} });

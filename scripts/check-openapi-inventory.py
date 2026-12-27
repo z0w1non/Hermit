@@ -103,11 +103,17 @@ def missing_sdk_fields(document, contract, common, backend="vllm"):
         "tokenize": ("TokenizeChatRequest", {"model": "model", "messages": "body.messages"}),
         "generate": ("CompletionRequest", {"model": "model", "prompt": "prompt"}),
         "chat": ("ChatCompletionRequest", {"model": "model", "messages": "body.messages"}),
+        "messages": ("AnthropicMessagesRequest", {}),
         "decision": ("DecisionRequest", {"model": "body.model", "input": "body.input", "questions": "body.questions"}),
         "systemone": ("StructuredDecisionRequest", {"model": "body.model", "state": "body.state", "questions": "body.questions"}),
     } if backend == "vllm" else {
         "generate": ("CompletionRequest", {"model": "model", "prompt": "prompt"}),
         "chat": ("ChatCompletionRequest", {"model": "model", "messages": "body.messages"}),
+        "tg-image": ("ImageGenerationRequest", {}),
+        "logits": ("LogitsRequest", {}),
+        "chat-prompt": ("ChatCompletionRequest", {}),
+        "embeddings": ("EmbeddingsRequest", {"input": "inputs", "model": "model"}),
+        "messages": ("AnthropicRequest", {}),
     } if backend == "text-generation-webui" else {
         "sd-generate": ("StableDiffusionProcessingTxt2Img", {"prompt": "prompt", "negative_prompt": "body.negative_prompt"}),
         "sd-generate-img2img": ("StableDiffusionProcessingImg2Img", {"prompt": "prompt", "negative_prompt": "body.negative_prompt",
@@ -308,6 +314,8 @@ def nested_field_mismatches(upstream, sdk, document, prefix="", seen=frozenset()
                     problems.append((path, "type"))
                 problems.extend(nested_field_mismatches(rule, fields[name], document, path, seen))
     if "items" in upstream and "items" in sdk:
+        if missing_non_null_types(primitive_types(upstream["items"], document), primitive_types(sdk["items"])):
+            problems.append((prefix + "[]", "type"))
         problems.extend(nested_field_mismatches(upstream["items"], sdk["items"], document, prefix + "[]", seen))
     return problems
 
@@ -316,7 +324,9 @@ def mismatched_sdk_types(document, contract, backend):
     """Compare directly typed body fields; nullable and referenced unions need separate review."""
     mappings = {"vllm": {"responses": "ResponsesRequest", "tokenize": "TokenizeChatRequest",
                           "generate": "CompletionRequest", "chat": "ChatCompletionRequest"},
-                "text-generation-webui": {"generate": "CompletionRequest", "chat": "ChatCompletionRequest"},
+                "text-generation-webui": {"generate": "CompletionRequest", "chat": "ChatCompletionRequest",
+                                            "tg-image": "ImageGenerationRequest", "logits": "LogitsRequest",
+                                            "embeddings": "EmbeddingsRequest", "messages": "AnthropicRequest"},
                 "stable-diffusion-webui": {"sd-generate": "StableDiffusionProcessingTxt2Img"}}[backend]
     schemas = document.get("components", {}).get("schemas", {})
     routes = {r["properties"]["operation"]["const"]: r["properties"] for r in contract["oneOf"]}
@@ -380,12 +390,22 @@ def missing_sdk_response_fields(document, index, backend="vllm"):
     if backend == "vllm":
         response_names["decision"] = "DecisionResponse"
         response_names["count-message-tokens"] = "AnthropicCountTokensResponse"
+    elif backend == "text-generation-webui":
+        response_names.update({"chat-prompt": "ChatPromptResponse", "detokenize": "DecodeResponse",
+                               "tokenize": "EncodeResponse", "model-info": "ModelInfoResponse",
+                               "models": "ModelListResponse", "loras": "LoraListResponse", "logits": "LogitsResponse",
+                               "tg-image": "ImageGenerationResponse"})
     for operation, name in response_names.items():
         upstream = schemas.get(name, {}).get("properties")
         if upstream is None or operation not in routes:
             missing.append((operation, "<missing schema or route>"))
             continue
         response = routes[operation].get("response_schema", {})
+        # TextGen logits also accepts a bare numeric map. Compare the wrapped
+        # response branch to the upstream object when it is present.
+        if backend == "text-generation-webui" and operation == "logits":
+            response = next((branch for branch in response.get("anyOf", [])
+                             if set(upstream) <= set(branch.get("properties", {}))), response)
         fields = response.get("properties", {})
         for field in sorted(set(schemas[name].get("required", [])) - set(response.get("required", []))):
             missing.append((operation, field + " <required>"))
@@ -399,6 +419,46 @@ def missing_sdk_response_fields(document, index, backend="vllm"):
             for path, problem in nested_field_mismatches(upstream_rule, fields[field], document, field):
                 missing.append((operation, path + " <" + problem + ">"))
     return missing
+
+
+def missing_textgen_embedding_item_fields(document, index):
+    """TextGen declares an embedding item in OpenAPI but returns a list envelope."""
+    schema = document.get("components", {}).get("schemas", {}).get("EmbeddingsResponse")
+    route = next((r for r in index["routes"] if r["backend"] == "text-generation-webui"
+                  and r["operation"] == "embeddings"), {})
+    item = route.get("response_schema", {}).get("properties", {}).get("data", {}).get("items")
+    if not isinstance(schema, dict) or not isinstance(item, dict):
+        return [("embeddings", "<missing item schema or route>")]
+    problems = nested_field_mismatches(schema, item, document, "data[]")
+    return [("embeddings", path + " <" + problem + ">") for path, problem in problems]
+
+
+def missing_textgen_management_fields(document, contract):
+    """Compare TextGen load action bodies with the published request models."""
+    schemas = document.get("components", {}).get("schemas", {})
+    routes = {r["properties"]["operation"]["const"]: r for r in contract["oneOf"]}
+    problems = []
+    for operation, name in (("model", "LoadModelRequest"), ("lora", "LoadLorasRequest")):
+        upstream = schemas.get(name)
+        branches = routes.get(operation, {}).get("allOf", [])
+        load = next((b.get("then", {}) for b in branches
+                     if b.get("if", {}).get("properties", {}).get("action", {}).get("const") == "load"), {})
+        body = load.get("properties", {}).get("body", {})
+        if not isinstance(upstream, dict) or not body:
+            problems.append((operation, "<missing load schema>"))
+            continue
+        fields = body.get("properties", {})
+        for field in sorted(set(upstream.get("required", [])) - set(body.get("required", []))):
+            problems.append((operation, field + " <required>"))
+        for field, rule in sorted(upstream.get("properties", {}).items()):
+            if field not in fields:
+                problems.append((operation, field))
+                continue
+            for path, problem in nested_field_mismatches(rule, fields[field], document, field):
+                problems.append((operation, path + " <" + problem + ">"))
+            if missing_non_null_types(primitive_types(rule, document), primitive_types(fields[field])):
+                problems.append((operation, field + " <type>"))
+    return problems
 
 
 def missing_sd_response_fields(document, index):
@@ -669,6 +729,8 @@ def main():
             fields = missing_sdk_fields(document, contract, common, path.stem)
             index = json.loads(args.textgen_sdk_contract.with_name("index.json").read_text(encoding="utf-8-sig"))
             fields += missing_sdk_response_fields(document, index, path.stem)
+            fields += missing_textgen_embedding_item_fields(document, index)
+            fields += missing_textgen_management_fields(document, contract)
             for operation, field in fields:
                 print("Missing SDK field:", operation, field)
             failed |= bool(fields)

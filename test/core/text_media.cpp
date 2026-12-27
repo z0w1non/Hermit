@@ -1114,7 +1114,7 @@ TEST(ExceptionSafeMain, maps_text_generation_webui_moderations_to_cli_request)
 
 TEST(ExceptionSafeMain, maps_text_generation_webui_image_generation_to_cli_request)
 {
-    const std::string response_body{ R"({"created":1701234567,"data":[{"b64_json":"aW1hZ2U="}]})" };
+    const std::string response_body{ R"({"created":1701234567,"data":[{"b64_json":"iVBORw0KGgo="},{"b64_json":"iVBORw0KGgo="}]})" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);

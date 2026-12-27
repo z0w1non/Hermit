@@ -9,6 +9,259 @@ const managedActions = new Set(load("index.json").routes.filter(route => route.a
     .map(route => route.backend + "/" + route.operation));
 const examples = fs.readFileSync(requestsFile, "utf8").trim().split(/\r?\n/).map(JSON.parse);
 const { checkResult } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
+const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
+{
+    const request = { backend: "text-generation-webui", operation: "messages" };
+    const events = [
+        { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "m",
+            content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hello" } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+        { type: "message_stop" }
+    ];
+    const encode = items => items.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join("");
+    if (!checkStream(request, encode(events))) throw new Error("TextGen Messages stream rejected");
+    const toolEvents = [events[0], { type: "content_block_start", index: 0,
+        content_block: { type: "tool_use", id: "tool1", name: "lookup", input: {} } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"q":' } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"x"}' } },
+        ...events.slice(3)];
+    if (!checkStream(request, encode(toolEvents))) throw new Error("Fragmented tool input rejected");
+    const named = { ...request, backend: "vllm", body: { tool_choice: { type: "tool", name: "lookup" } } };
+    if (!checkStream(named, encode(toolEvents)) || checkStream(named, encode(events)))
+        throw new Error("Named tool stream response mismatch");
+    for (const partial_json of ["", "[]", '{"q":1,"q":2}', "{" ]) {
+        const invalid = [toolEvents[0], toolEvents[1], { ...toolEvents[2], delta: { type: "input_json_delta", partial_json } },
+            ...events.slice(3)];
+        if (checkStream(request, encode(invalid))) throw new Error("Invalid streamed tool input accepted");
+    }
+    const ollama = { ...request, backend: "ollama" };
+    const native = structuredClone(events);
+    delete native[0].message.stop_reason;
+    delete native[0].message.stop_sequence;
+    delete native[4].delta.stop_sequence;
+    if (!checkStream(ollama, encode(native)) || checkStream(request, encode(native)))
+        throw new Error("Ollama Messages optional stop metadata boundary failed");
+    for (const backend of ["llama-cpp", "vllm", "lm-studio", "koboldcpp"]) {
+        const nativeRequest = { ...request, backend };
+        if (!checkStream(nativeRequest, encode(native)) || checkStream(nativeRequest, encode(native.slice(0, -1))))
+            throw new Error(backend + " Messages stream boundary failed");
+    }
+    const response = { id: "m", type: "message", role: "assistant", model: "m", content: [{ type: "text", text: "hello" }] };
+    const ollamaRequest = { backend: "ollama", operation: "messages" };
+    const ollamaBody = { model: "m", max_tokens: 10, messages: [{ role: "user", content: "hello" }] };
+    if (!check({ ...ollamaRequest, body: ollamaBody })) throw new Error("Ollama Messages valid input rejected");
+    const commonSchema = load("common.json");
+    const vllmMessages = { backend: "vllm", operation: "messages", body: { model: "m", max_tokens: 10,
+        messages: [{ role: "user", content: "hello" }], stop_sequences: ["a", "b", "c", "d"], top_k: null, metadata: null } };
+    if (!check(vllmMessages) || check({ ...vllmMessages, body: { ...vllmMessages.body, stop_sequences: ["a", "b", "c", "d", "e"] } })
+        || check({ ...vllmMessages, body: { ...vllmMessages.body, top_k: "1" } }))
+        throw new Error("vLLM Messages sampler boundary failed");
+    if (!check({ ...vllmMessages, body: { ...vllmMessages.body, stream: null } })
+        || check({ ...vllmMessages, body: { ...vllmMessages.body, stream: "false" } }))
+        throw new Error("vLLM Messages nullable stream boundary failed");
+    if (!check({ ...vllmMessages, body: { ...vllmMessages.body, messages: [{ role: "system", content: "policy" }] } }))
+        throw new Error("vLLM Messages system role rejected");
+    for (const options of [{ tools: [{}] }, { tool_choice: { type: "tool" } }, { output_config: { effort: "invalid" } },
+        { thinking: { type: "enabled" } },
+        { thinking: { type: "enabled", budget_tokens: 1024 } }, { messages: [{ role: "user", content: [{ type: "tool_removal" }] }] }])
+        if (check({ ...vllmMessages, body: { ...vllmMessages.body, ...options } }))
+            throw new Error("vLLM Messages tool or thinking boundary accepted");
+    if (!check({ ...vllmMessages, body: { ...vllmMessages.body, max_tokens: 2048, thinking: { type: "enabled", budget_tokens: 1024 } } }))
+        throw new Error("vLLM Messages thinking budget rejected");
+    for (const cache_salt of ["", "a/b", "a@b", "a\\b", "x".repeat(129), 1])
+        if (check({ ...vllmMessages, body: { ...vllmMessages.body, cache_salt } }))
+            throw new Error("vLLM Messages cache salt boundary failed");
+    if (!check({ ...vllmMessages, body: { ...vllmMessages.body, cache_salt: "x".repeat(128) } }))
+        throw new Error("vLLM Messages cache salt limit rejected");
+    for (const value of [null, false, 1, "text"])
+        if (!schemaValid(value, commonSchema.$defs.noCacheControl, commonSchema)) throw new Error("Schema scalar union rejected");
+    if (schemaValid({ nested: [{ cache_control: null }] }, commonSchema.$defs.noCacheControl, commonSchema))
+        throw new Error("Recursive schema accepted cache_control");
+    for (const patch of [{ tool_choice: null }, { metadata: {} },
+        { messages: [{ role: "user", content: [{ type: "text", text: "x", cache_control: {} }] }] }]) {
+        const body = { ...ollamaBody, ...patch };
+        const schema = load("ollama.json");
+        if (schemaValid({ ...ollamaRequest, body }, schema, schema)
+            || check({ ...ollamaRequest, body }) || check({ ...ollamaRequest, body_json: JSON.stringify(body) }))
+            throw new Error("Ollama Messages unsupported field accepted");
+    }
+    for (const backend of ["llama-cpp", "vllm", "lm-studio", "koboldcpp"]) {
+        const route = { backend, operation: "messages" };
+        const body = { model: "m", max_tokens: 10, messages: [{ role: "user", content: "hello" }] };
+        const schema = load(backend + ".json");
+        if (!check({ ...route, body }) || !schemaValid({ ...route, body }, schema, schema)
+            || !checkResult(route, response)) throw new Error(backend + " Messages valid contract rejected");
+        for (const invalid of [{ ...body, model: "" }, { ...body, max_tokens: 0 }, { ...body, messages: [] },
+            { ...body, messages: [{ role: backend === "vllm" ? "function" : "system", content: "hello" }] }]) {
+            if (check({ ...route, body: invalid }) || schemaValid({ ...route, body: invalid }, schema, schema))
+                throw new Error(backend + " Messages invalid request accepted");
+        }
+        for (const invalid of [{ ...response, content: [{ type: "text", text: 1 }] },
+            { ...response, stop_reason: false }, { ...response, usage: { input_tokens: -1, output_tokens: 1 } }])
+            if (checkResult(route, invalid)) throw new Error(backend + " Messages invalid response accepted");
+    }
+    for (const invalid of [events.slice(0, -1), [...events, events[1]], [events[0], events[2], ...events.slice(3)],
+        [events[0], events[1], { ...events[2], index: 1 }, ...events.slice(3)],
+        [events[0], events[1], { ...events[2], delta: { type: "input_json_delta", partial_json: "{}" } }, ...events.slice(3)]])
+        if (checkStream(request, encode(invalid))) throw new Error("Invalid TextGen Messages stream accepted");
+}
+{
+    const request = { backend: "text-generation-webui", operation: "messages" };
+    const body = { max_tokens: 10, messages: [{ role: "user", content: "hello" }] };
+    const schema = load(request.backend + ".json");
+    if (!check({ ...request, body: { ...body, system: "system", tools: [], temperature: null } }))
+        throw new Error("TextGen messages valid options rejected");
+    for (const field of ["model", "temperature", "top_p", "system", "stop_sequences", "tools", "tool_choice", "thinking", "metadata", "stream"]) {
+        const invalid = { ...body, [field]: field === "stream" ? "invalid" : false };
+        if (check({ ...request, body: invalid }) || check({ ...request, body_json: JSON.stringify(invalid) }))
+            throw new Error("TextGen messages invalid option accepted: " + field);
+    }
+    for (const patch of [
+        { system: [{ type: "image" }] }, { messages: [{ role: "user", content: [null] }] },
+        { messages: [{ role: "user", content: [{ type: "image", source: { type: "url" } }] }] },
+        { messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: [{ type: "image" }] }] }] },
+        { messages: [{ role: "assistant", content: [{ type: "tool_use", id: "x", name: "f", input: 1 }] }] },
+        { tools: [{}] }, { tool_choice: { type: "unknown" } }, { tool_choice: { type: "tool" } }
+    ]) {
+        const invalid = { ...body, ...patch };
+        if (schemaValid({ ...request, body: invalid }, schema, schema)
+            || check({ ...request, body: invalid }) || check({ ...request, body_json: JSON.stringify(invalid) }))
+            throw new Error("TextGen messages invalid content accepted");
+    }
+    const valid = { ...request, body: { ...body, system: [{ type: "text", text: "system" }],
+        tools: [{ name: "lookup", input_schema: { type: "object" } }], tool_choice: { type: "tool", name: "lookup" },
+        messages: [{ role: "assistant", content: [{ type: "thinking", thinking: "reason" },
+            { type: "tool_use", id: "x", name: "lookup", input: {} }] },
+            { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: [{ type: "text", text: "result" }] }] }] } };
+    if (!check(valid) || !schemaValid(valid, schema, schema))
+        throw new Error("TextGen messages valid blocks rejected");
+}
+{
+    const model = { backend: "text-generation-webui", operation: "model", action: "load" };
+    const lora = { ...model, operation: "lora" };
+    for (const body of [{ model_name: "m", args: 1 }, { model_name: "m", instruction_template: false },
+        { model_name: "m", instruction_template_str: [] }]) {
+        if (check({ ...model, body }) || check({ ...model, body_json: JSON.stringify(body) }))
+            throw new Error("TextGen model load options boundary failed");
+    }
+    if (!check({ ...model, body: { model_name: "m", args: null, instruction_template: "t", instruction_template_str: null } })
+        || !check({ ...lora, body: { lora_names: [] } }) || check({ ...lora, body: { lora_names: [1] } })
+        || check({ ...model, action: "unload", body: {} }) || check({ ...lora, action: "unload", body_json: "{}" }))
+        throw new Error("TextGen management input boundary failed");
+}
+{
+    const encode = { backend: "text-generation-webui", operation: "tokenize", prompt: "hello" };
+    const decode = { backend: encode.backend, operation: "detokenize", tokens: [1, 2] };
+    if (!check(encode) || check({ ...encode, body: { text: "ignored" } })
+        || !check(decode) || !check({ backend: decode.backend, operation: decode.operation, tokens_json: "[1,2]" })
+        || check({ ...decode, tokens: [] }) || check({ ...decode, tokens: [-1] })
+        || check({ ...decode, prompt: "ignored" }) || check({ ...decode, body: {} })
+        || !checkResult(encode, { tokens: [1, 2], length: 2 })
+        || checkResult(encode, { tokens: [1, 2], length: 1 }))
+        throw new Error("TextGen tokenizer boundary failed");
+}
+{
+    const request = { backend: "text-generation-webui", operation: "embeddings", inputs: ["first", "second"] };
+    const response = { object: "list", model: "embed", usage: { prompt_tokens: 0, total_tokens: 0 }, data: [
+        { object: "embedding", index: 1, embedding: [0.2, 0.3] },
+        { object: "embedding", index: 0, embedding: [0.1, 0.4] }] };
+    if (!check(request) || check({ backend: request.backend, operation: request.operation })
+        || !checkResult(request, response)) throw new Error("TextGen embedding acceptance failed");
+    for (const body of [{ encoding_format: null }, { encoding_format: 1 }, { user: false }, { model: "ignored" }]) {
+        if (check({ ...request, body }) || check({ ...request, body_json: JSON.stringify(body) }))
+            throw new Error("TextGen embedding options boundary failed");
+    }
+    if (!check({ ...request, body: { encoding_format: "base64", user: null } }))
+        throw new Error("TextGen embedding nullable user rejected");
+    for (const invalid of [{ ...response, model: "" }, { ...response, usage: {} },
+        { ...response, data: response.data.slice(1) },
+        { ...response, data: [response.data[0], response.data[0]] },
+        { ...response, data: [response.data[0], { ...response.data[1], embedding: [0.1] }] },
+        { ...response, data: [response.data[0], { ...response.data[1], object: "other" }] }]) {
+        if (checkResult(request, invalid)) throw new Error("TextGen embedding response boundary failed");
+    }
+    const encoded = { ...response, data: response.data.map(item => ({ ...item, embedding: "AACAPw==" })) };
+    if (!checkResult({ ...request, body: { encoding_format: "base64" } }, encoded)
+        || checkResult({ ...request, body: { encoding_format: "base64" } }, response))
+        throw new Error("TextGen embedding encoding boundary failed");
+}
+{
+    const request = { backend: "text-generation-webui", operation: "chat-prompt" };
+    const bodies = [{ messages: [{}] }, { messages: [] }, { messages: [{ role: "function", content: "x" }] },
+        { messages: [{ role: "user", content: null }] },
+        { messages: [{ role: "user", content: [{ type: "audio" }] }] },
+        { messages: [{ role: "user", content: [{ type: "image_url", image_url: {} }] }] }];
+    for (const body of bodies) {
+        if (check({ ...request, body }) || check({ ...request, body_json: JSON.stringify(body) }))
+            throw new Error("TextGen chat prompt input boundary failed");
+    }
+    for (const messages of [[{ role: "user", content: [{ type: "text", text: "hello" }] }],
+        [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,AA==" } }] }],
+        [{ role: "assistant", content: null, tool_calls: [{ id: "call" }] }]]) {
+        if (!check({ ...request, body: { messages } })) throw new Error("TextGen chat prompt input acceptance failed");
+    }
+}
+{
+    const request = { backend: "text-generation-webui", operation: "logits" };
+    for (const body of [{}, { prompt: 1 }, { prompt: "x", use_samplers: 1 },
+        { prompt: "x", top_logits: 1.5 }, { prompt: "x", temperature: "0.5" },
+        { prompt: "x", top_k: "20" }]) {
+        if (check({ ...request, body }) || check({ ...request, body_json: JSON.stringify(body) }))
+            throw new Error("TextGen logits input boundary failed");
+    }
+    for (const body of [{ prompt: "" }, { prompt: "x", use_samplers: true, top_logits: null,
+        temperature: 0.5, top_k: 20, sampler_priority: ["top_k"] }]) {
+        if (!check({ ...request, body }) || !check({ ...request, body_json: JSON.stringify(body) }))
+            throw new Error("TextGen logits input acceptance failed");
+    }
+}
+{
+    const request = { backend: "text-generation-webui", operation: "tg-image",
+        body: { prompt: "blue square", n: 2, batch_count: 2 } };
+    for (const body of [{}, { prompt: "" }, { prompt: "x", steps: 0 }, { prompt: "x", cfg_scale: -1 },
+        { prompt: "x", batch_size: 0 }, { prompt: "x", n: 1.5 }, { prompt: "x", batch_count: null },
+        { prompt: "x", image_seed: "1" }, { prompt: "x", response_format: false }, { prompt: "x", user: 1 }]) {
+        if (check({ ...request, body }) || check({ backend: request.backend, operation: request.operation,
+            body_json: JSON.stringify(body) }))
+            throw new Error("TextGen image input boundary failed");
+    }
+    if (!check({ ...request, body: { prompt: "x", batch_size: null, model: null, user: null } }))
+        throw new Error("TextGen nullable image options failed");
+    const image = { b64_json: "iVBORw0KGgo=" };
+    const response = { created: 1, data: [image, image, image, image] };
+    if (!checkResult(request, response) || checkResult(request, { ...response, data: [] })
+        || checkResult(request, { ...response, data: [image] })
+        || checkResult(request, { ...response, data: [image, image, image, { b64_json: "aW1hZ2U=" }] })
+        || !checkResult({ ...request, body: { prompt: "blue square", response_format: "url" } },
+            { created: 1, data: [{ url: "data:image/png;base64,iVBORw0KGgo=" }] })
+        || checkResult({ ...request, body: { prompt: "blue square", response_format: "url" } },
+            { created: 1, data: [{ url: "https://example.invalid/image.png" }] }))
+        throw new Error("TextGen image response contract failed");
+}
+{
+    const request = { backend: "vllm", operation: "count-message-tokens" };
+    if (!checkResult(request, { input_tokens: 0, context_management: { original_input_tokens: 0 } })
+        || checkResult(request, { input_tokens: 0, context_management: {} }) !== false)
+        throw new Error("vLLM count tokens context management contract");
+}
+{
+    for (const backend of ["vllm", "llama-cpp"]) {
+        const request = { backend, operation: "count-message-tokens" };
+        const body = { model: "m", messages: [{ role: "user", content: "hello" }] };
+        const schema = load(backend + ".json");
+        if (!check({ ...request, body })) throw new Error("Count message tokens valid input rejected");
+        for (const invalid of [{}, { ...body, model: "" }, { ...body, messages: [{}] },
+            { ...body, messages: [{ role: "system", content: "hello" }] }])
+            if (check({ ...request, body: invalid }) || schemaValid({ ...request, body: invalid }, schema, schema))
+                throw new Error("Count message tokens invalid input accepted");
+    }
+    for (const backend of ["text-generation-webui", "koboldcpp", "lm-studio", "ollama"])
+        if (check({ backend, operation: "count-message-tokens", body: { model: "m", messages: [] } }) !== false)
+            throw new Error("Unsupported count message tokens route exposed");
+}
 {
     const request = { backend: "vllm", operation: "generate", model: "m", prompt: "hello" };
     const metrics = { speculative_decoding: { mean_acceptance_length: 1, draft_acceptance_rate: 0.5,

@@ -1392,6 +1392,13 @@ TEST(llm_backend_parameters, sends_ollama_anthropic_messages_with_version_and_be
             "application/json" };
     } };
     EXPECT_NE(hermit::llm::CreateAnthropicMessages(cfg, default_version_executor).find("msg_ollama"), std::string::npos);
+    const hermit::public_api::HttpExecutor stop_sequence_executor{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":"msg_ollama","type":"message","role":"assistant","content":[],"model":"m","stop_reason":"stop_sequence","usage":{"input_tokens":3,"output_tokens":1}})",
+            "application/json" };
+    } };
+    EXPECT_NE(hermit::llm::CreateAnthropicMessages(cfg, stop_sequence_executor).find("stop_sequence"), std::string::npos);
 }
 
 TEST(llm_backend_parameters, rejects_unsupported_ollama_anthropic_messages_fields)
@@ -1431,7 +1438,13 @@ TEST(llm_backend_parameters, streams_ollama_anthropic_messages_with_version_and_
         EXPECT_EQ(request.target, "/v1/messages");
         EXPECT_EQ(request.options.authorization, "Bearer ollama-token");
         EXPECT_EQ(request.headers.at("anthropic-version"), "2023-06-01");
-        const std::string chunk{ "event: message_start\ndata: {\"type\":\"message_start\"}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" };
+        const std::string chunk{
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"m\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n"
+            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\n\n"
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" };
         EXPECT_TRUE(handler(chunk));
         return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream; charset=utf-8" };
     } };

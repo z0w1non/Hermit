@@ -110,8 +110,7 @@ namespace hermit::library_internal
         if (operation == "messages" && (backend == "text-generation-webui" || backend == "koboldcpp"
             || backend == "lm-studio" || backend == "vllm" || backend == "llama-cpp" || backend == "ollama"))
             return llm::CreateAnthropicMessages(cfg, executor, stream, handler);
-        if (operation == "count-message-tokens" && (backend == "text-generation-webui" || backend == "koboldcpp"
-            || backend == "lm-studio" || backend == "vllm" || backend == "llama-cpp" || backend == "ollama"))
+        if (operation == "count-message-tokens" && (backend == "vllm" || backend == "llama-cpp"))
             return llm::CountAnthropicMessageTokens(cfg, executor);
         if (operation == "lora" && backend == "llama-cpp" && cfg.llm.model_action == "set")
             return llm::SetLlamaCppLoras(cfg, executor);

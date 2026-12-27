@@ -50,6 +50,8 @@ param(
     [switch]$DllLlamaDownload,
     [switch]$DllTextGenStop,
     [switch]$DllTextGenCore,
+    [switch]$DllTextGenChatPrompt,
+    [switch]$DllTextGenEmbeddings,
     [switch]$DllTextGenOptions,
     [switch]$DllTextGenCatalog,
     [switch]$DllTextGenTokenCount,
@@ -685,6 +687,8 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($DllTextGenStop -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-stop'); $evidenceName = 'text-generation-webui-dll-tg-stop' }
             if ($DllLlamaTts -and $name -eq 'llama-cpp') { $group = @('--group', 'dll-live-llama-tts'); $evidenceName = 'llama-cpp-dll-llama-tts' }
             if ($DllTextGenCore -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-textgen-core'); $evidenceName = 'text-generation-webui-dll-core' }
+            if ($DllTextGenChatPrompt -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-chat-prompt'); $evidenceName = 'text-generation-webui-dll-chat-prompt' }
+            if ($DllTextGenEmbeddings -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-embeddings'); $evidenceName = 'text-generation-webui-dll-embeddings' }
             if ($DllTextGenOptions -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-options'); $evidenceName = 'text-generation-webui-dll-options' }
             if ($DllTextGenCatalog -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-catalog'); $evidenceName = 'text-generation-webui-dll-catalog' }
             if ($DllTextGenTokenCount -and $name -eq 'text-generation-webui') { $group = @('--group', 'dll-live-tg-token-count'); $evidenceName = 'text-generation-webui-dll-token-count' }
@@ -963,7 +967,7 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
         if ($name -eq 'llama-cpp' -and ($LlamaAudio -or $LlamaStreamAudio -or $DllLlamaRealtime -or $LlamaTts -or $DllLlamaAudio -or $DllLlamaTts)) { Write-Output 'llama-cpp audio probes complete'; continue }
         if ($name -eq 'text-generation-webui' -and $TextGenImages) { Write-Output 'text-generation-webui image probes complete'; continue }
         if ($name -eq 'text-generation-webui' -and ($TextGenTokenCount -or $DllTextGenTokenCount)) { Write-Output 'text-generation-webui token-count probes complete'; continue }
-        if ($name -eq 'text-generation-webui' -and ($TextGenCatalog -or $DllTextGenCore -or $DllTextGenOptions -or $DllTextGenCatalog -or $DllTextGenImage -or $DllTextGenStop)) { Write-Output 'text-generation-webui catalog probes complete'; continue }
+        if ($name -eq 'text-generation-webui' -and ($TextGenCatalog -or $DllTextGenCore -or $DllTextGenChatPrompt -or $DllTextGenEmbeddings -or $DllTextGenOptions -or $DllTextGenCatalog -or $DllTextGenImage -or $DllTextGenStop)) { Write-Output 'text-generation-webui catalog probes complete'; continue }
         if ($name -eq 'stable-diffusion-webui')
         {
             if ($DllStableDiffusionStop -or $DllStableDiffusionKill -or $DllStableDiffusionRestart -or $DllStableDiffusionPngInfo -or $DllStableDiffusionTraining -or $DllStableDiffusionInterrogate -or $DllStableDiffusionGradioStatus -or $DllStableDiffusionGradioLegacy -or $DllStableDiffusionGradioStream) { Write-Output 'stable-diffusion-webui isolated DLL probes complete'; continue }

@@ -1,6 +1,6 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 600, [switch]$ProbeOperations, [switch]$ProbeReadOnly, [switch]$DevMode, [switch]$ScaleOut, [switch]$ScoreAlias, [switch]$RerankAliases, [switch]$DllModels, [switch]$DllChat, [switch]$DllStream, [switch]$DllTokenization, [switch]$DllMessages, [switch]$DllTokenCounts, [switch]$DllGeneration, [switch]$DllGenerationStream, [switch]$DllResponses,
-    [switch]$CaptureOpenApi,
+param([int]$TimeoutSeconds = 600, [ValidateRange(0.01, 0.99)][double]$GpuMemoryUtilization = 0.75, [switch]$ProbeOperations, [switch]$ProbeReadOnly, [switch]$DevMode, [switch]$ScaleOut, [switch]$ScoreAlias, [switch]$RerankAliases, [switch]$DllModels, [switch]$DllChat, [switch]$DllStream, [switch]$DllTokenization, [switch]$DllMessages, [switch]$DllTokenCounts, [switch]$DllGeneration, [switch]$DllGenerationStream, [switch]$DllResponses,
+    [switch]$CaptureOpenApi, [switch]$EnableAutoToolChoice,
     [switch]$DllSystemOne,
     [switch]$DllPooling,
     [switch]$DllDecisions,
@@ -94,6 +94,10 @@ if ($DllDraftControl -and $Task -ne 'draft-control') { throw 'DllDraftControl re
 if ($DllPlugin -and $Task -ne 'plugin') { throw 'DllPlugin requires the isolated plugin task.' }
 $launchArgs = @('-d', 'Hermit-vLLM', '-u', 'root', '--', 'bash', "$linuxRoot/scripts/run-live-vllm.sh", "$port", $linuxModel, $pidFile, "$DevMode", "$ScaleOut", $launchTask)
 if ($Task -eq 'fault') { $launchArgs += @('0', "$rpcPort", $FaultBackend) }
+else { $launchArgs += @('0', '29500', 'nixl_ep') }
+$memoryUtilization = if ($Task -eq 'fault' -and !$PSBoundParameters.ContainsKey('GpuMemoryUtilization')) { 0.35 } else { $GpuMemoryUtilization }
+$launchArgs += $memoryUtilization.ToString([Globalization.CultureInfo]::InvariantCulture)
+$launchArgs += ($EnableAutoToolChoice.IsPresent -or $DllMessages.IsPresent).ToString()
 foreach ($arg in $launchArgs) { $info.ArgumentList.Add($arg) }
 $server = [Diagnostics.Process]::Start($info)
 $stdout = $server.StandardOutput.ReadToEndAsync()
@@ -117,9 +121,10 @@ try
             {
                 $diagnostic += $peerErr.GetAwaiter().GetResult() + $peerOut.GetAwaiter().GetResult()
             }
-            $safeErrors = @('Free memory on device','is less than desired GPU memory utilization','not enough GPU memory','Failed to load','No such device','out of memory','Invalid device ordinal','NCCL is not available','not support','requires','must be','unrecognized','failed to','cannot','Cannot','Triton','CUDA','FlashAttention','FlashInfer','Gloo','NCCL','NIXL','connect_ranks','UCX','duplicate GPU','attention heads','vocab size','expert','SM version','data_parallel_rank','data_parallel_size','Fault tolerance','extra inputs are not permitted') | Where-Object { $diagnostic -match [regex]::Escape($_) }
+            $safeErrors = @('Free memory on device','is less than desired GPU memory utilization','not enough GPU memory','No available memory for the cache blocks','No available memory for the cache','KV cache','No space left on device','Failed to load','No such device','out of memory','Invalid device ordinal','NCCL is not available','not support','requires','must be','unrecognized','failed to','cannot','Cannot','Triton','CUDA','FlashAttention','FlashInfer','Gloo','NCCL','NIXL','connect_ranks','UCX','duplicate GPU','attention heads','vocab size','expert','SM version','data_parallel_rank','data_parallel_size','Fault tolerance','extra inputs are not permitted') | Where-Object { $diagnostic -match [regex]::Escape($_) }
+            $rootCategories = [regex]::Matches($diagnostic, '(?im)^\s*(?:[A-Za-z.]*)(?:RuntimeError|ValueError|OSError|AssertionError|ImportError|ModuleNotFoundError):[^\r\n]*') | ForEach-Object { if ($_.Value -match '(?i)memory') { 'memory' } elseif ($_.Value -match '(?i)cuda|gpu') { 'gpu' } elseif ($_.Value -match '(?i)triton') { 'triton' } elseif ($_.Value -match '(?i)cache') { 'cache' } elseif ($_.Value -match '(?i)import|module') { 'dependency' } else { 'other' } } | Sort-Object -Unique
             $locations = [regex]::Matches($diagnostic, 'File "[^"\r\n]*[/\\]([A-Za-z_0-9]+\.py)", line (\d+), in ([A-Za-z_][A-Za-z_0-9]*)') | ForEach-Object { "$($_.Groups[1].Value):$($_.Groups[2].Value):$($_.Groups[3].Value)" } | Select-Object -Unique | Select-Object -Last 12
-            throw "vLLM exited before readiness (exit $($server.ExitCode); categories: $($categories -join ', '); locations: $($locations -join ', '); errors: $($safeErrors -join ' / '))."
+            throw "vLLM exited before readiness (exit $($server.ExitCode); categories: $($categories -join ', '); root categories: $($rootCategories -join ', '); locations: $($locations -join ', '); errors: $($safeErrors -join ' / '))."
         }
         throw 'vLLM readiness timed out.'
     }

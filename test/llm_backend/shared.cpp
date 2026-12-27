@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <ios>
 #include <limits>
 #include <stdexcept>
@@ -719,7 +720,10 @@ TEST(llm_backend_parameters, requests_and_validates_tg_logits)
     } };
     EXPECT_NE(hermit::llm::GetTgLogits(cfg, empty_prompt_executor).find("logits"), std::string::npos);
 
-    for (const std::string options : { "[]", "{}", R"({"prompt":3})" })
+    for (const std::string options : { "[]", "{}", R"({"prompt":3})",
+        R"({"prompt":"x","use_samplers":1})", R"({"prompt":"x","top_logits":1.5})",
+        R"({"prompt":"x","temperature":"0.5"})", R"({"prompt":"x","top_k":"20"})",
+        R"({"prompt":"x","sampler_priority":["top_k",1]})" })
     {
         cfg.llm.api_options = options;
         EXPECT_THROW(hermit::llm::GetTgLogits(cfg, executor), hermit::CommandLineException) << options;
@@ -751,12 +755,16 @@ TEST(llm_backend_parameters, requests_and_validates_tg_chat_prompt)
         return hermit::public_api::HttpResponseData{ 200, R"({"prompt":"formatted prompt"})" };
     } };
     EXPECT_EQ(hermit::llm::CreateTgChatPrompt(cfg, executor), R"({"prompt":"formatted prompt"})");
-    for (const std::string options : { "[]", "{}", R"({"messages":[]})", R"({"messages":["user"]})" })
+    for (const std::string options : { "[]", "{}", R"({"messages":[]})", R"({"messages":["user"]})",
+        R"({"messages":[{}]})", R"({"messages":[{"role":"function","content":"x"}]})",
+        R"({"messages":[{"role":"user","content":null}]})",
+        R"({"messages":[{"role":"user","content":[{"type":"audio"}]}]})",
+        R"({"messages":[{"role":"user","content":[{"type":"image_url","image_url":{}}]}]})" })
     {
         cfg.llm.api_options = options;
         EXPECT_THROW(hermit::llm::CreateTgChatPrompt(cfg, executor), hermit::CommandLineException) << options;
     }
-    cfg.llm.api_options = R"({"messages":[{}]})";
+    cfg.llm.api_options = R"({"messages":[{"role":"user","content":"hello"}]})";
     const hermit::public_api::HttpExecutor invalid{ [](const hermit::public_api::HttpRequestData&)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"prompt":5})" };
@@ -1394,19 +1402,25 @@ TEST(llm_backend_parameters, validates_textgen_image_generation_request_and_resp
         EXPECT_EQ(body.at("batch_size"), 2);
         EXPECT_EQ(body.at("response_format"), "b64_json");
         return hermit::public_api::HttpResponseData{ 200,
-            R"({"created":1730000000,"data":[{"b64_json":"aW1hZ2U="},{"url":"https://example.invalid/image.png"}]})",
+            R"({"created":1730000000,"data":[{"b64_json":"iVBORw0KGgo="},{"b64_json":"iVBORw0KGgo="}]})",
             "application/json" };
     } };
     EXPECT_NO_THROW(hermit::llm::CreateTgImageGeneration(cfg, executor));
 
-    for (const std::string& options : { "{}", R"({"prompt":""})", R"({"prompt":1})" })
+    for (const std::string& options : { "{}", R"({"prompt":""})", R"({"prompt":1})",
+        R"({"prompt":"x","steps":0})", R"({"prompt":"x","cfg_scale":-1})",
+        R"({"prompt":"x","batch_size":0})", R"({"prompt":"x","n":1.5})",
+        R"({"prompt":"x","batch_count":null})", R"({"prompt":"x","image_seed":"1"})",
+        R"({"prompt":"x","response_format":false})", R"({"prompt":"x","user":1})" })
     {
         cfg.llm.api_options = options;
         EXPECT_THROW(hermit::llm::CreateTgImageGeneration(cfg, executor), hermit::CommandLineException);
     }
     cfg.llm.api_options = R"({"prompt":"blue square"})";
-    for (const std::string& response_body : { R"({"data":[]})", R"({"created":0,"data":[{}]})",
-        R"({"created":0,"data":[{"b64_json":1}]})" })
+    for (const std::string& response_body : { R"({"data":[]})", R"({"created":0,"data":[]})",
+        R"({"created":0,"data":[{}]})", R"({"created":0,"data":[{"b64_json":1}]})",
+        R"({"created":0,"data":[{"b64_json":"aW1hZ2U="}]})",
+        R"({"created":0,"data":[{"url":"https://example.invalid/image.png"}]})" })
     {
         const hermit::public_api::HttpExecutor invalid_executor{ [&response_body](const hermit::public_api::HttpRequestData&)
         {
@@ -1414,6 +1428,20 @@ TEST(llm_backend_parameters, validates_textgen_image_generation_request_and_resp
         } };
         EXPECT_THROW(hermit::llm::CreateTgImageGeneration(cfg, invalid_executor), hermit::CommandLineException);
     }
+    cfg.llm.api_options = R"({"prompt":"blue square","n":2,"batch_count":2})";
+    const hermit::public_api::HttpExecutor wrong_count{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"created":0,"data":[{"b64_json":"iVBORw0KGgo="}]})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::llm::CreateTgImageGeneration(cfg, wrong_count), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"prompt":"blue square","response_format":"url"})";
+    const hermit::public_api::HttpExecutor data_uri{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"created":0,"data":[{"url":"data:image/png;base64,iVBORw0KGgo="}]})", "application/json" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::CreateTgImageGeneration(cfg, data_uri));
 }
 
 TEST(llm_backend_parameters, validates_textgen_openai_model_list_schema)
@@ -2216,10 +2244,10 @@ TEST(llm_backend_parameters, creates_textgen_openai_embeddings)
         EXPECT_EQ(body.at("input"), "text to embed");
         EXPECT_FALSE(body.contains("model"));
         EXPECT_EQ(body.at("encoding_format"), "float");
-        return hermit::public_api::HttpResponseData{ 200, R"({"data":[{"embedding":[0.1]}]})", "application/json" };
+        return hermit::public_api::HttpResponseData{ 200, R"({"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})", "application/json" };
     } };
 
-    EXPECT_EQ(hermit::llm::CreateEmbeddings(cfg, executor), R"({"data":[{"embedding":[0.1]}]})");
+    EXPECT_NO_THROW(hermit::llm::CreateEmbeddings(cfg, executor));
 
     cfg.llm.embedding_options = R"({"encoding_format":"base64"})";
     const std::string base64_response{ R"({"object":"list","data":[{"object":"embedding","embedding":"AAAAAA==","index":0}],"model":"sentence-transformers/all-mpnet-base-v2","usage":{"prompt_tokens":0,"total_tokens":0}})" };
@@ -2270,10 +2298,12 @@ TEST(llm_backend_parameters, creates_textgen_embeddings_from_token_id_inputs)
             EXPECT_EQ(body.at("input"), expected_input);
             EXPECT_FALSE(body.contains("model"));
             EXPECT_EQ(body.at("encoding_format"), "float");
-            return hermit::public_api::HttpResponseData{ 200, R"({"data":[{"embedding":[0.1]}]})", "application/json" };
+            return hermit::public_api::HttpResponseData{ 200, expected_input.front().is_number_integer()
+                ? R"({"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})"
+                : R"({"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1]},{"object":"embedding","index":1,"embedding":[0.2]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})", "application/json" };
         } };
 
-        EXPECT_EQ(hermit::llm::CreateEmbeddings(cfg, executor), R"({"data":[{"embedding":[0.1]}]})");
+        EXPECT_NO_THROW(hermit::llm::CreateEmbeddings(cfg, executor));
     }
 }
 
@@ -2288,6 +2318,55 @@ TEST(llm_backend_parameters, rejects_duplicate_embedding_response_keys)
         return hermit::public_api::HttpResponseData{ 200, R"({"data":[{"embedding":[1],"embed\u0064ing":[2]}]})" };
     } };
     EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, validates_textgen_embedding_response_records)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "text-generation-webui";
+    cfg.backend_connection.port = "5000";
+    cfg.llm.embedding_target = "/v1/embeddings";
+    cfg.llm.embedding_inputs = { "first", "second" };
+    const std::string valid{ R"({"object":"list","data":[{"object":"embedding","index":1,"embedding":[0.2,0.3]},{"object":"embedding","index":0,"embedding":[0.1,0.4]}],"model":"embed","usage":{"prompt_tokens":0,"total_tokens":0}})" };
+    const auto invoke = [&cfg](const nlohmann::json& response)
+    {
+        const hermit::public_api::HttpExecutor executor{ [&response](const auto&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, response.dump(), "application/json" };
+        } };
+        return hermit::llm::CreateEmbeddings(cfg, executor);
+    };
+    const auto original = nlohmann::json::parse(valid);
+    EXPECT_NO_THROW(invoke(original));
+    for (const auto& change : std::vector<std::function<void(nlohmann::json&)>>{
+        [](auto& j) { j["data"].erase(0); },
+        [](auto& j) { j["data"][0]["index"] = 0; },
+        [](auto& j) { j["data"][0]["embedding"] = { 0.1 }; },
+        [](auto& j) { j["data"][0]["object"] = "other"; },
+        [](auto& j) { j.erase("model"); },
+        [](auto& j) { j["usage"]["total_tokens"] = -1; } })
+    {
+        auto invalid = original;
+        change(invalid);
+        EXPECT_ANY_THROW(invoke(invalid));
+    }
+    cfg.llm.embedding_options = R"({"encoding_format":"base64"})";
+    auto encoded = original;
+    encoded["data"][0]["embedding"] = "AACAPw==";
+    encoded["data"][1]["embedding"] = "AAAAAA==";
+    EXPECT_NO_THROW(invoke(encoded));
+    encoded["data"][1]["embedding"] = "invalid";
+    EXPECT_ANY_THROW(invoke(encoded));
+    const hermit::public_api::HttpExecutor never_send{ [](const auto&)
+    {
+        ADD_FAILURE() << "Invalid TextGen embedding options reached transport";
+        return hermit::public_api::HttpResponseData{};
+    } };
+    for (const char* options : { R"({"encoding_format":null})", R"({"encoding_format":1})", R"({"user":false})" })
+    {
+        cfg.llm.embedding_options = options;
+        EXPECT_THROW(hermit::llm::CreateEmbeddings(cfg, never_send), hermit::CommandLineException);
+    }
 }
 
 TEST(llm_backend_parameters, rejects_invalid_embedding_token_id_inputs)

@@ -1,5 +1,11 @@
 # DLL 操作ガイド
 
+TextGen の `messages` は `body.messages` と正の整数 `max_tokens` を指定します。`system` は文字列または配列、`stop_sequences` は文字列配列、`tools` は object の配列です。`tool_choice`、`thinking`、`metadata` は object を指定でき、任意の nullable field は null を許容します。stream を有効にする場合は callback を指定します。
+
+TextGen の `tokenize` は `prompt` を指定します。`detokenize` は `tokens` または `tokens_json` に非空の非負整数配列を指定します。両操作では `body` を受け付けません。encode 応答の length は tokens の件数と一致する必要があります。
+
+TextGen の `model` の load は `body.model_name` と任意の `args`、`instruction_template`、`instruction_template_str` を指定します。文字列テンプレートが指定された場合は上流で優先されます。`lora` の load は `body.lora_names` の文字列配列を指定します。両操作の unload には本文を指定しません。
+
 vLLM-Omni の `image-edit` で `body.stream=true` を指定する場合は callback が必要です。callback は AR の text delta を UTF-8 bytes で受け取ります。成功時の最終結果は通常時と同じ画像配列です。callback が 0 を返すと取消状態になります。単一段階の画像編集 pipeline は上流が HTTP 400 を返します。対応する多段階 pipeline が必要です。
 
 配布 `validate.cjs` の `checkStream(request, bytes)` は上流 SSE の AR delta、画像の件数と形式、終端を検査します。DLL callback の bytes は上流 SSE そのものではありません。最終画像は実行結果から取得します。
@@ -7,6 +13,10 @@ vLLM-Omni の `image-edit` で `body.stream=true` を指定する場合は callb
 vLLM-Omni の `speech` で SSE を使用する場合、`checkStream` は上流の音声 delta、形式、usage と終端を検査します。DLL の実行結果は合成した音声 bytes です。上流 SSE の検査には上流のイベント列を渡します。
 
 vLLM の `cohere-chat-stream` は callback で SSE bytes を返します。SDK の `checkStream` は message-start から message-end までの順序を検査し、末尾の `[DONE]` を許容します。callback が 0 を返すと取消状態になります。llama.cpp の `router-model-events` では model・event・任意の data の型を検査します。購読は取消または接続終了まで続きます。
+
+TextGen の `messages` で `stream:true` を指定すると callback に SSE bytes を渡します。SDK の `checkStream` は message_start、content block、message_delta、message_stop の順序と block index・delta 型を検査します。callback 取消時の部分出力は完全な SSE として検査できません。
+
+Ollama、llama.cpp、vLLM、LM Studio、KoboldCpp の `messages` も同じ SSE 検査を利用できます。これらの経路では初期 stop_reason・stop_sequence と delta の stop_sequence の省略を許容します。JSON 応答の stop_reason は stop_sequence も受け付けます。
 
 vLLM の tokenize は prompt または body.messages のどちらかを指定します。body には add_special_tokens、return_token_strs、chat_template、chat_template_kwargs などの tokenizer 設定を指定できます。model は request の model に指定します。返却される count と tokens の件数は一致し、token_strs がある場合も同じ件数です。
 

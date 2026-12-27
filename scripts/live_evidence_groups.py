@@ -161,6 +161,7 @@ def superseded_result(directory, name, result, groups):
 
 def dll_group(name, backend, results, groups):
     explicit = {
+        "text-generation-webui-dll-embeddings": "dll-live-tg-embeddings",
         "ollama-dll-pprof": "dll-live-ollama-pprof",
         "vllm-dll-sleep-lifecycle": "dll-live-vllm-sleep-lifecycle",
         "vllm-dll-pause-lifecycle": "dll-live-vllm-pause-lifecycle",

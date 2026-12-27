@@ -1127,6 +1127,50 @@
         },
         "operation": {
           "const": "count-message-tokens"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "messages"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "messages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "properties": {
+                  "role": {
+                    "enum": [
+                      "user",
+                      "assistant"
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "stream": {
+              "type": "boolean"
+            }
+          }
         }
       },
       "required": [],
@@ -1145,7 +1189,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "body に backend の decision 入力。JSON 応答。",
@@ -3138,6 +3194,873 @@
         },
         "operation": {
           "const": "messages"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "model",
+            "max_tokens",
+            "messages"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stream": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "messages": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "properties": {
+                  "role": {
+                    "enum": [
+                      "user",
+                      "assistant",
+                      "system"
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array"
+                      }
+                    ]
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "role": {
+                      "enum": [
+                        "user",
+                        "assistant"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "content": {
+                      "items": {
+                        "allOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "type"
+                            ],
+                            "properties": {
+                              "type": {
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "tool_use",
+                                  "tool_result",
+                                  "tool_reference",
+                                  "thinking",
+                                  "redacted_thinking",
+                                  "tool_addition",
+                                  "tool_removal"
+                                ]
+                              }
+                            },
+                            "allOf": [
+                              {
+                                "if": {
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "tool_addition",
+                                        "tool_removal"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "then": {
+                                  "required": [
+                                    "tool"
+                                  ],
+                                  "properties": {
+                                    "tool": {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "enum": [
+                                            "tool_reference",
+                                            "tool_definition"
+                                          ]
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "definition": {
+                                          "type": "object",
+                                          "required": [
+                                            "name",
+                                            "input_schema"
+                                          ],
+                                          "properties": {
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "input_schema": {
+                                              "type": "object"
+                                            },
+                                            "type": {
+                                              "enum": [
+                                                "custom",
+                                                null
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "if": {
+                                        "properties": {
+                                          "type": {
+                                            "const": "tool_reference"
+                                          }
+                                        }
+                                      },
+                                      "then": {
+                                        "required": [
+                                          "name"
+                                        ]
+                                      },
+                                      "else": {
+                                        "required": [
+                                          "definition"
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "if": {
+                                  "properties": {
+                                    "type": {
+                                      "const": "tool_removal"
+                                    }
+                                  }
+                                },
+                                "then": {
+                                  "properties": {
+                                    "tool": {
+                                      "properties": {
+                                        "type": {
+                                          "const": "tool_reference"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "not": {
+                              "type": "object",
+                              "required": [
+                                "type"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "tool_addition",
+                                    "tool_removal"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "content": {
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "text",
+                              "image",
+                              "tool_use",
+                              "tool_result",
+                              "tool_reference",
+                              "thinking",
+                              "redacted_thinking",
+                              "tool_addition",
+                              "tool_removal"
+                            ]
+                          }
+                        },
+                        "allOf": [
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "tool_addition",
+                                    "tool_removal"
+                                  ]
+                                }
+                              }
+                            },
+                            "then": {
+                              "required": [
+                                "tool"
+                              ],
+                              "properties": {
+                                "tool": {
+                                  "type": "object",
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "tool_reference",
+                                        "tool_definition"
+                                      ]
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "definition": {
+                                      "type": "object",
+                                      "required": [
+                                        "name",
+                                        "input_schema"
+                                      ],
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "input_schema": {
+                                          "type": "object"
+                                        },
+                                        "type": {
+                                          "enum": [
+                                            "custom",
+                                            null
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "if": {
+                                    "properties": {
+                                      "type": {
+                                        "const": "tool_reference"
+                                      }
+                                    }
+                                  },
+                                  "then": {
+                                    "required": [
+                                      "name"
+                                    ]
+                                  },
+                                  "else": {
+                                    "required": [
+                                      "definition"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "const": "tool_removal"
+                                }
+                              }
+                            },
+                            "then": {
+                              "properties": {
+                                "tool": {
+                                  "properties": {
+                                    "type": {
+                                      "const": "tool_reference"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "metadata": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "system": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "text",
+                              "image",
+                              "tool_use",
+                              "tool_result",
+                              "tool_reference",
+                              "thinking",
+                              "redacted_thinking",
+                              "tool_addition",
+                              "tool_removal"
+                            ]
+                          }
+                        },
+                        "allOf": [
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "tool_addition",
+                                    "tool_removal"
+                                  ]
+                                }
+                              }
+                            },
+                            "then": {
+                              "required": [
+                                "tool"
+                              ],
+                              "properties": {
+                                "tool": {
+                                  "type": "object",
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "tool_reference",
+                                        "tool_definition"
+                                      ]
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "definition": {
+                                      "type": "object",
+                                      "required": [
+                                        "name",
+                                        "input_schema"
+                                      ],
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "input_schema": {
+                                          "type": "object"
+                                        },
+                                        "type": {
+                                          "enum": [
+                                            "custom",
+                                            null
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "if": {
+                                    "properties": {
+                                      "type": {
+                                        "const": "tool_reference"
+                                      }
+                                    }
+                                  },
+                                  "then": {
+                                    "required": [
+                                      "name"
+                                    ]
+                                  },
+                                  "else": {
+                                    "required": [
+                                      "definition"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "const": "tool_removal"
+                                }
+                              }
+                            },
+                            "then": {
+                              "properties": {
+                                "tool": {
+                                  "properties": {
+                                    "type": {
+                                      "const": "tool_reference"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "not": {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "tool_addition",
+                                "tool_removal"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "temperature": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "top_p": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "top_k": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stop_sequences": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 4
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kv_transfer_params": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ec_transfer_params": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vllm_xargs": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "chat_template_kwargs": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "output_config": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "effort": {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                        null
+                      ]
+                    },
+                    "format": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "const": "json_schema"
+                            },
+                            "schema": {
+                              "anyOf": [
+                                {
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "thinking": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "adaptive",
+                        "between_tools"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "enabled"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "budget_tokens"
+                        ],
+                        "properties": {
+                          "budget_tokens": {
+                            "type": "integer",
+                            "minimum": 1024
+                          },
+                          "display": {
+                            "enum": [
+                              "summarized",
+                              "omitted",
+                              "updates",
+                              null
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "adaptive"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "display": {
+                            "enum": [
+                              "summarized",
+                              "omitted",
+                              "updates",
+                              null
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tool_choice": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "auto",
+                        "any",
+                        "tool",
+                        "none"
+                      ]
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "disable_parallel_tool_use": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "tool"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "name"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tools": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "input_schema"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "custom",
+                          null
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "input_schema": {
+                        "type": "object"
+                      },
+                      "description": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "strict": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "defer_loading": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mm_payload": {
+              "enum": [
+                "tensors",
+                "metadata",
+                "none"
+              ]
+            },
+            "return_mm_kwargs": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "watermarking": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cache_salt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^@/\\\\\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "min_tokens": {
+              "type": "integer"
+            }
+          }
         }
       },
       "required": [],
@@ -3156,7 +4079,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "モデル一覧 JSON を返します。LM Studio は native /api/v1/models を使用します。",

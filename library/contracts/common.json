@@ -1,6 +1,35 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "noCacheControl": {
+      "anyOf": [
+        {
+          "type": "object",
+          "not": {
+            "required": [
+              "cache_control"
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/noCacheControl"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/noCacheControl"
+          }
+        },
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      ]
+    },
     "parameters": {
       "type": "object",
       "properties": {

@@ -7,6 +7,7 @@ if [[ ${4:-False} == True ]]; then export VLLM_SERVER_DEV_MODE=1; fi
 if [[ ${6:-generation} == responses ]]; then export VLLM_ENABLE_RESPONSES_API_STORE=1; fi
 if [[ ${6:-generation} == pause-lifecycle ]]; then export VLLM_SERVER_DEV_MODE=1; fi
 extra=()
+if [[ ${11:-False} == True ]]; then extra+=(--enable-auto-tool-choice --tool-call-parser hermes); fi
 if [[ ${5:-False} == True ]]; then extra+=(--enable-scale-out); fi
 if [[ ${6:-generation} == controls || ${6:-generation} == adapters || ${6:-generation} == sleep-lifecycle ]]; then
     export VLLM_SERVER_DEV_MODE=1 VLLM_ALLOW_RUNTIME_LORA_UPDATING=True
@@ -57,4 +58,5 @@ export VLLM_NO_USAGE_STATS=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export CONDA_EXE=/bin/false
 memory=0.75
 if [[ ${6:-generation} == fault ]]; then memory=0.35; fi
+memory=${10:-$memory}
 exec /opt/hermit-venv/bin/vllm serve "$model" --host 127.0.0.1 --port "$port" --served-model-name hermit-live --max-model-len "$max_model_len" --gpu-memory-utilization "$memory" --enforce-eager --enable-tokenizer-info-endpoint "${extra[@]}"

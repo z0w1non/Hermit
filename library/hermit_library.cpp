@@ -145,6 +145,9 @@ namespace
         cfg.ollama.model_info_target = "/api/show";
         if (backend == "lm-studio") cfg.llm.models_target = "/api/v1/models";
         if (input.contains("body") && input.contains("body_json")) throw std::invalid_argument{ "body" };
+        if (backend == "text-generation-webui" && (input.at("operation") == "model" || input.at("operation") == "lora")
+            && input.value("action", std::string{}) == "unload" && (input.contains("body") || input.contains("body_json")))
+            throw std::invalid_argument{ "body" };
         if (input.contains("data_base64") && input.at("operation") != "transcribe"
             && (input.contains("body") || input.contains("body_json")))
             throw std::invalid_argument{ "body" };
@@ -641,6 +644,14 @@ namespace
                 throw std::invalid_argument{ "file access unavailable" };
             } };
             const auto& backend{ cfg.llm.backend_name };
+            if (operation == "messages")
+            {
+                const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object()) throw std::invalid_argument{ "messages body" };
+                const bool streaming = body.contains("stream") && body.at("stream").is_boolean()
+                    && body.at("stream").get<bool>();
+                if (streaming != (chunk != nullptr)) throw std::invalid_argument{ "messages stream callback" };
+            }
             if (operation == "image-edit" && backend == "vllm")
             {
                 const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
@@ -1053,14 +1064,25 @@ namespace
             }
             else if (operation == "tokenize" && backend == "text-generation-webui")
             {
+                if (!input.contains("prompt") || input.contains("body") || input.contains("body_json") || input.contains("tokens")
+                    || input.contains("tokens_json") || input.contains("inputs") || input.contains("inputs_json"))
+                    throw std::invalid_argument{ "tokenize input" };
                 output = llm::EncodeTgTokens(cfg, executor);
             }
             else if (operation == "detokenize" && backend == "text-generation-webui")
             {
+                if (input.contains("body") || input.contains("body_json") || input.contains("prompt")
+                    || input.contains("inputs") || input.contains("inputs_json")) throw std::invalid_argument{ "detokenize input" };
                 if (input.contains("tokens") && input.contains("tokens_json")) throw std::invalid_argument{ "tokens" };
-                cfg.llm.token_ids = input.contains("tokens_json")
-                    ? internal::ParseJsonWithUniqueKeys(input.at("tokens_json").get<std::string>()).get<std::vector<int>>()
-                    : input.at("tokens").get<std::vector<int>>();
+                const Json tokens = input.contains("tokens_json")
+                    ? internal::ParseJsonWithUniqueKeys(input.at("tokens_json").get<std::string>()) : input.at("tokens");
+                if (!tokens.is_array() || tokens.empty() || !std::all_of(tokens.begin(), tokens.end(), [](const Json& token)
+                {
+                    return token.is_number_integer() && (token.is_number_unsigned()
+                        ? token.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<int>::max())
+                        : token.get<std::int64_t>() >= 0 && token.get<std::int64_t>() <= std::numeric_limits<int>::max());
+                })) throw std::invalid_argument{ "tokens" };
+                cfg.llm.token_ids = tokens.get<std::vector<int>>();
                 output = llm::DecodeTgTokens(cfg, executor);
             }
             else if (operation == "tokenize")

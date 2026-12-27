@@ -9,6 +9,56 @@ spec.loader.exec_module(inventory)
 
 
 class InventoryTests(unittest.TestCase):
+    def test_textgen_management_load_fields(self):
+        document = {"components": {"schemas": {
+            "LoadModelRequest": {"type": "object", "required": ["model_name"], "properties": {
+                "model_name": {"type": "string"}, "args": {"type": "object"}}},
+            "LoadLorasRequest": {"type": "object", "required": ["lora_names"], "properties": {
+                "lora_names": {"type": "array", "items": {"type": "string"}}}}}}}
+        def route(operation, fields):
+            return {"properties": {"operation": {"const": operation}}, "allOf": [{
+                "if": {"properties": {"action": {"const": "load"}}}, "then": {"properties": {
+                    "body": {"required": list(fields), "properties": fields}}}}]}
+        model = route("model", {"model_name": {"type": "string"}, "args": {"type": "object"}})
+        lora = route("lora", {"lora_names": {"type": "array", "items": {"type": "string"}}})
+        contract = {"oneOf": [model, lora]}
+        self.assertEqual(inventory.missing_textgen_management_fields(document, contract), [])
+        del model["allOf"][0]["then"]["properties"]["body"]["properties"]["args"]
+        lora["allOf"][0]["then"]["properties"]["body"]["properties"]["lora_names"]["items"] = {"type": "integer"}
+        self.assertTrue(inventory.missing_textgen_management_fields(document, contract))
+
+    def test_textgen_embedding_item_uses_list_envelope(self):
+        schema = {"type": "object", "required": ["index", "embedding"], "properties": {
+            "index": {"type": "integer"}, "embedding": {"type": "array", "items": {"type": "number"}}}}
+        item = {"type": "object", "required": ["index", "embedding"], "properties": {
+            "index": {"type": "integer"}, "embedding": {"anyOf": [
+                {"type": "array", "items": {"type": "number"}}, {"type": "string"}]}}}
+        document = {"components": {"schemas": {"EmbeddingsResponse": schema}}}
+        index = {"routes": [{"backend": "text-generation-webui", "operation": "embeddings",
+                             "response_schema": {"properties": {"data": {"items": item}}}}]}
+        self.assertEqual(inventory.missing_textgen_embedding_item_fields(document, index), [])
+        item["properties"]["embedding"] = {"type": "array", "items": {"type": "string"}}
+        self.assertIn(("embeddings", "data[].embedding[] <type>"),
+                      inventory.missing_textgen_embedding_item_fields(document, index))
+        item["required"].remove("index")
+        self.assertIn(("embeddings", "data[].index <required>"),
+                      inventory.missing_textgen_embedding_item_fields(document, index))
+
+    def test_textgen_logits_wrapped_response_is_checked(self):
+        document = {"components": {"schemas": {"LogitsResponse": {"required": ["logits"], "properties": {
+            "logits": {"type": "object", "additionalProperties": {"type": "number"}}}}}}}
+        index = {"routes": [{"backend": "text-generation-webui", "operation": "logits", "response_schema": {
+            "anyOf": [{"type": "object", "additionalProperties": {"type": "number"}}, {"type": "object",
+                "properties": {"logits": {"type": "object", "additionalProperties": {"type": "number"}}},
+                "required": []}]}}]}
+        self.assertEqual(inventory.missing_sdk_response_fields(document, index, "text-generation-webui"),
+                         [("chat", "<missing schema or route>"), ("generate", "<missing schema or route>"),
+                          ("chat-prompt", "<missing schema or route>"), ("detokenize", "<missing schema or route>"),
+                          ("tokenize", "<missing schema or route>"), ("model-info", "<missing schema or route>"),
+                          ("models", "<missing schema or route>"), ("loras", "<missing schema or route>"),
+                          ("logits", "logits <required>"),
+                          ("tg-image", "<missing schema or route>")])
+
     def test_vllm_choice_nested_response_fields(self):
         document = {"components": {"schemas": {
             "ChatCompletionResponseChoice": {"properties": {"message": {"type": "object", "properties": {
@@ -208,7 +258,8 @@ class InventoryTests(unittest.TestCase):
             "required": ["choices"]}}]}
         self.assertEqual(inventory.missing_sdk_response_fields(document, index),
                          [("chat", "<missing schema or route>"), ("generate", "model <required>"),
-                          ("generate", "model <type>"), ("decision", "<missing schema or route>")])
+                          ("generate", "model <type>"), ("decision", "<missing schema or route>"),
+                          ("count-message-tokens", "<missing schema or route>")])
 
     def test_decision_answer_and_usage_required_types(self):
         document = {"components": {"schemas": {
@@ -265,6 +316,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_new_sdk_body_fields_require_review(self):
         document = {"components": {"schemas": {
+            "AnthropicMessagesRequest": {"properties": {"model": {}, "messages": {}}},
             "ResponsesRequest": {"properties": {"model": {}, "input": {}, "future": {}}},
             "CompletionRequest": {"properties": {"model": {}, "prompt": {}}},
             "ChatCompletionRequest": {"properties": {"model": {}, "messages": {}}},
@@ -274,6 +326,7 @@ class InventoryTests(unittest.TestCase):
         contract = {"oneOf": [{"properties": {"operation": {"const": op}, "body": {"properties": fields}}}
                               for op, fields in [("responses", {}), ("tokenize", {"messages": {}, "return_token_strs": {}}),
                                                  ("generate", {}), ("chat", {"messages": {}}),
+                                                 ("messages", {"model": {}, "messages": {}}),
                                                  ("decision", {"model": {}, "input": {}, "questions": {}}),
                                                  ("systemone", {"model": {}, "state": {}, "questions": {}})]]}
         common = {"$defs": {"request": {"properties": {"model": {}, "prompt": {}}}}}
@@ -283,9 +336,10 @@ class InventoryTests(unittest.TestCase):
         document = {"components": {"schemas": {
             "ChatCompletionResponse": {"properties": {"model": {}, "future": {}}},
             "CompletionResponse": {"properties": {"model": {}}},
-            "DecisionResponse": {"properties": {"model": {}}}}}}
+            "DecisionResponse": {"properties": {"model": {}}},
+            "AnthropicCountTokensResponse": {"properties": {"model": {}}}}}}
         index = {"routes": [{"backend": "vllm", "operation": op, "response_schema": {"properties": {"model": {}}}}
-                            for op in ("chat", "generate", "decision")]}
+                            for op in ("chat", "generate", "decision", "count-message-tokens")]}
         self.assertEqual(inventory.missing_sdk_response_fields(document, index), [("chat", "future")])
 
     def test_sd_action_response_fields_follow_upstream(self):
