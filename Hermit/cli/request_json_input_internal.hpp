@@ -13,6 +13,7 @@ namespace hermit
         bool ValidateDedicatedJsonOptions(const Config& cfg);
         const char* RequestJsonSource(const Config& cfg);
         std::string InspectRequestJson(const Config& cfg);
+        std::string InspectGenerationSources(const Config& cfg);
     }
 }
 

@@ -256,14 +256,17 @@ const boost::program_options::variables_map& vm, bool has_generation_options)
             if (cfg.stable_diffusion.img2img.mask_blur
                 && (cfg.stable_diffusion.img2img.mask_blur_x || cfg.stable_diffusion.img2img.mask_blur_y))
             {
-                boost::nowide::cerr << "--stable-diffusion-webui-mask-blur は axis blur options と同時に指定できません。\n";
+                boost::nowide::cerr << "--stable-diffusion-webui-mask-blur と軸別の "
+                    << "--stable-diffusion-webui-mask-blur-x / --stable-diffusion-webui-mask-blur-y は "
+                    << "いずれかの方式を選んでください。\n";
                 return ParseResult::kProgramOptionsError;
             }
             const bool sampler_name_explicit = is_explicit_option("stable-diffusion-webui-sampler-name");
             const bool sampler_index_explicit = is_explicit_option("stable-diffusion-webui-sampler-index");
             if (sampler_name_explicit && sampler_index_explicit)
             {
-                boost::nowide::cerr << "--stable-diffusion-webui-sampler-name と --stable-diffusion-webui-sampler-index は同時に指定できません。\n";
+                boost::nowide::cerr << "--stable-diffusion-webui-sampler-name と --stable-diffusion-webui-sampler-index は"
+                    << "いずれか一方を指定してください。\n";
                 return ParseResult::kProgramOptionsError;
             }
             if (sampler_index_explicit)

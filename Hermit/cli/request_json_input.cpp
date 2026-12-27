@@ -19,6 +19,7 @@
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "json_object_keys_internal.hpp"
+#include "text_backend_catalog.hpp"
 
 #include "cli/request_json_input_internal.hpp"
 
@@ -153,7 +154,8 @@ namespace hermit::command_line::detail
         if ((!options.api_json_file.empty() && !options.api_options.empty())
             || ((!options.api_json_file.empty() || !options.api_options.empty() || edits) && !options.api_body_file.empty()))
         {
-            boost::nowide::cerr << "JSON input and raw body options cannot be combined.\n";
+            boost::nowide::cerr << "--request-json と --request-json-file は一方だけを指定してください。"
+                << " --request-body-file を使う場合は JSON 入力と編集を外してください。\n";
             return false;
         }
         if (options.api_json_file.empty() && options.api_options.empty() && !edits) return true;
@@ -262,6 +264,61 @@ namespace hermit::command_line::detail
         }
         if (!cfg.llm.api_merge_patch.empty() || !cfg.llm.api_json_sets.empty()) return "edits";
         return cfg.llm.api_options.empty() ? "empty" : "inline";
+    }
+
+    std::string InspectGenerationSources(const Config& cfg)
+    {
+        const auto origin = [&cfg](std::string_view option)
+        {
+            for (const auto& [name, source] : cfg.explicit_option_origins)
+                if (name == option) return source;
+            return std::string{ "default" };
+        };
+        const auto input = [&origin](bool has_inline, const char* inline_option, const char* file_option)
+        {
+            return nlohmann::json{ { "kind", has_inline ? "inline" : "file" },
+                { "origin", origin(has_inline ? inline_option : file_option) } };
+        };
+        auto inputs = nlohmann::json::object();
+        if (cfg.command_mode == CommandMode::kSd)
+        {
+            inputs["prompt"] = input(!cfg.stable_diffusion.common.prompt.empty(),
+                "stable-diffusion-webui-prompt", "stable-diffusion-webui-prompt-file");
+            inputs["negative_prompt"] = input(!cfg.stable_diffusion.common.negative_prompt.empty(),
+                "stable-diffusion-webui-negative-prompt", "stable-diffusion-webui-negative-prompt-file");
+        }
+        else if (cfg.command_mode == CommandMode::kSb)
+            inputs["text"] = input(!cfg.sb.text.empty(), "style-bert-vits2-text", "style-bert-vits2-text-file");
+        else if (cfg.command_mode == CommandMode::kCu)
+            inputs["prompt"] = input(!cfg.cu.prompt.empty(), "comfyui-prompt", "comfyui-prompt-file");
+        else inputs["prompt"] = input(!cfg.llm.prompt.empty(), "prompt", "prompt-file");
+
+        auto options = nlohmann::json::object();
+        for (const char* name : { "backend", "model", "generation-mode", "max-tokens", "temperature", "top-p",
+            "seed", "stop-sequence", "presence-penalty", "frequency-penalty", "request-json",
+            "request-json-file", "request-merge-patch", "request-set" })
+        {
+            const auto source = origin(name);
+            if (source != "default") options[name] = source;
+        }
+        auto report = nlohmann::json{ { "scope", "generation-sources" }, { "input_sources", inputs },
+            { "explicit_options", options } };
+        if (FindTextBackend(cfg.command_mode))
+        {
+            const auto body = nlohmann::json::parse(cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
+            auto fields = nlohmann::json::object();
+            for (const auto& [option, field] : { std::pair{ "max-tokens", "max_tokens" },
+                { "temperature", "temperature" }, { "top-p", "top_p" }, { "seed", "seed" },
+                { "stop-sequence", "stop" }, { "presence-penalty", "presence_penalty" },
+                { "frequency-penalty", "frequency_penalty" } })
+            {
+                const auto source = origin(option);
+                fields[option] = source != "default" ? source
+                    : body.is_object() && body.contains(field) ? "request-json" : "unspecified";
+            }
+            report["common_option_sources"] = std::move(fields);
+        }
+        return report.dump();
     }
 
     std::string InspectRequestJson(const Config& cfg)

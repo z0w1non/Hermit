@@ -195,10 +195,29 @@ namespace hermit
                                     if (body.contains(name)) fields[name] = body.at(name).type_name();
                                 }
                                 summary["known_field_types"] = std::move(fields);
+                                auto field_sources = nlohmann::json::object();
+                                const auto input_json = nlohmann::json::parse(
+                                    cfg.llm.api_options.empty() ? "{}" : cfg.llm.api_options);
+                                for (const auto& [field, option] : { std::pair{ "model", "model" },
+                                    { "prompt", "prompt" }, { "input", "prompt" }, { "content", "prompt" },
+                                    { "temperature", "temperature" }, { "top_p", "top-p" },
+                                    { "max_tokens", "max-tokens" }, { "max_completion_tokens", "max-tokens" },
+                                    { "max_output_tokens", "max-tokens" } })
+                                {
+                                    if (!body.contains(field)) continue;
+                                    const auto found{ std::find_if(cfg.explicit_option_origins.begin(),
+                                        cfg.explicit_option_origins.end(), [option](const auto& entry) { return entry.first == option; }) };
+                                    if (found != cfg.explicit_option_origins.end()) field_sources[field] = found->second;
+                                    else if (input_json.is_object() && input_json.contains(field))
+                                        field_sources[field] = "request-json";
+                                }
+                                summary["field_sources"] = std::move(field_sources);
                             }
                         }
                         inspection_output = summary.dump() + "\n";
                     }
+                    else if (cfg.llm.api_json_inspect == "sources")
+                        inspection_output = command_line::detail::InspectGenerationSources(cfg) + "\n";
                     else inspection_output = command_line::detail::InspectRequestJson(cfg) + "\n";
                 }
                 catch (const boost::exception&)

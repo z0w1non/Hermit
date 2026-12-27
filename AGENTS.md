@@ -42,6 +42,13 @@
 - 初回実行から必要な権限を含め、[承認範囲](docs/APPROVED_COMMANDS.md) と環境の判断に従います。長時間・並列処理は会話に紐づく session で終了状態まで確認します。
 - 資料は `scripts/check-markdown.ps1` で表とローカルリンクを検査し、見出しリンクも確認します。完了前に `git diff --check`、コミット前に個人 path・メールアドレスの混入確認を行います。
 
+## 作業再開と検証結果の確認
+
+- 計画の再開時は [開発計画](docs/DEVELOPMENT_PLAN.md) の対象段階と [課題台帳](docs/ISSUES.md) の次アクションを確認します。対象機能の判断は [採択済み判断](docs/USER_DECISIONS.md) から検索します。
+- 変更範囲の検証候補は `scripts/plan-validation.ps1 -Phase Edit` と `-Phase Final` で確認します。検証記録の対象・条件が一致する場合に証拠を参照し、今回必要な gate を実行します。
+- SDK の操作調査には [SDK ガイド](library/SDK_GUIDE.md) と配布契約を使います。操作選択と通信前検証の例は `library/examples/discover_operations.cjs` と `library/examples/validate_request.cjs` にあります。
+- SDK の入力検証は `library/validate.cjs`、DLL の要求処理は `library/hermit_library.cpp` と `library/operation_dispatch.cpp` を起点に調べます。CLI と backend の実装対応は [開発リファレンス](docs/DEVELOPMENT_REFERENCE.md) を参照します。
+
 ## 報告
 
 成果、実施した検証と結果、未実施範囲、残課題を簡潔に報告します。検証が阻害された場合は確認できた原因と影響を記録し、独立した確認を続けます。未実施の検証を成功扱いしません。

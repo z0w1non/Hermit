@@ -125,6 +125,8 @@ text-generation-webui-admin-key, request-body-file, request-content-type, http-h
 
 ### JSON 入力の合成
 
+generate の `--request-inspect sources` は入力の種類と設定元を値なしで表示する。共通 option は CLI・INI・request JSON の明示元を示し、省略時は `unspecified` とする。選択した command の help は scoped schema を表示し、generate の共通 option 対応表は各 backend の登録 schema から生成する。実行 mode の追加制約は別途適用する。
+
 操作が `--request-json` を受け付ける場合、同じ scope で `--request-json-file`、`--request-merge-patch`、`--request-set`、`--request-inspect` を登録する。inline/file は排他的で、入力、Merge Patch、順序付き Pointer 編集、操作固有の明示 typed option の順に処理する。省略した typed option は上書きしない。
 
 tokenize encode/decode の対応 backend では `--request-inspect wire` も利用できる。専用 request builder を通信なしで実行し、固定 field の型だけを示す。

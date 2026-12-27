@@ -101,6 +101,7 @@ namespace hermit
         ParseResult Parse(int argc, char** argv, Config& cfg)
         {
             auto options_description{ std::make_unique<boost::program_options::options_description>(MakeOptionsDescription(cfg)) };
+            std::unique_ptr<boost::program_options::options_description> all_options_description;
             boost::program_options::variables_map vm;
 
             try
@@ -137,6 +138,7 @@ namespace hermit
                 // Re-parse using only the options owned by this command/backend pair.
                 // The first pass discovers selectors and config location; this strict pass
                 // rejects options and INI keys that do not apply to the selected operation.
+                all_options_description = std::move(options_description);
                 options_description = std::make_unique<boost::program_options::options_description>(
                     MakeOptionsDescription(cfg, command, action, backend));
                 vm.clear();
@@ -164,12 +166,14 @@ namespace hermit
                 {
                     const auto& mode{ cfg.llm.api_json_inspect };
                     if (((command == "tokenize" || command == "models") && mode != "wire")
-                        || (mode != "validate" && mode != "preview" && mode != "schema" && mode != "template" && mode != "wire"))
+                        || (mode == "sources" && command != "generate")
+                        || (command == "generate" && backend != "ollama" && mode != "sources")
+                        || (mode != "validate" && mode != "preview" && mode != "schema" && mode != "template" && mode != "wire" && mode != "sources"))
                     {
                         boost::nowide::cerr << "Invalid request-inspect mode.\n";
                         return ParseResult::kProgramOptionsError;
                     }
-                    if (mode != "wire" && vm.find("help") == vm.end()) return ParseResult::kSuccess;
+                    if (mode != "wire" && mode != "sources" && vm.find("help") == vm.end()) return ParseResult::kSuccess;
                 }
                 const bool llm_api_backend{ backend == "text-generation-webui" || backend == "koboldcpp" || backend == "lm-studio"
                     || backend == "llama-cpp" || backend == "vllm" || backend == "ollama" || backend == "style-bert-vits2" };
@@ -184,13 +188,11 @@ namespace hermit
             {
                 std::string name{ error.get_option_name() };
                 name = name.substr(0, name.find('='));
-                const bool safe{ name.size() <= 128 && name.starts_with("--")
-                    && std::all_of(name.begin() + 2, name.end(), [](unsigned char character)
-                    {
-                        return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
-                            || (character >= '0' && character <= '9') || character == '-' || character == '_';
-                    }) };
-                boost::nowide::cerr << "unrecognised option" << (safe ? " '" + name + "'" : "") << '\n';
+                if (name.starts_with("--")) name.erase(0, 2);
+                const auto* known{ all_options_description ? all_options_description->find_nothrow(name, false) : nullptr };
+                boost::nowide::cerr << "unrecognised option";
+                if (known) boost::nowide::cerr << " '--" << known->long_name() << "' は選択した操作では使えません";
+                boost::nowide::cerr << "。command と backend を指定して --help を確認してください。\n";
                 return ParseResult::kProgramOptionsError;
             }
             catch (const boost::program_options::error&)
@@ -201,7 +203,13 @@ namespace hermit
 
             if (vm.find("help") != vm.end())
             {
-                detail::PrintCommandLineHelp(*options_description);
+                const auto selected_command{ vm.find("command") };
+                const auto selected_backend{ vm.find("backend") };
+                if (selected_command != vm.end())
+                    detail::PrintScopedCommandLineHelp(*options_description,
+                        selected_command->second.as<std::string>() == "generate",
+                        selected_backend == vm.end() ? std::string{} : selected_backend->second.as<std::string>());
+                else detail::PrintCommandLineHelp(*options_description);
                 return ParseResult::kHelp;
             }
 

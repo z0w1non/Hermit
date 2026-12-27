@@ -463,7 +463,7 @@ namespace hermit
 
             po::options_description request_inspect_options("Offline request inspection");
             request_inspect_options.add_options()
-                ("request-inspect", po::value(&cfg.llm.api_json_inspect)->default_value(""), "Inspect input offline: validate, preview, schema, template, or wire")
+                ("request-inspect", po::value(&cfg.llm.api_json_inspect)->default_value(""), "Inspect input offline: validate, preview, schema, template, wire, or generate sources")
                 ;
 
             po::options_description output_file_options("Generated output file");
@@ -832,6 +832,8 @@ namespace hermit
 
             options_description.add(general_options);
             if (!all_options && request_json_command) options_description.add(request_json_options).add(request_inspect_options);
+            if (!all_options && command == "generate" && !request_json_command)
+                options_description.add(request_inspect_options);
             if (!all_options && command == "embeddings" && action == "create")
                 options_description.add(request_inspect_options);
             if (!all_options && command == "models"

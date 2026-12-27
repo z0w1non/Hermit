@@ -103,7 +103,7 @@ if(HERMIT_BUILD_SHARED)
         DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
     install(FILES library/examples/CMakeLists.txt library/examples/abi_example.c library/examples/main.cpp
         library/examples/execute.cpp library/examples/stream.cpp library/examples/websocket.cpp library/examples/repeated_models.cpp
-        library/examples/example_errors.hpp library/examples/validate_request.cjs DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
+        library/examples/example_errors.hpp library/examples/validate_request.cjs library/examples/discover_operations.cjs DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
     install(DIRECTORY library/reference DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit")
     install(FILES LICENSE THIRD_PARTY_NOTICES.md
         DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/Hermit")

@@ -23,6 +23,16 @@ assert.equal(selected.retry_advice, 'inspect_state_before_retry');
 const rejected = run('{"backend":"ollama","operation":"unknown"}');
 assert.equal(rejected.status, 1);
 assert.equal(rejected.stdout, '');
+assert.deepEqual(JSON.parse(rejected.stderr), { error: 'invalid_request', hint: 'check_backend_and_operation' });
+const timeout = run('{"backend":"ollama","operation":"models","connect_timeout":0,"api_key":"fixture-secret"}');
+assert.equal(timeout.status, 1);
+assert.deepEqual(JSON.parse(timeout.stderr), { error: 'invalid_request', hint: 'check_connect_timeout' });
+const conflict = run('{"backend":"ollama","operation":"models","body":{},"body_json":"{}"}');
+assert.equal(conflict.status, 1);
+assert.equal(JSON.parse(conflict.stderr).hint, 'remove_conflicting_fields');
+const actionError = run('{"backend":"vllm","operation":"lora","action":"unknown"}');
+assert.equal(actionError.status, 1);
+assert.equal(JSON.parse(actionError.stderr).hint, 'check_action');
 for (const input of ['{', '{"backend":"ollama","backend":"ollama","operation":"models"}']) {
     const malformed = run(input);
     assert.equal(malformed.status, 2);

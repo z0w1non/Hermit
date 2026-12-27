@@ -55,6 +55,23 @@ try {
     if ($disabled.Status -ne 0 -or $disabled.Error.Length -ne 0 -or !($disabled.Output | ConvertFrom-Json).valid) {
         throw 'Explicit configuration disable failed.'
     }
+    $scopedHelp = Invoke-IsolatedCommand 'generate --config "" --backend ollama --help'
+    if ($scopedHelp.Status -ne 0 -or $scopedHelp.Error.Length -ne 0 -or
+        $scopedHelp.Output -notmatch 'ollama:' -or $scopedHelp.Output -match 'Hermit comfyui request') {
+        throw 'Scoped help or backend option mapping failed.'
+    }
+    $sources = Invoke-IsolatedCommand 'generate --config "" --backend ollama --prompt fixture-private --temperature 0.5 --request-inspect sources'
+    if ($sources.Status -ne 0 -or $sources.Error.Length -ne 0 -or $sources.Output.Contains('fixture-private')) {
+        throw 'Generation source inspection failed or exposed input.'
+    }
+    $sourceReport = $sources.Output | ConvertFrom-Json
+    if ($sourceReport.input_sources.prompt.kind -ne 'inline' -or
+        $sourceReport.common_option_sources.temperature -ne 'cli') { throw 'Incorrect generation sources.' }
+    $defaultSources = Invoke-IsolatedCommand 'generate --config "" --backend stable-diffusion-webui --request-inspect sources'
+    if ($defaultSources.Status -ne 0 -or $defaultSources.Error.Length -ne 0) { throw 'Media source inspection failed.' }
+    $mediaSources = $defaultSources.Output | ConvertFrom-Json
+    if ($mediaSources.input_sources.negative_prompt.kind -ne 'file' -or
+        $mediaSources.input_sources.negative_prompt.origin -ne 'default') { throw 'Incorrect implicit file source.' }
     $wire = Invoke-IsolatedCommand 'embeddings create --config "" --backend ollama --model fixture-model --prompt fixture-prompt --request-inspect wire'
     if ($wire.Status -ne 0 -or $wire.Error.Length -ne 0) { throw 'Wire inspection failed.' }
     $wireSummary = $wire.Output | ConvertFrom-Json
@@ -66,6 +83,7 @@ try {
     if ($apiWire.Status -ne 0 -or $apiWire.Error.Length -ne 0) { throw 'API wire inspection failed.' }
     $apiSummary = $apiWire.Output | ConvertFrom-Json
     if ($apiSummary.known_field_types.messages -ne 'array' -or $apiSummary.known_field_types.temperature -ne 'number' -or
+        $apiSummary.field_sources.temperature -ne 'request-json' -or
         $apiWire.Output.Contains('private') -or $apiWire.Output.Contains('secret')) {
         throw 'API wire field summary or redaction failed.'
     }
@@ -73,6 +91,7 @@ try {
     if ($tokenWire.Status -ne 0 -or $tokenWire.Error.Length -ne 0) { throw 'Tokenizer wire inspection failed.' }
     $tokenSummary = $tokenWire.Output | ConvertFrom-Json
     if ($tokenSummary.known_field_types.content -ne 'string' -or $tokenSummary.explicit_options.prompt -ne 'cli' -or
+        $tokenSummary.field_sources.content -ne 'cli' -or
         $tokenWire.Output.Contains('fixture-token-secret')) {
         throw 'Tokenizer wire field summary or redaction failed.'
     }

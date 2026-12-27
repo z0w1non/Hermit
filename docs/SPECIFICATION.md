@@ -1062,6 +1062,14 @@ llama.cpp の tokenize 応答は `with_pieces` に応じて整数 ID または `
 
 JSON 整数は符号付きまたは符号なし64 bit の範囲を受け付けます。小数・指数表記は有限の倍精度浮動小数点数として扱います。JSON object の未知 field は操作ごとの adapter が許可する範囲で保持または拒否します。追加 fields 専用の `--embedding-options`、`--tokenize-json`、`--model-action-json` は同一 object 内の重複キーを拒否し、入れ子は128階層までです。各操作固有の予約 field 検証も適用します。生成・会話・画像・音声・動画の構造化 adapter と管理操作の JSON 検査も重複キーと128階層を超える入れ子を拒否します。raw body として転送する入力は各操作の raw body 規則に従います。
 
+wire の `field_sources` は対応する既知の top-level field について CLI・INI・request JSON の明示元を示します。出所を確定できない field と入れ子の field は省略します。値や任意の JSON key は出力しません。
+
+`generate --request-inspect sources` は通信せず、生成入力の種類と設定元を JSON で表示します。inline が空の場合は既存の file 選択規則に従い、`input_sources` に `inline` または `file` と `cli`、`ini`、`default` を示します。prompt file 自体は読みません。設定と指定された JSON 入力は通常の解析対象です。
+
+テキスト生成では `common_option_sources` に共通 option の明示元を示します。CLI・INI の明示値を優先し、対応する request JSON field があれば `request-json`、どちらもなければ `unspecified` と表示します。省略時の実際の送信値や server 既定値は推定しません。値、file path、prompt は出力しません。
+
+command を指定した `--help` は選択した scope の option を表示します。generate の help は登録 scope に基づく共通 option の backend 対応表も表示します。mode による追加制約は各 option の説明に従います。適用外 option の診断は登録済みの名前と help の案内を表示し、未知の入力文字列は表示しません。
+
 ### テキスト生成オプション
 
 共通の task option と Text Generation Web UI / KoboldCpp で共有する sampler option は次の通りです。backend固有の追加samplerや停止文字列の出力制御は `--text-generation-webui-*` / `--koboldcpp-*` に残ります。

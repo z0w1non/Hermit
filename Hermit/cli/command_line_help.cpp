@@ -1,6 +1,9 @@
 #include <boost/nowide/iostream.hpp>
 #include <boost/program_options.hpp>
 
+#include "command_line.hpp"
+#include "config.hpp"
+#include "text_backend_catalog.hpp"
 #include "command_line_help_internal.hpp"
 
 namespace hermit
@@ -9,6 +12,52 @@ namespace hermit
     {
         namespace detail
         {
+            static void PrintGenerationOptionSupport()
+            {
+                constexpr const char* names[]{ "max-tokens", "temperature", "top-p", "seed", "stop-sequence",
+                    "presence-penalty", "frequency-penalty" };
+                Config scratch;
+                auto& output{ boost::nowide::cout };
+                output << "テキスト生成の共通オプション対応（mode による制約は個別 help を参照）:\n";
+                for (const auto& backend : kTextBackends)
+                {
+                    const auto options{ MakeOptionsDescription(scratch, "generate", {}, backend.name) };
+                    output << "  " << backend.name << ":";
+                    for (const char* name : names)
+                        if (options.find_nothrow(name, false)) output << " --" << name;
+                    output << '\n';
+                }
+            }
+
+            void PrintScopedCommandLineHelp(const boost::program_options::options_description& options, bool generation,
+                std::string_view backend)
+            {
+                auto& output{ boost::nowide::cout };
+                output << "選択した操作で使えるオプション:\n";
+                if (generation)
+                {
+                    output << "基本例:\n";
+                    if (const auto* selected{ FindTextBackend(backend) })
+                        output << "  hermit.exe generate --backend " << selected->name << " --model <model-id> --prompt \"Hello\"\n";
+                    else if (backend == "stable-diffusion-webui")
+                        output << "  hermit.exe generate --backend stable-diffusion-webui --stable-diffusion-webui-prompt <text> --stable-diffusion-webui-negative-prompt <text>\n";
+                    else if (backend == "style-bert-vits2")
+                        output << "  hermit.exe generate --backend style-bert-vits2 --style-bert-vits2-text <text>\n";
+                    else if (backend == "comfyui")
+                        output << "  hermit.exe generate --backend comfyui --comfyui-prompt-file <workflow.json>\n";
+                    else output << "  hermit.exe generate --backend <backend> [options]\n";
+                    output << "共通オプションは選択した backend で利用可能なものを表示します。\n";
+                    for (const char* name : { "max-tokens", "temperature", "top-p", "seed", "stop-sequence",
+                        "presence-penalty", "frequency-penalty" })
+                    {
+                        if (options.find_nothrow(name, false)) output << "  --" << name << '\n';
+                    }
+                    PrintGenerationOptionSupport();
+                }
+                output << '\n' << options << '\n';
+                output << "全体のコマンド例は --help で確認できます。\n";
+            }
+
             void PrintCommandLineHelp(const boost::program_options::options_description& options_description)
             {
                 boost::nowide::cout

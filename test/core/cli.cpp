@@ -174,6 +174,100 @@ TEST(RequestJsonInput, records_only_option_origins_for_inspection)
     }
 }
 
+TEST(RequestJsonInput, reports_generation_input_sources_without_values)
+{
+    for (const auto& [arguments, kind, origin] : std::vector<std::tuple<std::vector<std::string>, std::string, std::string>>{
+        { { "hermit", "generate", "--backend", "ollama", "--request-inspect", "sources", "--config", "" }, "file", "default" },
+        { { "hermit", "generate", "--backend", "ollama", "--prompt-file", "private-file", "--request-inspect", "sources", "--config", "" }, "file", "cli" },
+        { { "hermit", "generate", "--backend", "ollama", "--prompt", "private-prompt", "--request-inspect", "sources", "--config", "" }, "inline", "cli" } })
+    {
+        CommandLineArgs args{ arguments };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        const auto report = hermit::command_line::detail::InspectGenerationSources(cfg);
+        const auto source = nlohmann::json::parse(report).at("input_sources").at("prompt");
+        EXPECT_EQ(source.at("kind"), kind);
+        EXPECT_EQ(source.at("origin"), origin);
+        EXPECT_EQ(report.find("private-"), std::string::npos);
+    }
+}
+
+TEST(RequestJsonInput, reports_ini_and_cli_precedence_without_values)
+{
+    const hermit::test::ScopedTempDirectory directory;
+    const auto path{ directory.path() / "config.ini" };
+    {
+        std::ofstream file{ path };
+        file << "backend=ollama\nprompt-file=private-file\ntemperature=0.3\ntop-p=0.7\n";
+    }
+    CommandLineArgs args{ "hermit", "generate", "--config", path.string(), "--prompt-file", "private-override",
+        "--temperature", "0.8", "--request-inspect", "sources" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    const auto report = hermit::command_line::detail::InspectGenerationSources(cfg);
+    const auto data = nlohmann::json::parse(report);
+    EXPECT_EQ(data.at("input_sources").at("prompt").at("origin"), "cli");
+    EXPECT_EQ(data.at("common_option_sources").at("temperature"), "cli");
+    EXPECT_EQ(data.at("common_option_sources").at("top-p"), "ini");
+    EXPECT_EQ(data.at("common_option_sources").at("max-tokens"), "unspecified");
+    EXPECT_EQ(report.find("private-"), std::string::npos);
+}
+
+TEST(RequestJsonInput, reports_media_generation_input_sources)
+{
+    for (const auto& [backend, option, report_key] : std::vector<std::tuple<std::string, std::string, std::string>>{
+        { "stable-diffusion-webui", "--stable-diffusion-webui-prompt", "prompt" },
+        { "style-bert-vits2", "--style-bert-vits2-text", "text" },
+        { "comfyui", "--comfyui-prompt", "prompt" } })
+    {
+        CommandLineArgs args{ "hermit", "generate", "--backend", backend, option, "private-input",
+            "--request-inspect", "sources", "--config", "" };
+        hermit::Config cfg;
+        ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+        const auto report = hermit::command_line::detail::InspectGenerationSources(cfg);
+        const auto data = nlohmann::json::parse(report);
+        EXPECT_EQ(data.at("input_sources").at(report_key).at("kind"), "inline");
+        EXPECT_EQ(data.at("input_sources").at(report_key).at("origin"), "cli");
+        EXPECT_EQ(report.find("private-input"), std::string::npos);
+    }
+}
+
+TEST(RequestJsonInput, reports_json_and_typed_option_precedence)
+{
+    CommandLineArgs args{ "hermit", "generate", "--backend", "ollama", "--completions-target", "/v1/completions",
+        "--request-json", R"({"temperature":0.2,"top_p":0.4})", "--temperature", "0.8",
+        "--request-inspect", "sources", "--config", "" };
+    hermit::Config cfg;
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    const auto report = nlohmann::json::parse(hermit::command_line::detail::InspectGenerationSources(cfg));
+    EXPECT_EQ(report.at("common_option_sources").at("temperature"), "cli");
+    EXPECT_EQ(report.at("common_option_sources").at("top-p"), "request-json");
+    EXPECT_EQ(report.at("common_option_sources").at("max-tokens"), "unspecified");
+}
+
+TEST(ParseCommandLine, guides_registered_but_inapplicable_options)
+{
+    CommandLineArgs args{ "hermit", "generate", "--backend", "ollama", "--koboldcpp-memory", "private-value", "--config", "" };
+    const ScopedOstreamRedirect error{ boost::nowide::cerr };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+    EXPECT_THAT(error.str(), testing::HasSubstr("--koboldcpp-memory"));
+    EXPECT_THAT(error.str(), testing::HasSubstr("--help"));
+    EXPECT_EQ(error.str().find("private-value"), std::string::npos);
+}
+
+TEST(RequestJsonInput, guides_conflicting_input_sources)
+{
+    CommandLineArgs args{ "hermit", "backend-api", "request", "--backend", "ollama", "--http-path", "/fixture",
+        "--request-json", "{}", "--request-json-file", "private-file", "--config", "" };
+    const ScopedOstreamRedirect error{ boost::nowide::cerr };
+    hermit::Config cfg;
+    EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kProgramOptionsError);
+    EXPECT_THAT(error.str(), testing::HasSubstr("--request-json-file"));
+    EXPECT_THAT(error.str(), testing::HasSubstr("一方"));
+    EXPECT_EQ(error.str().find("private-file"), std::string::npos);
+}
+
 TEST(RequestJsonInput, inspection_templates_and_schema_omit_values)
 {
     hermit::Config cfg;
@@ -620,16 +714,23 @@ TEST(ParseCommandLine, shows_command_and_backend_scoped_options_in_help)
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kHelp);
-    EXPECT_LT(cout.str().find("hermit.exe models list --backend ollama"), cout.str().find("使い方:"));
-    EXPECT_LT(cout.str().find("hermit.exe generate --backend ollama --model <model-id> --prompt"), cout.str().find("使い方:"));
+    EXPECT_NE(cout.str().find("基本例:"), std::string::npos);
+    EXPECT_NE(cout.str().find("text-generation-webui:"), std::string::npos);
+    EXPECT_NE(cout.str().find("ollama:"), std::string::npos);
+    EXPECT_EQ(cout.str().find("使い方:"), std::string::npos);
     EXPECT_NE(cout.str().find("--text-generation-webui-echo"), std::string::npos);
     EXPECT_EQ(cout.str().find("--koboldcpp-grammar"), std::string::npos);
-    for (const std::string_view synopsis : {
-        "Hermit comfyui request --comfyui-api-path <path>", "prompt-status", "workflow-templates", "i18n", "web-ui",
-        "Hermit comfyui template-file --comfyui-template-path", "view|view-metadata" })
-    {
-        EXPECT_NE(cout.str().find(synopsis), std::string::npos) << synopsis;
-    }
+}
+
+TEST(ParseCommandLine, global_help_retains_command_examples)
+{
+    CommandLineArgs args{ "Hermit.exe", "--help", "--config", "" };
+    hermit::Config cfg;
+    const ScopedOstreamRedirect output{ boost::nowide::cout };
+    ASSERT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kHelp);
+    for (const std::string_view example : { "使い方:", "Hermit comfyui request --comfyui-api-path <path>",
+        "prompt-status", "workflow-templates", "i18n", "web-ui" })
+        EXPECT_NE(output.str().find(example), std::string::npos) << example;
 }
 
 TEST(ParseCommandLine, rejects_legacy_backend_abbreviations)
@@ -2090,7 +2191,8 @@ TEST(parse, unrecognised_options)
 
     const std::string cerr_output{ cerr.str() };
     EXPECT_THAT(cerr_output, testing::HasSubstr("unrecognised option"));
-    EXPECT_THAT(cerr_output, testing::HasSubstr("--unrecognised-option"));
+    EXPECT_EQ(cerr_output.find("--unrecognised-option"), std::string::npos);
+    EXPECT_THAT(cerr_output, testing::HasSubstr("--help"));
 }
 
 TEST(parse, rejects_invalid_backend_modes)

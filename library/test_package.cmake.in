@@ -226,6 +226,13 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
     set(validator "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_validation_example.cjs]==]
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/validate_request.cjs")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_discovery.cjs]==]
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/discover_operations.cjs")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/compare_agent_workflow.cjs]==]
+        "${consumer}/hermit_execute_example@CMAKE_EXECUTABLE_SUFFIX@"
+        "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples"
+        "${build_dir}/library-package-test")
     set(validation_input "${build_dir}/library-package-test/validation-input.json")
     file(WRITE "${validation_input}" [=[{"backend":"ollama","operation":"models"}]=])
     execute_process(COMMAND "${node}" "${validator}" INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)

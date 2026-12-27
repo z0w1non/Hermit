@@ -54,6 +54,34 @@ With Node.js, validate a request from standard input using `node validate.cjs` i
 
 The installed `examples/validate_request.cjs` reads a request from standard input, validates it and prints the selected route's effect and retry guidance. It exits with the same status as the validator and performs no network request.
 
+For a rejected request, the example writes a fixed JSON diagnostic to stderr. The `hint` can be `expected_object`, `check_connect_timeout`, `check_request_timeout`, `remove_conflicting_fields`, `check_backend_and_operation`, `check_action` or `check_request_schema`. The last hint directs the caller to the selected schema. Hints identify checks to perform and may not identify every invalid field. Invalid JSON or a validator failure exits with 2 without a request diagnostic. No request values are included in the hints.
+
+For offline operation discovery, run `node examples/discover_operations.cjs` in the installed Hermit data directory. Add a backend name to list its operations, or add both a backend and an operation to obtain the route metadata and request schema. For example, `node examples/discover_operations.cjs ollama models` shows the response format, retry guidance and example line numbers. Add an action as the third argument to obtain its selected response format and retry guidance. Exit codes are 0 for success, 1 for an unknown backend, operation or action, and 2 for an invocation or file error.
+
+The returned `request_schema` is the selected branch of `contracts/<backend>.json`. Its references resolve relative to that file. Read it together with `contracts/common.json` for required fields, alternatives and conditional constraints. Action-specific requirements can be conditional. The example line numbers refer to `examples/requests.jsonl`. Validate the completed request with `node examples/validate_request.cjs` before calling the SDK. Discovery and validation do not contact the server.
+
+For example, select Ollama models, validate the request and then use the installed execute example with the indicated request line. In PowerShell, the validation step can be run as follows.
+
+```powershell
+node examples/discover_operations.cjs ollama models
+'{"backend":"ollama","operation":"models"}' | node examples/validate_request.cjs
+```
+
+Continue only when validation exits with 0. Use the reported example line in `hermit_execute_example` with the matching DLL and request file. Check the SDK status and HTTP status before using the result.
+
+With the consumer built and `$consumer` and `$dll` set to their paths, the following runs the selected example against the local Ollama server.
+
+```powershell
+$route = node examples/discover_operations.cjs ollama models | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw 'Discovery failed' }
+'{"backend":"ollama","operation":"models"}' | node examples/validate_request.cjs
+if ($LASTEXITCODE -ne 0) { throw 'Validation failed' }
+& $consumer $dll examples/requests.jsonl $route.example_lines[0]
+if ($LASTEXITCODE -ne 0) { throw 'Execution failed' }
+```
+
+For long-running requests, set positive `connect_timeout` and `request_timeout` values in seconds when the defaults are unsuitable. Streaming callbacks may already have received partial data when a call fails or is cancelled. Keep partial output separate from a completed result. Cancellation does not guarantee that server work stopped. After a timeout or cancellation, check the route's retry advice and inspect server state before repeating a state-changing request. The SDK does not automatically retry it.
+
 Use `node validate.cjs --result` with an object containing `request` and `response` to check both the response schema and supported relationships. These include embedding dimensions and counts, batch chat indices, rerank indices and speech batch totals. For vLLM server actions, the validator also checks fault-tolerance request IDs, weight version acknowledgments and the requested weight-checker result. The exported `checkResult` returns null when no JSON response schema is available. These checks do not assess generated content quality.
 
 For a successful vLLM `video-delete` with no response body, pass an empty string to `checkResult` or `--result`. When the JSON response includes an ID, it must match `parameters.video_id`.
@@ -93,6 +121,18 @@ The validator rejects cyclic objects and JSON nested beyond 128 levels. The limi
 ## Results and lifetime
 
 Check status and HTTP status separately. Status 0 is success, 1 invalid request, 2 backend error, 3 internal error, and 4 cancellation. HTTP status is zero when unavailable. Data may contain arbitrary bytes and is not NUL-terminated. Release every C result with the originating table's release function. The C++ wrapper releases it automatically.
+
+Use the status to choose the next action.
+
+| SDK status | Caller action |
+| --- | --- |
+| 0 | Consume the result and validate its format where a contract is available. |
+| 1 | Correct the request using the schema and preflight example. |
+| 2 | Inspect the HTTP status when available. Check connectivity, authentication or server state as appropriate. |
+| 3 | Stop the workflow and investigate the internal failure. |
+| 4 | Preserve any partial output separately and check server state before repeating a state-changing operation. |
+
+The execute example writes status information to stderr and result data to stdout or the requested output file. A failed stream can leave partial data in that destination. The example does not mark that data as complete.
 
 For streaming, supply a callback. The data pointer or view remains valid only during that callback. Return zero from C or false from C++ to cancel. Cancellation does not guarantee that the server stops work. C++ callback exceptions are rethrown after result release. Do not throw across the C boundary.
 
