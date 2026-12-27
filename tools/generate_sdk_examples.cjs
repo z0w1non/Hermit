@@ -12,7 +12,7 @@ const groups = {
         "decision", "systemone", "score", "generative-score", "rerank", "pooling", "classify", "moderations",
         "logits", "chat-prompt", "tg-image", "embeddings", "kc-generation-stream", "kc-generation", "json-to-grammar", "mcp"],
     tokens: ["tokenize", "detokenize"],
-    management: ["model", "lora", "slot", "server-action", "admin-state", "server-feature", "reload-config", "response-cancel",
+    management: ["model", "lora", "slot", "storage-settings", "task-create", "task-events", "task-output", "task-stop", "server-action", "admin-state", "server-feature", "reload-config", "response-cancel",
         "stream-control", "stream-lookup", "stream-cancel", "stream-resume", "blob-check", "create-blob",
         "web-search", "web-fetch", "get-model", "show-model", "router-models"],
     media: ["speech", "tts", "synthesize", "audio-get", "transcribe", "translate", "transcribe-realtime",
@@ -65,7 +65,11 @@ const bodies = {
     "chat-prompt": { messages: [{ role: "user", content: "Hello" }] },
     "tg-image": { prompt: "A landscape" }, "json-to-grammar": { schema: { type: "object" } },
     mcp: { jsonrpc: "2.0", id: 1, method: "tools/list" },
-    "stream-control": { id: "ID", action: "reasoning_end" }, "stream-lookup": { conversation_ids: ["ID"] }
+    "stream-control": { id: "ID", action: "reasoning_end" }, "stream-lookup": { conversation_ids: ["ID"] },
+    "task-create": { conv_id: "CONVERSATION_ID", from_exec_id: 1 },
+    "task-events": { conversation_ids: ["CONVERSATION_ID"] },
+    "task-output": { conv_id: "CONVERSATION_ID", id: 1, from: 0 },
+    "task-stop": { conv_id: "CONVERSATION_ID", id: 1 }
 };
 function make(backend, operation) {
     const r = { backend, operation };
@@ -82,11 +86,11 @@ function make(backend, operation) {
     if (operation === "health" && backend === "ollama") r.method = "GET";
     if (operation === "chat" && backend === "lm-studio") r.body = { model: "MODEL", input: "Hello", stream: false };
     if (operation === "disconnect") r.parameters = { account_key: "REPLACE_KEY_ID" };
-    if (["model", "lora", "slot", "server-action", "admin-state", "server-feature", "kc-generation",
+    if (["model", "lora", "slot", "storage-settings", "server-action", "admin-state", "server-feature", "kc-generation",
         "kc-generation-stream", "comfy", "stable-diffusion-api", "gradio"].includes(operation)) {
         const action = {
             model: backend === "ollama" ? "pull" : "load", lora: backend === "llama-cpp" ? "set" : "load",
-            slot: "erase", "server-action": "ping", "admin-state": "check", "server-feature": "shared-story-status",
+            slot: "erase", "storage-settings": "get", "server-action": "ping", "admin-state": "check", "server-feature": "shared-story-status",
             "kc-generation": "check", "kc-generation-stream": "check", comfy: "system-stats",
             "stable-diffusion-api": "progress", gradio: "gradio-call"
         }[operation];
@@ -100,6 +104,7 @@ function make(backend, operation) {
         if (operation === "lora") r.body = backend === "llama-cpp" ? [{ id: 0, scale: 1 }] :
             backend === "vllm" ? { lora_name: "adapter", lora_path: "/server/adapter" } : { lora_names: ["adapter"] };
         if (operation === "slot") r.parameters = { slot_id: 0 };
+        if (operation === "storage-settings") delete r.body;
         if (operation === "admin-state") { /* Supply --key-env at execution time. */ }
         if (operation === "gradio") { r.body = ["Hello"]; r.parameters = { gradio_api_name: "predict" }; }
     }
@@ -269,7 +274,7 @@ for (const { request } of [...rows]) {
             body: { ...request.body, stream: true, starting_after: 0 } } });
         continue;
     }
-    if (!["generate", "chat", "completion", "infill", "responses", "ollama-response", "messages", "transcribe", "translate"].includes(operation)) continue;
+    if (!["generate", "chat", "completion", "infill", "responses", "ollama-response", "messages", "transcribe", "translate", "token-generation"].includes(operation)) continue;
     if (operation === "generate" && backend === "ollama") continue;
     if (["transcribe", "translate"].includes(operation) && !["ollama", "vllm"].includes(backend)) continue;
     const body = { ...(request.body || {}), stream: true };
@@ -285,6 +290,7 @@ for (const request of [
     { backend: "lm-studio", operation: "model", action: "download", body: { model: "MODEL" } },
     { backend: "lm-studio", operation: "model", action: "download-status", body: { job_id: "JOB" } },
     { backend: "text-generation-webui", operation: "model", action: "unload" },
+    { backend: "llama-cpp", operation: "storage-settings", action: "set", body: { theme: "dark" } },
     ...["save", "restore"].map(action => ({ backend: "llama-cpp", operation: "slot", action,
         parameters: { slot_id: 0, slot_file: "example.bin" } })),
     { backend: "vllm", operation: "lora", action: "unload", body: { lora_name: "adapter" } },

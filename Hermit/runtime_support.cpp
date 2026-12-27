@@ -11,6 +11,7 @@ namespace hermit
 {
     void SetStaticBuiltinVariables(Config& cfg)
     {
+        if (!cfg.macros_enabled) return;
         cfg.ctx.set("stdin", builtin::Stdin(cfg));
     }
 

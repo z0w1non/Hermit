@@ -110,6 +110,7 @@ param(
     [switch]$LlamaProxyPublic,
     [switch]$LlamaProxyDisabled,
     [switch]$LlamaTasks,
+    [switch]$LlamaStorageUnavailable,
     [switch]$DllLlamaTasks,
     [switch]$LlamaAudio,
     [switch]$LlamaStreamAudio,
@@ -833,6 +834,7 @@ $assetArgs = if ($ComfyAssets -or $DllComfyAssets -or $DllComfyContent -or $DllC
             if ($LlamaProxyPublic -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-proxy-public'); $evidenceName = 'llama-cpp-proxy-public' }
             if ($LlamaProxyDisabled -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-proxy-disabled'); $evidenceName = 'llama-cpp-proxy-disabled' }
             if ($LlamaTasks -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-tasks'); $evidenceName = 'llama-cpp-tasks' }
+            if ($LlamaStorageUnavailable -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-storage-unavailable'); $evidenceName = 'llama-cpp-storage-unavailable' }
             if ($DllLlamaTasks -and $name -eq 'llama-cpp') { $group = @('--group', 'dll-live-llama-tasks'); $evidenceName = 'llama-cpp-dll-tasks' }
             if ($LlamaAudio -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-audio'); $evidenceName = 'llama-cpp-audio' }
             if ($LlamaStreamAudio -and $name -eq 'llama-cpp') { $group = @('--group', 'llama-cpp-stream-audio'); $evidenceName = 'llama-cpp-stream-audio' }

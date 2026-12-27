@@ -210,6 +210,8 @@ namespace hermit::command_line::internal
                 boost::nowide::cerr << "token-generation create は --backend vllm と --request-json が必要です。\n";
                 return ParseResult::kProgramOptionsError;
             }
+            const ParseResult model_result{ ApplyModelOption(cfg, vm, "token-generation") };
+            if (model_result != ParseResult::kSuccess) return model_result;
             cfg.llm.backend_name = "vllm";
             cfg.backend_connection.port = vm.at("backend-port").defaulted() ? FindTextBackend(CommandMode::kVllm)->default_port : cfg.backend_connection.port;
             cfg.command_mode = CommandMode::kCreateVllmTokenGeneration;

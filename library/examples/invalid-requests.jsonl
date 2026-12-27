@@ -9,7 +9,7 @@
 {"backend":"ollama","operation":"model","action":"unknown"}
 {"backend":"llama-cpp","operation":"slot","action":"save","parameters":{"slot_id":-1}}
 {"backend":"comfyui","operation":"comfy","action":"user-create","body":{"username":""}}
-{"backend":"vllm","operation":"token-generation","body":{"token_ids":[1],"sampling_params":{},"stream":true}}
+{"backend":"vllm","operation":"token-generation","body":{"token_ids":[1],"sampling_params":{"temperature":"invalid"},"stream":true}}
 {"backend":"llama-cpp","operation":"model","action":"delete","model":"m","body":{"model":"other"}}
 {"backend":"llama-cpp","operation":"model","action":"download","model":"m","body":{"model":"other"}}
 {"backend":"vllm","operation":"lora","action":"sagemaker-load","body":{"lora_name":"adapter"}}

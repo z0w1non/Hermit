@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include <filesystem>
+#include <functional>
 #include <tuple>
 #include <vector>
 
@@ -1421,7 +1422,39 @@ TEST(sd, rejects_duplicate_image_response_keys)
         return hermit::public_api::HttpResponseData{ 200,
             R"({"images":[],"images":["bW9ja19pbWFnZQ=="]})", "application/json" };
     } };
-    EXPECT_THROW(hermit::sd::SendRequest(cfg, "prompt", "negative", executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sd::SendRequest(cfg, "prompt", "negative", executor), hermit::CommandLineException);
+}
+
+TEST(sd, classifies_invalid_generated_images_as_backend_responses_on_both_transports)
+{
+    hermit::Config cfg;
+    cfg.stable_diffusion.mode = hermit::StableDiffusionMode::kTxt2img;
+    cfg.stable_diffusion.txt2img.target = "/sdapi/v1/txt2img";
+    for (const std::string body : { "{", "{}", R"({"images":[]})", R"({"images":[null]})",
+        R"({"images":[""]})", R"({"images":["invalid!"]})" })
+    {
+        const hermit::public_api::HttpExecutor http{ [&](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, body, "application/json" }; } };
+        const hermit::Tcp::RequestExecutor tcp{ [&](std::string_view, std::string_view, const auto&)
+        {
+            hermit::Tcp::Response response{ boost::beast::http::status::ok, 11 };
+            response.body() = body;
+            response.prepare_payload();
+            return response;
+        } };
+        for (const auto& run : std::vector<std::function<void()>>{
+            [&] { hermit::sd::SendRequest(cfg, "prompt", "negative", http); },
+            [&] { hermit::sd::SendRequest(cfg, "prompt", "negative", tcp); } })
+        {
+            try { run(); FAIL() << "Invalid image response accepted"; }
+            catch (const hermit::CommandLineException& error)
+            {
+                const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+                ASSERT_NE(origin, nullptr);
+                EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+            }
+        }
+    }
 }
 
 TEST(sd, forwards_proxy_headers_to_image_generation)

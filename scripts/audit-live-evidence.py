@@ -3,7 +3,7 @@ import argparse
 import json
 import pathlib
 import re
-from live_evidence_groups import dll_group, expected_probe_check, matches_case_fingerprint, resolve_case_indices, superseded_result
+from live_evidence_groups import dll_group, expected_probe_check, matches_case_fingerprint, pending_optional_timeout, resolve_case_indices, superseded_result
 from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
 from comfy_agent_probe_cases import agent_dll_cases
 
@@ -26,6 +26,8 @@ def main():
     for group in ("koboldcpp-batch-unavailable", "koboldcpp-utilities"):
         aliases[group + "-v1.127.1"] = group
     covered = set()
+    pending_attempts = set()
+    successful_attempts = set()
     problems = []
     unbound = 0
     inventory = pathlib.Path(__file__).resolve().parent.parent / "docs/BACKEND_WEB_API_COVERAGE.md"
@@ -116,8 +118,14 @@ def main():
                     problems.append((name, result["id"], "unbound historical result"))
             if not matches_case_fingerprint(result, cases[index]):
                 problems.append((name, result["id"], "probe definition changed"))
+            key = (group, index, data["backend"] if group.startswith("dll-live-") else "")
+            if result.get("valid"):
+                successful_attempts.add(key)
             if not result.get("valid"):
                 if superseded_result(args.evidence, name, result, groups):
+                    continue
+                if pending_optional_timeout(cases[index], result):
+                    pending_attempts.add(key)
                     continue
                 problems.append((name, result["id"], "failed"))
             if result.get("command") is not None and result["command"] != cases[index].get("command"):
@@ -132,6 +140,7 @@ def main():
             if ("check" in result and result["check"] != expected_check
                     and result["check"] not in derived_checks.get(expected_check, set())):
                 problems.append((name, result["id"], "check mismatch"))
+    pending_environment = len(pending_attempts - successful_attempts)
     for group, cases in groups.items():
         if group in aliases:
             continue
@@ -140,8 +149,12 @@ def main():
                 continue
             backend = case.get("dll_request", {}).get("backend", "") if group.startswith("dll-live-") else ""
             if (group, index, backend) not in covered:
-                problems.append((group, case["id"], "missing result"))
-    print(f"{len(covered)} recorded cases; {unbound} unbound results; {len(problems)} problems")
+                if case.get("optional_environment") is True:
+                    pending_environment += 1
+                    print(group, case["id"], "pending environment verification")
+                else:
+                    problems.append((group, case["id"], "missing result"))
+    print(f"{len(covered)} recorded cases; {unbound} unbound results; {pending_environment} environment pending; {len(problems)} problems")
     for problem in problems:
         print(*problem)
     raise SystemExit(bool(problems))

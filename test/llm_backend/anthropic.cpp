@@ -532,3 +532,18 @@ TEST(llm_backend_parameters, rejects_invalid_anthropic_token_count_contracts)
     }
 }
 
+TEST(llm_backend_parameters, validates_vllm_count_tokens_with_system_and_tools)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "vllm";
+    cfg.llm.api_options = R"({"model":"m","messages":[{"role":"system","content":"policy"}],"thinking":{"type":"enabled","budget_tokens":1024},"tools":[{"name":"lookup","input_schema":{"type":"object"}}]})";
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData& request)
+    {
+        EXPECT_EQ(request.target, "/v1/messages/count_tokens");
+        return hermit::public_api::HttpResponseData{ 200, R"({"input_tokens":3})" };
+    } };
+    EXPECT_FALSE(hermit::llm::CountAnthropicMessageTokens(cfg, executor).empty());
+    cfg.llm.api_options = R"({"model":"m","messages":[],"tools":[{}]})";
+    EXPECT_THROW(hermit::llm::CountAnthropicMessageTokens(cfg, executor), hermit::CommandLineException);
+}
+

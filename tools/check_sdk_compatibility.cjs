@@ -120,7 +120,8 @@ function differences(previous, next, location = "$", closedProperties = false) {
                     issues.push(location + "/properties/" + name + " added constraint");
         }
         if (!(key in previous) && ["required", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems",
-            "minProperties", "maxProperties", "pattern", "contentEncoding", "const", "enum", "not", "if", "then", "else", "additionalProperties"].includes(key))
+            "minProperties", "maxProperties", "pattern", "contentEncoding", "const", "enum", "not", "if", "then", "else", "additionalProperties",
+            "allOf", "anyOf", "oneOf", "items", "prefixItems", "propertyNames", "$ref", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "uniqueItems"].includes(key))
             issues.push(location + "/" + key + " added");
     }
     for (const key of ["minimum", "minLength", "minItems", "minProperties"])
@@ -130,7 +131,7 @@ function differences(previous, next, location = "$", closedProperties = false) {
         if (typeof previous[key] === "number" && typeof next[key] === "number" && next[key] < previous[key])
             issues.push(location + "/" + key + " narrowed");
     for (const key of ["type", "const", "default"])
-        if (!(key in previous) && key in next && key !== "default") issues.push(location + "/" + key + " added");
+        if (!(key in previous) && key in next) issues.push(location + "/" + key + " added");
     return issues;
 }
 // Consumers rely on response fields remaining present and on the documented
@@ -216,6 +217,8 @@ function backendDifferences(previous, next, location) {
     return issues;
 }
 const a = { type: "object", required: ["a"], properties: { a: { type: "string", enum: ["x", "y"] } } };
+if (!differences(a, { ...a, allOf: [{ required: ["b"] }] }).some(issue => issue.includes("allOf added")))
+    throw new Error("Added applicator input compatibility self-test failed");
 const b = { type: "object", required: ["a", "b"], properties: { a: { type: "string", enum: ["x"] } } };
 if (differences(a, b).length !== 2 || differences(a, a).length) throw new Error("Compatibility self-test failed");
 const open = { type: "object", properties: {} };
@@ -255,6 +258,10 @@ if (!differences({ not: { enum: ["a"] } }, { not: { enum: ["a", "b"] } }).length
     throw new Error("Predicate compatibility self-test failed");
 if (!differences({ type: "string" }, { type: "string", contentEncoding: "base64" }).length)
     throw new Error("Compatibility encoding self-test failed");
+if (!differences({ type: "integer" }, { type: "integer", default: 1 }).length
+    || !differences({ type: "integer", default: 1 }, { type: "integer", default: 2 }).length
+    || !differences({ type: "integer", default: 1 }, { type: "integer" }).length)
+    throw new Error("Default annotation compatibility self-test failed");
 if (!differences({ if: { const: "a" }, then: { type: "string" } },
     { if: { const: "a" }, then: { type: "string" }, else: { type: "integer" } }).length ||
     !differences({ if: { const: "a" } }, { if: { const: "a" }, then: { type: "string" } }).length ||
@@ -355,10 +362,21 @@ if (!baseline) {
                 if (!next) issues.push(key + "/" + action + " response schema removed");
                 else issues.push(...responseDifferences(schema, next, key + "/" + action + "/response"));
             }
+            // A newly specialized response replaces the old default for an
+            // existing action or path. Compare against that effective baseline.
+            for (const [action, schema] of Object.entries(target.action_response_schemas || {})) {
+                if (route.actions?.includes(action) && !route.action_response_schemas?.[action]
+                    && !route.action_response_forms?.[action] && route.response_schema)
+                    issues.push(...responseDifferences(route.response_schema, schema, key + "/" + action + "/response"));
+            }
             for (const [endpoint, schema] of Object.entries(route.path_response_schemas || {})) {
                 const next = target.path_response_schemas?.[endpoint];
                 if (!next) issues.push(key + "/" + endpoint + " response schema removed");
                 else issues.push(...responseDifferences(schema, next, key + "/" + endpoint + "/response"));
+            }
+            for (const [endpoint, schema] of Object.entries(target.path_response_schemas || {})) {
+                if (!route.path_response_schemas?.[endpoint] && route.response_schema)
+                    issues.push(...responseDifferences(route.response_schema, schema, key + "/" + endpoint + "/response"));
             }
             if (route.response_schema && !target.response_schema) issues.push(key + " response schema removed");
             else if (route.response_schema) issues.push(...responseDifferences(route.response_schema, target.response_schema, key + "/response"));

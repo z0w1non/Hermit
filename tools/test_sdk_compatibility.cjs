@@ -22,6 +22,13 @@ function change(name, mutate) {
 try {
     for (const name of names) fs.copyFileSync(path.join(contracts, name), path.join(temporary, name));
     compare(true);
+    // Removing a conjunction from the baseline exposes narrowing in the current contract.
+    change("ollama.json", schema => {
+        const route = schema.oneOf.find(rule => rule.properties.operation.const === "messages");
+        delete route.allOf;
+    });
+    if (!compare(false).includes("allOf added")) throw new Error("Missing applicator change diagnostic");
+    fs.copyFileSync(path.join(contracts, "ollama.json"), path.join(temporary, "ollama.json"));
     change("ollama.json", schema => { schema.oneOf[0].description = "Documentation clarification"; });
     compare(true);
     fs.copyFileSync(path.join(contracts, "ollama.json"), path.join(temporary, "ollama.json"));
@@ -42,6 +49,9 @@ try {
     if (!compare(false).includes("required narrowed"))
         throw new Error("Missing request narrowing diagnostic");
     fs.copyFileSync(path.join(contracts, "ollama.json"), path.join(temporary, "ollama.json"));
+    change("ollama.json", schema => { schema.oneOf[0].properties.operation.default = "account"; });
+    if (!compare(false).includes("default")) throw new Error("Missing default change diagnostic");
+    fs.copyFileSync(path.join(contracts, "ollama.json"), path.join(temporary, "ollama.json"));
     // Unknown properties were accepted by this open baseline. Giving one of
     // them a type can reject requests that previously validated.
     change("ollama.json", schema => {
@@ -58,6 +68,25 @@ try {
         route.response_schema.properties.output.maxItems = 0;
     });
     if (!compare(false).includes("response")) throw new Error("Missing response diagnostic");
+    fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
+    // The baseline used the default schema for an existing action or path.
+    // A candidate specialization must preserve that earlier response contract.
+    change("index.json", index => {
+        const route = index.routes.find(r => r.backend === "llama-cpp" && r.operation === "lora");
+        const action = Object.keys(route.action_response_schemas)[0];
+        route.response_schema = { type: "object", required: ["old_field"], properties: { old_field: { type: "string" } } };
+        delete route.action_response_schemas[action];
+    });
+    if (!compare(false).includes("/response/required weakened"))
+        throw new Error("Missing specialized action response diagnostic");
+    fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
+    change("index.json", index => {
+        const route = index.routes.find(r => r.backend === "lm-studio" && r.operation === "models");
+        delete route.path_response_schemas[Object.keys(route.path_response_schemas)[0]];
+        route.response_schema = { type: "object", required: ["old_field"], properties: { old_field: { type: "string" } } };
+    });
+    if (!compare(false).includes("/response/required weakened"))
+        throw new Error("Missing specialized path response diagnostic");
     fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
     // A baseline that permits more values than the candidate is a valid response refinement.
     change("index.json", index => {

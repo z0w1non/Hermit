@@ -168,6 +168,36 @@ namespace hermit::command_line::internal
     ParseResult ConfigureServerCommand(std::string_view action, Config& cfg,
         const boost::program_options::variables_map& vm)
     {
+        if ((action == "task-output" || action == "task-stop" || action == "task-create" || action == "task-events") && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
+        {
+            if (cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
+            {
+                boost::nowide::cerr << "llama.cpp task operations require a JSON request.\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            cfg.llm.backend_name = "llama-cpp";
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.command_mode = action == "task-events" ? CommandMode::kStreamLlamaCppTaskEvents
+                : action == "task-output" ? CommandMode::kGetLlamaCppTaskOutput
+                : action == "task-stop" ? CommandMode::kStopLlamaCppTask : CommandMode::kCreateLlamaCppTask;
+            return ParseResult::kSuccess;
+        }
+        if ((action == "storage-settings-get" || action == "storage-settings-set")
+            && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
+        {
+            const bool write{ action == "storage-settings-set" };
+            if (!cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
+                || (write ? !nlohmann::json::parse(cfg.llm.api_options, nullptr, false).is_object() : !cfg.llm.api_options.empty()))
+            {
+                boost::nowide::cerr << "llama.cpp storage settings requires a JSON object for set and no body for get.\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            cfg.llm.backend_name = "llama-cpp";
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.llm.model_action = write ? "set" : "get";
+            cfg.command_mode = CommandMode::kLlamaCppStorageSettings;
+            return ParseResult::kSuccess;
+        }
         if (action == "shutdown" && vm.contains("backend") && vm.at("backend").as<std::string>() == "koboldcpp")
         {
             if (!cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty()
@@ -245,7 +275,7 @@ namespace hermit::command_line::internal
             return ParseResult::kSuccess;
         }
 
-        boost::nowide::cerr << "server の操作は llama-cpp の slots|metrics|properties、または vLLM の version、load、metrics、kv-event-sources、tokenizer-info、info、ping、invocations、run、scale-elastic-ep、is-scaling-elastic-ep、fault-tolerance-apply、fault-tolerance-status、pause、resume、is-paused、weight-info、weight-checker、world-size、is-sleeping、sleep、wake-up、omni-sleep、omni-wake-up、release-kv-cache、reset-prefix-cache、reset-mm-cache、reset-encoder-cache、checkpoint-prepare、checkpoint-status、checkpoint-restore、start-profile、stop-profile、init-weight-transfer、start-weight-update、start-draft-weight-update、update-weights、finish-weight-update、set-weight-version、shutdown-weight-transfer、abort-requests、abort-token-requests、collective-rpc です。\n";
+        boost::nowide::cerr << "server の操作は llama-cpp の slots|metrics|properties|storage-settings-get|storage-settings-set|task-create|task-output|task-stop、または vLLM の version、load、metrics、kv-event-sources、tokenizer-info、info、ping、invocations、run、scale-elastic-ep、is-scaling-elastic-ep、fault-tolerance-apply、fault-tolerance-status、pause、resume、is-paused、weight-info、weight-checker、world-size、is-sleeping、sleep、wake-up、omni-sleep、omni-wake-up、release-kv-cache、reset-prefix-cache、reset-mm-cache、reset-encoder-cache、checkpoint-prepare、checkpoint-status、checkpoint-restore、start-profile、stop-profile、init-weight-transfer、start-weight-update、start-draft-weight-update、update-weights、finish-weight-update、set-weight-version、shutdown-weight-transfer、abort-requests、abort-token-requests、collective-rpc です。\n";
         return ParseResult::kProgramOptionsError;
     }
 }

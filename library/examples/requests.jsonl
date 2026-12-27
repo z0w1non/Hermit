@@ -73,6 +73,11 @@
 {"backend":"llama-cpp","operation":"stream-lookup","body":{"conversation_ids":["ID"]}}
 {"backend":"llama-cpp","operation":"stream-cancel","parameters":{"conversation_id":"ID"}}
 {"backend":"llama-cpp","operation":"stream-resume","parameters":{"conversation_id":"ID","offset":0}}
+{"backend":"llama-cpp","operation":"storage-settings","action":"get"}
+{"backend":"llama-cpp","operation":"task-output","body":{"conv_id":"CONVERSATION_ID","id":1,"from":0}}
+{"backend":"llama-cpp","operation":"task-stop","body":{"conv_id":"CONVERSATION_ID","id":1}}
+{"backend":"llama-cpp","operation":"task-create","body":{"conv_id":"CONVERSATION_ID","from_exec_id":1}}
+{"backend":"llama-cpp","operation":"task-events","body":{"conversation_ids":["CONVERSATION_ID"]}}
 {"backend":"llama-cpp","operation":"properties"}
 {"backend":"koboldcpp","operation":"properties"}
 {"backend":"ollama","operation":"version"}
@@ -269,6 +274,7 @@
 {"backend":"vllm","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
 {"backend":"llama-cpp","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
 {"backend":"ollama","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
+{"backend":"vllm","operation":"token-generation","body":{"model":"MODEL","token_ids":[1,2],"sampling_params":{},"stream":true}}
 {"backend":"ollama","operation":"transcribe","data_base64":"@file:audio","filename":"input.wav","model":"MODEL","body":{"stream":true}}
 {"backend":"vllm","operation":"transcribe","data_base64":"@file:audio","filename":"input.wav","model":"MODEL","body":{"stream":true}}
 {"backend":"ollama","operation":"translate","media":{"input.wav":"@file:audio"},"parameters":{"audio":"input.wav"},"model":"MODEL","body":{"stream":true}}
@@ -287,6 +293,7 @@
 {"backend":"lm-studio","operation":"model","action":"download","body":{"model":"MODEL"}}
 {"backend":"lm-studio","operation":"model","action":"download-status","body":{"job_id":"JOB"}}
 {"backend":"text-generation-webui","operation":"model","action":"unload"}
+{"backend":"llama-cpp","operation":"storage-settings","action":"set","body":{"theme":"dark"}}
 {"backend":"llama-cpp","operation":"slot","action":"save","parameters":{"slot_id":0,"slot_file":"example.bin"}}
 {"backend":"llama-cpp","operation":"slot","action":"restore","parameters":{"slot_id":0,"slot_file":"example.bin"}}
 {"backend":"vllm","operation":"lora","action":"unload","body":{"lora_name":"adapter"}}

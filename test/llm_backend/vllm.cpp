@@ -1036,13 +1036,13 @@ TEST(llm_backend_parameters, runs_vllm_omni_duplex_session_until_graceful_close)
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_TRUE(nlohmann::json::parse(outgoing).at("truncate").get<bool>());
         EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kWait);
-        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":1})", false }));
+        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":1,"response":{"status":"completed"}})", false }));
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("server_event_seq"), 1U);
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("response").at("instructions"), "follow-up");
-        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":2})", false }));
+        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":2,"response":{"status":"cancelled"}})", false }));
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("server_event_seq"), 2U);
@@ -1078,7 +1078,7 @@ TEST(llm_backend_parameters, waits_for_active_response_before_cancelling_duplex)
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "response.cancel");
-        ASSERT_TRUE(handler({ R"({"type":"response.done","server_event_seq":2})", false }));
+        ASSERT_TRUE(handler({ R"({"type":"response.done","server_event_seq":2,"response":{"status":"cancelled"}})", false }));
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.close");
@@ -1116,7 +1116,7 @@ TEST(llm_backend_parameters, closes_vllm_omni_duplex_before_sending_events_after
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("response").at("instructions"), "first");
         EXPECT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kWait);
-        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":1})", false }));
+        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":1,"response":{"status":"completed"}})", false }));
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
@@ -1162,7 +1162,7 @@ TEST(llm_backend_parameters, resumes_vllm_omni_duplex_session_and_validates_repl
         EXPECT_EQ(resume.at("resume_token"), "resume-secret");
         EXPECT_EQ(resume.at("last_received_server_event_seq"), 40U);
         EXPECT_TRUE(handler({ R"({"type":"session.resumed","server_event_seq":41,"session_id":"duplex-session-1","session":{"id":"duplex-session-1","state":"open"},"attachment_generation":2,"resume_token":"rotated-secret"})", false }));
-        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":42,"response":{"id":"response-1"}})", false }));
+        EXPECT_TRUE(handler({ R"({"type":"response.done","server_event_seq":42,"response":{"id":"response-1","status":"completed"}})", false }));
         ASSERT_EQ(source(outgoing), hermit::public_api::WebsocketMessageSourceResult::kMessage);
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("type"), "session.event_ack");
         EXPECT_EQ(nlohmann::json::parse(outgoing).at("server_event_seq"), 42U);

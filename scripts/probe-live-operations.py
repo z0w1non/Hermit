@@ -31,7 +31,7 @@ import zipfile
 import struct
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from live_evidence_groups import attach_voice_fixture, case_fingerprint, has_backend_cases, valid_ollama_pprof, valid_vllm_abort_response
+from live_evidence_groups import attach_voice_fixture, case_fingerprint, has_backend_cases, valid_ollama_pprof, valid_vllm_abort_response, valid_duplex_audio, valid_duplex_natural
 
 
 def valid_textgen_image_response(request, response):
@@ -150,11 +150,38 @@ def check_sdk_response(request, payload):
     return result.returncode == 0
 
 
+def valid_llama_tools_catalog(value):
+    """Check the llama.cpp internal tool catalog without retaining tool metadata."""
+    return (isinstance(value, list) and bool(value) and all(
+        isinstance(tool, dict) and isinstance(tool.get("tool"), str) and bool(tool["tool"])
+        and isinstance(tool.get("display_name"), str) and tool.get("type") in ("server", "mcp")
+        and isinstance(tool.get("permissions"), dict)
+        and all(type(value) is bool for value in tool["permissions"].values())
+        and isinstance(tool.get("definition"), dict)
+        and (tool["type"] != "mcp" or isinstance(tool.get("mcp_server"), str) and bool(tool["mcp_server"]))
+        for tool in value) and len({tool["tool"] for tool in value}) == len(value))
+
+
+def valid_openpi_stream(request, payload):
+    """Validate the DLL's binary stdout and its OpenPI session lifecycle."""
+    try:
+        events = [json.loads(line) for line in payload.splitlines() if line.strip()]
+        return (len(events) == 3 and events[0].get("type") == "policy_server_config"
+                and events[1].get("endpoint") == "infer" and events[2].get("endpoint") == "reset"
+                and events[1].get("result", {}).get("shape") == [50, 32]
+                and events[2].get("result", {}).get("status") == "reset successful"
+                and validate_sdk_stream(request, payload))
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 def validate_sdk_stream(request, payload, generation=False):
     """Check complete event sequences without retaining generated content."""
     try:
         operation = request["operation"]
-        if operation in ("chat", "responses", "ollama-response", "response-get", "cohere-chat-stream", "router-model-events") or (
+        if operation in ("chat", "responses", "ollama-response", "response-get", "cohere-chat-stream", "router-model-events", "token-generation") or (
+                request["backend"] == "llama-cpp" and operation == "stream" and request.get("path") == "/tools") or (
+                request["backend"] == "vllm" and operation == "openpi-session") or (
                 request["backend"] in ("text-generation-webui", "ollama", "llama-cpp", "vllm", "lm-studio", "koboldcpp") and operation == "messages") or (
                 request["backend"] == "llama-cpp" and operation in ("completion", "infill")) or (
                 request["backend"] == "koboldcpp" and operation == "kc-generation-stream") or (
@@ -171,7 +198,8 @@ def validate_sdk_stream(request, payload, generation=False):
             if result.returncode:
                 print("SDK stream contract rejected", flush=True)
                 return False
-            if operation in ("cohere-chat-stream", "router-model-events") or (
+            if operation in ("cohere-chat-stream", "router-model-events", "token-generation", "openpi-session") or (
+                    request["backend"] == "llama-cpp" and operation == "stream" and request.get("path") == "/tools") or (
                     request["backend"] in ("text-generation-webui", "ollama", "llama-cpp", "vllm", "lm-studio", "koboldcpp") and operation == "messages"):
                 return True  # The SDK has already checked the protocol-specific terminal semantics.
         text = payload.decode("utf-8")
@@ -460,7 +488,7 @@ def main():
     image = fixture.with_suffix(".png")
     image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII="))
     values["fixture_image"] = str(image.resolve()).replace("\\", "/")
-    if args.group in ("vllm-omni-haru", "dll-live-vllm-omni-duplex"):
+    if args.group in ("vllm-omni-haru", "dll-live-vllm-omni-duplex", "dll-live-vllm-omni-haru-natural"):
         # Haru consumes 24 kHz float32 audio in 3200-sample frames.
         with wave.open(str(speech_source), "rb") as speech:
             if (speech.getnchannels(), speech.getsampwidth(), speech.getframerate()) != (1, 2, 16000):
@@ -484,7 +512,10 @@ def main():
                 event = {"type": "input_audio_buffer.append", "audio": audio,
                          "format": "pcm_f32le", "sample_rate_hz": 24000}
                 output.write("websocket-send=" + json.dumps(event, separators=(",", ":")) + "\n")
-            output.write('websocket-send={"type":"response.cancel"}\n')
+            if args.group == "dll-live-vllm-omni-haru-natural":
+                output.write('websocket-send={"type":"input_audio_buffer.commit","final":true,"response_create":true}\n')
+            else:
+                output.write('websocket-send={"type":"response.cancel"}\n')
         values["haru_config"] = str(config.resolve()).replace("\\", "/")
     upscale_image = fixture.with_name(fixture.stem + "-upscale.png")
     def png_chunk(kind, data):
@@ -754,7 +785,7 @@ def main():
                 request["media"] = {"input.pcm": base64.b64encode(pathlib.Path(values["fixture_pcm"]).read_bytes()).decode("ascii")}
             if case.get("fixture_video_events"):
                 request["media"] = {"events.json": base64.b64encode(video_events.read_bytes()).decode("ascii")}
-            if case.get("check") in ("dll_vllm_duplex",):
+            if case.get("check") in ("dll_vllm_duplex", "dll_vllm_duplex_natural"):
                 messages = [json.loads(line.split("=", 1)[1])
                             for line in pathlib.Path(values["haru_config"]).read_text(encoding="utf-8").splitlines()
                             if line.startswith("websocket-send=")]
@@ -801,9 +832,10 @@ def main():
                 arguments = [str(build / "library-package-test/installed-consumer/hermit_execute_example.exe"),
                     str(build / "hermit_library.dll"), str(request_file), "1", "--host", "127.0.0.1",
                     "--port", str(args.port)]
-                if case.get("check") in ("dll_stream", "dll_generation_stream", "dll_native_completion_stream", "dll_realtime", "dll_llama_tool_stream", "dll_vllm_openpi", "dll_vllm_video_stream", "dll_vllm_video_output", "dll_vllm_duplex", "dll_cohere_stream") or request["operation"] in ("websocket", "stream"):
+                if case.get("check") in ("dll_stream", "dll_generation_stream", "dll_native_completion_stream", "dll_realtime", "dll_llama_tool_stream", "dll_vllm_openpi", "dll_vllm_video_stream", "dll_vllm_video_output", "dll_vllm_duplex", "dll_vllm_duplex_natural", "dll_cohere_stream") or request["operation"] in ("websocket", "stream") or (
+                        request["operation"] == "token-generation" and request.get("body", {}).get("stream") is True):
                     arguments.append("--stream")
-                if case.get("check") in ("dll_vllm_video_stream", "dll_vllm_video_output", "dll_vllm_duplex"):
+                if case.get("check") in ("dll_vllm_video_stream", "dll_vllm_video_output", "dll_vllm_duplex", "dll_vllm_duplex_natural"):
                     arguments.append("--json-lines")
                 if request["operation"] == "kc-generation-stream":
                     arguments.append("--stream")
@@ -818,7 +850,7 @@ def main():
                           if (case.get("check") == "dll_style_transport" and request["operation"] == "stream") or case.get("check") in ("dll_llama_router_events", "dll_llama_tasks", "dll_vllm_abort_active", "dll_style_editor_synthesis", "dll_sd_gradio_files", "dll_kobold_view") else
                               subprocess.run(arguments, capture_output=True, timeout=case.get("timeout", 300), env=env))
                 except subprocess.TimeoutExpired as error:
-                    if case.get("check") not in ("dll_vllm_duplex",):
+                    if case.get("check") not in ("dll_vllm_duplex", "dll_vllm_duplex_natural"):
                         raise
                     types = set()
                     for line in (error.stdout or b"").splitlines():
@@ -828,6 +860,7 @@ def main():
                             pass
                     print(case["id"], "DLL duplex timed out; event types", sorted(types), flush=True)
                     result = subprocess.CompletedProcess(arguments, 1, error.stdout or b"", error.stderr or b"")
+                    result.timed_out = True
                 if case.get("check") == "dll_style_synthesis_assist":
                     valid = False
                     if result.returncode == 0:
@@ -2066,9 +2099,6 @@ def main():
                                     and r.get("output_mode") == "tokens" and bool(r.get("choices"))
                                     and all(bool(choice.get("token_ids")) and all(type(t) is int and t >= 0 for t in choice["token_ids"])
                                             for choice in r["choices"]) for r in records)
-                                if not valid:
-                                    print(case["id"], "token response shape", type(value).__name__,
-                                          [(k, type(v).__name__) for r in records if isinstance(r, dict) for k, v in r.items()], flush=True)
                             else:
                                 valid = isinstance(value, dict) and isinstance(value.get("choices"), list) and bool(value["choices"])
                     except (ValueError, TypeError):
@@ -2247,7 +2277,8 @@ def main():
                 if case.get("check") == "dll_llama_tool_stream":
                     events = [json.loads(line[5:].strip()) for line in result.stdout.decode("utf-8").splitlines() if line.startswith("data:")]
                     valid = (result.returncode == 0 and bool(events) and events[-1].get("done") is True
-                             and not events[-1].get("error") and any(event.get("chunk") for event in events))
+                             and not events[-1].get("error") and any(event.get("chunk") for event in events)
+                             and validate_sdk_stream(request, result.stdout))
                     if valid:
                         cancelled = subprocess.run(arguments[:-1] + ["--cancel"], capture_output=True,
                                                    timeout=case.get("timeout", 300), env=env)
@@ -2263,6 +2294,8 @@ def main():
                     value = json.loads(result.stdout) if result.returncode == 0 else {}
                     if request["path"] == "/props":
                         valid = value.get("success") is True
+                    elif request["path"] == "/tools" and request["method"] == "GET":
+                        valid = valid_llama_tools_catalog(value)
                     elif request["method"] == "GET":
                         valid = isinstance(value, (list, dict)) and bool(value)
                     else:
@@ -2376,16 +2409,16 @@ def main():
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_realtime"})
                     continue
-                if case.get("check") in ("dll_vllm_duplex",):
+                if case.get("check") in ("dll_vllm_duplex", "dll_vllm_duplex_natural"):
                     valid = False
                     if result.returncode == 0:
                         try:
                             events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
                             types = [event.get("type") for event in events]
                             valid = ("session.created" in types and "response.done" in types and "session.closed" in types
-                                     and "error" not in types and any(event.get("type") in
-                                     ("response.output_audio.delta", "response.audio.delta")
-                                     and bool(event.get("audio", event.get("delta"))) for event in events))
+                                     and "error" not in types and any(valid_duplex_audio(event) for event in events))
+                            if case["check"] == "dll_vllm_duplex_natural":
+                                valid = valid_duplex_natural(events)
                         except (ValueError, TypeError, AttributeError):
                             valid = False
                     if not valid:
@@ -2433,16 +2466,7 @@ def main():
                     print(case["id"], "DLL video stream", "passed" if valid else "failed", flush=True)
                     continue
                 if case.get("check") == "dll_vllm_openpi":
-                    valid = False
-                    if result.returncode == 0:
-                        try:
-                            events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-                            valid = (len(events) == 3 and events[0].get("type") == "policy_server_config"
-                                     and events[1].get("endpoint") == "infer" and events[2].get("endpoint") == "reset"
-                                     and events[1].get("result", {}).get("shape") == [50, 32]
-                                     and events[2].get("result", {}).get("status") == "reset successful")
-                        except (ValueError, TypeError, AttributeError):
-                            valid = False
+                    valid = result.returncode == 0 and valid_openpi_stream(request, result.stdout)
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_vllm_openpi"})
                     print(case["id"], "DLL OpenPI", "passed" if valid else "failed", flush=True)
@@ -3473,6 +3497,12 @@ def main():
                                 operation == "stable-diffusion-api" and case.get("check") not in ("dll_sd_training", "dll_sd_training_setup")
                                 and request.get("action") != "png-info"):
                             valid = check_sdk_response(request, result.stdout)
+                        elif operation == "token-generation":
+                            choices = value.get("choices", [])
+                            valid = (value.get("output_mode") == request["body"].get("output_mode", "tokens")
+                                     and isinstance(choices, list) and bool(choices)
+                                     and all(isinstance(c, dict) and type(c.get("index")) is int for c in choices)
+                                     and check_sdk_response(request, result.stdout))
                         elif operation == "derender":
                             choices = value.get("choices", [])
                             valid = (isinstance(choices, list) and bool(choices)
@@ -5043,6 +5073,8 @@ def main():
                     values["roundtrip_ids"] = ",".join(map(str, saved["tokens"]))
             entry = {"id": case["id"], "case_index": case_index, "exit": result.returncode, "valid": valid,
                      "command": case["command"]}
+            if getattr(result, "timed_out", False):
+                entry["timed_out"] = True
             if check == "json" and case.get("command", [])[:2] in (
                     ["messages", "create"], ["messages", "count-tokens"],
                     ["completions", "create"], ["chat-completions", "create"],
@@ -5104,7 +5136,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     fixture.unlink(missing_ok=True)
     video_events.unlink(missing_ok=True)
-    if args.group in ("vllm-omni-haru", "dll-live-vllm-omni-duplex"):
+    if args.group in ("vllm-omni-haru", "dll-live-vllm-omni-duplex", "dll-live-vllm-omni-haru-natural"):
         config.unlink(missing_ok=True)
     image.unlink(missing_ok=True)
     audio_multipart.unlink(missing_ok=True)

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$BuildDirectory = 'build-network')
+param([string]$BuildDirectory = 'build-network', [string]$ExecutablePath = '', [string]$SdkPath = '', [string]$ConsumerPath = '')
 
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -and $PSVersionTable.PSEdition -ne 'Desktop') { throw 'Windows is required.' }
@@ -13,7 +13,9 @@ $objdump = Join-Path $bin 'objdump.exe'
 $manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'distribution-manifest.psd1')
 if ($manifest.Application -notmatch '^[A-Za-z0-9_.+-]+\.exe$' -or $manifest.Runtime -ne 'transitive-toolchain')
 { throw 'Invalid distribution manifest.' }
-$exe = Join-Path $build $manifest.Application
+$exe = if ($ExecutablePath) { (Resolve-Path -LiteralPath $ExecutablePath).Path } else { Join-Path $build $manifest.Application }
+if (!$exe.StartsWith($build + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+    [IO.Path]::GetFileName($exe) -ne $manifest.Application) { throw 'Executable must be the project build application.' }
 if (!(Test-Path -LiteralPath $objdump) -or !(Test-Path -LiteralPath $exe)) {
     throw 'Build hermit and install the project-local toolchain first.'
 }
@@ -24,6 +26,20 @@ try {
     Copy-Item -LiteralPath $exe -Destination $stage
     $pending = [System.Collections.Generic.Queue[string]]::new()
     $pending.Enqueue($exe)
+    if ($SdkPath) {
+        $sdk = (Resolve-Path -LiteralPath $SdkPath).Path
+        if (!$sdk.StartsWith($build + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+            $manifest.Sdk -notcontains [IO.Path]::GetFileName($sdk)) { throw 'SDK must be a project build library.' }
+        Copy-Item -LiteralPath $sdk -Destination $stage
+        $pending.Enqueue($sdk)
+    }
+    if ($ConsumerPath) {
+        $consumer = (Resolve-Path -LiteralPath $ConsumerPath).Path
+        if (!$SdkPath -or !$consumer.StartsWith($build + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+            [IO.Path]::GetFileName($consumer) -ne 'hermit_c_example.exe') { throw 'Invalid SDK consumer.' }
+        Copy-Item -LiteralPath $consumer -Destination $stage
+        $pending.Enqueue($consumer)
+    }
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     while ($pending.Count) {
         $binary = $pending.Dequeue()
@@ -46,11 +62,12 @@ try {
             }
         }
     }
-    # The application and its recursively resolved toolchain DLLs are the entire smoke stage.
+    # Only the selected binaries and their recursively resolved toolchain DLLs belong in the stage.
     $staged = @(Get-ChildItem -LiteralPath $stage -File)
     if ($staged.Count -ne $seen.Count -or @($staged | Where-Object { !$seen.Contains($_.Name) }).Count)
     { throw 'Unexpected distribution staging contents.' }
-    $runtimeDlls = @(Get-ChildItem -LiteralPath $stage -Filter '*.dll' -File | ForEach-Object { $_.Name })
+    $runtimeDlls = @(Get-ChildItem -LiteralPath $stage -Filter '*.dll' -File |
+        Where-Object { !$SdkPath -or $_.Name -ne [IO.Path]::GetFileName($sdk) } | ForEach-Object { $_.Name })
     if ($runtimeDlls.Count) {
         $notices = @(& (Join-Path $PSScriptRoot 'inspect-windows-runtime-notices.ps1') -DllNames $runtimeDlls)
         if ($notices.Count -ne $runtimeDlls.Count -or @($notices | Where-Object Status -EQ 'unresolved').Count) {
@@ -63,6 +80,10 @@ try {
     $env:PATH = [Environment]::SystemDirectory + ';' + $env:SystemRoot
     Push-Location $stage
     try {
+        if ($ConsumerPath) {
+            & (Join-Path $stage 'hermit_c_example.exe') (Join-Path $stage ([IO.Path]::GetFileName($sdk))) --check
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated SDK load and release failed.' }
+        }
         & (Join-Path $stage $manifest.Application) --help | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Isolated help smoke failed.' }
         & (Join-Path $stage $manifest.Application) generate --help | Out-Null

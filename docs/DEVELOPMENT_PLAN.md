@@ -1,6 +1,256 @@
 # 開発計画
 
-## 現行段階と次の作業
+## 優先計画と次の作業
+
+利用シナリオに基づく製品価値の評価と改善を優先します。既存計画は後述の低優先度の開発候補として保持します。既存の要求、公開契約、採択済み判断、変更時の必須検証は維持します。既決の保留事項は再開指示を待ちます。
+
+目的は、複数 backend の切り替え、テキスト・画像・音声の連携、直接 API 実装との比較を通じ、利用者の作業削減と追加負担を確認することです。評価結果から効果のある改善を選びます。新しい公開機能や要求の追加は前提にしません。
+
+| 段階 | 成果物 | 依存・開始条件 | 完了条件・検証ゲート | 状態 |
+| --- | --- | --- | --- | --- |
+| 1. 比較設計 | 代表シナリオ、直接 API と Hermit の比較条件、測定手順 | 現行 CLI・DLL・SDK の利用例を確認 | 入出力、backend・モデル・版、環境、成功・失敗条件を揃え、測定できない項目を明記 | 比較条件を記録済み |
+| 2. backend 切り替え | 同一テキスト入力を複数 backend で実行する例と比較結果 | 1、利用可能な対応 server | 設定変更箇所、追加 backend の実装量・時間、誤指定時の挙動を比較。固有設定と共通設定を区別 | Ollama・llama.cpp 実測済み。実装時間は未測定 |
+| 3. 制作工程の連携 | テキストから画像用説明を作り、画像・音声を保存する実行例と復旧手順 | 1、対応する生成・合成 server。2 と独立して実施可 | 中間成果物、操作回数、変換コード量、完了率を記録。途中失敗を再現し、成功済み工程を再利用できるか確認 | loopback で連携と復旧を確認 |
+| 4. 実装・障害対応の比較 | CLI・SDK と直接 API の比較結果 | 1、2・3 の代表操作 | 生成、streaming、画像・音声の取得、モデル一覧、通信・不正応答を同じ範囲で比較。実装時間・行数・依存数・障害調査と復旧の手間を記録 | loopback・SDK 反復を確認。実装時間・保守負担は未測定 |
+| 5. 改善と再測定 | 改善候補の採否、必要な変更と回帰結果 | 2～4 の測定結果 | 効果、保守・配布負担、移行影響を比較し、採用した変更を再測定。効果が不明な案は再評価条件を残す | help と SDK 例を検証。暗黙入力の変更は公開契約への影響を評価して見送り |
+| 6. 利用資料 | 再現手順、制約、失敗時の対処 | 各段階の確認結果 | README・チュートリアル・該当仕様を必要に応じ同期し、配布物から手順を再現できることを確認 | 教材と Windows package を確認済み |
+
+### 製品戦略と優先順位
+
+利用者の操作、実装、障害対応の負担を基準に改善を選びます。REQ-005・REQ-006 の要求と採択済みの公開契約を維持し、利用価値と継続的な保守負担を照合します。
+
+| 優先度 | 戦略 | 判断の観点 |
+| --- | --- | --- |
+| 高 | 利用シナリオによる価値評価 | 複数モデルの比較、文章・画像・音声の連携、バッチ処理、途中失敗からの復旧、C++ 組み込みを代表候補とします。先の段階表に従い、利用可能な環境で作業削減と追加負担を確認します。 |
+| 高 | 公開インターフェースの使いやすさ | 意味が一致する操作を共通化し、backend 固有機能の所在を明確にします。option 追加時は用途、適用範囲、保守負担を確認します。周辺機能の縮小は利用価値と移行影響を評価し、公開契約の変更には必要なユーザー判断を得ます。 |
+| 中 | 配布・導入・障害対応 | 配布物だけでの初回生成、CLI・SDK の代表例、診断と復旧、更新時の互換性を確認します。既存の package 検証と利用資料を活用します。 |
+| 中 | 具体的な不具合に基づく検証強化 | 追加検証には検出対象の不具合を明示します。変更時の必須 gate を維持し、実環境検証は既決の保留条件に従います。 |
+| 低 | 効果が未確認の内部最適化・周辺機能拡張 | 測定可能な効果と保守・配布負担を比較し、具体的な利用需要や改善根拠が得られた場合に再評価します。 |
+
+利用価値の改善には後述の30分制限を適用します。優先度は要求の受け入れ条件や変更時の必須検証を緩和しません。
+
+
+### 競合調査に基づく CLI 設計改善
+
+公開仕様の静的調査を出発点に、help と代表コマンドの使いやすさを優先評価します。実行時間や操作削減効果は未測定です。競合にはモデル実行・server 起動も含まれるため、Hermit の API 利用操作と責務を分けて比較します。
+
+| 製品・公式資料 | 確認した特徴 | Hermit での採否・再評価 |
+| --- | --- | --- |
+| [Ollama CLI](https://docs.ollama.com/cli) | run、create、list、ps など目的別の操作 | 目的別の簡潔さを参考にし、既存 command の発見性を評価。新しい alias は操作削減が確認できた場合に再評価 |
+| [llama.cpp CLI](https://github.com/ggml-org/llama.cpp/blob/master/tools/cli/README.md) | 長短の option、環境変数、system prompt file | file 入力と設定の見つけやすさを評価。短縮名・環境変数の全面導入は競合・優先順位の保守負担から見送る |
+| [vLLM CLI](https://docs.vllm.ai/en/latest/cli/)・[設定](https://docs.vllm.ai/en/latest/configuration/engine_args/) | chat、complete、serve、bench の用途分離、server 設定 | 操作と server 起動設定の責務分離を維持。engine 設定の一括公開は API 利用の範囲外として見送る |
+| [LM Studio chat](https://lmstudio.ai/docs/cli/local-models/chat) | 対話、標準入力、単発出力 | 自動化時の入出力と help を評価。対話 UI は具体的な利用需要が確認できた場合に再評価 |
+
+| 段階 | 作業と成果 | 完了条件 |
+| --- | --- | --- |
+| 1. 利用評価 | 文章・画像・音声生成、モデル一覧、backend 切り替えで help と CLI/INI を調査 | 必要な指定、探索手順、変更箇所を現行版で記録 |
+| 2. 改善選定 | 共通 option、backend 固有 option、help、設定例の候補を比較 | 利用効果、上流の意味、移行影響、保守負担と採否を記録 |
+| 3. 実装・検証 | 効果を確認できた候補を局所的に変更 | CLI/INI の省略・明示・競合、request mapping、stdout・stderr・終了状態を該当回帰と必須 gate で確認 |
+| 4. 資料同期 | [CLI_DESIGN.md](CLI_DESIGN.md)、[SPECIFICATION.md](SPECIFICATION.md)、option inventory、README の該当箇所を同期 | 実装・help と資料の一致を確認し、採否と残課題を記録 |
+
+REQ-005・REQ-006 と採択済み判断を維持します。意味の異なる設定は共通化せず、省略時の上流既定値の継承を保ちます。改善ごとに後述の30分制限を適用します。
+
+
+### 既定ファイルと暗黙アクセスの評価
+
+CLI 設計改善の一部として、未指定時のファイル参照・保存・設定読込を評価します。以下は静的調査に基づく候補です。公開動作の変更は採択済み判断と利用影響を確認し、必要なユーザー判断を得てから実施します。
+
+| 対象 | 現行の既定・評価候補 | 推奨する検討 |
+| --- | --- | --- |
+| `--prompt-file`、`--stable-diffusion-webui-prompt-file` | inline が空なら `prompt.txt` | 明示指定時だけ読み、必須入力がなければ usage error とする案 |
+| `--stable-diffusion-webui-negative-prompt-file` | inline が空なら `negative_prompt.txt` | 最優先。未指定時は空として上流へ渡す案 |
+| `--style-bert-vits2-text-file` | inline が空なら `text.txt` | 明示指定と必須入力の検証を検討 |
+| `--comfyui-prompt-file` | inline が空なら `prompt.json` | workflow の明示入力と未指定時の診断を検討 |
+| `--chat-file`、`--request-json-file` | 空が既定 | 現状維持を基本とし、他の入力と競合する場合を確認 |
+| 出力 file・directory | `output`、日時付き PNG/WAV、`output` directory など | 操作別に stdout、保存、追記・上書きと名前衝突を評価 |
+| `--config`、`--logging-file`、`--path-base` | `config.ini`、`log`、`.` | 設定読込とログの副作用を別々に評価。基準 directory は現状維持を基本とする |
+
+1. 入力・出力・設定・ログの実際のアクセス条件を実装と照合し、CLI/INI の指定有無と省略時の動作を整理します。
+2. 必須入力と任意入力を分け、inline と file の優先規則、空文字列、明示ファイル不存在の扱いを比較します。INI の明示指定も対象とします。
+3. 利便性、予測可能性、既存利用への影響を記録し、変更案の採否を判断します。公開契約の変更には必要なユーザー判断を得ます。
+4. 採用時は未指定・明示・空・競合・不存在を回帰検証し、CLI/INI、送信内容、終了状態を確認します。
+5. [CLI_DESIGN.md](CLI_DESIGN.md)、[SPECIFICATION.md](SPECIFICATION.md)、option inventory、README・チュートリアルの該当箇所を同期します。
+
+各改善項目に既定の30分制限を適用します。
+
+
+### CLI の学習コスト削減
+
+基本操作から使い始め、必要に応じて backend 固有設定へ進める構成を優先します。既存の CLI 設計改善と既定ファイル評価の結果を共有し、重複作業を避けます。
+
+| 優先度 | 改善候補 |
+| --- | --- |
+| 高 | `--backend`、`--model`、`--prompt`、`--output-file` を使う基本例を明確にする。help は最小実行例、必須、頻用、backend 固有、詳細の順で探せるか評価する |
+| 高 | 入力不足・誤指定の診断に有効な指定方法と help の案内を検討する。暗黙入力の解消は既定ファイル評価の採否に従う |
+| 中 | backend 切り替え例と CLI・INI の対応例を揃え、詳細設定は段階的に紹介する |
+| 低 | 短縮名の追加は覚える名前と保守負担を増やすため、操作削減の根拠が得られるまで見送る |
+
+1. help と代表実行例、入力不足時の診断を先に評価します。
+2. 初回成功までの時間、最小指定数、help の探索回数、誤指定からの復旧操作数、backend 切り替え時の変更箇所を記録します。実測と推定を区別します。
+3. 効果のある改善を選び、CLI・INI・診断・出力の回帰を確認します。診断に入力内容や認証情報を含めません。
+4. README、チュートリアル、CLI 設計と仕様の該当箇所を同期し、配布物と help から代表操作を再確認します。
+
+公開動作の変更は採択済み判断を確認し、必要なユーザー判断を得てから進めます。各改善項目に既定の30分制限を適用します。
+
+
+### 学習用資料の拡充
+
+初回生成から backend 切り替え、画像・音声の連携まで、利用者が手順を順に実行して学べる教材を優先します。既存資料から必要な箇所を参照し、教材作成に必要な範囲で仕様を確認します。
+
+| 段階 | 教材と成果 | 完了条件 |
+| --- | --- | --- |
+| 1. 基本操作 | README と既存チュートリアルから生成、保存、INI の手順へ案内 | 前提、最小コマンド、期待結果、失敗時の対処から初回生成を再現できる |
+| 2. backend 切り替え | Ollama、llama.cpp、vLLM で同じ文章生成を試す教材 | 共通指定と変更するモデル名・接続先を示し、利用可能な環境で確認 |
+| 3. 画像・音声 | Stable Diffusion、ComfyUI、Style-Bert-VITS2 の代表操作 | workflow・入力・保存先を示し、結果の確認方法を説明 |
+| 4. 連携処理 | 文章・画像・音声を PowerShell から順に生成する例 | 途中失敗を扱い、成功済み成果物を利用して再開する手順を確認 |
+| 5. 障害対応・組み込み | 接続失敗、入力不足、保存失敗の対処と C++ SDK quickstart への案内 | 症状から修正手順へ進め、組み込み例の実行条件を示す |
+
+教材は目的、前提、最小実行例、期待結果、変更例、失敗時の対処、次の教材への案内を必要に応じて揃えます。詳細な option 仕様は [SPECIFICATION.md](SPECIFICATION.md) を参照し、README は入口、[TUTORIAL.md](TUTORIAL.md) は順序立てた手順を担います。日本語・英語 README の案内の粒度を揃えます。
+
+実行例は既存の検証基盤を活用し、実 server と模擬応答を区別します。必要に応じて初回成功までの時間や修正操作数を確認し、測定できない値は推定と区別します。各教材の改善には既定の30分制限を適用します。
+
+
+### 即効性を重視した着手順
+
+既存の CLI 設計改善、既定ファイル評価、教材拡充から、利用者への効果が早く得られる候補を以下の順で選びます。時間は概算で、検証を含む実績は未測定です。
+
+| 順位 | 候補 | 期待効果 | 作業目安 |
+| --- | --- | --- | --- |
+| 1 | negative prompt の暗黙参照解消 | 画像生成時の不要なファイル準備を減らす | 15〜30分 |
+| 2 | 入力不足時の診断改善 | 有効な指定方法へ案内する | 15〜30分 |
+| 3 | help の最小実行例 | 初回操作を覚えやすくする | 15〜30分 |
+| 4 | prompt ファイルの明示指定化 | 意図しない入力参照を防ぐ | 20〜30分 |
+| 5 | backend 切り替え例 | 共通指定と変更箇所を学べる | 15〜30分 |
+| 6 | 画像・音声の最小チュートリアル | 生成と保存を試しやすくする | 各15〜30分 |
+| 7 | 保存先・終了状態の案内 | 自動化時の診断を容易にする | 15〜30分 |
+
+各候補は該当する既存段階で追跡します。公開動作を変える候補は採択済み判断と利用影響を確認し、必要なユーザー判断を得ます。診断と help は既存の案内を活用し、重複を避けます。30分制限、必須回帰検証、未完了時の記録方針を適用します。
+
+
+### 標準入力・標準出力・標準エラーの改善
+
+パイプと自動化で生成結果を安全に受け渡せるようにします。UDEC-032・UDEC-036 の出力分離と終了状態を維持します。新しい公開動作は採否判断を経て実施します。
+
+| 優先度 | 候補 | 評価・完了条件 |
+| --- | --- | --- |
+| 高 | `--prompt-file -` による stdin 入力 | 既存の `{{stdin}}` と JSON の `-` 指定を参照し、明示指定時の EOF、空入力、UTF-8、読み込み上限を検討 |
+| 高 | stdin・inline・file の競合 | CLI/INI の指定有無を区別し、複数の stdin 消費と競合時の扱いを決める。未指定時に stdin を待たない |
+| 高 | stdout・stderr 分離とパイプ失敗 | 生成本文・API 応答・stream の出力と診断の分離、書込み・flush 失敗時の中断と終了状態を回帰確認 |
+| 中 | パイプの実行例 | 文章入力、ファイル保存、終了状態の確認を教材に追加 |
+| 中 | 進捗・構造化診断 | 長時間処理での必要性を確認し、採用時は有効時のみ stderr に出す。入力内容・認証情報を含めない |
+| 中 | バイナリ出力 | Windows のリダイレクトで byte が保持される条件と shell 側の制約を確認 |
+| 低 | JSON Lines バッチ・対話入力 | 既存 CLI・SDK・外部 script での代替を試し、必要性が確認できた場合に再評価 |
+
+1. stdin の仕様候補と既存 macro・JSON 入力との競合を整理します。
+2. stdout の改行・文字コード・binary・flush と stderr の診断、パイプ切断時の終了状態を確認します。
+3. 採用した変更を CLI/INI と loopback の回帰で確認し、代表パイプ例を利用資料へ同期します。実 server の確認範囲は区別します。
+
+既存の30分制限と必須検証を適用します。診断には prompt、HTTP body、認証情報を含めません。
+
+
+macro 無効時に `stdin` builtin のためだけに入力を待つ処理を除去しました。入力を開いたままの CLI smoke で無効時の非待機と有効時の EOF 待機を確認し、Windows 全体26/26が成功しました。CLI smoke は test target だけでは更新されない実行ファイルを使うため、先に `build` を実行します。
+
+### 例外・構造化エラー・スタックトレース
+
+利用者向けの修正案内、プログラム向けの原因分類、開発時の調査情報を整理します。既存の例外生成時の Boost.Stacktrace と CLI・DLL の分類を活用し、UDEC-032・UDEC-036 の診断分離・終了状態・機密情報保護を維持します。
+
+| 優先度 | 候補 | 評価・完了条件 |
+| --- | --- | --- |
+| 高 | 原因分類と修正案内 | 入力、設定、通信、backend 応答、内部不具合を代表例で区別し、安全な固定文で対処を案内できる |
+| 高 | 構造化エラー | 安定した code、category、operation、取得可能な HTTP status を検討。再試行可否は根拠がある場合だけ示す。CLI の明示的な JSON 診断と DLL の取得方法・ABI 互換性を評価 |
+| 高 | 機密情報保護 | prompt、HTTP body、認証情報、利用者指定の値・path が診断やログに混入しないことを確認 |
+| 中 | スタックトレース | 通常表示を抑え、開発時の明示的な診断方法と取得・シンボル解決の負担を評価。絶対 path や環境固有情報の保護を確認 |
+| 中 | 例外連鎖・HTTP | 操作、失敗段階、原因、HTTP status の関係を本文なしで追跡できるか確認 |
+
+1. 代表的な失敗で既存の分類と案内を確認し、不足する修正案内を優先します。
+2. 構造化情報の形式と CLI・DLL の互換性を評価し、公開動作の変更には必要なユーザー判断を得ます。既存 ABI の構造体を直接変更しません。
+3. スタック取得の負担と診断上の効果を測り、採用する場合は安全な表示範囲を定義します。
+4. CLI の stdout・stderr・終了状態、DLL の status・http_status と例外境界、機密情報の非混入を回帰検証し、資料を同期します。
+
+実行履歴の追加は具体的な障害調査の不足が確認された場合に再評価します。各改善項目に既定の30分制限を適用します。
+
+例外生成時の Boost スタック取得は製品の診断経路で参照されていなかったため除去しました。例外の分類・終了状態は維持し、Windows 全体26/26を確認しました。取得コストの差は未測定です。開発用スタック診断は具体的な調査需要がある場合に再評価します。
+
+
+### AI エージェント連携の効率化
+
+エージェントが少ない資料参照・呼び出し・再試行で安全に操作を完了できることを目指します。既存 CLI・DLL・SDK を利用し、追加機能は不足が確認された場合に評価します。
+
+| 優先順 | 項目 | 成果・完了条件 |
+| --- | --- | --- |
+| 1 | 操作の発見 | SDK 契約から backend・操作・必須入力・出力形式を取得できる代表例を用意 |
+| 2 | 通信前の入力検証 | 既存 validator で不正入力を検出し、修正後に実行する例を確認 |
+| 3 | 失敗判定 | 例外・構造化エラー計画と連携し、分類と HTTP status から対処を判断できる範囲を確認 |
+| 4 | 標準入出力 | 標準入出力計画と連携し、生成結果と診断を分離して受け渡す |
+| 5 | 長時間処理 | timeout・取消・部分結果・再実行可否を利用例で明確にする |
+| 6 | 利用手順 | 操作選択から結果取得までを短い手順で再現できる |
+| 7 | MCP 接続 | CLI・SDK で不足する具体的な利用需要と保守負担を確認して採否を判断 |
+
+#### 開発エージェントの効率化
+
+- 対象の要求・判断・実装へ直接到達できる案内を活用します。
+- 成功時は検証結果を要約し、失敗時は必要な診断を取得します。変更範囲に応じた検証選択と必須 gate を維持します。
+- 再開時は現行段階・阻害要因・次の作業を確認し、条件が一致する検証証拠を再利用します。
+
+#### 効果の測定と進め方
+
+同じ代表タスクを改善前後で比較し、成功までの呼び出し数、入力修正回数、資料読み込み量、復旧操作数、成功率、実装時間を記録します。トークン消費は取得できる場合に実測します。
+
+既存 SDK を使う代表例から着手し、例外・標準入出力・教材の既存計画と重複する作業は統合します。自動再試行は副作用と重複生成の可能性を確認し、診断に入力内容や認証情報を含めません。無断の telemetry は導入しません。各改善に30分制限と必須検証を適用し、公開契約の変更には必要なユーザー判断を得ます。
+
+
+### 測定と判断
+
+vLLM duplex の SDK 完全 stream 検査で、音声 delta の Base64 と応答の completed status を確認します。失敗 status、壊れた音声、応答開始前の delta の拒否を回帰に追加し、SDK 契約検査と Windows package 1/1 が成功しました。
+
+Style-Bert-VITS2 の voice query と SDK 契約を取得済み OpenAPI に照合する検査を追加しました。4 backend の保存 schema 照合と比較器の回帰36件が成功しました。
+
+Style-Bert-VITS2 の CLI 合成を上流推奨の POST に統一し、DLL と同じ query を送るようにしました。CLI loopback の method 検査、Windows 全体26/26、package 1/1、隔離モデルによる WAV 生成が成功しました。
+
+比較条件と Ollama・llama.cpp の一覧・chat・streaming、制作工程、SDK の loopback 結果は [利用シナリオの比較評価](SCENARIO_EVALUATION.md) を参照します。次は実装・保守負担の比較と実環境で測定可能な範囲を評価します。実モデルの品質・費用は測定条件が揃った場合に評価します。
+
+CLI・制作工程・SDK の比較回帰を Windows package gate に組み込みました。全体26/26と package 1/1が成功し、比較 test 4件は skip なしで成功しました。SDK 生成参照の同期漏れは再生成後に全体 gate で確認しました。
+
+制作工程の直接 HTTP と Hermit PowerShell の独立実行例を追加し、音声失敗後に画像を再生成せず再開できることを loopback で確認しました。実装行数の再集計方法と比較条件は [利用シナリオの比較評価](SCENARIO_EVALUATION.md) に記録しました。Windows package 1/1 が成功しました。実装時間・保守費用は未測定です。
+
+生成文の `{{...}}` が後続の画像・音声入力で展開されないよう、制作例と教材で macro を無効化しました。直接 HTTP と Hermit の送信内容を照合する回帰と Windows package 1/1 が成功しました。
+
+backend 切り替えの直接 HTTP 実行例を追加しました。Ollama・llama.cpp のモデル一覧と chat の経路差、同一入力、モデル不在時の停止を loopback で確認しました。Windows package 1/1 が成功しました。
+
+一覧確認から chat までの Hermit PowerShell 例も追加し、直接 HTTP と同じ入力・呼出し順序・モデル不在時の停止を確認しました。生成文の macro 誤展開を防ぐ指定も検証しました。Windows package 1/1 が成功しました。
+
+制作工程の受信要求数と音声復旧時間を実測し、Windows text mode の改行変換を含む保存済み文章の再送を検証しました。PowerShell 例で削られていた前後空白を保持するよう修正し、複数行の package 回帰が成功しました。
+
+切り替え例は空の chat 応答を両方式で拒否します。応答検査を含む実装量は PowerShell 29行、直接 HTTP 30行でした。制作工程の復旧時間と要求数は [比較評価](SCENARIO_EVALUATION.md) に記録し、Windows package 1/1 が成功しました。
+
+llama.cpp の内部 tools catalog の field と SSE 終端を検査し、隔離 server の DLL stream を SDK 契約と照合しました。実測3/3、Windows 全体26/26、package 1/1 が成功しました。
+
+llama.cpp と Ollama の実モデル streaming を同一入力で比較し、本文と終端を確認しました。Ollama は reasoning を無効化して本文を比較します。測定値と条件は [比較評価](SCENARIO_EVALUATION.md) に記録し、stream 終端の異常系と loopback 回帰を package gate で確認しました。
+
+streaming 比較に初回本文到着時間を追加しました。分割 UTF-8 と role のみの frame を回帰検証し、llama.cpp と Ollama の実測を [比較評価](SCENARIO_EVALUATION.md) に記録しました。
+
+- 初回準備時間、設定・コードの変更箇所、手動操作数、実装行数、復旧時間を記録します。実装と運用の時間を分け、Hermit の導入・配布負担も含めます。
+- 比較では機能範囲と入力を揃え、生成品質・モデル速度の差を作業削減効果に含めません。反復測定できる項目は条件と回数を残し、推定値と実測値を区別します。
+- loopback と実 server の結果を区別します。環境不足の経路は未測定とし、ISS-030・ISS-040 の既決条件を維持します。認証情報や利用者の入力内容は記録しません。
+- 実装変更時は [TESTING.md](TESTING.md) に従い、影響範囲の test と必須 gate を実施します。利用例で不足が確認された場合に公開機能の変更要否を評価します。要求の変更には明示的な指示が必要です。
+
+### 改善作業の時間制限
+
+- 利用価値の評価・改善は、1改善項目あたり原則30分以内とします。比較設計から検証までの経過時間を対象とし、同じ項目を細分化して制限を回避しません。
+- 30分に達した時点で成果、残作業、期待効果を確認します。継続する場合は理由と必要時間を示し、ユーザーの明示的な許可を得ます。
+- 許可が得られていない場合は安全な状態で切り上げ、次の実装項目へ移ります。未完了部分は成果・阻害要因・再開条件を簡潔に記録します。
+- 変更の安全な終了と必須の回帰検証は省略しません。30分を超えた場合も、これらに必要な作業を終え、新たな改善には着手しません。
+## 低優先度の開発候補
+
+以下は既存計画の状態・検証根拠を保持するための記録です。完了済み作業は再実施せず、未完了の候補は利用価値の優先計画を妨げない範囲で、開始条件と依存を確認して選びます。各記録内の「現行」「次」の記述は当時の段階を指します。
+
+### 既存計画の段階と直近結果
+
+vLLM token-generation の入力型と SSE を上流契約に照合しました。通常チャンクの `usage: null` と、derender の reasoning 非表示時の `token_ids:null`・`reasoning:null` を DLL・SDK で許容します。Windows 全体26/26、隔離 vLLM の scale-out 5/5 と derender 4/4 が成功しました。操作別証拠は [実測一覧](LIVE_OPERATION_EVIDENCE.json) に反映しています。
+
+利用シナリオの loopback 比較、SDK 反復呼出しと隔離 llama.cpp・Ollama の warmup 後の chat 比較を実施しました。Windows 全体26/26、package 1/1、比較回帰4/4が成功しました。既定の negative prompt file 不存在時の診断を回帰で確認し、help と教材、SDK の操作事前検証例を整備しました。配布例の正常・拒否・不正 JSON は package test で確認しました。測定条件と採否は [比較評価](SCENARIO_EVALUATION.md) に記録しました。実装時間・保守負担と実モデル品質の比較は未測定です。
+
+vLLM count-tokens の system role と tool 設定を上流契約に照合し、DLL・SDK・OpenAPI 検査を更新しました。隔離 vLLM の実測1/1、OpenAPI 回帰33件、Windows 全体26/26、package 1/1、実測証拠1335件の監査が成功しました。
 
 vLLM Messages の custom tool、tool change、thinking と出力設定を上流モデルに照合し、DLL と SDK の入力検査を追加しました。Windows 全体26/26、package 1/1が成功しました。隔離 vLLM で指定 tool の名前と入力 object、system role と streaming を実測しました。次は残る backend の契約を確認します。
 
@@ -217,7 +467,7 @@ DLL の操作台帳、配布用 schema、例と資料の照合を進めていま
 
 第1段階で運用規則と資料更新条件を集約し、完了した計画と当時の検証記録を [履歴](DEVELOPMENT_PLAN_HISTORY.md) に移しました。既存のログ・例外処理、SDK、backend 統合、性能改善の成果を引き継ぎます。実環境の確認範囲は第3段階で追跡します。実モデルの品質・費用・速度は未測定です。
 
-## 運用負担の削減と製品改善
+### 運用負担の削減と製品改善
 
 目的は、回帰検出と既決の製品契約を維持しながら、調査・記録・検証の重複を減らし、実際の利用環境での互換性と使いやすさを改善することです。各段階で採用した変更の検証と資料同期を終え、未確認事項には再開条件を残します。
 
@@ -231,7 +481,7 @@ DLL の操作台帳、配布用 schema、例と資料の照合を進めていま
 | 6. 利用体験と SDK | 初回操作、複数 backend の利用例、C/C++ サンプル、DLL エラー処理の改善 | 5、再現できる利用手順 | 操作数・記述量を比較し、Windows で例のビルドと利用手順を確認 | 完了 |
 | 7. 機能拡張 | 新機能・backend 候補ごとの採否と再評価条件 | 6、具体的な利用需要 | 既存機能での代替、利用価値、保守費、移行影響を比較。採用時は契約と回帰を確認 | 完了 |
 
-### 段階ごとの結果
+#### 段階ごとの結果
 
 Windows x64/MSYS2/GCC で full test 18/18、SDK package test 1/1、CLI inventory と runtime dispatch gate、資料の表・リンク検査、検証選択の自己テストが成功しました。SDK 生成資料の照合も成功しました。
 
@@ -242,11 +492,11 @@ Windows x64/MSYS2/GCC で full test 18/18、SDK package test 1/1、CLI inventory
 - 6　C/C++ サンプルの失敗表示を status と HTTP status に統一しました。入力索引から共通実行例を選べます。C ABI と C++ の個別例を維持し、Windows の package/loopback gate と代表経路の実 server で確認しました。
 - 7　追加 backend は具体的な利用先と検証環境が得られた時点で再評価します。raw route は既存 `backend-api` で利用でき、専用化には schema と回帰の保守が必要です。workflow の結果比較は既存の収集・比較 tool を使用します。専用評価機能の追加は実利用で不足が示された場合に再評価します。新しい公開契約や移行は今回追加しません。
 
-### 効率化の評価
+#### 効率化の評価
 
 第1段階の目標は AGENTS.md の分量を約 50～60 %、現行計画の閲覧量を 80 % 以上削減することです。ファイル容量と実際の閲覧量は別に扱います。第2段階では同種の変更で、資料調査量と重複記録を各 50 % 以上、小変更の検証時間を 30 % 以上、Codex 消費量を 30～50 % 削減することを目指します。いずれも目標値です。取得できない消費量は未測定とし、出力文字数で代用しません。回帰の見落としや診断の劣化があれば削減方法を見直します。
 
-### 実環境の確認順と保留条件
+#### 実環境の確認順と保留条件
 
 利用可能な環境から代表経路を選びます。llama.cpp は生成・streaming・埋め込み、Ollama はモデル管理・生成、LM Studio は互換 API・モデル操作、KoboldCpp は生成条件・context、Text Generation Web UI は sampler、ComfyUI は非同期 workflow と成果物、Stable Diffusion WebUI は画像入出力、Style-Bert-VITS2 は音声出力、vLLM は生成・埋め込みを優先します。
 
@@ -254,13 +504,13 @@ Windows x64/MSYS2/GCC で full test 18/18、SDK package test 1/1、CLI inventory
 
 非 Windows の Hermit 全体実測は再開指示を待ちます。ISS-042 の Windows trusted WSS は公開 endpoint で確認済みです。UDEC-033 に従い、OS trust store は変更しません。全面的な再設計、廃止した macro 制御構文の再導入、網羅率だけを目的とするテスト追加、根拠のない競合追従は対象外です。
 
-## DLL と SDK の全操作契約と品質保証
+### DLL と SDK の全操作契約と品質保証
 
 Windows の公開 WSS endpoint で DLL の TLS upgrade、初期フレーム、送信した JSON の echo を確認しました。画像編集 stream の順序・欠落・画像数・取消を package 回帰に追加し、異常応答の終了状態を修正しました。Windows 全体19/19と package 1/1 が成功しました。CLI 起動の実測は [build 計測](../build-profile/README.md#cli-startup-measurement) に記録しました。
 
 配布 SDK と公開資料だけで、利用者が全操作を選択・実行し、結果を解釈して失敗から復旧できることを目指します。操作の意味、入出力、利用例、テスト、互換性の根拠を同じ操作から追跡できるようにします。操作台帳と配布用契約、入力例の照合は実装済みです。操作別応答・上流 schema・実測の網羅は引き続き検証が必要です。
 
-### 成果物と実行順
+#### 成果物と実行順
 
 | 段階 | 開始条件 | 成果物と検証ゲート |
 | --- | --- | --- |
@@ -276,9 +526,9 @@ Windows の公開 WSS endpoint で DLL の TLS upgrade、初期フレーム、�
 
 第8段階で全体を棚卸しした後、先行8操作で第9～15段階を一巡します。`models` で取得、`generate` で通常生成と streaming、`embeddings` で配列、`router-model-events` で SSE と取消、`websocket` で双方向通信、`image` で binary と JSON、`server-action` で管理操作、`comfy` で動的 workflow を検証します。先行結果から定義形式と検査方法を見直し、残る全組み合わせに同じ手順を適用します。環境待ちの経路は未検証のまま残し、独立した経路を進めます。
 
-### 操作台帳と契約の粒度
+#### 操作台帳と契約の粒度
 
-[操作リファレンス](DLL_OPERATION_REFERENCE.md) と [配布契約索引](../library/contracts/index.json) は9 backend、240 operation/backend 組を扱います。全 backend 指定を展開した組数で、管理 action などの分岐は含みません。 [操作一覧](CPP_LIBRARY.md)、[DLL 実装](../library/hermit_library.cpp)、[dispatch](../library/operation_dispatch.cpp)、各 adapter、[API 台帳](BACKEND_WEB_API_COVERAGE.md)、既存テストを照合します。対象数は変更ごとに再集計します。
+[操作リファレンス](DLL_OPERATION_REFERENCE.md) と [配布契約索引](../library/contracts/index.json) は9 backend、241 operation/backend 組を扱います。全 backend 指定を展開した組数で、管理 action などの分岐は含みません。 [操作一覧](CPP_LIBRARY.md)、[DLL 実装](../library/hermit_library.cpp)、[dispatch](../library/operation_dispatch.cpp)、各 adapter、[API 台帳](BACKEND_WEB_API_COVERAGE.md)、既存テストを照合します。対象数は変更ごとに再集計します。
 
 operation × backend を基本単位とし、action、method、通信方式、streaming、入出力形式で契約が分かれる経路を個別に識別します。各経路に前提条件、公式仕様の版と参照先、資料・例・テスト・実測の対応を持たせます。`contracts/` 配下に共通定義、backend 別定義、例、互換性比較用の公開版、索引を置く構成を先行検証します。
 
@@ -286,7 +536,7 @@ operation × backend を基本単位とし、action、method、通信方式、st
 - 応答は成功・部分成功・異常ごとに構造、型、意味、必須性、null、配列、binary 形式、HTTP と Hermit の状態の対応を定義します。イベントの順序・終端、callback の条件とデータ寿命、取消後の部分結果と server 側の状態、所有権・解放方法も記載します。
 - 操作ごとに目的、認証・権限、モデル・拡張・起動条件、副作用、再試行の可否、冪等性を示します。任意 path や custom node は Hermit が検証・転送する範囲と利用者定義部分を明示し、対応版で確定できる schema を記載します。
 
-### 正しさと利用可能性の検証
+#### 正しさと利用可能性の検証
 
 [既存の生成処理](../tools/generate_dll_operation_reference.cjs) と [SDK 例の検査](../tools/test_sdk_examples.cjs) を拡張します。契約から生成した資料・例・テストの相互照合に加え、要求、採択済み判断、対象版の公式仕様から独立に期待値を作成します。実装との矛盾は [課題台帳](ISSUES.md) に記録します。
 
@@ -294,7 +544,7 @@ operation × backend を基本単位とし、action、method、通信方式、st
 2. [実測一覧](LIVE_OPERATION_EVIDENCE.json) の通信到達・CLI 成功と、DLL 経由の実測・意味の確認を分けます。埋め込みは入力との件数・順序・次元、モデル管理は操作前後の状態、保存は内容と上書き条件を検証します。非決定的な生成は指定条件の反映と観測可能な制約を確認します。副作用のある実測は隔離環境で行い、既決の[保留条件](#実環境の確認順と保留条件)を維持します。
 3. [API](DLL_API_REFERENCE.md)、[操作ガイド](DLL_OPERATION_GUIDE.md)、[backend 契約](DLL_BACKEND_CONTRACTS.md)、[利用例](DLL_EXAMPLES.md)、Doxygen と導入資料を同期します。新規の利用環境でソースや内部テストを参照せず、C/C++ のビルド、接続、最小実行、任意指定、応答解析、取消、障害復旧、更新を再現します。
 
-### 互換性と完了判定
+#### 互換性と完了判定
 
 配布 package test は SDK guide の最初の C++ 例をそのまま取り出し、独立した CMake project でビルドして loopback のモデル一覧取得まで確認します。公開版の実行互換性は過去の配布物を取得できた場合に別途判定します。
 
@@ -308,7 +558,39 @@ operation × backend を基本単位とし、action、method、通信方式、st
 
 段階ごとに対象総数、成功、失敗、未検証、保留、理由付き対象外を集計します。適用対象の契約・field・応答・例の記載率、掲載例と意味のテスト成功率、保証対象環境の実測成功率をそれぞれ 100 % とします。未検証・保留を成功に含めず、適用対象に残る間は完了としません。資料と実装の未解決不一致、未承認の破壊的変更、内部ソースの参照を要する利用手順がすべて 0 件であることを確認します。
 
-### 現在の検証範囲
+#### 現在の検証範囲
+
+OpenPI 入力の endpoint、sampling count、ndarray の dtype・shape・Base64 を SDK validator で照合し、speech-stream の入力制約も追加しました。拒否時の未送信を package で検査し、Windows 全体26/26が成功しました。
+
+vLLM speech-stream の配布 schema と validator に非空 Base64 音声配列の制約を追加し、duplex の新規・再接続入力を検査します。SDK 契約検査、配布テストと全体回帰を確認しました。
+
+SDK validator に vLLM の duplex、OpenPI、動画入力・出力の連続応答検査を追加しました。実装の event と binary 境界に合わせて順序、配列、byte 数、終了条件を回帰検証します。SDK 契約検査と Windows package が成功しました。
+
+SDK の入力・応答 validator に JSON 深さと循環参照の検査を追加しました。JSON 文字列と object の境界を契約回帰で確認し、Windows package 1/1 が成功しました。
+
+SDK validator は孤立 surrogate、非有限数、非 JSON object、疎な配列を拒否します。SDK 契約検査と Windows package 1/1 が成功しました。独立 Draft 2020-12 構造比較は152150件、不一致0件でした。
+
+duplex の完全記録で応答開始前の完了と進行中の終了を拒否し、再接続時の進行中応答を考慮しました。SDK 契約検査と Windows package 1/1、Markdown 検査が成功しました。Haru の自然終了の実測は引き続き未確認です。
+
+Ollama web search の `results: null` と web fetch の `links: null` を実装・SDK で許容し、web fetch の必須 field 欠落を拒否する回帰を追加しました。SDK 契約検査、Windows 全体26/26、package 1/1、Markdown 検査が成功しました。hosted の認証済み実応答はこの回帰の対象外です。
+
+web 操作専用の query、url、web_target、max_results の適用範囲を SDK と DLL で揃え、他操作での黙った無視を拒否します。境界回帰と Windows 全体26/26、package 1/1 が成功しました。
+
+Ollama blob digest と disconnect の key に対する既存の DLL 制約を SDK 契約に反映し、操作外の digest・account・usage 指定を拒否します。境界回帰、Windows 全体26/26、package 1/1 が成功しました。
+
+blob 作成に必要な bytes の欠落を SDK・DLL とも送信前に拒否するようにしました。契約回帰と Windows 全体26/26、package 1/1 が成功しました。
+
+隔離した実 Ollama の中継で balance・usage・web search・fetch の DLL 操作4件が成功しました。web 応答の null と必須項目を API 台帳にも反映しました。
+
+Stable Diffusion 画像生成の HTTP/TCP で画像応答解析を共通化し、不正 JSON・画像欠落・不正 Base64 を backend 応答エラーに分類しました。両 transport と DLL 状態の回帰、Windows 全体26/26、package 1/1 が成功しました。
+
+OpenAPI 応答比較に参照・配列内の null 許容検査を追加しました。比較器38テストと取得済み4 backend の照合が成功しました。
+
+Haru の自然終了を cancel 経路と区別する DLL probe を追加しました。上流の commit と completed status を基準に判定します。判定回帰20件、Windows 全体26/26、package 1/1、integration gate は成功しました。GPU の空き容量不足のため自然終了の実測は未実施です。
+
+GPU 容量回復後に Haru を再試験しました。WSL launcher の改行を LF に直して起動し、音声 delta を受信しましたが、240秒以内に応答完了は届きませんでした。任意環境 probe の timeout は成功証拠に算入せず、監査で保留として数えます。
+
+vLLM の token-generation、batch-chat、rerank、pooling、classify、score、generative-score、cohere-embed、cohere-chat とその stream で、SDK の独立した model と body.model の競合を送信前に拒否します。DLL・SDK validator の回帰、Windows 全体26/26、package 1/1、CLI inventory・runtime dispatch・integration gate を確認しました。
 
 Stable Diffusion WebUI の11種類の一覧応答について、保存 OpenAPI の配列要素と SDK の field・型を照合しました。欠落と型不一致の検出を回帰検査に追加しました。参照先の全制約は検証対象に含みません。
 
@@ -370,7 +652,49 @@ vLLM-Omni の画像 PNG・RLE と動画のマスク応答について、SDK で�
 
 動画生成の同期 MP4 と非同期 job の作成・一覧・取得・ダウンロード・削除・削除後 404 を DLL で確認しました。未学習 Wan と学習済み Wan 2.1 の両環境で成功しました。SDK は job ID の応答一致と動画入力制約を検査します。
 
-## Boost 依存と処理効率の改善
+vLLM-Omni realtime の `response.output_audio.delta` が `delta` を使うことを上流実装で確認し、SDK の stream 検査に追加しました。取消・不完全終了と失敗の境界を回帰検証しました。Windows 全体26/26、package 1/1 が成功しました。Haru の自然終了は引き続き未検証です。
+
+動画入力 stream の音声とフレーム通知を SDK で検査し、実環境 duplex probe は `delta`・`data`・`audio` の Base64 を検証します。重複した応答終了を成功証拠に含めない回帰を追加しました。Windows 全体26/26が成功しました。Haru の自然終了の実測結果は更新していません。
+
+Responses の SDK 入力検証で、DLL が要求する非空 model と string/array input を共通検査し、top-level の代替指定と競合を5 backend で回帰確認しました。Windows 全体26/26、package 1/1 が成功しました。
+
+保存済み OpenAPI の必須入力と SDK の照合に、vLLM・Text Generation Web UI の選択経路を追加しました。代替入力と新規必須 field の回帰37件、4 backend の保存済み schema 照合が成功しました。
+
+SDK 互換性比較で allOf などの schema 制約の追加を検出するようにし、基準版の制約を除いた比較 fixture で回帰確認しました。Windows package 1/1 が成功しました。
+
+Responses stream の終端イベントと応答 status の一致を SDK で検査します。完了・不完全終了・矛盾する応答の回帰と Windows package 1/1 が成功しました。
+
+SDK の JSON 配列検査で欠番と追加 property が相殺される場合を拒否し、疎な配列の回帰を追加しました。SDK 契約検査と Windows package 1/1 が成功しました。
+
+承認済み π0 学習済みモデルで DLL の推論・reset を再実測し、VLLM-064 が成功しました。SDK の OpenPI ストリーム契約も実出力に適用し、バイナリ stdout の回帰を追加しました。厳格な証拠監査は1340件、環境保留1件、問題0件で、専用 DLL ID 544件の台帳照合も成功しました。
+
+Ollama・llama.cpp の直接 HTTP と CLI の比較に不正 JSON・SSE を追加しました。HTTP 成功と出力の妥当性を区別し、再送がないことを36実行の比較で確認しました。非 streaming chat は原文出力のため、呼出し側で内容の検査が必要です。比較回帰と Windows package 1/1 が成功しました。
+
+配布された backend 切り替え例を Ollama・llama.cpp の隔離 server で実測しました。モデル一覧と chat の両方を直接 HTTP と比較し、Windows 全体26/26が成功しました。測定条件と結果は [比較評価](SCENARIO_EVALUATION.md) に記録しました。実装時間と保守費用は未測定です。
+
+CLI と利用チュートリアル・仕様を CMake install に追加しました。配布先の CLI で Ollama 一覧と反復生成を loopback 検証し、手順書の内部リンクも確認しました。Windows 全体26/26が成功しました。実 backend の起動と runtime DLL の配置は利用環境で必要です。
+
+Windows package test に install 済み CLI・SDK・C consumer の隔離 PE 依存検査を追加しました。開発 PATH を除去した状態で SDK をロード・解放し、6 binary と外部 runtime 3 DLL の metadata を確認しました。動的ロードと再配布の法的条件は別途確認が必要です。
+
+vLLM Responses の取得ストリームで、再開位置以前のイベントと sequence number の欠落を SDK が拒否するようにしました。上流の再開処理と照合し、直接指定と `body_json` の回帰を追加しました。
+
+旧 SDK 入力の移行候補が既存の Ollama hosted URL を含む場合に欠落する問題を修正しました。履歴470例のうち認証変更で拒否された6例に候補を生成し、local proxy の宛先を変更しない回帰を配布ゲートへ追加しました。Windows 全体26/26が成功しました。公開版の実行互換性は別途比較が必要です。
+
+llama.cpp の設定保存 API を台帳に追加しました。b13603 の 404 と b13735 の隔離ファイルへの保存・再取得を確認し、CLI と注入 transport の回帰を追加しました。Windows 全体26/26、証拠監査1344件が成功しました。認証を要する Comfy の成功経路は引き続き未確認です。
+
+Ollama usage の model grouping を公式契約と照合し、totals と bucket のモデル順・重複・未知モデルの検査を CLI と SDK に追加しました。Windows 全体26/26、package 1/1 が成功しました。認証済み hosted 応答の実測は引き続き未確認です。
+
+Ollama usage・balance の UTC timestamp を CLI と SDK で暦日まで検査します。閏日、時刻範囲、秒の小数部、末尾文字の回帰を追加し、Windows 全体26/26と package 1/1 が成功しました。
+
+llama.cpp の設定取得・置換を専用 CLI・DLL 操作に移し、SDK 入出力契約を追加しました。b13735 の隔離ファイルで往復を確認し、Windows 全体26/26、package 1/1 が成功しました。証拠監査1344件、問題0件です。操作台帳の記載は550件ですが、認証・分散環境などの保留条件は引き続き第3・13段階で追跡します。
+
+llama.cpp の背景 task 移動・イベント購読・出力取得・停止を専用 CLI・DLL に追加しました。b13735 で実行中 task の移動、snapshot、更新イベント、callback 取消を確認しました。Windows 全体26/26、証拠監査1348件、問題0件です。SDK 索引は241組、入力例477件です。
+
+vLLM fault status の engine ID の重複・負数・件数不一致を DLL と SDK で拒否します。上流 0.35.0 の状態生成と照合し、HTTP router fixture の DLL 2/2、Windows 全体26/26、package 1/1 が成功しました。GPU recovery 自体は未検証です。
+
+llama.cpp の background task 出力・停止を専用 CLI・DLL 操作に追加しました。隔離した b13735 の固定出力と停止状態を確認し、Windows 全体26/26、package 1/1 が成功しました。
+
+### Boost 依存と処理効率の改善
 
 Git 基準版と現行版の翻訳単位を同条件で交互に3回測定しました。結果と限界は [build 計測](../build-profile/README.md) に記録しました。C ABI の入力長・結果解放、HTTP エラーの秘密値非表示、取消後の callback 停止、C++ 構造化入力の回帰を Windows で確認しました。
 
@@ -387,7 +711,7 @@ REQ-002・REQ-004 に沿って、既存 Boost の依存境界を評価します�
 
 B～D は測定で利益が確認でき、ABI・保守性を維持できる変更だけを採用します。差分 build の改善が確認できない場合は理由を記録し、不要な抽象化を追加しません。E・F は比較結果に基づく条件付き作業です。大規模な JSON、parser、transport の置換は別途評価し、Boost.Beast/Asio は WinHTTP の証明書・proxy・redirect・timeout 契約と配布依存への影響を確認できる具体的な必要性が生じた場合に再検討します。Boost.Scope は既存 RAII で表現しにくい cleanup がある場合に限ります。
 
-### 評価結果
+#### 評価結果
 
 Windows x64/GCC の依存ファイル136件では lru.hpp 110件、log.hpp 25件、parser.hpp 24件、grammar と visitor の実装 header は各1件でした。LRU の MultiIndex を実装へ移し、log の source location 属性を実装へ局所化しました。source location 有効構成の build と log test、通常構成の全 test を確認しました。依存整理前の Git 基準版との同条件比較と working set は [測定資料](../build-profile/README.md#git-基準版との翻訳単位比較) に記録しました。代表翻訳単位の時間差は一定せず、全体 build の高速化率は確定していません。
 
@@ -397,9 +721,17 @@ lookup benchmark では route tree/flat が 0.944/0.962 ms、固定 field tree/f
 
 変更時は [依存整理スキル](../.agents/skills/hermit-dependency-organization/SKILL.md)、[検証手順](TESTING.md)、[依存とライセンス](DEPENDENCIES.md) に従います。関連 test と必須 gate、SDK の公開境界、CMake・bootstrap・notice の変更影響を確認します。非 Windows 実測は既存の保留条件を維持します。計測結果は build-profile、採否の根拠は [開発知識](DEVELOPMENT_KNOWLEDGE.md)、具体的な欠陥は [課題台帳](ISSUES.md) に記録し、本書には段階の状態と次の作業を反映します。
 
+制作工程の画像失敗時に、保存済み文章から画像だけを再開する CLI・PowerShell・直接 HTTP の手順を整備しました。失敗後の再実行と出力保護を Windows package 1/1 で確認しました。実モデルを用いた制作工程全体の比較は未検証です。
+
+隔離した llama.cpp・Stable Diffusion・Style-Bert-VITS2 で制作工程を実測し、両方式で文章・画像・音声を取得しました。画像条件と測定限界は [比較評価](SCENARIO_EVALUATION.md) に記録しました。
+
+制作例を履歴保存なしの chat API に変更し、生成文を新規ファイルへ保存するようにしました。直接 HTTP の切断・不正 JSON・画像と音声の署名不一致を回帰検証しました。実環境の音声入力制限に合わせて比較用 prompt を短縮し、再実測に成功しました。Windows 全体26/26、package 1/1 が成功しました。
+
+vLLM Responses の SDK stream 検査で sequence number の欠落・飛び番を拒否します。上流の連番生成と照合し、実 vLLM の作成・取得・取消・stream 8検証と Windows 全体26/26が成功しました。
+
 ## 計画の運用
 
-セッションをまたぐ作業や依存関係の管理が必要な場合に、目的・範囲・成果物・依存順・完了条件・検証ゲートを記載します。現行段階の阻害要因と受け入れに必須の課題を優先し、課題の優先度だけで順序を変えません。節目で直近結果、阻害要因、次の作業を更新し、順序の変更時は理由と影響を残します。完了後は成果・残課題・再評価条件を要約し、詳細は必要な場合だけ履歴へ移します。要求や採択済み判断の変更にはユーザーの明示指示が必要です。
+セッションをまたぐ作業や依存関係の管理が必要な場合に、目的・範囲・成果物・依存順・完了条件・検証ゲートを記載します。利用価値の優先計画の依存順と受け入れに必須の課題を優先し、低優先度候補は開始条件を確認して選びます。課題の優先度だけで順序を変えません。節目で直近結果、阻害要因、次の作業を更新し、順序の変更時は理由と影響を残します。完了後は成果・残課題・再評価条件を要約し、詳細は必要な場合だけ履歴へ移します。要求や採択済み判断の変更にはユーザーの明示指示が必要です。
 
 ## 現在の platform 対象
 
@@ -423,13 +755,13 @@ REQ-002〜004 は個別の完了 task ではなく、変更や観測に応じて
 
 以下の集計は REQ-005・006 の台帳記載と監査に限ります。第8～16段階は DLL の組み合わせと派生経路を単位に[別途集計](#互換性と完了判定)します。
 
-2026-12-26 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳の operation 表には固定 ID を持つ行が551件あり、KC-040、LCP-028、LCP-046 の3行は各 KC-019、LCP-003、LCP-038 と重複する退役行です。表末尾にはさらに LCP-050 と LCP-051 の退役 ID を再利用防止の参照として記録しますが、これらの operation 行はありません。したがって計上対象は現行 API operation 548件と現行 option 346件の合計 **894単位**です。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
+2026-12-26 時点の数量ベースです。REQ-005 は `BACKEND_WEB_API_COVERAGE.md` の独立した現行 API operation 1件、REQ-006 は現行ソースの公開 CLI option 1件を作業単位とします。coverage 台帳の operation 表には固定 ID を持つ行が553件あり、KC-040、LCP-028、LCP-046 の3行は各 KC-019、LCP-003、LCP-038 と重複する退役行です。表末尾にはさらに LCP-050 と LCP-051 の退役 ID を再利用防止の参照として記録しますが、これらの operation 行はありません。したがって計上対象は現行 API operation 550件と現行 option 346件の合計 **896単位**です。人日換算はせず、各単位の契約調査・実装・回帰根拠を台帳で追跡します。
 
 | 作業領域 | 対象 | 現在の根拠・監査済み | 残り | 進捗 |
 | --- | ---: | ---: | ---: | ---: |
-| REQ-005 backend API operation の test/evidence 記載 | 548 | 548 | 0 | 100.0 % |
+| REQ-005 backend API operation の test/evidence 記載 | 550 | 548 | 2 | 99.6 % |
 | REQ-006 CLI option の意味・consumer・scope 監査 | 346 | 346 | 0 | 100.0 % |
-| 計上作業合計 | 894 | 894 | 0 | 100.0 % |
+| 計上作業合計 | 896 | 894 | 2 | 99.8 % |
 
 launcher inventory gate は source option 数、direct Config binding、recognized GTest reference、API ID の一意性、退役重複の除外、および計画集計を照合します。gate の通過だけでは option の意味監査、個別回帰の十分性、backend の live compatibility を保証しません。
 

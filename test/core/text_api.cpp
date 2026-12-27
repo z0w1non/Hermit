@@ -547,6 +547,7 @@ TEST(ExceptionSafeMain, maps_vllm_token_generation_to_cli_request)
         EXPECT_EQ(body.at("sampling_params").at("max_tokens"), 16);
         EXPECT_DOUBLE_EQ(body.at("sampling_params").at("temperature").get<double>(), 0.2);
         EXPECT_EQ(body.at("output_mode"), "tokens");
+        EXPECT_EQ(body.at("model"), "selected");
         EXPECT_EQ(body.at("vendor_extension").at("keep"), true);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "application/json");
@@ -556,6 +557,7 @@ TEST(ExceptionSafeMain, maps_vllm_token_generation_to_cli_request)
     CommandLineArgs args{ "Hermit.exe", "token-generation", "create", "--backend", "vllm", "--backend-host", "127.0.0.1",
         "--backend-port", server.port(), "--request-json",
         R"({"token_ids":[151644,872,198],"sampling_params":{"max_tokens":16,"temperature":0.2},"output_mode":"tokens","vendor_extension":{"keep":true}})",
+        "--model", "selected",
         "--api-key", "vllm-token-generation-key", "--http-headers", R"({"X-Proxy-Token":"vllm-token-generation-cli"})", "--logging-file", "" };
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
     EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
@@ -566,7 +568,7 @@ TEST(ExceptionSafeMain, maps_vllm_token_generation_to_cli_request)
 TEST(ExceptionSafeMain, streams_vllm_token_generation_from_cli)
 {
     const std::string events{
-        "data: {\"output_mode\":\"tokens\",\"choices\":[{\"index\":0,\"token_ids\":[42],\"finish_reason\":null}]}\r\n\r\n"
+        "data: {\"output_mode\":\"tokens\",\"usage\":null,\"choices\":[{\"index\":0,\"token_ids\":[42],\"finish_reason\":null}]}\r\n\r\n"
         "data: {\"output_mode\":\"tokens\",\"choices\":[],\"usage\":{\"completion_tokens\":2}}\r\n\r\n"
         "data: {\"output_mode\":\"tokens\",\"choices\":[{\"index\":0,\"token_ids\":[43],\"finish_reason\":\"length\"}]}\r\n\r\n"
         "data: [DONE]\r\n\r\n" };

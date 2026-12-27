@@ -2,6 +2,8 @@
 
 Windows 配布 smoke は同梱する DLL を MSYS2 の package metadata と照合します。`scripts/inspect-windows-runtime-notices.ps1 -DllNames <dll-name>` は package、版、license、notice file 数を報告します。metadata が見つからない DLL は隔離 smoke を失敗させ、notice が不足する場合は要確認として表示します。notice の存在は再配布条件の充足を保証しません。実際の配布前に各 notice の内容と GCC runtime exception の条件を確認してください。`-SelfTest` で metadata parser を検証できます。
 
+Windows package test は install 済み CLI・SDK と C consumer の PE 依存をまとめて調べ、隔離環境で SDK のロードを確認します。製品 DLL 自体は MSYS2 package metadata の対象外です。
+
 Hermit's own source is distributed under the MIT License; the canonical license text and copyright notice are in the repository root [`LICENSE`](../LICENSE). This project license does not replace or change the licenses of bundled, linked, or build-time components listed below. Preserve each component's required notices when redistributing it.
 
 POSIX-only license note: the retained Linux/macOS adapters use external libcurl. Linux/macOS environment setup and runtime verification are indefinitely deferred under [`ISS-040`](ISSUES.md#未解決課題). Their selected TLS backend and transitive runtime notices must be reviewed if that work resumes or those binaries are packaged. This is separate from the current Windows x64 dependency set.
@@ -25,7 +27,7 @@ The root project license, CMake link configuration, toolchain bootstrap package 
 
 | Component | Use | License | Source |
 | --- | --- | --- | --- |
-| Boost (`program_options`, `url`, `nowide`, `stacktrace`, `log`, `filesystem`, and headers; supplied by the selected toolchain package) | CLI parsing, URL handling, streams and runtime utilities | Boost Software License 1.0 | [License text](https://www.boost.org/LICENSE_1_0.txt) |
+| Boost (`program_options`, `url`, `nowide`, `log`, `filesystem`, and headers; supplied by the selected toolchain package) | CLI parsing, URL handling, streams and runtime utilities | Boost Software License 1.0 | [License text](https://www.boost.org/LICENSE_1_0.txt) |
 | libcurl (Linux/macOS HTTPS and WebSocket adapters; minimum 7.86) | HTTPS/WSS requests without automatic redirect following, response streaming, and system proxy/certificate integration | curl license (`curl`, MIT/X derivative); preserve curl's copyright and permission notice. The selected TLS backend may add separate license and notice obligations. | [Official license](https://curl.se/docs/copyright.html) |
 | nlohmann JSON 3.12.0 (vendored under `third_party/`) | JSON parsing and serialization | MIT with embedded portions identified as CC0-1.0 and MIT AND Apache-2.0; all applicable notice texts/attributions are retained in `THIRD_PARTY_NOTICES.md` and `LICENSES/Apache-2.0.txt`. | [Upstream project](https://github.com/nlohmann/json) |
 | WinHTTP | Windows HTTPS and WebSocket (`ws://` / `wss://`) adapters | Windows system component; supplied by the target OS/toolchain | [Microsoft WinHTTP](https://learn.microsoft.com/windows/win32/winhttp/about-winhttp) |

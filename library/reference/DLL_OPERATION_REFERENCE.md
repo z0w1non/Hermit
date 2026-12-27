@@ -35,6 +35,11 @@
 | `stream-lookup` | llama-cpp | body に conversation_ids の非空文字列配列。stream 情報の JSON。 |
 | `stream-cancel` | llama-cpp | parameters.conversation_id が必要。204 を受けると空の結果。 |
 | `stream-resume` | llama-cpp | parameters.conversation_id、offset と callback。SSE bytes。 |
+| `storage-settings` | llama-cpp | llama-cpp の設定を get で取得し、set で body の設定オブジェクトに置換します。 |
+| `task-output` | llama-cpp | llama-cpp の background task 出力を body の conv_id、id、任意の from で取得します。 |
+| `task-stop` | llama-cpp | llama-cpp の background task を body の conv_id、id で停止します。 |
+| `task-create` | llama-cpp | llama-cpp の実行中 task を body の conv_id、from_exec_id で背景へ移動します。 |
+| `task-events` | llama-cpp | llama-cpp の body.conversation_ids に属する task イベントを callback に SSE bytes で渡します。 |
 | `properties` | llama-cpp、koboldcpp | backend の server properties JSON を取得します。 |
 | `version` | ollama、koboldcpp | /api/version の version JSON を取得します。 |
 | `usage` | ollama | parameters.usage_range、usage_scope、usage_group_by を使用して usage を取得します。既定は HTTPS と api_key が必要です。parameters.http_path=/api/usage はローカル server のアカウントを使用し api_key を指定しません。 |
@@ -58,7 +63,7 @@
 | `batch-chat` | vllm | body に model と messages の会話配列。stream、tools、beam search は不可。n は 1。 |
 | `render` | vllm | body に model と入力。rendered prompt JSON。 |
 | `derender` | vllm | body に model と token ID。derender JSON。 |
-| `token-generation` | vllm | body に model と prompt。token 生成 JSON または callback。 |
+| `token-generation` | vllm | body に token_ids と sampling_params を指定。stream:true では callback が必要。output_mode は tokens、text、derender。 |
 | `cohere-chat` | vllm | body に model と messages。Cohere chat JSON。 |
 | `cohere-chat-stream` | vllm | body に Cohere chat 入力。callback 必須。 |
 | `cohere-embed` | vllm | body に model と texts。Cohere embedding JSON。 |

@@ -64,6 +64,10 @@ namespace hermit
         std::string GetLlamaCppSlots(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetLlamaCppMetrics(const Config&, const public_api::HttpExecutor&);
         std::string GetLlamaCppProperties(const Config&, const public_api::HttpExecutor&);
+        std::string LlamaCppStorageSettings(const Config&, const public_api::HttpExecutor&);
+        std::string GetLlamaCppTaskOutput(const Config&, const public_api::HttpExecutor&);
+        std::string StopLlamaCppTask(const Config&, const public_api::HttpExecutor&);
+        std::string CreateLlamaCppTask(const Config&, const public_api::HttpExecutor&);
         std::string ManageLlamaCppSlot(const Config&, const public_api::HttpExecutor&);
         std::string CreateLlamaCppApplyTemplate(const Config&, const public_api::HttpExecutor&);
         std::string CreateLmstudioChat(const Config& cfg, const public_api::HttpExecutor& executor);
@@ -219,6 +223,8 @@ namespace hermit
         void RunVllmOmniOpenPiSession(const Config&, const public_api::WebsocketFrameSessionExecutor&,
             const filesystem::FileReader&, const public_api::HttpStreamHandler&);
         std::string ControlLlamaCppChatCompletion(const Config&, const public_api::HttpExecutor&);
+        public_api::HttpStreamResponseData StreamLlamaCppTaskEvents(const Config&, const public_api::HttpStreamExecutor&,
+            const public_api::HttpStreamHandler&);
         public_api::HttpStreamResponseData ResumeLlamaCppStream(const Config&, const public_api::HttpStreamExecutor&,
             const public_api::HttpStreamHandler&);
         std::string LookupLlamaCppStreams(const Config&, const public_api::HttpExecutor&);

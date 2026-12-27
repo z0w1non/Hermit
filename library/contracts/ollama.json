@@ -118,9 +118,24 @@
         },
         "operation": {
           "const": "blob-check"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "digest"
+          ],
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "parameters"
+      ],
       "not": {
         "anyOf": [
           {
@@ -230,9 +245,25 @@
         },
         "operation": {
           "const": "create-blob"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "digest"
+          ],
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "parameters",
+        "data_base64"
+      ],
       "not": {
         "anyOf": [
           {
@@ -258,9 +289,24 @@
         },
         "operation": {
           "const": "disconnect"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account_key"
+          ],
+          "properties": {
+            "account_key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "parameters"
+      ],
       "not": {
         "anyOf": [
           {
@@ -1461,16 +1507,13 @@
         },
         "parameters": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "web_target": {
               "enum": [
                 "local",
                 "hosted"
               ]
-            },
-            "query": {
-              "type": "string",
-              "minLength": 1
             },
             "url": {
               "type": "string",
@@ -1558,6 +1601,7 @@
         },
         "parameters": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "web_target": {
               "enum": [
@@ -1566,10 +1610,6 @@
               ]
             },
             "query": {
-              "type": "string",
-              "minLength": 1
-            },
-            "url": {
               "type": "string",
               "minLength": 1
             },

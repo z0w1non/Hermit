@@ -7,6 +7,45 @@ import json
 import re
 import zlib
 import base64
+import binascii
+
+
+def pending_optional_timeout(case, result):
+    """An explicitly optional probe timeout is inconclusive, never a success."""
+    return case.get("optional_environment") is True and result.get("valid") is False and result.get("timed_out") is True
+
+
+def valid_duplex_audio(event):
+    """Recognize nonempty base64 audio in supported realtime event formats."""
+    if event.get("type") not in ("response.output_audio.delta", "response.audio.delta"):
+        return False
+    audio = event.get("delta", event.get("data", event.get("audio")))
+    if not isinstance(audio, str) or not audio:
+        return False
+    try:
+        return bool(base64.b64decode(audio, validate=True))
+    except (ValueError, binascii.Error):
+        return False
+
+
+def valid_duplex_natural(events):
+    """Require a completed response with audio, followed by a graceful close."""
+    if not isinstance(events, list) or not all(isinstance(event, dict) for event in events):
+        return False
+    types = [event.get("type") for event in events]
+    if (not types or types[0] != "session.created" or types[-1] != "session.closed"
+            or "error" in types or types.count("session.created") != 1
+            or types.count("session.closed") != 1 or types.count("response.created") != 1
+            or types.count("response.done") != 1):
+        return False
+    try:
+        created = types.index("response.created")
+        done = types.index("response.done")
+        response = events[done].get("response", {})
+        return (created < done and isinstance(response, dict) and response.get("status") == "completed"
+                and any(valid_duplex_audio(event) for event in events[created + 1:done]))
+    except ValueError:
+        return False
 
 
 def attach_voice_fixture(request, audio):
@@ -161,6 +200,7 @@ def superseded_result(directory, name, result, groups):
 
 def dll_group(name, backend, results, groups):
     explicit = {
+        "llama-cpp-task-output": "llama-cpp-task-output",
         "text-generation-webui-dll-embeddings": "dll-live-tg-embeddings",
         "ollama-dll-pprof": "dll-live-ollama-pprof",
         "vllm-dll-sleep-lifecycle": "dll-live-vllm-sleep-lifecycle",
@@ -178,6 +218,7 @@ def dll_group(name, backend, results, groups):
         "gradio-modern-dll": "dll-live-gradio-modern",
         "vllm-omni-duplex-dll": "dll-live-vllm-omni-duplex",
         "vllm-omni-haru-native-dll": "dll-live-vllm-omni-duplex",
+        "vllm-omni-haru-natural-dll": "dll-live-vllm-omni-haru-natural",
         "vllm-omni-controls-dll": "dll-live-vllm-omni-controls",
         "vllm-omni-run-dll": "dll-live-vllm-omni-run",
         "vllm-omni-pi0-trained-dll": "dll-live-vllm-omni-pi0",

@@ -1459,6 +1459,159 @@ TEST(llm_backend_parameters, forwards_llama_cpp_mcp_cors_proxy_requests_generica
     EXPECT_EQ(hermit::llm::MakeApiRequest(cfg, post_executor).status_code, 200);
 }
 
+TEST(llm_backend_parameters, streams_llama_cpp_task_events)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"conversation_ids":["chat a","chat-b"]})";
+    const hermit::public_api::HttpStreamHandler handler{ [](std::string_view) { return false; } };
+    const hermit::public_api::HttpStreamExecutor executor{ [](const auto& request, const auto& callback)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/tools/tasks/events?conv_ids=chat+a,chat-b");
+        EXPECT_FALSE(callback("data: {\"event\":\"snapshot\",\"tasks\":[]}\n\n"));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream", true };
+    } };
+    EXPECT_TRUE(hermit::llm::StreamLlamaCppTaskEvents(cfg, executor, handler).stopped_by_handler);
+    const hermit::public_api::HttpStreamExecutor malformed{ [](const auto&, const auto& callback)
+    {
+        callback("data: {\"event\":\"task_output\",\"id\":0}\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_THROW(hermit::llm::StreamLlamaCppTaskEvents(cfg, malformed, handler), hermit::CommandLineException);
+    const hermit::public_api::HttpStreamExecutor foreign{ [](const auto&, const auto& callback)
+    {
+        callback("data: {\"event\":\"task_output\",\"conv_id\":\"other\",\"id\":7,\"offset\":0}\n\n");
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    EXPECT_THROW(hermit::llm::StreamLlamaCppTaskEvents(cfg, foreign, handler), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"conversation_ids":["chat,a"]})";
+    EXPECT_THROW(hermit::llm::StreamLlamaCppTaskEvents(cfg, executor, handler), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"conversation_ids":["chat"]})";
+    const hermit::public_api::HttpStreamExecutor invalid{ [](const auto&, const auto&)
+        { return hermit::public_api::HttpStreamResponseData{ 200, "application/json" }; } };
+    EXPECT_THROW(hermit::llm::StreamLlamaCppTaskEvents(cfg, invalid, handler), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, creates_llama_cpp_task)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"conv_id":"chat::model","from_exec_id":7})";
+    cfg.backend_connection.api_key = "task-key";
+    const hermit::public_api::HttpExecutor executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/tools/tasks");
+        EXPECT_EQ(request.options.authorization, "Bearer task-key");
+        EXPECT_EQ(nlohmann::json::parse(request.body).at("from_exec_id"), 7);
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":7,"conv_id":"chat","status":"running","offset":0})" };
+    } };
+    EXPECT_FALSE(hermit::llm::CreateLlamaCppTask(cfg, executor).empty());
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, R"({"id":7,"conv_id":"other","status":"running","offset":0})" }; } };
+    EXPECT_THROW(hermit::llm::CreateLlamaCppTask(cfg, invalid), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"conv_id":"chat","from_exec_id":0})";
+    EXPECT_THROW(hermit::llm::CreateLlamaCppTask(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, reads_llama_cpp_task_output)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"conv_id":"chat::model","id":7,"from":2})";
+    const hermit::public_api::HttpExecutor executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/tools/tasks/output?conv_id=chat::model&id=7&from=2");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"id":7,"conv_id":"chat","status":"running","output":"abc","next":5,"skipped":0})" };
+    } };
+    try { EXPECT_FALSE(hermit::llm::GetLlamaCppTaskOutput(cfg, executor).empty()); }
+    catch (const boost::exception& error) { FAIL() << boost::diagnostic_information(error); }
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, R"({"id":8,"conv_id":"chat"})" }; } };
+    EXPECT_THROW(hermit::llm::GetLlamaCppTaskOutput(cfg, invalid), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"conv_id":"chat","id":0})";
+    EXPECT_THROW(hermit::llm::GetLlamaCppTaskOutput(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, stops_llama_cpp_task)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"conv_id":"chat","id":7})";
+    const hermit::public_api::HttpExecutor executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kDelete);
+        EXPECT_EQ(request.target, "/tools/tasks?conv_id=chat&id=7");
+        EXPECT_TRUE(request.body.empty());
+        return hermit::public_api::HttpResponseData{ 200, R"({"id":7,"conv_id":"chat","status":"stopped"})" };
+    } };
+    EXPECT_FALSE(hermit::llm::StopLlamaCppTask(cfg, executor).empty());
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, R"({"id":7,"conv_id":"chat","status":"running"})" }; } };
+    EXPECT_THROW(hermit::llm::StopLlamaCppTask(cfg, invalid), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"conv_id":"chat","id":7,"from":0})";
+    EXPECT_THROW(hermit::llm::StopLlamaCppTask(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, manages_llama_cpp_storage_settings)
+{
+    hermit::Config cfg;
+    cfg.backend_connection.host = "llama-host";
+    cfg.backend_connection.port = "9931";
+    cfg.backend_connection.api_key = "settings-key";
+    for (const bool write : { false, true })
+    {
+        cfg.llm.model_action = write ? "set" : "get";
+        cfg.llm.api_options = write ? R"({"theme":"dark"})" : "";
+        const hermit::public_api::HttpExecutor executor{ [&](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, write ? hermit::public_api::HttpMethod::kPost : hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, "/storage/settings");
+            EXPECT_EQ(request.body, cfg.llm.api_options);
+            EXPECT_EQ(request.options.authorization, "Bearer settings-key");
+            return hermit::public_api::HttpResponseData{ 200, R"({"writable":true,"path":"ui.json","settings":null})" };
+        } };
+        try { EXPECT_FALSE(hermit::llm::LlamaCppStorageSettings(cfg, executor).empty()); }
+        catch (const boost::exception& error) { FAIL() << boost::diagnostic_information(error); }
+    }
+    cfg.llm.api_options = "[]";
+    const hermit::public_api::HttpExecutor unused{ [](const auto&) -> hermit::public_api::HttpResponseData
+        { throw std::runtime_error{ "unexpected request" }; } };
+    EXPECT_THROW(hermit::llm::LlamaCppStorageSettings(cfg, unused), std::invalid_argument);
+    cfg.llm.model_action = "get";
+    cfg.llm.api_options.clear();
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, R"({"writable":true})" }; } };
+    EXPECT_THROW(hermit::llm::LlamaCppStorageSettings(cfg, invalid), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, forwards_llama_cpp_storage_settings_generically)
+{
+    hermit::Config cfg;
+    cfg.llm.backend_name = "llama-cpp";
+    cfg.backend_connection.host = "llama-host";
+    cfg.backend_connection.port = "9931";
+    cfg.backend_connection.api_key = "settings-key";
+    cfg.llm.api_path = "/storage/settings";
+    for (const bool write : { false, true })
+    {
+        cfg.llm.api_method = write ? "POST" : "GET";
+        cfg.llm.api_options = write ? R"({"theme":"dark"})" : "";
+        cfg.llm.api_content_type = write ? "application/json" : "";
+        const std::string reply{ write ? "{}" : R"({"writable":false})" };
+        const hermit::public_api::HttpExecutor executor{ [&](const hermit::public_api::HttpRequestData& request)
+        {
+            EXPECT_EQ(request.method, write ? hermit::public_api::HttpMethod::kPost : hermit::public_api::HttpMethod::kGet);
+            EXPECT_EQ(request.target, "/storage/settings");
+            EXPECT_EQ(request.body, cfg.llm.api_options);
+            EXPECT_EQ(request.content_type, cfg.llm.api_content_type);
+            EXPECT_EQ(request.options.authorization, "Bearer settings-key");
+            return hermit::public_api::HttpResponseData{ 200, reply, "application/json" };
+        } };
+        EXPECT_EQ(hermit::llm::MakeApiRequest(cfg, executor).body, reply);
+    }
+}
+
 TEST(llm_backend_parameters, forwards_llama_cpp_background_tool_task_routes_generically)
 {
     hermit::Config cfg;

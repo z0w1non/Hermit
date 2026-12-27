@@ -1750,9 +1750,24 @@
         },
         "operation": {
           "const": "web-search"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query"
+          ],
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
-      "required": [],
+      "required": [
+        "parameters"
+      ],
       "not": {
         "anyOf": [
           {

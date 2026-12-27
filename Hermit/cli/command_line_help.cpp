@@ -12,10 +12,21 @@ namespace hermit
             void PrintCommandLineHelp(const boost::program_options::options_description& options_description)
             {
                 boost::nowide::cout
+                    << "基本例:\n"
+                    << "  hermit.exe models list --backend ollama\n"
+                    << "  hermit.exe generate --backend ollama --model <model-id> --prompt \"Hello\"\n"
+                    << "  hermit.exe generate --backend ollama --model <model-id> --prompt \"Hello\" --output-file answer.txt\n"
+                    << "  hermit.exe generate --backend llama-cpp --model <model-id> --prompt \"Hello\"\n\n"
                     << "使い方:\n"
                     << "  Hermit generate --backend <text-generation-webui|koboldcpp|lm-studio|llama-cpp|vllm|ollama|stable-diffusion-webui|style-bert-vits2|comfyui> [--seed <n>] [options]\n"
                     << "  Hermit server shutdown --backend koboldcpp [options]\n"
                     << "  Hermit server slots --backend llama-cpp [--llama-cpp-fail-on-no-slot] [options]\n"
+                    << "  hermit server storage-settings-get --backend llama-cpp [options]\n"
+                    << "  hermit server storage-settings-set --backend llama-cpp --request-json <object> [options]\n"
+                    << "  hermit server task-output --backend llama-cpp --request-json <object> [options]\n"
+                    << "  hermit server task-stop --backend llama-cpp --request-json <object> [options]\n"
+                    << "  hermit server task-create --backend llama-cpp --request-json <object> [options]\n"
+                    << "  hermit server task-events --backend llama-cpp --request-json <object> [options]\n"
                     << "  Hermit slot-cache <save|restore|erase> --backend llama-cpp --llama-cpp-slot-id <id> [--llama-cpp-slot-cache-file <name>] [options]\n"
                     << "  Hermit server metrics --backend llama-cpp [--model <model-id>] [options]\n"
                     << "  Hermit server properties --backend llama-cpp [--model <model-id>] [options]\n"

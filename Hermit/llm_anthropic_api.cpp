@@ -106,7 +106,7 @@ namespace hermit
                 }
             }
 
-            void ValidateVllmAnthropicMessagesRequest(const nlohmann::json& body)
+            void ValidateVllmAnthropicMessagesRequest(const nlohmann::json& body, bool count_tokens = false)
             {
                 const auto invalid = []()
                 {
@@ -220,7 +220,8 @@ namespace hermit
                         const bool remote_decode = body.contains("kv_transfer_params") && body.at("kv_transfer_params").is_object()
                             && body.at("kv_transfer_params").contains("do_remote_decode")
                             && body.at("kv_transfer_params").at("do_remote_decode") == true;
-                        if (!remote_decode && thinking.at("budget_tokens").get<std::uint64_t>() >= body.at("max_tokens").get<std::uint64_t>()) invalid();
+                        if (!count_tokens && !remote_decode
+                            && thinking.at("budget_tokens").get<std::uint64_t>() >= body.at("max_tokens").get<std::uint64_t>()) invalid();
                     }
                 }
                 if (body.contains("cache_salt") && !internal::IsValidVllmCacheSalt(body.at("cache_salt")))
@@ -799,7 +800,8 @@ namespace hermit
         std::string CountAnthropicMessageTokens(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const nlohmann::json body = internal::ParseGenerationJson(cfg.llm.api_options);
-            ValidateAnthropicMessagesRequest(body, true, false, true);
+            ValidateAnthropicMessagesRequest(body, true, false, true, false, cfg.llm.backend_name == "vllm");
+            if (cfg.llm.backend_name == "vllm") ValidateVllmAnthropicMessagesRequest(body, true);
 
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };

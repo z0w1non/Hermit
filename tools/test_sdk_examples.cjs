@@ -135,8 +135,8 @@ const server = http.createServer((req, res) => {
                 res.end('event: response.created\ndata: {"type":"response.created","response":{"id":"r"}}\n\n');
                 return;
             }
-            res.write('event: response.created\ndata: {"type":"response.created","response":{"id":"r"}}\n\n');
-            res.end('event: response.completed\ndata: {"type":"response.completed","response":{"id":"r","output":[{"type":"message","id":"m","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}]}}\n\n');
+            res.write('event: response.created\ndata: {"type":"response.created","sequence_number":0,"response":{"id":"r"}}\n\n');
+            res.end('event: response.completed\ndata: {"type":"response.completed","sequence_number":1,"response":{"id":"r","output":[{"type":"message","id":"m","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}]}}\n\n');
             return;
         }
         case "/api/embed": result = { model: "m", embeddings: [[1, 2]] }; break;

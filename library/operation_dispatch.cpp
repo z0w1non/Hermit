@@ -144,6 +144,16 @@ namespace hermit::library_internal
         if (operation == "ollama-response" && backend == "ollama") return llm::CreateOllamaResponse(cfg, executor, stream, handler);
         if (backend == "llama-cpp")
         {
+            if (operation == "storage-settings") return llm::LlamaCppStorageSettings(cfg, executor);
+            if (operation == "task-output") return llm::GetLlamaCppTaskOutput(cfg, executor);
+            if (operation == "task-stop") return llm::StopLlamaCppTask(cfg, executor);
+            if (operation == "task-create") return llm::CreateLlamaCppTask(cfg, executor);
+            if (operation == "task-events")
+            {
+                if (!handler) throw std::invalid_argument{ "stream handler" };
+                llm::StreamLlamaCppTaskEvents(cfg, stream, handler);
+                return std::string{};
+            }
             if (operation == "slots") return llm::GetLlamaCppSlots(cfg, executor);
             if (operation == "slot") return llm::ManageLlamaCppSlot(cfg, executor);
             if (operation == "stream-control") return llm::ControlLlamaCppChatCompletion(cfg, executor);

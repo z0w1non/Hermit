@@ -11,6 +11,48 @@ const examples = fs.readFileSync(requestsFile, "utf8").trim().split(/\r?\n/).map
 const { checkResult } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
 const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
 {
+    for (const operation of ["batch-chat", "pooling", "classify", "score", "generative-score", "cohere-embed"]) {
+        const body = { model: "selected", messages: [[{ role: "user", content: "hi" }]],
+            input: "hi", queries: "hi", documents: "hi", query: "hi", items: ["hi"],
+            label_token_ids: [1], texts: ["hi"] };
+        const request = { backend: "vllm", operation, model: "selected", body };
+        if (!check(request) || check({ ...request, body: { ...body, model: "other" } }))
+            throw new Error(operation + " model boundary");
+    }
+}
+{
+    const request = { backend: "vllm", operation: "token-generation", body: {
+        token_ids: [1], sampling_params: { max_tokens: 2 }, output_mode: "text" } };
+    const response = { output_mode: "text", choices: [{ index: 0, token_ids: [2], text: "a" }] };
+    if (!check(request) || !checkResult(request, response)
+        || checkResult(request, { ...response, choices: [{ token_ids: [2] }] })
+        || checkResult(request, { ...response, output_mode: "tokens" })) throw new Error("Token generation result boundary");
+    if (!check({ ...request, model: "selected" })
+        || check({ ...request, model: "selected", body: { ...request.body, model: "other" } })
+        || !check({ ...request, model: "selected", body: { ...request.body, model: "selected" } })
+        || check({ ...request, body: { ...request.body, cache_salt: "invalid/salt" } }))
+        throw new Error("Token generation model and salt boundary");
+    const streaming = { ...request, body: { ...request.body, stream: true } };
+    const frame = value => "data: " + JSON.stringify(value) + "\n\n";
+    const stream = frame({ usage: null, choices: [{ index: 0, token_ids: [2], text: "a" }] }) + "data: [DONE]\n\n";
+    if (!check(streaming) || !checkStream(streaming, stream)
+        || checkStream(streaming, stream.replace("[DONE]", "[BROKEN]"))
+        || checkStream(streaming, stream.replace('"text":"a"', '"text":2'))
+        || checkStream(streaming, stream + frame({ choices: [] }))) throw new Error("Token generation stream boundary");
+    const derender = { ...request, body: { ...request.body, output_mode: "derender" } };
+    if (!checkResult(derender, { choices: [{ index: 0, token_ids: [], message: { role: "assistant", content: null } }] })
+        || checkResult(derender, { choices: [{ index: 0, token_ids: [], message: { role: "user" } }] }))
+        throw new Error("Token generation derender boundary");
+    const hidden = { ...derender, body: { ...derender.body, parse_context: { include_reasoning: false } } };
+    const hiddenResult = { choices: [{ index: 0, token_ids: null, message: { role: "assistant", reasoning: null } }] };
+    const hiddenStream = { ...hidden, body: { ...hidden.body, stream: true } };
+    const hiddenFrames = frame({ choices: [{ index: 0, token_ids: null, delta: { content: "a" } }] }) + "data: [DONE]\n\n";
+    if (!checkResult(hidden, hiddenResult) || checkResult(derender, hiddenResult)
+        || !checkStream(hiddenStream, hiddenFrames)
+        || checkStream({ ...derender, body: { ...derender.body, stream: true } }, hiddenFrames))
+        throw new Error("Hidden reasoning metadata boundary");
+}
+{
     const request = { backend: "text-generation-webui", operation: "messages" };
     const events = [
         { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "m",
@@ -50,6 +92,9 @@ const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile
             throw new Error(backend + " Messages stream boundary failed");
     }
     const response = { id: "m", type: "message", role: "assistant", model: "m", content: [{ type: "text", text: "hello" }] };
+    if (checkResult(named, response) || !checkResult(named, { ...response,
+        content: [{ type: "tool_use", id: "t", name: "lookup", input: {} }] }))
+        throw new Error("Named tool response mismatch");
     const ollamaRequest = { backend: "ollama", operation: "messages" };
     const ollamaBody = { model: "m", max_tokens: 10, messages: [{ role: "user", content: "hello" }] };
     if (!check({ ...ollamaRequest, body: ollamaBody })) throw new Error("Ollama Messages valid input rejected");
@@ -253,8 +298,17 @@ const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile
         const body = { model: "m", messages: [{ role: "user", content: "hello" }] };
         const schema = load(backend + ".json");
         if (!check({ ...request, body })) throw new Error("Count message tokens valid input rejected");
+        if (backend === "vllm") {
+            const advanced = { model: "m", messages: [{ role: "system", content: "policy" }],
+                thinking: { type: "enabled", budget_tokens: 1024 }, tools: [{ name: "lookup", input_schema: {} }] };
+            if (!check({ ...request, body: advanced }) || !schemaValid({ ...request, body: advanced }, schema, schema))
+                throw new Error("vLLM count message tokens advanced input rejected");
+            for (const patch of [{ tools: [{}] }, { thinking: { type: "enabled" } }, { tool_choice: { type: "tool" } }])
+                if (check({ ...request, body: { ...advanced, ...patch } }))
+                    throw new Error("vLLM count message tokens invalid options accepted");
+        }
         for (const invalid of [{}, { ...body, model: "" }, { ...body, messages: [{}] },
-            { ...body, messages: [{ role: "system", content: "hello" }] }])
+            { ...body, messages: [{ role: backend === "vllm" ? "function" : "system", content: "hello" }] }])
             if (check({ ...request, body: invalid }) || schemaValid({ ...request, body: invalid }, schema, schema))
                 throw new Error("Count message tokens invalid input accepted");
     }
@@ -326,6 +380,15 @@ async function main() {
     const file = path.join(temporary, "requests.jsonl");
     try {
         const cases = [];
+        for (const backend of ["vllm", "llama-cpp", "ollama", "koboldcpp", "lm-studio"]) {
+            for (const [name, fields] of [["missing model", { prompt: "hello" }],
+                ["missing input", { model: "m" }], ["invalid input", { model: "m", body: { input: 1 } }],
+                ["conflicting input", { model: "m", prompt: "hello", body: { input: "other" } }]]) {
+                const request = { backend, operation: "responses", host: "127.0.0.1", port, ...fields };
+                if (check(request)) throw new Error("SDK accepted invalid Responses request " + backend + "/" + name);
+                cases.push({ key: backend + "/responses", name, request });
+            }
+        }
         for (const body of [{ query: "q" }, { query: "q", texts: [] }, { query: "q", texts: [1] },
             { query: "q", texts: ["a"], documents: ["b"] }, { query: "q", texts: ["a"], top_n: -1 }]) {
             const request = { backend: "llama-cpp", operation: "rerank", body, host: "127.0.0.1", port };
@@ -341,6 +404,63 @@ async function main() {
             if (check(request)) throw new Error("SDK accepted invalid " + request.operation);
             cases.push({ key: "vllm/" + request.operation, name: "invalid render context",
                 request: { ...request, host: "127.0.0.1", port } });
+        }
+        {
+            const array = { __ndarray__: true, dtype: "|u1", shape: [1, 1, 3], data_base64: "AAAA" };
+            const base = { backend: "vllm", operation: "openpi-session", host: "127.0.0.1", port,
+                body: { requests: [{ endpoint: "infer", images: { image: array } }, { endpoint: "reset" }] } };
+            if (!check(base)) throw new Error("SDK rejected OpenPI session");
+            for (const requests of [[], [{ endpoint: "other" }], [{ endpoint: null }], [{ sampling_params: { n: 0 } }],
+                ...[{ shape: [2, 2, 3] }, { dtype: "|f4" }, { data_base64: "AAAB=" }, { shape: [-1] }]
+                    .map(change => [{ images: { image: { ...array, ...change } } }])]) {
+                const request = { ...base, body: { requests } };
+                if (check(request)) throw new Error("SDK accepted invalid OpenPI session");
+                cases.push({ key: "vllm/openpi-session", name: "invalid OpenPI session", request });
+            }
+        }
+        {
+            const base = { backend: "vllm", operation: "speech-stream", host: "127.0.0.1", port, prompt: "hello" };
+            if (!check(base)) throw new Error("SDK rejected speech stream");
+            for (const change of [{ prompt: "" }, { body: { input: "ignored" } }, { body: { stream: true } },
+                { body: { response_format: "mp3" } }, { body: { text_input_mode: "unknown" } },
+                { body: { stream_audio: 1 } }]) {
+                const request = { ...base, ...change };
+                if (check(request)) throw new Error("SDK accepted invalid speech stream");
+                cases.push({ key: "vllm/speech-stream", name: "invalid speech stream", request });
+            }
+        }
+        {
+            const base = { backend: "vllm", operation: "duplex", host: "127.0.0.1", port, model: "m", body: {},
+                messages: [{ text: '{"type":"input.text.append","text":"hello"}' }] };
+            if (!check(base)) throw new Error("SDK rejected duplex session");
+            for (const request of [{ ...base, parameters: { response_count: 0 } }, { ...base, messages: [] },
+                { ...base, messages: [{ text: '{"type":"session.close"}' }] },
+                { ...base, messages: [{ text: '{"type":"a","type":"b"}' }] },
+                { ...base, parameters: { resume_mode: true } }]) {
+                if (check(request)) throw new Error("SDK accepted invalid duplex session");
+                cases.push({ key: "vllm/duplex", name: "invalid duplex session", request });
+            }
+            const resume = { backend: "vllm", operation: "duplex", host: "127.0.0.1", port,
+                parameters: { resume_mode: true, resume_session_id: "s", resume_token: "t", last_received_server_event_seq: 0 } };
+            if (!check(resume)) throw new Error("SDK rejected duplex resume");
+        }
+        {
+            for (const operation of ["cohere-chat", "cohere-chat-stream"]) {
+                const base = { backend: "vllm", operation, host: "127.0.0.1", port,
+                    body: { model: "m", messages: [{ role: "user", content: "hello" }] } };
+                if (!check({ ...base, model: "m" })) throw new Error("SDK rejected matching Cohere model");
+                const request = { ...base, model: "other" };
+                if (check(request)) throw new Error("SDK accepted conflicting Cohere model");
+                cases.push({ key: "vllm/" + operation, name: "conflicting model", request });
+            }
+        }
+        {
+            const base = { backend: "vllm", operation: "rerank", host: "127.0.0.1", port,
+                body: { model: "m", query: "q", documents: ["a"] } };
+            if (!check({ ...base, model: "m" })) throw new Error("SDK rejected matching rerank model");
+            const request = { ...base, model: "other" };
+            if (check(request)) throw new Error("SDK accepted conflicting rerank model");
+            cases.push({ key: "vllm/rerank", name: "conflicting model", request });
         }
         {
             const base = { backend: "vllm", operation: "batch-chat", host: "127.0.0.1", port,

@@ -54,6 +54,8 @@ remain excluded from the default build. Use `test-affected`, `build-replay`,
 or `benchmark -BenchmarkGroup <group>` for selected development work. Release
 strip remains enabled by default through `HERMIT_STRIP_RELEASE`.
 
+The package test also stages the installed SDK DLL and a C consumer alongside the CLI, resolves their transitive PE imports, and loads and releases the SDK with the development PATH removed. Runtime package metadata checks exclude the project DLL.
+
 ## Compact validation
 
 Use `.\build.ps1 test-affected -TestTargets hermit_test_core -Compact` for concise
@@ -317,7 +319,7 @@ vLLM Whisper の SDK stream 検査は文字起こし・翻訳の chunk 型、ID�
 
 独立比較では公開入力・応答 schema の入れ子の制約も走査し、文字数・数値・配列長の境界と基本型を各 subschema で比較します。base64 の構文は schema の pattern で表し、SDK は大容量データを線形に検査します。
 
-OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。Stable Diffusion WebUI の一覧、vLLM と Text Generation Web UI の選択した応答では入れ子の field・型・必須指定を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
+OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。 vLLM と Text Generation Web UI の選択した入力 schema は必須 field を照合し、Hermit の代替入力は対応表で確認します。実際の指定値と競合は SDK・DLL の境界テストで検証します。Style-Bert-VITS2 の voice query は SDK の型・enum・範囲と照合し、新規 field をレビュー対象として検出します。Stable Diffusion WebUI の一覧、vLLM と Text Generation Web UI の選択した応答では入れ子の field・型・必須指定と null 許容を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
 
 Stable Diffusion WebUI の SDK 契約を指定した場合、管理 action 10件の JSON 応答について上流の field と直接判定できる型を照合します。画像生成は画像 bytes を返すため、上流 JSON の全 field を SDK の返却契約には含めません。
 
@@ -328,3 +330,5 @@ Style-Bert-VITS2 の server と Editor の静的な route 宣言は `scripts/che
 TextGen の静的な route 宣言は `scripts/check-textgen-source-inventory.py <modules/api> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。動的な登録と実行時の応答は別途確認します。抽出器の回帰は CTest に含まれます。
 
 Ollama の Gin route 宣言は `scripts/check-ollama-source-inventory.py <routes.go> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。隔離した upstream source を指定します。抽出器の回帰は CTest に含まれます。実行時の認証・応答は別途検証します。
+
+vLLM の Responses 取得ストリームでは、`starting_after` 指定時に各イベントの sequence number が再開位置を超えることを SDK で検査します。欠落・境界値の再送と `body_json` 経由の指定を SDK 契約検査で確認します。

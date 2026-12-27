@@ -3,10 +3,12 @@ import argparse
 import json
 import pathlib
 import re
-from live_evidence_groups import dll_group, inventory_get_path, matches_case_fingerprint, matches_inventory_path, process_control_evidence_kind, resolve_case_indices, superseded_result
+from live_evidence_groups import dll_group, inventory_get_path, matches_case_fingerprint, matches_inventory_path, pending_optional_timeout, process_control_evidence_kind, resolve_case_indices, superseded_result
 from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
 
 VERSIONS = {
+    "llama-cpp-storage": "b13735 / isolated UI settings file",
+    "llama-cpp-task-output": "b13735 / isolated background task",
     "comfyui-dll-comfy-chat": "dd235f0d / built-in chat extension",
     "comfyui-agent-dll-auth": "dd235f0d / local agent, unauthorized through DLL",
     "koboldcpp-dll-batch-alternate": "1937682a / SD WebUI batch endpoint with KoboldCpp DLL client",
@@ -21,6 +23,7 @@ VERSIONS = {
     "koboldcpp-dll-native-stream": "1.127",
     "vllm-omni-duplex-dll": "0.34.0 / Haru 4B duplex configuration",
     "vllm-omni-haru-native-dll": "0.35.0rc1 / trained Haru-4B, unmodified runner",
+    "vllm-omni-haru-natural-dll": "0.35.0rc1 / trained Haru-4B, unmodified runner, natural completion",
     "vllm-dll-draft-control": "0.35.0 / speculative draft model",
     "stable-diffusion-webui-dll-interrogate": "1937682a / CLIP",
     "stable-diffusion-webui-dll-gradio-status": "1937682a / Gradio",
@@ -196,6 +199,7 @@ ENVIRONMENT = {
     "vllm-omni-edit-trained-dll": "local_server",
     "vllm-omni-duplex-dll": "server_with_patched_deploy_config",
     "vllm-omni-haru-native-dll": "local_server",
+    "vllm-omni-haru-natural-dll": "local_server",
     "gradio-modern-dll": "local_gradio_fixture",
     "vllm-omni-image-formats-dll": "local_server",
     "vllm-omni-video-trained-dll": "local_server",
@@ -344,7 +348,7 @@ def main():
             backend = group_name
         if group_name == "vllm-omni-video-output-dll":
             backend = group_name
-        if group_name in ("vllm-omni-duplex-dll", "vllm-omni-haru-native-dll"):
+        if group_name in ("vllm-omni-duplex-dll", "vllm-omni-haru-native-dll", "vllm-omni-haru-natural-dll"):
             backend = group_name
         if group_name == "stable-diffusion-webui-dll-sd-png-info":
             backend = group_name
@@ -414,6 +418,10 @@ def main():
         for result_index, result in enumerate(data["results"]):
             if not result.get("valid") and superseded_result(args.evidence, group_name, result, groups):
                 continue
+            if (indices[result_index] is not None
+                    and pending_optional_timeout(group_list[indices[result_index]], result)):
+                # An incomplete optional probe is not a completed operation result.
+                continue
             if result["id"] in rows:
                 index = indices[result_index]
                 if index is None:
@@ -443,6 +451,8 @@ def main():
                 if result.get("check") == "dll_style_synthesis_assist":
                     kind = "dll_operation"
                 if result.get("check") in ("dll_video_lifecycle", "dll_video_sync"):
+                    kind = "dll_operation"
+                if result.get("check") == "dll_vllm_duplex_natural":
                     kind = "dll_operation"
                 if case.get("response_step") in ("retrieve", "cancel", "verify_cancel", "stream"):
                     kind = "dll_operation" if case.get("sdk_response") else "hermit_operation"
@@ -496,6 +506,11 @@ def main():
                 evidence = {"backend": backend, "version": VERSIONS[backend],
                     "environment": ENVIRONMENT.get(backend, "local_server"),
                     "kind": kind, "status": "passed" if result["valid"] else "failed"}
+                if group_name == "llama-cpp-storage":
+                    evidence.update(path="/storage/settings", method="GET" if result["id"] == "LCP-056" else "POST")
+                if group_name == "llama-cpp-task-output":
+                    evidence.update(path="/tools/tasks/events" if result["id"] == "LCP-053" else "/tools/tasks/output" if result["id"] == "LCP-054" else "/tools/tasks",
+                                    method="GET" if result["id"] in ("LCP-053", "LCP-054") else "POST" if result["id"] == "LCP-052" else "DELETE")
                 if group_name == "vllm-dll-fault-router":
                     evidence["environment"] = "router_with_engine_fixture"
                 if group_name == "vllm-omni-audio-dll":

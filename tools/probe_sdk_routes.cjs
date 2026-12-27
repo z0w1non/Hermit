@@ -14,7 +14,7 @@ function execute(line, port, fixture) {
         if (["admin-state", "admin-options"].includes(request.operation)) args.push("--key-env", "HERMIT_ROUTE_FIXTURE_KEY");
         const markers = new Set([...JSON.stringify(request).matchAll(/@file:([a-zA-Z0-9_-]+)/g)].map(m => m[1]));
         for (const marker of markers) args.push("--file", marker + "=" + fixture);
-        if (["stream", "websocket", "router-model-events", "stream-resume", "gradio", "kc-generation-stream", "transcribe-realtime",
+        if (["stream", "websocket", "router-model-events", "stream-resume", "task-events", "gradio", "kc-generation-stream", "transcribe-realtime",
             "video-stream", "video-stream-output", "duplex", "openpi-session"].includes(request.operation)
             || request.body?.stream === true) args.push("--stream");
         const exe = path.join(consumer, "hermit_execute_example" + (process.platform === "win32" ? ".exe" : ""));

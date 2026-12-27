@@ -306,7 +306,7 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kListVllmOmniVoices
                 || cfg.command_mode == CommandMode::kUploadVllmOmniVoice
                 || cfg.command_mode == CommandMode::kDeleteVllmOmniVoice
-                || cfg.command_mode == CommandMode::kResumeLlamaCppStream
+                || cfg.command_mode == CommandMode::kResumeLlamaCppStream || cfg.command_mode == CommandMode::kStreamLlamaCppTaskEvents
                 || cfg.command_mode == CommandMode::kLookupLlamaCppStreams
                 || cfg.command_mode == CommandMode::kCancelLlamaCppStream
                 || cfg.command_mode == CommandMode::kCreateLlamaCppChatControl
@@ -348,6 +348,11 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kListLlamaCppLoras || cfg.command_mode == CommandMode::kSetLlamaCppLoras
                 || cfg.command_mode == CommandMode::kListKcImageLoras
                 || cfg.command_mode == CommandMode::kGetLlamaCppSlots
+                || cfg.command_mode == CommandMode::kLlamaCppStorageSettings
+                || cfg.command_mode == CommandMode::kGetLlamaCppTaskOutput
+                || cfg.command_mode == CommandMode::kStopLlamaCppTask
+                || cfg.command_mode == CommandMode::kCreateLlamaCppTask
+                || cfg.command_mode == CommandMode::kStreamLlamaCppTaskEvents
                 || cfg.command_mode == CommandMode::kGetLlamaCppMetrics
                 || cfg.command_mode == CommandMode::kGetLlamaCppProperties
                 || cfg.command_mode == CommandMode::kManageLlamaCppSlot
@@ -894,6 +899,12 @@ namespace hermit
                     WriteOutput("\n");
                     return 0;
                 }
+                if (cfg.command_mode == CommandMode::kStreamLlamaCppTaskEvents)
+                {
+                    const public_api::HttpStreamHandler writer{ [](std::string_view chunk) { WriteOutput(chunk); return true; } };
+                    llm::StreamLlamaCppTaskEvents(cfg, stream_executor, writer);
+                    return 0;
+                }
                 if (cfg.command_mode == CommandMode::kResumeLlamaCppStream)
                 {
                     const public_api::HttpStreamHandler writer{ [](std::string_view chunk)
@@ -952,6 +963,10 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kDownloadLlamaCppModel ? llm::DownloadLlamaCppModel(cfg, executor)
                     : cfg.command_mode == CommandMode::kDeleteLlamaCppModel ? llm::DeleteLlamaCppModel(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetLlamaCppSlots ? llm::GetLlamaCppSlots(cfg, executor)
+                    : cfg.command_mode == CommandMode::kLlamaCppStorageSettings ? llm::LlamaCppStorageSettings(cfg, executor)
+                    : cfg.command_mode == CommandMode::kGetLlamaCppTaskOutput ? llm::GetLlamaCppTaskOutput(cfg, executor)
+                    : cfg.command_mode == CommandMode::kStopLlamaCppTask ? llm::StopLlamaCppTask(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCreateLlamaCppTask ? llm::CreateLlamaCppTask(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetLlamaCppMetrics ? llm::GetLlamaCppMetrics(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetLlamaCppProperties ? llm::GetLlamaCppProperties(cfg, executor)
                     : cfg.command_mode == CommandMode::kManageLlamaCppSlot ? llm::ManageLlamaCppSlot(cfg, executor)

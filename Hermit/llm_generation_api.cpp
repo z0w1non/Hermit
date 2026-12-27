@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 #include <boost/url.hpp>
@@ -16,6 +17,7 @@
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
+#include "stream_buffer_internal.hpp"
 
 namespace hermit
 {
@@ -214,6 +216,107 @@ namespace hermit
             if (method == public_api::HttpMethod::kPost) request.content_type = "application/json";
             internal::AddApiHeaders(cfg, request);
             return request;
+        }
+
+        static void ValidateLlamaCppTaskEvent(std::string_view frame, const std::unordered_set<std::string>& conversations)
+        {
+            std::string data;
+            while (!frame.empty())
+            {
+                const auto end{ frame.find('\n') };
+                auto line{ frame.substr(0, end) };
+                if (line.ends_with('\r')) line.remove_suffix(1);
+                if (line.starts_with("data:"))
+                {
+                    line.remove_prefix(5);
+                    if (line.starts_with(' ')) line.remove_prefix(1);
+                    if (!data.empty()) data += '\n';
+                    data.append(line);
+                }
+                if (end == std::string_view::npos) break;
+                frame.remove_prefix(end + 1);
+            }
+            if (data.empty()) return;
+            const auto invalid{ [] { hermit::ThrowBackendResponse("Invalid llama.cpp task event"); } };
+            const nlohmann::json event = internal::ParseResponseJson(data);
+            if (!event.is_object() || !event.contains("event") || !event.at("event").is_string()) { invalid(); return; }
+            const auto& kind{ event.at("event").get_ref<const std::string&>() };
+            const auto valid_task{ [&](const nlohmann::json& task)
+            {
+                return task.is_object() && task.contains("id") && task.at("id").is_number_integer()
+                    && task.at("id").get<std::int64_t>() > 0 && task.contains("conv_id") && task.at("conv_id").is_string()
+                    && conversations.contains(task.at("conv_id").get<std::string>())
+                    && task.contains("status") && task.at("status").is_string()
+                    && task.contains("offset") && task.at("offset").is_number_unsigned();
+            } };
+            if (kind == "snapshot")
+            {
+                if (!event.contains("tasks") || !event.at("tasks").is_array()
+                    || !std::all_of(event.at("tasks").begin(), event.at("tasks").end(), valid_task)) invalid();
+            }
+            else if (kind == "task_started" || kind == "task_exited")
+            {
+                if (!event.contains("conv_id") || !event.at("conv_id").is_string()
+                    || !conversations.contains(event.at("conv_id").get<std::string>())
+                    || !event.contains("task") || !valid_task(event.at("task"))
+                    || event.at("task").at("conv_id") != event.at("conv_id")) invalid();
+            }
+            else if (kind == "task_output")
+            {
+                if (!event.contains("conv_id") || !event.at("conv_id").is_string()
+                    || !conversations.contains(event.at("conv_id").get<std::string>())
+                    || !event.contains("id") || !event.at("id").is_number_integer()
+                    || event.at("id").get<std::int64_t>() <= 0
+                    || !event.contains("offset") || !event.at("offset").is_number_unsigned()) invalid();
+            }
+            else invalid();
+        }
+
+        public_api::HttpStreamResponseData StreamLlamaCppTaskEvents(const Config& cfg,
+            const public_api::HttpStreamExecutor& executor, const public_api::HttpStreamHandler& handler)
+        {
+            const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (!executor || !handler || !options.is_object() || options.size() != 1
+                || !options.contains("conversation_ids") || !options.at("conversation_ids").is_array()
+                || options.at("conversation_ids").empty() || !std::all_of(options.at("conversation_ids").begin(),
+                    options.at("conversation_ids").end(), [](const nlohmann::json& id)
+                    { return id.is_string() && !id.get_ref<const std::string&>().empty()
+                        && id.get_ref<const std::string&>().find(',') == std::string::npos; }))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "llama.cpp task events requires nonempty conversation IDs without commas and a stream handler" });
+            std::string ids;
+            std::unordered_set<std::string> conversations;
+            for (const auto& id : options.at("conversation_ids"))
+            {
+                if (!ids.empty()) ids += ',';
+                ids += id.get<std::string>();
+                const auto& value{ id.get_ref<const std::string&>() };
+                conversations.insert(value.substr(0, value.find("::")));
+            }
+            boost::urls::url target{ "/tools/tasks/events" };
+            target.params().set("conv_ids", ids);
+            const auto request{ MakeLlamaCppStreamRequest(cfg, target.encoded_target(), public_api::HttpMethod::kGet) };
+            std::string pending;
+            std::size_t scanned{};
+            const public_api::HttpStreamHandler checked{ [&](std::string_view chunk)
+            {
+                internal::FeedStreamChunks(pending, chunk, [&](std::size_t previous)
+                {
+                    internal::NormalizeAppendedStreamLineEndings(pending, previous, &scanned);
+                    internal::ConsumeStreamFrames(pending, scanned, [&](std::string_view frame)
+                        { ValidateLlamaCppTaskEvent(frame, conversations); });
+                    return true;
+                });
+                return handler(chunk);
+            } };
+            const auto response{ executor(request, checked) };
+            if (!response.stopped_by_handler && !pending.empty())
+                hermit::ThrowBackendResponse("Incomplete llama.cpp task event");
+            public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
+            if (!internal::IsEventStreamContentType(response.content_type))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "llama.cpp task events response must use text/event-stream" });
+            return response;
         }
 
         public_api::HttpStreamResponseData ResumeLlamaCppStream(const Config& cfg,

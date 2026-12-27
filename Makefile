@@ -89,7 +89,7 @@ test: build-tests
 	ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --no-tests=error --parallel $(CTEST_JOBS)
 
 test-package: ensure-tests
-	"$(CMAKE)" --build "$(TEST_BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit_shared --parallel $(BUILD_JOBS)
+	"$(CMAKE)" --build "$(TEST_BUILD_DIR)" --config $(CMAKE_BUILD_TYPE) --target hermit_shared hermit --parallel $(BUILD_JOBS)
 	ctest --test-dir "$(TEST_BUILD_DIR)" --output-on-failure --no-tests=error --tests-regex "^hermit_library_package$$"
 
 test-all: test

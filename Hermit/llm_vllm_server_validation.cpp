@@ -388,14 +388,13 @@ namespace hermit
                     if (!response_json.is_object() || !response_json.contains("message") || !response_json.at("message").is_string()
                         || !response_json.contains("request_id") || response_json.at("request_id") != fault_tolerance_options.at("request_id"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM fault-tolerance apply response must acknowledge the request_id with a message" });
+                        hermit::ThrowBackendResponse("vLLM fault-tolerance apply response must acknowledge the request_id with a message");
                     }
                 }
                 else if (cfg.llm.model_action == "fault-tolerance-status")
                 {
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
-                    const bool valid_status{ response_json.is_object() && response_json.contains("schema_version")
+                    bool valid_status{ response_json.is_object() && response_json.contains("schema_version")
                         && response_json.at("schema_version") == 1 && response_json.contains("total_engines")
                         && (response_json.at("total_engines").is_number_unsigned()
                             || (response_json.at("total_engines").is_number_integer()
@@ -407,10 +406,20 @@ namespace hermit
                             return engine_status.is_object() && engine_status.contains("id") && engine_status.at("id").is_number_integer()
                                 && engine_status.contains("status") && engine_status.at("status").is_string();
                         }) };
+                    if (valid_status)
+                    {
+                        std::set<std::uint64_t> ids;
+                        for (const auto& engine : response_json.at("engines"))
+                        {
+                            const auto& id{ engine.at("id") };
+                            if ((!id.is_number_unsigned() && id.get<std::int64_t>() < 0)
+                                || !ids.insert(id.get<std::uint64_t>()).second) valid_status = false;
+                        }
+                        valid_status = valid_status && response_json.at("total_engines") == ids.size();
+                    }
                     if (!valid_status)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM fault-tolerance status response must contain schema_version=1, total_engines, and engine id/status records" });
+                        hermit::ThrowBackendResponse("vLLM fault-tolerance status response must contain schema_version=1 and matching unique engine IDs");
                     }
                 }
                 else if (cfg.llm.model_action == "weight-checker")

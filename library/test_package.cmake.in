@@ -66,6 +66,13 @@ run_checked("${cmake}" -S "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples" -B
     "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@"
     "-DBoost_ROOT=@Boost_ROOT@")
 run_checked("${cmake}" --build "${consumer}" --config Release)
+if(WIN32)
+    find_program(powershell NAMES pwsh REQUIRED)
+    run_checked("${powershell}" -NoProfile -File "@CMAKE_CURRENT_SOURCE_DIR@/scripts/test-windows-distribution.ps1"
+        -BuildDirectory "${build_dir}" -ExecutablePath "${prefix}/@CMAKE_INSTALL_BINDIR@/hermit@CMAKE_EXECUTABLE_SUFFIX@"
+        -SdkPath "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        -ConsumerPath "${consumer}/hermit_c_example@CMAKE_EXECUTABLE_SUFFIX@")
+endif()
 run_checked("${consumer}/hermit_consumer@CMAKE_EXECUTABLE_SUFFIX@"
     "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@" --check)
 run_checked("${consumer}/hermit_c_example@CMAKE_EXECUTABLE_SUFFIX@"
@@ -152,7 +159,11 @@ run_checked("${cmake}" -S "${guide_source}" -B "${guide_build}" -G [==[@CMAKE_GE
 run_checked("${cmake}" --build "${guide_build}" --config Release)
 set(node [==[@HERMIT_NODE_EXECUTABLE@]==])
 if(node AND EXISTS "${node}")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_installed_cli_tutorial.cjs]==]
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit" "${prefix}/@CMAKE_INSTALL_BINDIR@/hermit@CMAKE_EXECUTABLE_SUFFIX@"
+        "${build_dir}/library-package-test")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/check_sdk_schema_keywords.cjs]==])
+    run_checked("${node}" --test [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_historical_sdk_migrations.cjs]==])
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_guide.cjs]==]
         "${guide_build}/guide@CMAKE_EXECUTABLE_SUFFIX@"
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
@@ -213,6 +224,8 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
         "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs")
     set(validator "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/validate.cjs")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_validation_example.cjs]==]
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/validate_request.cjs")
     set(validation_input "${build_dir}/library-package-test/validation-input.json")
     file(WRITE "${validation_input}" [=[{"backend":"ollama","operation":"models"}]=])
     execute_process(COMMAND "${node}" "${validator}" INPUT_FILE "${validation_input}" RESULT_VARIABLE validation_status)
@@ -258,6 +271,21 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/probe_sdk_routes.cjs]==] "${consumer}"
         "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
+    run_checked("${cmake}" -E env
+        "HERMIT_TEST_EXECUTABLE=${build_dir}/hermit@CMAKE_EXECUTABLE_SUFFIX@"
+        "HERMIT_TEST_DLL=${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "HERMIT_TEST_SDK_EXAMPLE=${consumer}/hermit_execute_example@CMAKE_EXECUTABLE_SUFFIX@"
+        "HERMIT_TEST_REPEATED_SDK=${consumer}/hermit_repeated_models_example@CMAKE_EXECUTABLE_SUFFIX@"
+        "HERMIT_TEST_TEMP_DIRECTORY=${build_dir}/library-package-test"
+        "${node}" --test
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_hermit_scenarios.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_live_switch.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_media_workflow.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_media_image_recovery.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_live_chat.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_media_workflow_direct.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_sdk_scenario.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_repeated_sdk.cjs]==])
 else()
     message(FATAL_ERROR "Node.js is required to verify the installed SDK examples and contracts")
 endif()

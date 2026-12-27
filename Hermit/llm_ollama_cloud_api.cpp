@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 #include <boost/url.hpp>
@@ -51,7 +52,28 @@ namespace hermit::llm
 
         bool IsUtcTimestamp(const nlohmann::json& object, std::string_view key)
         {
-            return HasNonEmptyString(object, key) && object.at(key).get_ref<const std::string&>().ends_with('Z');
+            if (!HasNonEmptyString(object, key)) return false;
+            const auto& value{ object.at(key).get_ref<const std::string&>() };
+            if (value.size() < 20 || value[4] != '-' || value[7] != '-' || value[10] != 'T'
+                || value[13] != ':' || value[16] != ':' || value.back() != 'Z') return false;
+            const auto digits = [&value](std::size_t start, std::size_t count)
+            {
+                int result{};
+                for (std::size_t i = start; i < start + count; ++i)
+                {
+                    if (value[i] < '0' || value[i] > '9') return -1;
+                    result = result * 10 + value[i] - '0';
+                }
+                return result;
+            };
+            if (value.size() != 20 && (value.size() < 22 || value[19] != '.'
+                || !std::all_of(value.begin() + 20, value.end() - 1, [](char c) { return c >= '0' && c <= '9'; }))) return false;
+            const int year{ digits(0, 4) }, month{ digits(5, 2) }, day{ digits(8, 2) };
+            const int hour{ digits(11, 2) }, minute{ digits(14, 2) }, second{ digits(17, 2) };
+            return year >= 0 && month >= 1 && day >= 1 && hour >= 0 && hour < 24
+                && minute >= 0 && minute < 60 && second >= 0 && second < 60
+                && std::chrono::year_month_day{ std::chrono::year{year}, std::chrono::month{static_cast<unsigned>(month)},
+                    std::chrono::day{static_cast<unsigned>(day)} }.ok();
         }
 
         bool ValidateUsageMetrics(const nlohmann::json& metrics)
@@ -101,6 +123,27 @@ namespace hermit::llm
                 && !ValidateUsageMetrics(response.at("totals").at("remainder"))) return false;
             if (grouped && response.at("totals").contains("groups") == false) return false;
             if (response.contains("group_by") && response.at("group_by") != "model") return false;
+            if (grouped)
+            {
+                std::unordered_map<std::string, std::size_t> rank;
+                const auto& groups{ response.at("totals").at("groups") };
+                for (std::size_t index{}; index < groups.size(); ++index)
+                {
+                    if (!rank.emplace(groups.at(index).at("model").get<std::string>(), index).second) return false;
+                }
+                for (const auto& bucket : response.at("buckets"))
+                {
+                    if (!ValidateUsageBucket(bucket, true)) return false;
+                    std::size_t next{};
+                    for (const auto& group : bucket.at("groups"))
+                    {
+                        const auto found{ rank.find(group.at("model").get<std::string>()) };
+                        if (found == rank.end() || found->second < next) return false;
+                        next = found->second + 1;
+                    }
+                }
+                return true;
+            }
             return std::all_of(response.at("buckets").begin(), response.at("buckets").end(), [grouped](const nlohmann::json& bucket)
             {
                 return ValidateUsageBucket(bucket, grouped);
@@ -139,7 +182,9 @@ namespace hermit::llm
 
         bool ValidateOllamaWebSearchResponse(const nlohmann::json& response)
         {
-            return response.is_object() && response.contains("results") && response.at("results").is_array()
+            if (!response.is_object() || !response.contains("results")) return false;
+            if (response.at("results").is_null()) return true;
+            return response.at("results").is_array()
                 && std::all_of(response.at("results").begin(), response.at("results").end(), [](const nlohmann::json& result)
                 {
                     return result.is_object()
@@ -151,10 +196,10 @@ namespace hermit::llm
 
         bool ValidateOllamaWebFetchResponse(const nlohmann::json& response)
         {
-            if (!response.is_object()
-                || (response.contains("title") && !response.at("title").is_string())
-                || (response.contains("content") && !response.at("content").is_string())) return false;
-            if (!response.contains("links")) return true;
+            if (!response.is_object() || !response.contains("title") || !response.at("title").is_string()
+                || !response.contains("content") || !response.at("content").is_string()
+                || !response.contains("links")) return false;
+            if (response.at("links").is_null()) return true;
             return response.at("links").is_array()
                 && std::all_of(response.at("links").begin(), response.at("links").end(), [](const nlohmann::json& link)
                 {

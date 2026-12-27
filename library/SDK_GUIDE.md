@@ -1,5 +1,9 @@
 # Hermit SDK
 
+For Ollama usage grouped by model, `checkResult` checks that bucket groups follow the unique model selection in totals. Inactive models may be omitted from a bucket.
+
+Ollama usage and balance timestamps must be valid UTC dates and times ending in `Z`. Fractional seconds are accepted.
+
 Use the installed C header `hermit/abi.h` or the C++20 header `hermit/library.hpp`. Load the shared library with the C++ wrapper, or import the `hermit_get_api_v1` alias with Boost.DLL. Keep the library loaded until all calls and results are released.
 
 ```cpp
@@ -48,11 +52,17 @@ The installed `contracts/index.json` lists routes, actions and one-based line nu
 
 With Node.js, validate a request from standard input using `node validate.cjs` in the installed Hermit data directory. Exit codes are 0 for accepted, 1 for rejected and 2 for invalid input or a validator error. Structured and JSON-string bodies receive the same schema checks. The SDK performs additional parsing and runtime checks, including rejection of duplicate JSON keys. To validate a JSON response, use `node validate.cjs --response <backend> <operation> [action]`. Binary and callback results require separate checks. The module also exports `check`, `load` and `valid` for use from JavaScript.
 
+The installed `examples/validate_request.cjs` reads a request from standard input, validates it and prints the selected route's effect and retry guidance. It exits with the same status as the validator and performs no network request.
+
 Use `node validate.cjs --result` with an object containing `request` and `response` to check both the response schema and supported relationships. These include embedding dimensions and counts, batch chat indices, rerank indices and speech batch totals. For vLLM server actions, the validator also checks fault-tolerance request IDs, weight version acknowledgments and the requested weight-checker result. The exported `checkResult` returns null when no JSON response schema is available. These checks do not assess generated content quality.
 
 For a successful vLLM `video-delete` with no response body, pass an empty string to `checkResult` or `--result`. When the JSON response includes an ID, it must match `parameters.video_id`.
 
-For complete captured chat, Responses, or llama.cpp native completion and infill streams, use `node validate.cjs --stream` with `request` and `data_base64`, or call `checkStream(request, bytes)` from JavaScript. Concatenate callback bytes before validation. The validator checks NDJSON or SSE framing, terminal events, OpenAI chat deltas and usage counts, and LM Studio native chat event ordering and results. It returns null for other operations. Runtime validation remains authoritative for backend-specific event fields. Cancelled or truncated streams are not complete streams and fail this check.
+Responses stream validation also checks that a terminal event agrees with the response status when supplied. For complete captured chat, Responses, vLLM token-generation, or llama.cpp native completion and infill streams, use `node validate.cjs --stream` with `request` and `data_base64`, or call `checkStream(request, bytes)` from JavaScript. Concatenate callback bytes before validation. The validator checks NDJSON or SSE framing, terminal events, OpenAI chat deltas and usage counts, vLLM token choices and mode-specific deltas, and LM Studio native chat event ordering and results. For vLLM duplex, it checks session ordering, increasing event sequences, audio delta encoding and completed response status before graceful close. It returns null for unsupported operations. Runtime validation remains authoritative for backend-specific event fields. Cancelled or truncated streams are not complete streams and fail this check.
+
+For vLLM Responses streams, every event must have a nonnegative integer sequence number and consecutive events must advance by one. A new stream starts with `response.created` at sequence zero. A resumed stream must start after the requested `starting_after` value.
+
+For llama.cpp `stream` requests with `path: "/tools"`, `checkStream` checks SSE JSON chunks and the final `done` event. A valid terminal event may contain an `error` string. Inspect it to determine whether the tool succeeded. The server may remove this internal endpoint in future versions.
 
 Some index entries include a `response_schema` for successful JSON results. These schemas describe the default route and format unless their description states otherwise. Endpoint overrides, streaming and binary results require operation-specific checks. The schemas do not enforce relationships between request and response, such as matching result counts.
 
@@ -76,7 +86,9 @@ The adjacent `invalid-requests.jsonl` contains rejection examples. Execute a lin
 
 Start with `reference/DLL_QUICKSTART.md`, then use `reference/DLL_OPERATION_GUIDE.md` and `reference/DLL_EXAMPLES.md` for request patterns. The source-tree paths in those documents refer to the source distribution. In the installed package, use the adjacent `examples` directory and the commands above.
 
-Specify `body` or `body_json`, never both. The same rule applies to headers, inputs and tokens and their JSON-string forms. Binary input uses base64. Media entries map safe basenames to base64. Replace `@file:` placeholders in the example requests with actual base64 before validation or execution. For authentication, supply `api_key` securely at runtime. For generic HTTP or WebSocket operations, specify a local path. WebSocket messages contain either text or binary_base64, with text frames first. For generate and responses, nonempty top-level model and prompt values must agree with corresponding body fields when present.
+Specify `body` or `body_json`, never both. The same rule applies to headers, inputs and tokens and their JSON-string forms. Binary input uses base64. Media entries map safe basenames to base64. Replace `@file:` placeholders in the example requests with actual base64 before validation or execution. For authentication, supply `api_key` securely at runtime. For generic HTTP or WebSocket operations, specify a local path. WebSocket messages contain either text or binary_base64, with text frames first. For generate and responses, nonempty top-level model and prompt values must agree with corresponding body fields when present. For responses, provide a nonempty model and a string or array input through the top-level fields or body. The top-level prompt supplies input.
+
+The validator rejects cyclic objects and JSON nested beyond 128 levels. The limit also applies to JSON-string fields when they are parsed. Strings must contain valid Unicode, and numbers must be finite. Use plain JSON objects and dense arrays for request values.
 
 ## Results and lifetime
 

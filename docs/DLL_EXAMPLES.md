@@ -53,4 +53,6 @@ C/C++ の例は失敗時に status のみを stderr に出し、診断本文や�
 
 ## 検証
 
+[repeated_models.cpp](../library/examples/repeated_models.cpp) は DLL path と Ollama port を受け取り、同じ Library instance でモデル一覧を4回取得します。各呼出しの経過時間を ms で出力します。CLI・直接 HTTP との比較手順は [利用シナリオの比較評価](SCENARIO_EVALUATION.md) を参照してください。
+
 Windows の `.\build.ps1 test` は install consumer の build、C ABI、代表的な HTTP・binary・stream・取消・WebSocket の loopback を実行します。Node.js が検出された場合に SDK 入力索引の整合と追加 loopback を実行します。実 backend とモデルは不要です。入力集の生成元は [generate_sdk_examples.cjs](../tools/generate_sdk_examples.cjs) です。変更後は `node tools/generate_sdk_examples.cjs` で生成し、`node tools/generate_sdk_examples.cjs --check` で照合します。

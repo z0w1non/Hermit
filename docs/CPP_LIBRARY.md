@@ -47,7 +47,7 @@ int main()
 | `backend`, `operation` | 必須。backend 名と操作名。 |
 | `host`, `port`, `api_key`, `headers_json` | 接続先、認証、追加 HTTP header。予約 header と競合する認証は拒否します。 |
 | `connect_timeout`, `request_timeout` | 秒単位の正整数。既定は 10、300。 |
-| `model`, `prompt` | 対応する型付き操作のモデルと入力テキスト。generate と responses では body の同名入力と競合すると拒否します。 |
+| `model`, `prompt` | 対応する型付き操作のモデルと入力テキスト。generate と responses では body の同名入力と競合すると拒否します。vLLM の token-generation、batch-chat、rerank、pooling、classify、score、generative-score、cohere-embed、cohere-chat、cohere-chat-stream でも独立した model と body.model の不一致を拒否します。 |
 | `body_json` | backend 固有の JSON option または request body。操作ごとの上流契約に従います。 |
 | `method`, `path`, `content_type` | 汎用 request/stream の HTTP method、ローカル絶対 route、Content-Type。 |
 | `inputs_json`, `tokens_json` | embedding 用文字列配列、detokenize 用整数配列。 |
@@ -82,6 +82,11 @@ int main()
 | get-model | text-generation-webui、ollama |
 | health | text-generation-webui、koboldcpp、llama-cpp、vllm、ollama |
 | metrics, slots, slot, stream-control, stream-lookup, stream-cancel, stream-resume | llama-cpp |
+| storage-settings | llama-cpp。action は get または set。set は body に設定オブジェクトを指定 |
+| task-output | llama-cpp。body に conv_id、id、任意の from を指定 |
+| task-stop | llama-cpp。body に conv_id、id を指定して背景 task を停止 |
+| task-create | llama-cpp。body に conv_id、from_exec_id を指定し実行中の task を背景へ移動 |
+| task-events | llama-cpp。body に conversation_ids を指定し task イベントを callback で取得 |
 | properties | llama-cpp、koboldcpp |
 | version | ollama、koboldcpp |
 | usage, balance, cloud-status, account, signout, disconnect, blob-check, create-blob, recommendations, web-fetch | ollama |
@@ -155,6 +160,16 @@ llama.cpp の model load・unload はトップレベルの `model` を指定し�
 LM Studio の native chat は body に model と input、OpenAI 互換 chat は model と messages を指定します。応答形式は経路によって異なります。
 
 WebSocket の messages は [{"text":"{\"type\":\"ping\"}"},{"binary_base64":"YQBi"}] の形式です。text は JSON object を表す文字列で、binary は text の後に指定します。受信 callback は text または binary_base64 を持つ JSON object を受け取ります。duplex は messages に client event の text を指定します。video-stream-output の callback はイベント JSON と video_chunk_base64 の object を受け取ります。
+
+duplex の callback bytes を連結した JSON Lines は `checkStream` で検査できます。session の開始・終了、event sequence、応答の開始と終了、指定した response_count を確認します。再開時は切断前に開始した応答の終了も受理します。音声 delta は上流の `delta` と `data` 形式を検査します。`completed`、`cancelled`、`incomplete` を終了 status として受理し、`failed` は拒否します。自然終了と取消の区別には `response.done` の status を参照してください。
+
+openpi-session も `checkStream` に対応します。policy の宣言、要求順の infer/reset、ndarray の dtype・byte 数・shape と action の制約を検査します。
+
+入力の `check` は OpenPI の endpoint、sampling count、ndarray の shape・dtype・正規 Base64 と 64 MiB 上限も検査します。speech-stream は非空 prompt と対応する音声設定を検査します。
+
+video-stream と video-stream-output の callback は各 JSON object を個別に受け取ります。各 callback を改行で区切った JSON Lines として `checkStream` に渡すと、終了 event と video chunk の順序・byte 数・件数を検査できます。
+
+speech-stream の結果は文ごとの Base64 音声文字列の配列です。`checkResult` は空の配列、空の segment、不正な Base64 を拒否します。
 
 
 ## 結果とストリーミング

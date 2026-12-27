@@ -1,7 +1,9 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 900, [switch]$ProbeOperations, [switch]$Dll,
+param([int]$TimeoutSeconds = 900, [switch]$ProbeOperations, [switch]$Dll, [switch]$NaturalHaru,
     [ValidateSet('image', 'image-formats', 'tts', 'tts-voices', 'controls', 'run', 'video-list', 'depth', 'depth-outputs', 'depth-da3', 'video', 'video-trained', 'video-output', 'audio', 'audio-native', 'audio-formats', 'audio-opus-overlay', 'segment', 'segment-native', 'segment-tracker', 'segment-variants', 'segment-video-single', 'edit', 'edit-trained', 'pi0', 'pi0-native', 'pi0-trained', 'video-input', 'video-input-trained', 'haru', 'haru-native', 'bodies-route', 'bodies')][string]$Task = 'image')
 $ErrorActionPreference = 'Stop'
+if ($NaturalHaru -and ($Task -ne 'haru-native' -or !$Dll -or !$ProbeOperations))
+{ throw 'NaturalHaru requires haru-native, Dll and ProbeOperations.' }
 if ($Task -eq 'video-output' -and !$Dll) { throw 'Video output probe requires -Dll.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.tools/live-backends'
@@ -154,6 +156,7 @@ try
             if ($Task -eq 'video-output') { $group = 'dll-live-vllm-omni-video-output'; $evidenceGroup = 'vllm-omni-video-output-dll' }
             if ($Task -eq 'haru') { $group = 'dll-live-vllm-omni-duplex'; $evidenceGroup = 'vllm-omni-duplex-dll' }
             if ($Task -eq 'haru-native') { $group = 'dll-live-vllm-omni-duplex'; $evidenceGroup = 'vllm-omni-haru-native-dll' }
+            if ($NaturalHaru) { $group = 'dll-live-vllm-omni-haru-natural'; $evidenceGroup = 'vllm-omni-haru-natural-dll' }
             if ($Task -eq 'edit-trained') { $evidenceGroup = 'vllm-omni-edit-trained-dll' }
         }
         & $python (Join-Path $PSScriptRoot 'probe-live-operations.py') vllm "$port" $hermit (Join-Path $PSScriptRoot 'live-operation-cases.json') (Join-Path $runtime "evidence/$evidenceGroup-operations.json") --group $group

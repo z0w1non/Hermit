@@ -318,7 +318,9 @@ namespace hermit
             const bool valid_output_mode{ !body.is_object() || !body.contains("output_mode")
                 || body.at("output_mode") == "tokens" || body.at("output_mode") == "text" || body.at("output_mode") == "derender" };
             if (!valid_token_ids || !valid_sampling_params || !valid_output_mode
-                || (body.contains("stream") && (!body.at("stream").is_boolean() || body.at("stream").get<bool>())))
+                || (body.contains("cache_salt") && !internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+                || (body.contains("stream") && !body.at("stream").is_null()
+                    && (!body.at("stream").is_boolean() || body.at("stream").get<bool>())))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM token generation requires non-negative token_ids, a sampling_params object, a supported output_mode, and stream=false" });
@@ -329,13 +331,20 @@ namespace hermit
             public_api::EnsureSuccess(response);
             const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
             const std::string output_mode{ body.value("output_mode", std::string{ "tokens" }) };
+            const bool hidden_tokens{ output_mode == "derender" && body.contains("parse_context")
+                && body.at("parse_context").is_object() && body.at("parse_context").contains("include_reasoning")
+                && body.at("parse_context").at("include_reasoning") == false };
             if (!response_json.is_object() || !response_json.contains("choices") || !response_json.at("choices").is_array()
                 || response_json.at("choices").empty()
-                || std::any_of(response_json.at("choices").begin(), response_json.at("choices").end(), [&output_mode](const nlohmann::json& choice)
+                || std::any_of(response_json.at("choices").begin(), response_json.at("choices").end(), [&output_mode, hidden_tokens](const nlohmann::json& choice)
                     {
-                        if (!choice.is_object() || !choice.contains("token_ids") || !choice.at("token_ids").is_array()
-                            || std::any_of(choice.at("token_ids").begin(), choice.at("token_ids").end(), [](const nlohmann::json& id)
-                                { return !id.is_number_integer() || id < 0; })
+                        if (!choice.is_object() || !choice.contains("index") || !choice.at("index").is_number_integer()
+                            || choice.at("index") < 0
+                            || !choice.contains("token_ids")
+                            || (!(hidden_tokens && choice.at("token_ids").is_null())
+                                && (!choice.at("token_ids").is_array()
+                                    || std::any_of(choice.at("token_ids").begin(), choice.at("token_ids").end(), [](const nlohmann::json& id)
+                                        { return !id.is_number_integer() || id < 0; })))
                             || (choice.contains("finish_reason") && !choice.at("finish_reason").is_null()
                                 && !choice.at("finish_reason").is_string()))
                         {
@@ -353,7 +362,8 @@ namespace hermit
                                 || message.at("role") != "assistant"
                                 || (message.contains("content") && !message.at("content").is_string()
                                     && !message.at("content").is_null())
-                                || (message.contains("reasoning") && !message.at("reasoning").is_string())
+                                || (message.contains("reasoning") && !message.at("reasoning").is_string()
+                                    && !message.at("reasoning").is_null())
                                 || (message.contains("tool_calls") && !message.at("tool_calls").is_array());
                         }
                         return false;
@@ -379,21 +389,26 @@ namespace hermit
             const bool valid_output_mode{ !body.is_object() || !body.contains("output_mode")
                 || body.at("output_mode") == "tokens" || body.at("output_mode") == "text" || body.at("output_mode") == "derender" };
             if (!valid_token_ids || !valid_sampling_params || !valid_output_mode
-                || (body.contains("stream") && !body.at("stream").is_boolean()))
+                || (body.contains("cache_salt") && !internal::IsValidVllmCacheSalt(body.at("cache_salt")))
+                || (body.contains("stream") && !body.at("stream").is_null() && !body.at("stream").is_boolean()))
             {
                 hermit::ThrowException(CommandLineException{} << error_info::Description{
                     "vLLM token generation requires non-negative token_ids, a sampling_params object, a supported output_mode, and a boolean stream when specified" });
             }
-            if (!body.value("stream", false)) return CreateVllmTokenGeneration(cfg, executor);
+            if (!body.contains("stream") || body.at("stream").is_null() || !body.at("stream").get<bool>())
+                return CreateVllmTokenGeneration(cfg, executor);
             if (!stream_executor || !handler) throw std::invalid_argument{ "vLLM token generation stream executor and handler are required" };
 
             const std::string output_mode{ body.value("output_mode", std::string{ "tokens" }) };
+            const bool hidden_tokens{ output_mode == "derender" && body.contains("parse_context")
+                && body.at("parse_context").is_object() && body.at("parse_context").contains("include_reasoning")
+                && body.at("parse_context").at("include_reasoning") == false };
             std::string event_buffer;
             std::size_t scanned{};
             std::size_t next_normalize{};
             bool saw_data{};
             bool saw_done{};
-            const auto consume_event = [&output_mode, &saw_data, &saw_done](std::string_view event_block)
+            const auto consume_event = [&output_mode, hidden_tokens, &saw_data, &saw_done](std::string_view event_block)
             {
                 std::string data;
                 std::size_t line_start{};
@@ -429,9 +444,9 @@ namespace hermit
                 const nlohmann::json payload = internal::ParseStreamJson(data);
                 const bool valid_payload{ payload.is_object() && payload.contains("choices")
                     && payload.at("choices").is_array()
-                    && (!payload.at("choices").empty() || payload.contains("usage"))
+                    && (!payload.at("choices").empty() || (payload.contains("usage") && payload.at("usage").is_object()))
                     && (!payload.contains("output_mode") || payload.at("output_mode") == output_mode)
-                    && (!payload.contains("usage") || (payload.at("usage").is_object()
+                    && (!payload.contains("usage") || payload.at("usage").is_null() || (payload.at("usage").is_object()
                         && (!payload.at("usage").contains("completion_tokens")
                             || (payload.at("usage").at("completion_tokens").is_number_integer()
                                 && payload.at("usage").at("completion_tokens") >= 0))
@@ -446,9 +461,10 @@ namespace hermit
                 {
                     const bool valid_choice{ choice.is_object() && choice.contains("index")
                         && choice.at("index").is_number_integer() && choice.at("index") >= 0
-                        && choice.contains("token_ids") && choice.at("token_ids").is_array()
-                        && std::all_of(choice.at("token_ids").begin(), choice.at("token_ids").end(),
-                            [](const nlohmann::json& id) { return id.is_number_integer() && id >= 0; })
+                        && choice.contains("token_ids") && ((hidden_tokens && choice.at("token_ids").is_null())
+                            || (choice.at("token_ids").is_array()
+                                && std::all_of(choice.at("token_ids").begin(), choice.at("token_ids").end(),
+                                    [](const nlohmann::json& id) { return id.is_number_integer() && id >= 0; })))
                         && (!choice.contains("finish_reason") || choice.at("finish_reason").is_null()
                             || choice.at("finish_reason").is_string()) };
                     if (!valid_choice || (output_mode == "text"

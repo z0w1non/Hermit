@@ -100,6 +100,36 @@ try {
         ($routerWire.Output | ConvertFrom-Json).known_field_types.model -ne 'string' -or $routerWire.Output.Contains('fixture-secret')) {
         throw 'Router wire field summary or redaction failed.'
     }
+    foreach ($macros in @('false', 'true')) {
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $exe
+        $start.Arguments = "generate --config `"`" --backend ollama --model fixture --macros-enabled $macros --prompt-file missing-prompt.txt"
+        $start.WorkingDirectory = $stage
+        $start.UseShellExecute = $false
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.EnvironmentVariables['PATH'] = $bin + ';' + [Environment]::SystemDirectory + ';' + $env:SystemRoot
+        Remove-ChildProxySettings $start
+        $process = [Diagnostics.Process]::Start($start)
+        try {
+            $stdout = $process.StandardOutput.ReadToEndAsync()
+            $stderr = $process.StandardError.ReadToEndAsync()
+            if ($macros -eq 'false') {
+                if (!$process.WaitForExit(15000)) { throw 'Disabled macros unexpectedly waited for stdin.' }
+            } else {
+                if ($process.WaitForExit(1000)) { throw 'Enabled macros did not wait for stdin.' }
+                $process.StandardInput.Close()
+                if (!$process.WaitForExit(15000)) { throw 'Enabled macros did not finish after stdin EOF.' }
+            }
+            if ($process.ExitCode -ne 1 -or $stderr.Result -notmatch 'runtime error' -or $stdout.Result.Length -ne 0) {
+                throw "Macro stdin smoke failed (exit $($process.ExitCode))."
+            }
+        } finally {
+            if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+            $process.Dispose()
+        }
+    }
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $exe
     $start.Arguments = 'backend-api request --config "" --backend ollama --http-path /fixture --request-inspect validate --request-json-file -'

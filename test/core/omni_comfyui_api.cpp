@@ -116,7 +116,7 @@ TEST(ExceptionSafeMain, resumes_vllm_omni_duplex_session_from_cli)
                 && resume.at("last_received_server_event_seq") == 40U;
             send_event(R"({"type":"session.resumed","server_event_seq":41,"session_id":"duplex-session-1","session":{"id":"duplex-session-1","state":"open"},"attachment_generation":2,"resume_token":"rotated-secret"})");
             const nlohmann::json resumed_ack = read_event();
-            send_event(R"({"type":"response.done","server_event_seq":42,"response":{"id":"response-1"}})");
+            send_event(R"({"type":"response.done","server_event_seq":42,"response":{"id":"response-1","status":"completed"}})");
             const nlohmann::json response_ack = read_event();
             const nlohmann::json close = read_event();
             received_expected_acknowledgements = resumed_ack.at("type") == "session.event_ack"
@@ -219,7 +219,7 @@ TEST(ExceptionSafeMain, starts_vllm_omni_duplex_session_from_cli)
             const nlohmann::json created_ack = read_event();
             const nlohmann::json client_event = read_event();
             received_expected_event = client_event == nlohmann::json::object({ { "type", "response.create" } });
-            send_event(R"({"type":"response.done","server_event_seq":1,"response":{"id":"response-1"}})");
+            send_event(R"({"type":"response.done","server_event_seq":1,"response":{"id":"response-1","status":"completed"}})");
             const nlohmann::json response_ack = read_event();
             const nlohmann::json close = read_event();
             received_expected_acknowledgements = created_ack.at("type") == "session.event_ack"
@@ -2139,6 +2139,42 @@ TEST(ExceptionSafeMain, maps_llama_cpp_cors_proxy_routes_to_cli_requests)
         EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0) << test_case.method;
         server.Finish();
         EXPECT_EQ(cout.str(), test_case.response_body + "\n") << test_case.method;
+    }
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_storage_settings_to_generic_requests)
+{
+    for (const bool write : { false, true })
+    {
+        const std::string body{ R"({"theme":"dark"})" };
+        const std::string reply{ write ? "{}" : R"({"writable":true,"path":"fixture","settings":null})" };
+        LoopbackHttpServer server{ [&](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method_string(), write ? "POST" : "GET");
+            EXPECT_EQ(request.target(), "/storage/settings");
+            EXPECT_EQ(request[boost::beast::http::field::authorization], "Bearer settings-key");
+            EXPECT_EQ(request["X-Proxy-Token"], "settings-proxy");
+            if (write)
+            {
+                EXPECT_EQ(request[boost::beast::http::field::content_type], "application/json");
+                EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json::parse(body));
+            }
+            else EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = reply;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "Hermit.exe", "backend-api", "request", "--backend", "llama-cpp",
+            "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--http-path", "/storage/settings",
+            "--http-method", write ? "POST" : "GET", "--api-key", "settings-key", "--http-headers",
+            R"({"X-Proxy-Token":"settings-proxy"})", "--logging-file", "" };
+        if (write) arguments.insert(arguments.end(), { "--request-json", body, "--request-content-type", "application/json" });
+        CommandLineArgs args{ arguments };
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), reply + "\n");
     }
 }
 

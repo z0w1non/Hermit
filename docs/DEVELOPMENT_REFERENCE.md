@@ -348,7 +348,7 @@ CMake target は toolchain の既定設定を使用します。compiler 固有�
 ```make
 types.hpp: errors.hpp value.hpp context.hpp
 context.hpp: errors.hpp value.hpp boost/variant.hpp
-errors.hpp: <filesystem> <exception> <string> boost/system/error_code.hpp boost/current_function.hpp boost/exception/all.hpp boost/stacktrace.hpp
+errors.hpp: <filesystem> <exception> <string> boost/system/error_code.hpp boost/current_function.hpp boost/exception/all.hpp
 lru.hpp: <cstddef> <functional> <memory> <string_view>
 templates.hpp: context.hpp templates_core.hpp errors.hpp log.hpp boost/lexical_cast.hpp boost/variant/get.hpp
 llm_types.hpp: nlohmann/json.hpp boost/describe.hpp

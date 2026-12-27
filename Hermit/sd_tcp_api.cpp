@@ -12,6 +12,7 @@
 #include "log.hpp"
 #include "public_http_adapter.hpp"
 #include "sd_api.hpp"
+#include "sd_api_request_internal.hpp"
 #include "sd_tcp_api.hpp"
 #include "string_utils.hpp"
 
@@ -57,13 +58,7 @@ namespace hermit
             const Tcp::Response response{ executor(host, port, request) };
             Tcp::EnsureSuccess(response);
             HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
-            const nlohmann::json response_json = nlohmann::json::parse(response.body());
-            const std::string& base64_image_data{ response_json.at("images").at(0).get_ref<const std::string&>() };
-            if (base64_image_data.empty())
-            {
-                hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
-            }
-            return string_utils::Base64Decode(base64_image_data);
+            return internal::DecodeGeneratedImage(response.body());
         }
     }
 }

@@ -949,6 +949,15 @@ TEST(llm_backend_parameters, sends_vllm_token_generation_and_validates_token_id_
             R"({"output_mode":"derender","choices":[{"index":0,"token_ids":[42],"message":{"role":"assistant","content":"hello","reasoning":"reasoned","tool_calls":[]},"finish_reason":"stop"}]})" };
     } };
     EXPECT_NE(hermit::llm::CreateVllmTokenGeneration(cfg, derender_executor).find("reasoning"), std::string::npos);
+    cfg.llm.api_options = R"({"token_ids":[1,2],"sampling_params":{},"output_mode":"derender","parse_context":{"include_reasoning":false}})";
+    const hermit::public_api::HttpExecutor hidden_tokens{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200,
+            R"({"output_mode":"derender","choices":[{"index":0,"token_ids":null,"message":{"role":"assistant","content":"hello","reasoning":null}}]})" };
+    } };
+    EXPECT_NO_THROW(hermit::llm::CreateVllmTokenGeneration(cfg, hidden_tokens));
+    cfg.llm.api_options = R"({"token_ids":[1,2],"sampling_params":{},"output_mode":"derender"})";
+    EXPECT_THROW(hermit::llm::CreateVllmTokenGeneration(cfg, hidden_tokens), hermit::CommandLineException);
     for (const std::string response_body : {
         R"({"output_mode":"derender","choices":[{"index":0,"token_ids":[42]}]})",
         R"({"output_mode":"derender","choices":[{"index":0,"token_ids":[42],"message":{"role":"user","content":"hello"}}]})",
@@ -964,11 +973,12 @@ TEST(llm_backend_parameters, sends_vllm_token_generation_and_validates_token_id_
     cfg.llm.api_options = R"({"token_ids":[1],"sampling_params":{},"output_mode":"text"})";
     const hermit::public_api::HttpExecutor missing_text{ [](const hermit::public_api::HttpRequestData&)
     {
-        return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"token_ids":[2]}]})" };
+        return hermit::public_api::HttpResponseData{ 200, R"({"choices":[{"index":0,"token_ids":[2]}]})" };
     } };
     EXPECT_THROW(hermit::llm::CreateVllmTokenGeneration(cfg, missing_text), hermit::CommandLineException);
     for (const std::string options : { R"({"token_ids":[],"sampling_params":{}})",
-        R"({"token_ids":[-1],"sampling_params":{}})", R"({"token_ids":[1],"sampling_params":[],"stream":true})" })
+        R"({"token_ids":[-1],"sampling_params":{}})", R"({"token_ids":[1],"sampling_params":[],"stream":true})",
+        R"({"token_ids":[1],"sampling_params":{},"cache_salt":"invalid/salt"})" })
     {
         cfg.llm.api_options = options;
         EXPECT_THROW(hermit::llm::CreateVllmTokenGeneration(cfg, executor), hermit::CommandLineException) << options;
@@ -1102,6 +1112,15 @@ TEST(llm_backend_parameters, streams_vllm_token_generation_text_and_derender_mod
         EXPECT_TRUE(hermit::llm::CreateVllmTokenGeneration(cfg, unused_executor, stream_executor, output_handler).empty());
         EXPECT_EQ(received, stream);
     }
+    cfg.llm.api_options = R"({"token_ids":[1],"sampling_params":{},"output_mode":"derender","parse_context":{"include_reasoning":false},"stream":true})";
+    const hermit::public_api::HttpStreamExecutor hidden_stream{ [](
+        const hermit::public_api::HttpRequestData&, const hermit::public_api::HttpStreamHandler& validator)
+    {
+        EXPECT_TRUE(validator("data: {\"output_mode\":\"derender\",\"choices\":[{\"index\":0,\"token_ids\":null,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"));
+        return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+    } };
+    const hermit::public_api::HttpStreamHandler discard{ [](std::string_view) { return true; } };
+    EXPECT_NO_THROW(hermit::llm::CreateVllmTokenGeneration(cfg, unused_executor, hidden_stream, discard));
 }
 
 TEST(llm_backend_parameters, sends_vllm_cohere_embed_and_validates_each_embedding_type)

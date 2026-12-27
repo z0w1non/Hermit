@@ -956,9 +956,10 @@
         "operation": "count-message-tokens",
         "body": {
           "model": "hermit-live",
+          "tools": [{ "name": "lookup", "input_schema": { "type": "object" } }],
           "messages": [
             {
-              "role": "user",
+              "role": "system",
               "content": "Hello"
             }
           ]
@@ -989,6 +990,24 @@
       },
       "check": "dll_json",
       "source": "chat"
+    },
+    {
+      "id": "VLLM-033",
+      "dll_request": {
+        "backend": "vllm", "operation": "token-generation",
+        "body": { "model": "hermit-live", "token_ids": [1, 2], "sampling_params": { "max_tokens": 8 },
+          "output_mode": "derender", "parse_context": { "include_reasoning": false } }
+      },
+      "check": "dll_json"
+    },
+    {
+      "id": "VLLM-033",
+      "dll_request": {
+        "backend": "vllm", "operation": "token-generation",
+        "body": { "model": "hermit-live", "token_ids": [1, 2], "sampling_params": { "max_tokens": 8 },
+          "output_mode": "derender", "parse_context": { "include_reasoning": false }, "stream": true }
+      },
+      "check": "dll_stream"
     }
   ],
   "dll-live-llama-router": [
@@ -10063,6 +10082,22 @@
       "task_step": "stop"
     }
   ],
+  "llama-cpp-storage-unavailable": [
+    { "id": "LCP-056", "command": ["backend-api", "request"], "options": ["--http-method", "GET", "--http-path", "/storage/settings"],
+      "expected_http_error": 404, "error_path": "/storage/settings" },
+    { "id": "LCP-057", "command": ["backend-api", "request"], "options": ["--http-method", "POST", "--http-path", "/storage/settings", "--request-json", "{\"theme\":\"dark\"}", "--request-content-type", "application/json"],
+      "expected_http_error": 404, "error_path": "/storage/settings", "error_method": "POST", "error_body": {"theme": "dark"} }
+  ],
+  "llama-cpp-storage": [
+    { "id": "LCP-056", "command": ["server", "storage-settings-get"], "dll_request": {"backend":"llama-cpp","operation":"storage-settings","action":"get"}, "check": "storage_settings_get" },
+    { "id": "LCP-057", "command": ["server", "storage-settings-set"], "dll_request": {"backend":"llama-cpp","operation":"storage-settings","action":"set","body":{"theme":"dark"}}, "check": "storage_settings_roundtrip" }
+  ],
+  "llama-cpp-task-output": [
+    { "id": "LCP-052", "command": ["server", "task-create"], "dll_request": {"backend":"llama-cpp","operation":"task-create","body":{"conv_id":"hermit-task-test","from_exec_id":1}}, "check": "task_create_snapshot" },
+    { "id": "LCP-053", "command": ["server", "task-events"], "dll_request": {"backend":"llama-cpp","operation":"task-events","body":{"conversation_ids":["hermit-task-test"]}}, "check": "task_events_snapshot_cancel" },
+    { "id": "LCP-054", "command": ["server", "task-output"], "dll_request": {"backend":"llama-cpp","operation":"task-output","body":{"conv_id":"hermit-task-test","id":1,"from":0}}, "check": "task_output_roundtrip" },
+    { "id": "LCP-055", "command": ["server", "task-stop"], "dll_request": {"backend":"llama-cpp","operation":"task-stop","body":{"conv_id":"hermit-task-test","id":1}}, "check": "task_stop_terminal" }
+  ],
   "llama-cpp-proxy-disabled": [
     {
       "id": "LCP-029",
@@ -11867,6 +11902,10 @@
       "check": "nonempty"
     }
   ],
+  "dll-live-vllm-omni-haru-natural": [
+    { "id": "VLLM-063", "dll_request": { "backend": "vllm", "operation": "duplex", "model": "haru-4b",
+      "body": { "extra_body": { "speak_first": false } } }, "check": "dll_vllm_duplex_natural", "timeout": 240, "optional_environment": true }
+  ],
   "vllm-omni-haru": [
     {
       "id": "VLLM-063",
@@ -12152,7 +12191,11 @@
     { "id": "VLLM-091", "dll_request": { "backend": "vllm", "operation": "server-action", "action": "invocations",
       "body": { "model": "hermit-live", "prompt": "Hello", "max_tokens": 8 } }, "check": "dll_vllm_scale" },
     { "id": "VLLM-033", "dll_request": { "backend": "vllm", "operation": "token-generation",
-      "body": { "model": "hermit-live", "token_ids": [1, 2], "sampling_params": { "max_tokens": 8 }, "output_mode": "tokens" } }, "check": "dll_vllm_scale" }
+      "body": { "model": "hermit-live", "token_ids": [1, 2], "sampling_params": { "max_tokens": 8 }, "output_mode": "tokens" } }, "check": "dll_vllm_scale" },
+    { "id": "VLLM-033", "dll_request": { "backend": "vllm", "operation": "token-generation",
+      "body": { "model": "hermit-live", "token_ids": [1, 2], "sampling_params": { "max_tokens": 8 }, "output_mode": "tokens", "stream": true } }, "check": "dll_stream" },
+    { "id": "VLLM-033", "dll_request": { "backend": "vllm", "operation": "token-generation",
+      "body": { "model": "hermit-live", "token_ids": [1, 2], "sampling_params": { "max_tokens": 8 }, "output_mode": "text", "stream": true } }, "check": "dll_stream" }
   ],
   "dll-live-vllm-weight-checker": [
     { "id": "VLLM-038", "dll_request": { "backend": "vllm", "operation": "server-action",

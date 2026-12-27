@@ -13,7 +13,7 @@ if(MSVC)
     message(FATAL_ERROR "Use GCC or Clang with a GNU Make generator; Visual Studio/MSVC is not a supported toolchain.")
 endif()
 
-find_package(Boost REQUIRED COMPONENTS program_options url nowide stacktrace log filesystem)
+find_package(Boost REQUIRED COMPONENTS program_options url nowide log filesystem)
 
 file(GLOB_RECURSE HERMIT_LIBRARY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Hermit/*.cpp")
 # Compile executable and platform-specific sources only through their explicit targets.
@@ -38,7 +38,7 @@ else()
 endif()
 target_include_directories(hermit_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Hermit" "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_features(hermit_core PUBLIC cxx_std_20)
-target_link_libraries(hermit_core PUBLIC Boost::program_options Boost::url Boost::nowide Boost::stacktrace Boost::log Boost::filesystem)
+target_link_libraries(hermit_core PUBLIC Boost::program_options Boost::url Boost::nowide Boost::log Boost::filesystem)
 if(WIN32)
     target_link_libraries(hermit_core PUBLIC ntdll winhttp ws2_32 mswsock bcrypt)
 endif()
@@ -55,6 +55,11 @@ endif()
 if(WIN32 AND MINGW AND HERMIT_STRIP_RELEASE)
     target_link_options(hermit PRIVATE "$<$<CONFIG:Release>:-s>")
 endif()
+
+include(GNUInstallDirs)
+install(TARGETS hermit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES docs/TUTORIAL.md docs/WORKFLOW_TUTORIAL.md docs/MEDIA_WORKFLOW_TUTORIAL.md docs/SPECIFICATION.md
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/docs")
 
 if(HERMIT_BUILD_SHARED)
     add_library(hermit_shared SHARED library/hermit_library.cpp library/operation_dispatch.cpp)
@@ -97,8 +102,8 @@ if(HERMIT_BUILD_SHARED)
     install(FILES library/examples/requests.jsonl library/examples/invalid-requests.jsonl
         DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
     install(FILES library/examples/CMakeLists.txt library/examples/abi_example.c library/examples/main.cpp
-        library/examples/execute.cpp library/examples/stream.cpp library/examples/websocket.cpp
-        library/examples/example_errors.hpp DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
+        library/examples/execute.cpp library/examples/stream.cpp library/examples/websocket.cpp library/examples/repeated_models.cpp
+        library/examples/example_errors.hpp library/examples/validate_request.cjs DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit/examples")
     install(DIRECTORY library/reference DESTINATION "${CMAKE_INSTALL_DATADIR}/Hermit")
     install(FILES LICENSE THIRD_PARTY_NOTICES.md
         DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/Hermit")
@@ -259,7 +264,7 @@ if(HERMIT_BUILD_TESTS)
         CONTENT "${inventory_test_executables}")
 
     add_custom_target(hermit_tests DEPENDS ${HERMIT_TEST_TARGETS})
-    add_dependencies(hermit_tests hermit_abi_example)
+    add_dependencies(hermit_tests hermit_abi_example hermit)
 endif()
 
 

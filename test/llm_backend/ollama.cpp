@@ -354,6 +354,39 @@ TEST(llm_backend_parameters, gets_ollama_cloud_usage_and_validates_grouped_bucke
         return hermit::public_api::HttpResponseData{ 200, R"({"range":"7d"})", "application/json" };
     } };
     EXPECT_THROW(hermit::llm::GetOllamaUsage(cfg, invalid_executor), std::exception);
+
+    auto ranked = nlohmann::json::parse(response_body);
+    ranked["totals"]["groups"].push_back({ { "model", "second" }, { "request_count", 1 } });
+    ranked["buckets"][0]["groups"].push_back({ { "model", "second" }, { "request_count", 1 } });
+    const auto verify = [&cfg](const nlohmann::json& value)
+    {
+        const hermit::public_api::HttpExecutor injected{ [&value](const auto&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, value.dump(), "application/json" };
+        } };
+        return hermit::llm::GetOllamaUsage(cfg, injected);
+    };
+    EXPECT_NO_THROW(verify(ranked));
+    std::swap(ranked["buckets"][0]["groups"][0], ranked["buckets"][0]["groups"][1]);
+    EXPECT_THROW(verify(ranked), std::exception);
+    ranked["buckets"][0]["groups"][0]["model"] = "unknown";
+    EXPECT_THROW(verify(ranked), std::exception);
+    ranked = nlohmann::json::parse(response_body);
+    ranked["totals"]["groups"].push_back(ranked["totals"]["groups"][0]);
+    EXPECT_THROW(verify(ranked), std::exception);
+    ranked = nlohmann::json::parse(response_body);
+    ranked["buckets"][0]["groups"].push_back(ranked["buckets"][0]["groups"][0]);
+    EXPECT_THROW(verify(ranked), std::exception);
+
+    auto timestamp = nlohmann::json::parse(response_body);
+    for (const std::string& invalid : { "aZ", "2026-02-29T00:00:00Z", "2026-01-01T24:00:00Z",
+        "2026-01-01T00:00:00.Z", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00Z\n" })
+    {
+        timestamp["from"] = invalid;
+        EXPECT_THROW(verify(timestamp), std::exception) << invalid;
+    }
+    timestamp["from"] = "2024-02-29T00:00:00.123456789Z";
+    EXPECT_NO_THROW(verify(timestamp));
 }
 
 TEST(llm_backend_parameters, gets_ollama_local_cloud_proxy_without_forwarding_credentials)
@@ -535,6 +568,11 @@ TEST(llm_backend_parameters, searches_and_fetches_ollama_hosted_web_content)
         return hermit::public_api::HttpResponseData{ 200, R"({"results":[{"content":"partial result"}]})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::SearchOllamaWeb(cfg, sparse_search_executor), R"({"results":[{"content":"partial result"}]})");
+    const hermit::public_api::HttpExecutor empty_search_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"results":null})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::SearchOllamaWeb(cfg, empty_search_executor), R"({"results":null})");
     cfg.ollama.web_max_results = 11;
     EXPECT_THROW(hermit::llm::SearchOllamaWeb(cfg, search_executor), std::exception);
     cfg.ollama.web_max_results = 2;
@@ -596,7 +634,12 @@ TEST(llm_backend_parameters, searches_and_fetches_ollama_hosted_web_content)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"content":"Readable body"})", "application/json" };
     } };
-    EXPECT_EQ(hermit::llm::FetchOllamaWeb(cfg, sparse_fetch_executor), R"({"content":"Readable body"})");
+    EXPECT_THROW(hermit::llm::FetchOllamaWeb(cfg, sparse_fetch_executor), std::exception);
+    const hermit::public_api::HttpExecutor null_links_executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"title":"Page","content":"Body","links":null})", "application/json" };
+    } };
+    EXPECT_EQ(hermit::llm::FetchOllamaWeb(cfg, null_links_executor), R"({"title":"Page","content":"Body","links":null})");
 }
 
 TEST(llm_backend_parameters, shows_ollama_model_with_verbose_option)

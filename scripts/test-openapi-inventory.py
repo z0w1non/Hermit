@@ -2,6 +2,7 @@
 import importlib.util
 import pathlib
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("inventory", pathlib.Path(__file__).with_name("check-openapi-inventory.py"))
 inventory = importlib.util.module_from_spec(spec)
@@ -9,6 +10,57 @@ spec.loader.exec_module(inventory)
 
 
 class InventoryTests(unittest.TestCase):
+    def test_required_fields_include_new_upstream_fields_and_reviewed_aliases(self):
+        document = {"components": {"schemas": {
+            "ResponsesRequest": {"required": ["input", "model"]},
+            "ChatCompletionRequest": {"required": ["messages", "new_field"]},
+            "TokenizeChatRequest": {"required": ["messages"]},
+            "AnthropicMessagesRequest": {"required": ["model"]},
+            "AnthropicCountTokensRequest": {"required": []}}}}
+        def route(operation, body):
+            return {"properties": {"operation": {"const": operation}, "body": body}}
+        fields = {"properties": {"input": {}, "model": {}, "messages": {}}}
+        contract = {"oneOf": [route(op, fields) for op in
+                             ["responses", "chat", "tokenize", "messages", "count-message-tokens"]]}
+        fields["required"] = []
+        common = {"$defs": {"request": {"properties": {"model": {}, "prompt": {}}}}}
+        self.assertEqual(inventory.missing_sdk_required_fields(document, contract, "vllm", common),
+                         [("chat", "new_field <required>"), ("messages", "model <required>")])
+        document["components"]["schemas"]["ResponsesRequest"]["required"].append("new_field")
+        self.assertIn(("responses", "new_field <required>"),
+                      inventory.missing_sdk_required_fields(document, contract, "vllm", common))
+
+    def test_style_voice_query_contract_checks_types_and_new_fields(self):
+        params = [{"in": "query", "name": "text", "schema": {"type": "string", "minLength": 1}},
+                  {"in": "query", "name": "noise", "schema": {"type": "number"}},
+                  {"in": "query", "name": "language", "schema": {"$ref": "#/components/schemas/Languages"}}]
+        document = {"paths": {"/voice": {"get": {"parameters": params}, "post": {"parameters": params}}},
+                    "components": {"schemas": {"Languages": {"type": "string", "enum": ["JP", "EN"]}}}}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "synthesize"},
+                    "prompt": {"type": "string"}, "parameters": {"properties": {
+                        "language": {"enum": ["", "JP", "EN"]}}}}}]}
+        common = {"$defs": {"parameters": {"properties": {"noise": {"type": "number"}}}}}
+        params[0]["required"] = True
+        with patch.object(inventory, "STYLE_VOICE_PARAMETERS", {"noise", "language"}):
+            self.assertEqual(inventory.style_voice_query_fields(document, contract, common), [])
+            common["$defs"]["parameters"]["properties"]["noise"]["type"] = "string"
+            params.append({"in": "query", "name": "future", "schema": {"type": "string"}})
+            self.assertEqual(inventory.style_voice_query_fields(document, contract, common),
+                             [("get.noise", "type"), ("get.future", "unreviewed"),
+                              ("post.noise", "type"), ("post.future", "unreviewed")])
+            params.pop(1)
+            self.assertIn(("get.noise", "removed upstream"), inventory.style_voice_query_fields(document, contract, common))
+    def test_vllm_messages_cache_salt_uses_reviewed_bound(self):
+        document = {"components": {"schemas": {"AnthropicMessagesRequest": {"properties": {
+            "cache_salt": {"type": "string", "maxLength": 1024}}}}}}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "messages"}, "body": {"properties": {
+            "cache_salt": {"type": "string", "maxLength": 128}}}}}]}
+        self.assertIn(("vllm", "messages", "cache_salt", "maxLength"), inventory.REVIEWED_REQUEST_BOUNDS)
+        self.assertEqual(inventory.mismatched_sdk_types(document, contract, "vllm"), [])
+        contract["oneOf"][0]["properties"]["body"]["properties"]["cache_salt"]["type"] = "integer"
+        self.assertIn(("messages", "cache_salt", ["string"]),
+                      inventory.mismatched_sdk_types(document, contract, "vllm"))
+
     def test_textgen_management_load_fields(self):
         document = {"components": {"schemas": {
             "LoadModelRequest": {"type": "object", "required": ["model_name"], "properties": {
@@ -249,6 +301,27 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inventory.missing_vllm_nested_response_fields(document, index),
                          [("generate", "choices.index <required>"), ("generate", "choices.index <type>")])
 
+    def test_token_generation_parse_context_requires_review(self):
+        document = {"components": {"schemas": {"ParseContext": {
+            "type": "object", "properties": {"include_reasoning": {"type": "boolean"}, "future": {"type": "integer"}}}}}}
+        context = {"anyOf": [{"type": "object", "properties": {"include_reasoning": {"type": "string"}}},
+                             {"type": "null"}]}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "token-generation"},
+            "body": {"properties": {"parse_context": context}}}}]}
+        self.assertEqual(inventory.missing_vllm_parse_context_fields(document, contract),
+                         [("token-generation", "parse_context.include_reasoning <type>")])
+        context["anyOf"][0]["additionalProperties"] = False
+        self.assertIn(("token-generation", "parse_context.future <missing>"),
+                      inventory.missing_vllm_parse_context_fields(document, contract))
+
+    def test_token_generation_choice_fields_require_review(self):
+        document = {"components": {"schemas": {"GenerateTokensChoice": {
+            "properties": {"index": {"type": "integer"}, "future": {"type": "string"}}, "required": ["index"]}}}}
+        index = {"routes": [{"backend": "vllm", "operation": "token-generation", "response_schema": {
+            "properties": {"choices": {"items": {"properties": {"index": {"type": "integer"}}}}}}}]}
+        self.assertEqual(inventory.missing_vllm_nested_response_fields(document, index),
+                         [("token-generation", "choices.index <required>"), ("token-generation", "choices.future")])
+
     def test_response_required_and_types_require_review(self):
         document = {"components": {"schemas": {"CompletionResponse": {
             "properties": {"model": {"type": "string"}, "choices": {"type": "array"}},
@@ -259,7 +332,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inventory.missing_sdk_response_fields(document, index),
                          [("chat", "<missing schema or route>"), ("generate", "model <required>"),
                           ("generate", "model <type>"), ("decision", "<missing schema or route>"),
-                          ("count-message-tokens", "<missing schema or route>")])
+                          ("count-message-tokens", "<missing schema or route>"),
+                          ("token-generation", "<missing schema or route>")])
 
     def test_decision_answer_and_usage_required_types(self):
         document = {"components": {"schemas": {
@@ -271,6 +345,15 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inventory.missing_vllm_nested_response_fields(document, index), [
             ("decision", "PredicateAnswer.value <required>"), ("decision", "PredicateAnswer.value <type>"),
             ("decision", "usage.total_tokens <required>")])
+
+    def test_response_nulls_follow_references_and_array_items(self):
+        document = {"components": {"schemas": {"Item": {"type": "object", "properties": {
+            "name": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}}}}
+        upstream = {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
+        sdk = {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}}}}
+        self.assertEqual(inventory.missing_response_nulls(upstream, sdk, document, "items"), [("items[].name", "null")])
+        sdk["items"]["properties"]["name"] = {"type": ["string", "null"]}
+        self.assertEqual(inventory.missing_response_nulls(upstream, sdk, document, "items"), [])
 
     def test_sdk_type_comparison_detects_non_null_mismatch(self):
         document = {"components": {"schemas": {"ResponsesRequest": {"properties": {
@@ -317,18 +400,22 @@ class InventoryTests(unittest.TestCase):
     def test_new_sdk_body_fields_require_review(self):
         document = {"components": {"schemas": {
             "AnthropicMessagesRequest": {"properties": {"model": {}, "messages": {}}},
+            "AnthropicCountTokensRequest": {"properties": {"model": {}, "messages": {}}},
             "ResponsesRequest": {"properties": {"model": {}, "input": {}, "future": {}}},
             "CompletionRequest": {"properties": {"model": {}, "prompt": {}}},
             "ChatCompletionRequest": {"properties": {"model": {}, "messages": {}}},
             "DecisionRequest": {"properties": {"model": {}, "input": {}, "questions": {}}},
             "StructuredDecisionRequest": {"properties": {"model": {}, "state": {}, "questions": {}}},
-            "TokenizeChatRequest": {"properties": {"model": {}, "messages": {}, "return_token_strs": {}}}}}}
+            "TokenizeChatRequest": {"properties": {"model": {}, "messages": {}, "return_token_strs": {}}},
+            "GenerateRequest": {"properties": {}}}}}
         contract = {"oneOf": [{"properties": {"operation": {"const": op}, "body": {"properties": fields}}}
                               for op, fields in [("responses", {}), ("tokenize", {"messages": {}, "return_token_strs": {}}),
                                                  ("generate", {}), ("chat", {"messages": {}}),
                                                  ("messages", {"model": {}, "messages": {}}),
+                                                 ("count-message-tokens", {"model": {}, "messages": {}}),
                                                  ("decision", {"model": {}, "input": {}, "questions": {}}),
-                                                 ("systemone", {"model": {}, "state": {}, "questions": {}})]]}
+                                                 ("systemone", {"model": {}, "state": {}, "questions": {}}),
+                                                 ("token-generation", {})]]}
         common = {"$defs": {"request": {"properties": {"model": {}, "prompt": {}}}}}
         self.assertEqual(inventory.missing_sdk_fields(document, contract, common), [("responses", "future")])
 
@@ -337,9 +424,10 @@ class InventoryTests(unittest.TestCase):
             "ChatCompletionResponse": {"properties": {"model": {}, "future": {}}},
             "CompletionResponse": {"properties": {"model": {}}},
             "DecisionResponse": {"properties": {"model": {}}},
-            "AnthropicCountTokensResponse": {"properties": {"model": {}}}}}}
+            "AnthropicCountTokensResponse": {"properties": {"model": {}}},
+            "GenerateTokensResponse": {"properties": {"model": {}}}}}}
         index = {"routes": [{"backend": "vllm", "operation": op, "response_schema": {"properties": {"model": {}}}}
-                            for op in ("chat", "generate", "decision", "count-message-tokens")]}
+                            for op in ("chat", "generate", "decision", "count-message-tokens", "token-generation")]}
         self.assertEqual(inventory.missing_sdk_response_fields(document, index), [("chat", "future")])
 
     def test_sd_action_response_fields_follow_upstream(self):

@@ -7,10 +7,7 @@
 
 namespace hermit
 {
-    Exception::Exception()
-    {
-        *this << error_info::Stacktrace{ boost::stacktrace::stacktrace() };
-    }
+    Exception::Exception() = default;
 
     CommandMode StringToCommandMode(std::string_view name)
     {

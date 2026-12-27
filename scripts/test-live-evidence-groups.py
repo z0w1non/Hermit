@@ -7,6 +7,8 @@ import subprocess
 import sys
 import gzip
 import importlib.util
+from unittest.mock import patch
+from live_evidence_groups import pending_optional_timeout, valid_duplex_natural
 from live_evidence_groups import attach_voice_fixture, valid_ollama_pprof, process_control_evidence_kind
 from live_evidence_groups import case_fingerprint, dll_group, expected_probe_check, has_backend_cases, inventory_get_path, matches_case_fingerprint, matches_inventory_path, resolve_case_indices, superseded_result, valid_vllm_abort_response
 from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
@@ -14,6 +16,37 @@ from comfy_agent_probe_cases import agent_dll_cases
 
 
 class EvidenceGroupTests(unittest.TestCase):
+    def test_llama_tools_catalog_contract(self):
+        path = pathlib.Path(__file__).with_name("probe-live-operations.py")
+        spec = importlib.util.spec_from_file_location("live_probe", path)
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+        tool = {"tool": "get_info", "display_name": "Info", "type": "server",
+                "permissions": {"write": False}, "definition": {"type": "function"}}
+        self.assertTrue(probe.valid_llama_tools_catalog([tool]))
+        self.assertTrue(probe.valid_llama_tools_catalog([{**tool, "type": "mcp", "mcp_server": "test"}]))
+        for invalid in ({}, [], [tool, tool], [{**tool, "permissions": []}],
+                        [{**tool, "permissions": {"write": 1}}], [{**tool, "type": "mcp"}],
+                        [{**tool, "definition": None}], [{**tool, "tool": ""}]):
+            self.assertFalse(probe.valid_llama_tools_catalog(invalid))
+
+    def test_openpi_probe_validates_binary_stdout(self):
+        path = pathlib.Path(__file__).with_name("probe-live-operations.py")
+        spec = importlib.util.spec_from_file_location("live_probe", path)
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+        request = {"backend": "vllm", "operation": "openpi-session"}
+        events = [{"type": "policy_server_config"},
+                  {"endpoint": "infer", "result": {"shape": [50, 32]}},
+                  {"endpoint": "reset", "result": {"status": "reset successful"}}]
+        payload = ("\n".join(map(json.dumps, events)) + "\n").encode("utf-8")
+        with patch.object(probe, "validate_sdk_stream", return_value=True) as validate:
+            self.assertTrue(probe.valid_openpi_stream(request, payload))
+            validate.assert_called_once_with(request, payload)
+            self.assertFalse(probe.valid_openpi_stream(request, b"invalid"))
+        with patch.object(probe, "validate_sdk_stream", return_value=False):
+            self.assertFalse(probe.valid_openpi_stream(request, payload))
+
     def test_voice_fixture_preserves_public_parameters(self):
         request = {"parameters": {"audio": "sample.wav", "voice": "test", "consent": "test"}}
         attach_voice_fixture(request, b"audio")
@@ -197,6 +230,33 @@ class EvidenceGroupTests(unittest.TestCase):
         self.assertIsNone(dll_group("ollama-dll-old", "ollama", results[::-1], groups))
         groups["dll-live-two"] = cases
         self.assertIsNone(dll_group("ollama-dll-old", "ollama", results, groups))
+
+
+class NaturalDuplexTests(unittest.TestCase):
+    def test_only_explicit_optional_timeouts_are_pending(self):
+        self.assertTrue(pending_optional_timeout({"optional_environment": True}, {"valid": False, "timed_out": True}))
+        self.assertFalse(pending_optional_timeout({}, {"valid": False, "timed_out": True}))
+        self.assertFalse(pending_optional_timeout({"optional_environment": True}, {"valid": False}))
+        self.assertFalse(pending_optional_timeout({"optional_environment": True}, {"valid": True, "timed_out": True}))
+
+    def test_requires_completed_audio_before_close(self):
+        events = [{"type": "session.created"}, {"type": "response.created"},
+                  {"type": "response.audio.delta", "delta": "YQ=="},
+                  {"type": "response.done", "response": {"status": "completed"}},
+                  {"type": "session.closed"}]
+        self.assertTrue(valid_duplex_natural(events))
+        for field in ("delta", "data", "audio"):
+            audio = {"type": "response.output_audio.delta", field: "YQ=="}
+            self.assertTrue(valid_duplex_natural([*events[:2], audio, *events[3:]]))
+        for audio in ("invalid", "", None, 123):
+            self.assertFalse(valid_duplex_natural([*events[:2], {"type": "response.audio.delta", "delta": audio}, *events[3:]]))
+        self.assertFalse(valid_duplex_natural([*events[:4], events[3], events[4]]))
+        for status in ("cancelled", "failed", "in_progress", None):
+            changed = [*events[:3], {"type": "response.done", "response": {"status": status}}, events[-1]]
+            self.assertFalse(valid_duplex_natural(changed))
+        self.assertFalse(valid_duplex_natural(events[:2] + events[3:]))
+        self.assertFalse(valid_duplex_natural(events[::-1]))
+        self.assertFalse(valid_duplex_natural(events[:-1] + [{"type": "error"}, events[-1]]))
 
 
 if __name__ == "__main__":

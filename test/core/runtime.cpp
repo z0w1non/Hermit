@@ -38,6 +38,17 @@
 #include "test_support.hpp"
 #include "core/loopback_http_server.hpp"
 
+TEST(runtime, disabled_macros_do_not_initialize_stdin_builtin)
+{
+    hermit::Config cfg;
+    cfg.macros_enabled = false;
+    cfg.ctx.set("stdin", std::string{ "existing" });
+    hermit::SetStaticBuiltinVariables(cfg);
+    const auto* value{ cfg.ctx.get("stdin") };
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(hermit::ValueToString(*value), "existing");
+}
+
 TEST(runtime, stream_output_reports_write_and_flush_failures)
 {
     struct FailingBuffer final : std::streambuf

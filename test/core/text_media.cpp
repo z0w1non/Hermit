@@ -1180,6 +1180,20 @@ TEST(ExceptionSafeMain, saves_vllm_generated_images_with_numbered_format_extensi
     }
 }
 
+TEST(ExceptionSafeMain, reports_missing_stable_diffusion_negative_prompt_file)
+{
+    const hermit::test::ScopedTempDirectory temporary_directory{};
+    const auto base_path{ temporary_directory.path() };
+    CommandLineArgs args{ "Hermit.exe", "generate", "--backend", "stable-diffusion-webui",
+        "--stable-diffusion-webui-prompt", "subject", "--path-base", base_path.string(),
+        "--logging-file", "", "--config", "" };
+    const ScopedOstreamRedirect stderr_capture{ boost::nowide::cerr };
+
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 1);
+    EXPECT_NE(stderr_capture.str().find("Unable to open a required file."), std::string::npos);
+    EXPECT_EQ(stderr_capture.str().find(base_path.string()), std::string::npos);
+}
+
 TEST(ExceptionSafeMain, maps_stable_diffusion_generation_options_to_cli_request)
 {
     const hermit::test::ScopedTempDirectory temporary_directory{};
@@ -1362,6 +1376,7 @@ TEST(ExceptionSafeMain, maps_style_bert_vits2_generation_options_to_cli_request)
         const std::string target{ request.target() };
         EXPECT_THAT(target, testing::StartsWith("/voice?"));
         EXPECT_THAT(target, testing::HasSubstr("text=speaker+phrase"));
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         EXPECT_THAT(target, testing::HasSubstr("encoding=utf-8"));
         EXPECT_THAT(target, testing::HasSubstr("sdp_ratio=0.35"));
         EXPECT_THAT(target, testing::HasSubstr("noise=0.7"));
@@ -1422,6 +1437,7 @@ TEST(ExceptionSafeMain, prefers_style_bert_vits2_inline_text_over_text_file)
         const std::string target{ request.target() };
         EXPECT_THAT(target, testing::StartsWith("/voice?"));
         EXPECT_THAT(target, testing::HasSubstr("text=inline+voice"));
+        EXPECT_EQ(request.method(), boost::beast::http::verb::post);
         LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
         response.set(boost::beast::http::field::content_type, "audio/wav");
         response.body() = wav;

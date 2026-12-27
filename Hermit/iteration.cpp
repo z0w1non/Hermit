@@ -13,7 +13,7 @@
 #include "config.hpp"
 #include "filesystem.hpp"
 #include "cu_generation_api.hpp"
-#include "sb_runtime_api.hpp"
+#include "sb_api.hpp"
 #include "sd_runtime_api.hpp"
 #include "sd_tcp_api.hpp"
 #include "llm_tcp_api.hpp"
@@ -94,8 +94,9 @@ namespace hermit
                 ? [&]()
                 {
                     const std::string text{ ExpandMacro(filesystem::PromptFromStringOrFilePath(cfg.sb.text, cfg.sb.text_file, cfg), cfg, cfg.ctx) };
-                    return http_executor ? sb::SendRequest(cfg, text, *http_executor)
-                        : tcp_executor ? sb::SendRequest(cfg, text, *tcp_executor) : sb::SendRequest(cfg, text);
+                    return http_executor ? sb::SendPostRequest(cfg, text, *http_executor)
+                        : tcp_executor ? sb::SendPostRequest(cfg, text, public_api::MakeHttpExecutor(*tcp_executor))
+                        : sb::SendPostRequest(cfg, text);
                 }()
                 : http_executor ? sb::GetAudio(cfg, cfg.sb.audio_path, *http_executor)
                 : tcp_executor ? sb::GetAudio(cfg, cfg.sb.audio_path, *tcp_executor) : sb::GetAudio(cfg, cfg.sb.audio_path) };

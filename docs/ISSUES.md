@@ -22,7 +22,7 @@
 - **対応方針・完了条件:** 未検証操作を対応モデル・起動条件・安全に利用できる外部環境ごとに確認する。経路、alias、stream の各条件を区別し、実測結果と未検証理由を記録する。既決の保留は明示的な再開指示がある場合に対応する。認証や分散環境を要する操作は利用条件を明示し、全操作を確認するまで実環境検証完了としない。
 - **根拠・依存:** [API 対応台帳](BACKEND_WEB_API_COVERAGE.md)、[実 backend 検証](LIVE_BACKEND_GUIDE.md)。実測には対象版・モデル・起動条件が必要。
 - **次アクション:** 認証済み Comfy アカウント、複数 GPU、学習済み SAM 3・Stable Audio のアクセスが利用可能になった場合に該当経路を再開する。Haru の自然終了は上流の終了通知が利用可能になった版で再確認する。
-- **直近検証:** Windows 全体26/26、package 1/1、TextGen・Ollama・llama.cpp・vLLM・LM Studio・KoboldCpp の Messages JSON・stream が成功。実測証拠1335件の厳格監査と544専用 DLL ID の台帳照合が成功。残条件と実測範囲は [実 backend 検証](LIVE_BACKEND_GUIDE.md) を参照。
+- **直近検証:** Windows 全体26/26、package 1/1 が成功。π0 学習済みモデルの DLL 推論・reset を SDK ストリーム契約と照合しました。実測証拠1344件の厳格監査が成功。llama.cpp の設定取得・置換を CLI・DLL で隔離実測しました。残条件と実測範囲は [実 backend 検証](LIVE_BACKEND_GUIDE.md) を参照。
 - **更新日:** 2026-12-23
 
 ### ISS-040

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,6 +22,137 @@ namespace hermit
 {
     namespace llm
     {
+        std::string CreateLlamaCppTask(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const nlohmann::json input = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (!input.is_object() || input.size() != 2 || !input.contains("conv_id") || !input.at("conv_id").is_string()
+                || input.at("conv_id").get_ref<const std::string&>().empty() || !input.contains("from_exec_id")
+                || !input.at("from_exec_id").is_number_integer() || input.at("from_exec_id").get<std::int64_t>() <= 0
+                || input.at("from_exec_id").get<std::int64_t>() > std::numeric_limits<int>::max())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "llama.cpp task create requires a conversation ID and positive from_exec_id" });
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                "/tools/tasks", input.dump(), std::move(options)) };
+            request.method = public_api::HttpMethod::kPost;
+            request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json result = internal::ParseResponseJson(response.body);
+            const auto& conversation{ input.at("conv_id").get_ref<const std::string&>() };
+            if (!result.is_object() || !result.contains("id") || !result.at("id").is_number_integer()
+                || result.at("id") != input.at("from_exec_id") || !result.contains("conv_id")
+                || result.at("conv_id") != conversation.substr(0, conversation.find("::"))
+                || !result.contains("status") || !result.at("status").is_string()
+                || !result.contains("offset") || !result.at("offset").is_number_integer()
+                || result.at("offset").get<std::int64_t>() < 0)
+                hermit::ThrowBackendResponse("Invalid llama.cpp task create response");
+            return response.body;
+        }
+
+        std::string StopLlamaCppTask(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const nlohmann::json input = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (!input.is_object() || input.size() != 2 || !input.contains("conv_id") || !input.at("conv_id").is_string()
+                || input.at("conv_id").get_ref<const std::string&>().empty() || !input.contains("id")
+                || !input.at("id").is_number_integer() || input.at("id").get<std::int64_t>() <= 0
+                || input.at("id").get<std::int64_t>() > std::numeric_limits<int>::max())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "llama.cpp task stop requires a conversation ID and positive task ID" });
+            boost::urls::url target{ "/tools/tasks" };
+            target.params().set("conv_id", input.at("conv_id").get<std::string>());
+            target.params().set("id", input.at("id").dump());
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                target.encoded_target(), {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kDelete;
+            internal::AddApiHeaders(cfg, request);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json result = internal::ParseResponseJson(response.body);
+            const auto& conversation{ input.at("conv_id").get_ref<const std::string&>() };
+            if (!result.is_object() || !result.contains("id") || result.at("id") != input.at("id")
+                || !result.contains("conv_id") || result.at("conv_id") != conversation.substr(0, conversation.find("::"))
+                || !result.contains("status") || !result.at("status").is_string()
+                || (result.at("status") != "stopped" && result.at("status") != "exited"))
+                hermit::ThrowBackendResponse("Invalid llama.cpp task stop response");
+            return response.body;
+        }
+
+        std::string GetLlamaCppTaskOutput(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const nlohmann::json input = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (!input.is_object() || (input.is_object() && input.size() > (input.contains("from") ? 3U : 2U))
+                || !input.contains("conv_id") || !input.at("conv_id").is_string()
+                || input.at("conv_id").get_ref<const std::string&>().empty() || !input.contains("id")
+                || !input.at("id").is_number_integer() || input.at("id").get<std::int64_t>() <= 0
+                || input.at("id").get<std::int64_t>() > std::numeric_limits<int>::max()
+                || (input.contains("from") && (!input.at("from").is_number_integer() || input.at("from").get<std::int64_t>() < 0)))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "llama.cpp task output requires a conversation ID, positive task ID and non-negative offset" });
+            boost::urls::url target{ "/tools/tasks/output" };
+            target.params().set("conv_id", input.at("conv_id").get<std::string>());
+            target.params().set("id", input.at("id").dump());
+            if (input.contains("from")) target.params().set("from", input.at("from").dump());
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                target.encoded_target(), {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json result = internal::ParseResponseJson(response.body);
+            if (!result.is_object() || !result.contains("id") || result.at("id") != input.at("id")
+                || !result.contains("conv_id") || !result.at("conv_id").is_string()
+                || result.at("conv_id") != input.at("conv_id").get<std::string>().substr(0, input.at("conv_id").get<std::string>().find("::"))
+                || !result.contains("output") || !result.at("output").is_string()
+                || !result.contains("next") || !result.at("next").is_number_integer() || result.at("next").get<std::int64_t>() < 0
+                || !result.contains("skipped") || !result.at("skipped").is_number_integer() || result.at("skipped").get<std::int64_t>() < 0
+                || !result.contains("status") || !result.at("status").is_string())
+                hermit::ThrowBackendResponse("Invalid llama.cpp task output response");
+            return response.body;
+        }
+
+        std::string LlamaCppStorageSettings(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const bool write{ cfg.llm.model_action == "set" };
+            if (!write && cfg.llm.model_action != "get") throw std::invalid_argument{ "action" };
+            if (!write && !cfg.llm.api_options.empty()) throw std::invalid_argument{ "unexpected settings body" };
+            nlohmann::json body;
+            if (write)
+            {
+                body = nlohmann::json::parse(cfg.llm.api_options, nullptr, false);
+                if (!body.is_object()) throw std::invalid_argument{ "settings object required" };
+            }
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            public_api::HttpRequestData request{ public_api::MakeHttpRequestData(cfg.backend_connection.host,
+                cfg.backend_connection.port, "/storage/settings", write ? body.dump() : std::string{}, std::move(options)) };
+            request.method = write ? public_api::HttpMethod::kPost : public_api::HttpMethod::kGet;
+            if (write) request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json result = internal::ParseResponseJson(response.body);
+            if (!result.is_object() || !result.contains("writable") || !result.at("writable").is_boolean()
+                || (result.at("writable").get<bool>() && (!result.contains("path") || !result.at("path").is_string()
+                    || !result.contains("settings") || (!result.at("settings").is_null() && !result.at("settings").is_object()))))
+                hermit::ThrowBackendResponse("Invalid llama.cpp storage settings response");
+            return response.body;
+        }
+
         std::string GetLlamaCppSlots(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             boost::urls::url target{ "/slots" };

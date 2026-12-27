@@ -8,7 +8,7 @@ METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 # Hermit's shared vLLM cache-salt contract deliberately limits the salt to
 # 128 characters and excludes path separators, @ and NUL. See SPECIFICATION.
 REVIEWED_REQUEST_BOUNDS = {("vllm", operation, "cache_salt", "maxLength")
-                          for operation in ("generate", "chat", "responses", "decision", "systemone")}
+                          for operation in ("generate", "chat", "responses", "decision", "systemone", "messages", "token-generation")}
 ROUTE = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)\s+`([^`]+)`")
 MULTI_ROUTE = re.compile(r"\b((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)(?:/(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE))+)[ ]+`([^`]+)`")
 
@@ -31,6 +31,8 @@ REVIEWED_QUERY_FIELDS = {
         ("get", "/v1/responses/{response_id}"): {"starting_after", "stream"},
     },
 }
+
+STYLE_VOICE_PARAMETERS = set("model_name model_id speaker_name speaker_id encoding sdp_ratio noise noisew length language auto_split split_interval assist_text assist_text_weight style style_weight reference_audio_path".split())
 
 
 def resolve_parameter(document, parameter):
@@ -104,8 +106,10 @@ def missing_sdk_fields(document, contract, common, backend="vllm"):
         "generate": ("CompletionRequest", {"model": "model", "prompt": "prompt"}),
         "chat": ("ChatCompletionRequest", {"model": "model", "messages": "body.messages"}),
         "messages": ("AnthropicMessagesRequest", {}),
+        "count-message-tokens": ("AnthropicCountTokensRequest", {}),
         "decision": ("DecisionRequest", {"model": "body.model", "input": "body.input", "questions": "body.questions"}),
         "systemone": ("StructuredDecisionRequest", {"model": "body.model", "state": "body.state", "questions": "body.questions"}),
+        "token-generation": ("GenerateRequest", {}),
     } if backend == "vllm" else {
         "generate": ("CompletionRequest", {"model": "model", "prompt": "prompt"}),
         "chat": ("ChatCompletionRequest", {"model": "model", "messages": "body.messages"}),
@@ -140,6 +144,11 @@ def missing_sdk_fields(document, contract, common, backend="vllm"):
                     missing.append((operation, field))
             elif field not in fields:
                 missing.append((operation, field))
+            elif operation == "token-generation":
+                for path, problem in nested_field_mismatches(upstream[field], fields[field], document, field):
+                    if (backend, operation, path, problem) in REVIEWED_REQUEST_BOUNDS:
+                        continue
+                    missing.append((operation, path + " <" + problem + ">"))
     return missing
 
 
@@ -185,6 +194,44 @@ def missing_non_null_types(expected, actual):
         return set()
     accepted = actual | ({"integer"} if "number" in actual else set())
     return expected - accepted - {"null"}
+
+
+def missing_response_nulls(upstream, sdk, document, prefix="", seen=frozenset()):
+    """Find response locations where upstream can return null but the SDK rejects it."""
+    if not isinstance(upstream, dict) or not isinstance(sdk, dict):
+        return []
+    expected, actual = primitive_types(upstream, document), primitive_types(sdk)
+    problems = [(prefix, "null")] if expected and "null" in expected and actual is not None and "null" not in actual else []
+    if "$ref" in upstream:
+        ref = upstream["$ref"]
+        if ref in seen or not ref.startswith("#/"):
+            return problems
+        target = document
+        try:
+            for part in ref[2:].split("/"):
+                target = target[part.replace("~1", "/").replace("~0", "~")]
+        except (KeyError, TypeError):
+            return problems
+        return problems + missing_response_nulls(target, sdk, document, prefix, seen | {ref})
+    upstream_branches = upstream.get("anyOf", upstream.get("oneOf"))
+    sdk_branches = sdk.get("anyOf", sdk.get("oneOf", [sdk]))
+    if upstream_branches:
+        for branch in upstream_branches:
+            kinds = primitive_types(branch, document) or set()
+            if kinds <= {"null"}:
+                continue
+            matches = [candidate for candidate in sdk_branches if kinds & (primitive_types(candidate) or set())]
+            if len(matches) == 1:
+                problems.extend(missing_response_nulls(branch, matches[0], document, prefix, seen))
+        return list(dict.fromkeys(problems))
+    if "properties" in upstream:
+        for name, rule in upstream["properties"].items():
+            if name in sdk.get("properties", {}):
+                problems.extend(missing_response_nulls(rule, sdk["properties"][name], document,
+                    prefix + "." + name if prefix else name, seen))
+    if "items" in upstream and "items" in sdk:
+        problems.extend(missing_response_nulls(upstream["items"], sdk["items"], document, prefix + "[]", seen))
+    return list(dict.fromkeys(problems))
 
 
 def missing_enum_values(upstream, sdk):
@@ -320,9 +367,43 @@ def nested_field_mismatches(upstream, sdk, document, prefix="", seen=frozenset()
     return problems
 
 
+def missing_sdk_required_fields(document, contract, backend, common):
+    """Check required upstream fields against SDK requirements and reviewed input alternatives."""
+    mappings = {
+        "vllm": {"responses": ("ResponsesRequest", {"input": ("body.input", "prompt"), "model": ("body.model", "model")}),
+                 "chat": ("ChatCompletionRequest", {"messages": ("body.messages",)}),
+                 "tokenize": ("TokenizeChatRequest", {"messages": ("body.messages", "prompt")}),
+                 "messages": ("AnthropicMessagesRequest", {}),
+                 "count-message-tokens": ("AnthropicCountTokensRequest", {})},
+        "text-generation-webui": {"chat": ("ChatCompletionRequest", {"messages": ("body.messages",)}),
+                                  "messages": ("AnthropicRequest", {})},
+    }.get(backend, {})
+    schemas = document.get("components", {}).get("schemas", {})
+    common_fields = common.get("$defs", {}).get("request", {}).get("properties", {})
+    routes = {r["properties"]["operation"]["const"]: r["properties"] for r in contract["oneOf"]}
+    missing = []
+    for operation, (schema, alternatives) in mappings.items():
+        route = routes.get(operation, {})
+        if schema not in schemas or not route:
+            missing.append((operation, "<missing schema or route>"))
+            continue
+        body = route.get("body", {})
+        fields = body.get("properties", {})
+        for field in schemas[schema].get("required", []):
+            if field in body.get("required", []) and field in fields:
+                continue
+            sources = alternatives.get(field, ())
+            if sources and all((source[5:] in fields if source.startswith("body.") else source in route or source in common_fields)
+                               for source in sources):
+                continue
+            missing.append((operation, field + " <required>"))
+    return missing
+
+
 def mismatched_sdk_types(document, contract, backend):
     """Compare directly typed body fields; nullable and referenced unions need separate review."""
-    mappings = {"vllm": {"responses": "ResponsesRequest", "tokenize": "TokenizeChatRequest",
+    mappings = {"vllm": {"responses": "ResponsesRequest", "messages": "AnthropicMessagesRequest",
+                          "count-message-tokens": "AnthropicCountTokensRequest", "tokenize": "TokenizeChatRequest",
                           "generate": "CompletionRequest", "chat": "ChatCompletionRequest"},
                 "text-generation-webui": {"generate": "CompletionRequest", "chat": "ChatCompletionRequest",
                                             "tg-image": "ImageGenerationRequest", "logits": "LogitsRequest",
@@ -352,6 +433,66 @@ def mismatched_sdk_types(document, contract, backend):
                     continue
                 mismatches.append((operation, path, [problem]))
     return mismatches
+
+
+def style_voice_query_fields(document, contract, common):
+    """Compare the voice query contract with SDK parameter types and constraints."""
+    properties = common.get("$defs", {}).get("request", {}).get("properties", {})
+    parameters = common.get("$defs", {}).get("parameters", {}).get("properties", {})
+    route = next((r.get("properties", {}) for r in contract.get("oneOf", [])
+                  if r.get("properties", {}).get("operation", {}).get("const") == "synthesize"), {})
+    if not route or not parameters:
+        return [("<voice>", "missing SDK contract")]
+    # Text is supplied as prompt. Empty language means the server default is inherited.
+    issues = []
+    for method in ("get", "post"):
+        operation = document.get("paths", {}).get("/voice", {}).get(method)
+        if operation is None:
+            issues.append((method, "missing operation"))
+            continue
+        seen = set()
+        for raw in operation.get("parameters", []):
+            param = resolve_parameter(document, raw)
+            if param["in"] != "query":
+                continue
+            name = param["name"]
+            seen.add(name)
+            if bool(param.get("required")) != (name == "text"):
+                issues.append((method + "." + name, "required"))
+            if name != "text" and name not in STYLE_VOICE_PARAMETERS:
+                issues.append((method + "." + name, "unreviewed"))
+                continue
+            sdk = (route.get("prompt", {}) if name == "text" else
+                   route.get("parameters", {}).get("properties", {}).get(name, parameters.get(name)))
+            if sdk is None:
+                issues.append((method + "." + name, "missing"))
+                continue
+            upstream = param.get("schema", {})
+            if missing_non_null_types(primitive_types(upstream, document), primitive_types(sdk)):
+                issues.append((method + "." + name, "type"))
+            resolved = upstream
+            if "$ref" in upstream:
+                ref = upstream["$ref"]
+                if not ref.startswith("#/"):
+                    issues.append((method + "." + name, "unsupported reference"))
+                    continue
+                resolved = document
+                try:
+                    for part in ref[2:].split("/"):
+                        resolved = resolved[part.replace("~1", "/").replace("~0", "~")]
+                except (KeyError, TypeError):
+                    issues.append((method + "." + name, "unresolved reference"))
+                    continue
+            if missing_enum_values(resolved, sdk):
+                issues.append((method + "." + name, "enum"))
+            for bound in narrower_bounds(resolved, sdk):
+                # IDs are limited to the native signed int range in Hermit.
+                if name in ("model_id", "speaker_id") and bound == "minimum" and sdk.get(bound) == 0:
+                    continue
+                issues.append((method + "." + name, bound))
+        for name in sorted((STYLE_VOICE_PARAMETERS | {"text"}) - seen):
+            issues.append((method + "." + name, "removed upstream"))
+    return issues
 
 
 def missing_sd_img2img_fields(document, contract):
@@ -390,6 +531,7 @@ def missing_sdk_response_fields(document, index, backend="vllm"):
     if backend == "vllm":
         response_names["decision"] = "DecisionResponse"
         response_names["count-message-tokens"] = "AnthropicCountTokensResponse"
+        response_names["token-generation"] = "GenerateTokensResponse"
     elif backend == "text-generation-webui":
         response_names.update({"chat-prompt": "ChatPromptResponse", "detokenize": "DecodeResponse",
                                "tokenize": "EncodeResponse", "model-info": "ModelInfoResponse",
@@ -416,6 +558,8 @@ def missing_sdk_response_fields(document, index, backend="vllm"):
             expected, actual = primitive_types(upstream_rule, document), primitive_types(fields[field])
             if missing_non_null_types(expected, actual):
                 missing.append((operation, field + " <type>"))
+            for path, problem in missing_response_nulls(upstream_rule, fields[field], document, field):
+                missing.append((operation, path + " <" + problem + ">"))
             for path, problem in nested_field_mismatches(upstream_rule, fields[field], document, field):
                 missing.append((operation, path + " <" + problem + ">"))
     return missing
@@ -491,6 +635,9 @@ def missing_sd_response_fields(document, index):
         upstream_rule = schemas[ref.removeprefix("#/components/schemas/")]
         for field in sorted(set(upstream) - set(actions[action].get("properties", {}))):
             missing.append((action, field))
+        for field in sorted(set(upstream) & set(actions[action].get("properties", {}))):
+            for path, problem in missing_response_nulls(upstream[field], actions[action]["properties"][field], document, field):
+                missing.append((action, path + " <" + problem + ">"))
         for field, problem in nested_field_mismatches(upstream_rule, actions[action], document):
             entry = (action, field + (" <" + problem + ">" if problem != "missing" else ""))
             if entry not in missing:
@@ -527,6 +674,9 @@ def missing_sd_catalog_fields(document, index):
         upstream_rule["required"] = schemas[ref_name].get("required", [])
         for field in sorted(set(upstream) - set(item.get("properties", {}))):
             missing.append((action, "items." + field))
+        for field in sorted(set(upstream) & set(item.get("properties", {}))):
+            for path, problem in missing_response_nulls(upstream[field], item["properties"][field], document, "items." + field):
+                missing.append((action, path + " <" + problem + ">"))
         for field, problem in nested_field_mismatches(upstream_rule, item, document, "items"):
             if problem != "missing":
                 missing.append((action, field + " <" + problem + ">"))
@@ -535,12 +685,26 @@ def missing_sd_catalog_fields(document, index):
     return sorted(set(missing))
 
 
+def missing_vllm_parse_context_fields(document, contract):
+    """Resolve ParseContext explicitly even when GenerateRequest makes it nullable."""
+    schemas = document.get("components", {}).get("schemas", {})
+    upstream = schemas.get("ParseContext")
+    routes = {r["properties"]["operation"]["const"]: r for r in contract.get("oneOf", [])}
+    context = routes.get("token-generation", {}).get("properties", {}).get("body", {}).get(
+        "properties", {}).get("parse_context", {})
+    if upstream is None or not context:
+        return [("token-generation", "parse_context <missing schema or route>")]
+    return [("token-generation", path + " <" + problem + ">")
+            for path, problem in nested_field_mismatches(upstream, context, document, "parse_context")]
+
+
 def missing_vllm_nested_response_fields(document, index):
     """Check fields in the actual response choices and chat message schemas."""
     schemas = document.get("components", {}).get("schemas", {})
     routes = {r["operation"]: r for r in index["routes"] if r["backend"] == "vllm"}
     missing = []
-    for operation, name in (("chat", "ChatCompletionResponseChoice"), ("generate", "CompletionResponseChoice")):
+    for operation, name in (("chat", "ChatCompletionResponseChoice"), ("generate", "CompletionResponseChoice"),
+                            ("token-generation", "GenerateTokensChoice")):
         choice = routes.get(operation, {}).get("response_schema", {}).get("properties", {}).get("choices", {}).get("items", {})
         checks = [(name, choice, "choices")]
         if operation == "chat":
@@ -577,6 +741,8 @@ def missing_vllm_nested_response_fields(document, index):
                 missing.append(("decision", name + "." + field + " <type>"))
             for path, problem in nested_field_mismatches(rule, fields[field], document, name + "." + field):
                 missing.append(("decision", path + " <" + problem + ">"))
+            for path, problem in missing_response_nulls(rule, fields[field], document, name + "." + field):
+                missing.append(("decision", path + " <" + problem + ">"))
     usage = decision.get("usage", {})
     for name, rule, prefix in (
         ("OpenAIDecisionUsage", usage, "usage"),
@@ -593,6 +759,8 @@ def missing_vllm_nested_response_fields(document, index):
             if missing_non_null_types(expected, actual):
                 missing.append(("decision", prefix + "." + field + " <type>"))
             for path, problem in nested_field_mismatches(rule, fields[field], document, prefix + "." + field):
+                missing.append(("decision", path + " <" + problem + ">"))
+            for path, problem in missing_response_nulls(rule, fields[field], document, prefix + "." + field):
                 missing.append(("decision", path + " <" + problem + ">"))
     return missing
 
@@ -684,6 +852,7 @@ def main():
     parser.add_argument("--vllm-sdk-contract", type=pathlib.Path)
     parser.add_argument("--textgen-sdk-contract", type=pathlib.Path)
     parser.add_argument("--sd-sdk-contract", type=pathlib.Path)
+    parser.add_argument("--style-sdk-contract", type=pathlib.Path)
     args = parser.parse_args()
     inventory = args.inventory.read_text(encoding="utf-8-sig")
     files = [args.captures] if args.captures.is_file() else sorted(args.captures.glob("*.json"))
@@ -703,6 +872,13 @@ def main():
         for method, route, name in queries:
             print("Unreviewed query:", method.upper(), route, name)
         failed |= bool(queries)
+        if path.stem == "style-bert-vits2" and args.style_sdk_contract:
+            contract = json.loads(args.style_sdk_contract.read_text(encoding="utf-8-sig"))
+            common = json.loads(args.style_sdk_contract.with_name("common.json").read_text(encoding="utf-8-sig"))
+            fields = style_voice_query_fields(document, contract, common)
+            for field, problem in fields:
+                print("Style voice SDK query:", field, problem)
+            failed |= bool(fields)
         contract_path = {"vllm": args.vllm_sdk_contract, "text-generation-webui": args.textgen_sdk_contract,
                          "stable-diffusion-webui": args.sd_sdk_contract}.get(path.stem)
         if contract_path:
@@ -715,9 +891,11 @@ def main():
             contract = json.loads(args.vllm_sdk_contract.read_text(encoding="utf-8-sig"))
             common = json.loads(args.vllm_sdk_contract.with_name("common.json").read_text(encoding="utf-8-sig"))
             fields = missing_sdk_fields(document, contract, common)
+            fields += missing_sdk_required_fields(document, contract, path.stem, common)
             index = json.loads(args.vllm_sdk_contract.with_name("index.json").read_text(encoding="utf-8-sig"))
             fields += missing_sdk_response_fields(document, index)
             fields += missing_vllm_nested_response_fields(document, index)
+            fields += missing_vllm_parse_context_fields(document, contract)
             fields += missing_vllm_decision_request_fields(document, contract)
             fields += missing_vllm_systemone_request_fields(document, contract)
             for operation, field in fields:
@@ -727,6 +905,7 @@ def main():
             contract = json.loads(args.textgen_sdk_contract.read_text(encoding="utf-8-sig"))
             common = json.loads(args.textgen_sdk_contract.with_name("common.json").read_text(encoding="utf-8-sig"))
             fields = missing_sdk_fields(document, contract, common, path.stem)
+            fields += missing_sdk_required_fields(document, contract, path.stem, common)
             index = json.loads(args.textgen_sdk_contract.with_name("index.json").read_text(encoding="utf-8-sig"))
             fields += missing_sdk_response_fields(document, index, path.stem)
             fields += missing_textgen_embedding_item_fields(document, index)

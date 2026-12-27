@@ -11,6 +11,8 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | [../README.md](../README.md) | 利用者向けの導入、最初の操作、代表的な command 例と資料への案内。option reference や API 契約は掲載しません。 |
 | [README/en/README.md](README/en/README.md) | 英語版の導入と基本的な使い方。日本語版と用途・情報の粒度を同期します。 |
 | [TUTORIAL.md](TUTORIAL.md) | Ollama を使った最初の接続確認、テキスト生成、prompt file、反復、INI 設定の手順。 |
+| [WORKFLOW_TUTORIAL.md](WORKFLOW_TUTORIAL.md) | 同じ入力を使った backend の切り替えと失敗時の確認。 |
+| [MEDIA_WORKFLOW_TUTORIAL.md](MEDIA_WORKFLOW_TUTORIAL.md) | 文章から画像・音声を生成し、失敗した工程だけ再開する手順。 |
 | [GENERATION_EVALUATION.md](GENERATION_EVALUATION.md) | 保存済み生成結果の比較と非同期生成の追跡手順。 |
 | [SPECIFICATION.md](SPECIFICATION.md) | Hermit の利用に必要な command、option、設定、backend、macro、入出力、エラーの完全な現行仕様。 |
 | [CPP_LIBRARY.md](CPP_LIBRARY.md) | C++ から共有ライブラリを読み込み、backend を利用するための API 仕様。 |
@@ -33,6 +35,7 @@ Hermit の資料を目的別に案内します。内容の正本がある資料�
 | --- | --- |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | ユーザー承認済み要求の規範的本文。 |
 | [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 現行段階、次の作業、依存順、検証ゲート、要求別の進捗の正本。 |
+| [SCENARIO_EVALUATION.md](SCENARIO_EVALUATION.md) | CLI・SDK と直接 HTTP の利用シナリオ比較条件、再現手順、測定範囲。 |
 | [LIVE_BACKEND_GUIDE.md](LIVE_BACKEND_GUIDE.md) | project-local の実 backend 環境の保存場所、再利用、検証手順と結果。 |
 | [DEVELOPMENT_PLAN_HISTORY.md](DEVELOPMENT_PLAN_HISTORY.md) | 過去の計画、採否の根拠、当時の検証結果。 |
 | [ISSUES.md](ISSUES.md) | 欠陥・リスク・阻害要因の優先度、状態、根拠、次アクション、最新検証。 |

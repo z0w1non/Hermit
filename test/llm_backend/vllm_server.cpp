@@ -575,5 +575,14 @@ TEST(llm_backend_parameters, applies_and_gets_vllm_fault_tolerance_status)
         return hermit::public_api::HttpResponseData{ 200, R"({"schema_version":1,"total_engines":1,"engines":[{"id":0,"status":true}]})" };
     } };
     EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, invalid_status_body_executor), hermit::CommandLineException);
+    for (const std::string body : {
+        R"({"schema_version":1,"total_engines":2,"engines":[{"id":0,"status":"healthy"}]})",
+        R"({"schema_version":1,"total_engines":2,"engines":[{"id":0,"status":"healthy"},{"id":0,"status":"healthy"}]})",
+        R"({"schema_version":1,"total_engines":1,"engines":[{"id":-1,"status":"healthy"}]})" })
+    {
+        const hermit::public_api::HttpExecutor invalid{ [&body](const auto&)
+            { return hermit::public_api::HttpResponseData{ 200, body }; } };
+        EXPECT_THROW(hermit::llm::ExecuteVllmServerAction(cfg, invalid), hermit::CommandLineException);
+    }
 }
 

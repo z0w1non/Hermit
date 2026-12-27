@@ -101,9 +101,43 @@ function validSegmentationInstance(instance, width, height, format) {
         || !mask.counts.every(count => Number.isSafeInteger(count) && count >= 0)) return false;
     return mask.counts.reduce((sum, count) => sum + BigInt(count), 0n) === BigInt(width) * BigInt(height);
 }
+function wellFormedUnicode(value) {
+    for (let i = 0; i < value.length; ++i) {
+        const code = value.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+            const low = value.charCodeAt(++i);
+            if (!(low >= 0xdc00 && low <= 0xdfff)) return false;
+        } else if (code >= 0xdc00 && code <= 0xdfff) return false;
+    }
+    return true;
+}
+// Match the DLL parser's depth and Unicode limits before recursive schema checks.
+function validJsonDepth(value) {
+    const ancestors = new Set();
+    function visit(item, depth) {
+        if (depth > 128) return false;
+        if (typeof item === "string") return wellFormedUnicode(item);
+        if (typeof item === "number") return Number.isFinite(item);
+        if (item === null || typeof item === "boolean") return true;
+        if (typeof item !== "object") return false;
+        if (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null) return false;
+        if (Array.isArray(item)) {
+            const keys = Object.keys(item);
+            if (keys.length !== item.length || keys.some((key, index) => key !== String(index))) return false;
+        }
+        if (ancestors.has(item)) return false;
+        ancestors.add(item);
+        const ok = Object.entries(item).every(([key, child]) => wellFormedUnicode(key)
+            && (child === undefined && !Array.isArray(item) || visit(child, depth + 1)));
+        ancestors.delete(item);
+        return ok;
+    }
+    return visit(value, 0);
+}
 // JSON.parse accepts duplicate object keys, while the DLL rejects them.
 function parseUnique(text) {
     const value = JSON.parse(text);
+    if (!validJsonDepth(value)) throw new Error("JSON nesting exceeds 128 levels");
     const stack = [];
     for (let i = 0; i < text.length; ++i) {
         const c = text[i];
@@ -210,6 +244,7 @@ function valid(value, rule, document) {
 function check(request) {
     if (!request || typeof request !== "object" || Array.isArray(request) || typeof request.backend !== "string")
         return false;
+    if (!validJsonDepth(request)) return false;
     if (!/^[a-z0-9-]+$/.test(request.backend)
         || !load("index.json").routes.some(route => route.backend === request.backend))
         return false;
@@ -228,6 +263,10 @@ function check(request) {
         }
     }
     if (!valid(normalized, schema, schema)) return false;
+    if (request.backend === "vllm" && ["token-generation", "batch-chat", "rerank", "pooling", "classify", "score",
+        "generative-score", "cohere-embed", "cohere-chat", "cohere-chat-stream"].includes(request.operation)
+        && request.model && normalized.body && Object.hasOwn(normalized.body, "model")
+        && request.model !== normalized.body.model) return false;
     if (request.backend === "vllm" && request.operation === "messages" && normalized.body?.thinking?.type === "enabled"
         && normalized.body.kv_transfer_params?.do_remote_decode !== true
         && normalized.body.thinking.budget_tokens >= normalized.body.max_tokens) return false;
@@ -298,6 +337,72 @@ function check(request) {
     if (Object.hasOwn(request, "data_base64") && !["request", "stream", "transcribe", "create-blob"].includes(request.operation)
         && !(request.operation === "tts" && request.backend === "llama-cpp")) return false;
     const parameters = request.parameters || {};
+    if ((Object.hasOwn(parameters, "query") && request.operation !== "web-search")
+        || (Object.hasOwn(parameters, "url") && request.operation !== "web-fetch")
+        || (Object.hasOwn(parameters, "web_target") && (request.backend !== "ollama"
+            || !["web-search", "web-fetch"].includes(request.operation)))
+        || (Object.hasOwn(parameters, "max_results") && (request.backend !== "ollama" || request.operation !== "web-search"))) return false;
+    for (const [field, operations] of [["digest", ["blob-check", "create-blob"]], ["account_key", ["disconnect"]],
+        ["usage_range", ["usage"]], ["usage_scope", ["usage"]], ["usage_group_by", ["usage"]]])
+        if (Object.hasOwn(parameters, field) && (request.backend !== "ollama" || !operations.includes(request.operation))) return false;
+    if (request.backend === "ollama" && request.operation === "disconnect"
+        && (/[\x00-\x1f\x7f\\]/.test(parameters.account_key)
+            || parameters.account_key.split("/").some(part => part === "." || part === ".."))) return false;
+    if (request.backend === "vllm" && request.operation === "openpi-session") {
+        const requests = normalized.body?.requests;
+        if (!Array.isArray(requests) || !requests.length) return false;
+        const validValue = value => {
+            if (Array.isArray(value)) return value.every(validValue);
+            if (!value || typeof value !== "object") return true;
+            if (value.__ndarray__ !== true) return Object.values(value).every(validValue);
+            if (typeof value.dtype !== "string" || !Array.isArray(value.shape) || !isBase64(value.data_base64)) return false;
+            const dtype = /^([<>=|]?)([biuf])(\d+)$/.exec(value.dtype);
+            if (!dtype) return false;
+            const size = Number(dtype[3]);
+            if (!(dtype[2] === "b" ? size === 1 : dtype[2] === "f" ? [2, 4, 8].includes(size) : [1, 2, 4, 8].includes(size))
+                || dtype[1] === "|" && size !== 1) return false;
+            let bytes = size;
+            for (const dimension of value.shape) {
+                if (!Number.isSafeInteger(dimension) || dimension < 0 || !Number.isSafeInteger(bytes *= dimension)) return false;
+            }
+            if (bytes > 64 * 1024 * 1024) return false;
+            const decoded = Buffer.from(value.data_base64, "base64");
+            return decoded.length === bytes && decoded.toString("base64") === value.data_base64;
+        };
+        for (const entry of requests) {
+            if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+            const endpoint = Object.hasOwn(entry, "endpoint") ? entry.endpoint : "infer";
+            if (!["infer", "reset"].includes(endpoint) || !validValue(entry)) return false;
+            if (endpoint === "infer" && entry.sampling_params?.n !== undefined
+                && (!Number.isSafeInteger(entry.sampling_params.n) || entry.sampling_params.n < 1)) return false;
+        }
+    }
+    if (request.backend === "vllm" && request.operation === "speech-stream") {
+        const config = normalized.body ?? {};
+        if (typeof request.prompt !== "string" || !request.prompt || !config || typeof config !== "object" || Array.isArray(config)
+            || ["type", "input", "stream", "stream_format"].some(key => Object.hasOwn(config, key))
+            || (config.response_format !== undefined && !["wav", "pcm"].includes(config.response_format))
+            || (config.split_granularity !== undefined && typeof config.split_granularity !== "string")
+            || (config.text_input_mode !== undefined && !["buffered", "commitment"].includes(config.text_input_mode))
+            || (config.stream_audio !== undefined && typeof config.stream_audio !== "boolean")) return false;
+    }
+    if (request.backend === "vllm" && request.operation === "duplex") {
+        const count = parameters.response_count ?? 1;
+        if (!Number.isSafeInteger(count) || count < 1 || count > 2147483647) return false;
+        if (parameters.resume_mode === true) {
+            if (!parameters.resume_session_id || !parameters.resume_token || request.messages?.length
+                || normalized.body !== undefined) return false;
+        } else {
+            if (!request.model || !normalized.body || typeof normalized.body !== "object" || Array.isArray(normalized.body)
+                || !Array.isArray(request.messages) || !request.messages.length) return false;
+            for (const message of request.messages) {
+                let event;
+                try { event = parseUnique(message.text); } catch { return false; }
+                if (!event || typeof event !== "object" || Array.isArray(event) || typeof event.type !== "string" || !event.type
+                    || ["session.created", "session.closed", "session.close", "session.resume"].includes(event.type)) return false;
+            }
+        }
+    }
     if (request.backend === "style-bert-vits2" && request.operation === "synthesize") {
         for (const id of [parameters.model_id, parameters.speaker_id])
             if (id !== undefined && (!Number.isInteger(id) || id < 0 || id > 2147483647)) return false;
@@ -645,6 +750,11 @@ function check(request) {
         for (const [field, key] of [["model", "model"], ["prompt", request.operation === "generate" ? "prompt" : "input"]]) {
             if (request[field] && body && Object.hasOwn(body, key) && body[key] !== request[field]) return false;
         }
+        if (request.operation === "responses") {
+            const model = request.model || body?.model;
+            const input = request.prompt || body?.input;
+            if (typeof model !== "string" || !model || !(typeof input === "string" || Array.isArray(input))) return false;
+        }
     }
     const nativeOllamaChat = request.operation === "chat" && (request.backend === "ollama"
         || request.backend === "koboldcpp" && parameters.http_path === "/api/chat");
@@ -714,6 +824,15 @@ function getResponseSchema(request) {
     const wordId = editorPath?.startsWith(wordPrefix) ? editorPath.slice(wordPrefix.length) : undefined;
     const rule = responseRule(route, request.action, wordId ? "/api/user_dict_word" : editorPath ?? request.parameters?.http_path);
     return rule ? { rule, editorPath, wordId } : null;
+}
+function validUtcTimestamp(value) {
+    if (typeof value !== "string") return false;
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z(?![\s\S])/.exec(value);
+    if (!match) return false;
+    const [, y, m, d, h, min, sec] = match.map(Number);
+    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return m >= 1 && m <= 12 && d >= 1 && d <= days[m - 1] && h < 24 && min < 60 && sec < 60;
 }
 // Validate a complete captured stream. Callback chunks themselves may split UTF-8
 // characters and event boundaries, so callers must concatenate bytes first.
@@ -815,8 +934,249 @@ function checkAnthropicMessagesStream(bytes, allowOmittedStopFields, requiredToo
 }
 function checkStream(request, bytes) {
     if (!request || typeof request.backend !== "string" || typeof request.operation !== "string") return null;
+    if (!validJsonDepth(request)) return false;
     const { backend, operation } = request;
     if (!load("index.json").routes.some(r => r.backend === backend && r.operation === operation)) return null;
+    if (backend === "llama-cpp" && operation === "stream" && request.path === "/tools") {
+        try {
+            if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            if (!text.endsWith("\n\n")) return false;
+            const frames = text.split("\n\n").filter(Boolean);
+            let done = false;
+            for (const frame of frames) {
+                if (done) return false;
+                const lines = frame.split("\n");
+                const data = lines.filter(line => line.startsWith("data:"));
+                if (lines.some(line => !line.startsWith("data:") && !line.startsWith(":") && line !== "")) return false;
+                if (!data.length) continue;
+                const event = parseUnique(data.map(line => line.slice(5).replace(/^ /, "")).join("\n"));
+                if (!event || typeof event !== "object" || Array.isArray(event)) return false;
+                if (event.done === true) {
+                    if (event.error !== undefined && typeof event.error !== "string") return false;
+                    done = true;
+                } else if (typeof event.chunk !== "string" || Object.hasOwn(event, "done") || Object.hasOwn(event, "error")) return false;
+            }
+            return done;
+        } catch { return false; }
+    }
+    if (backend === "vllm" && operation === "video-stream-output") {
+        if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+        try {
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            if (!text.endsWith("\n")) return false;
+            const events = text.slice(0, -1).split("\n").map(parseUnique);
+            let id, pending, chunks = 0, done = false;
+            for (const event of events) {
+                if (!event || typeof event !== "object" || done) return false;
+                if (pending !== undefined) {
+                    if (Object.keys(event).length !== 1 || !isBase64(event.video_chunk_base64)
+                        || Buffer.from(event.video_chunk_base64, "base64").length !== pending) return false;
+                    pending = undefined;
+                    continue;
+                }
+                if (event.type === "error" || typeof event.type !== "string") return false;
+                if (event.type === "video.start") {
+                    if (id !== undefined || event.format !== "m4s" || typeof event.request_id !== "string" || !event.request_id) return false;
+                    id = event.request_id;
+                }
+                else if (event.type === "video.chunk_metadata") {
+                    if (event.request_id !== id || !Number.isSafeInteger(event.byte_length) || event.byte_length < 0) return false;
+                    pending = event.byte_length;
+                    ++chunks;
+                } else if (event.type === "session.done") {
+                    if (event.request_id !== id || event.chunks !== chunks || typeof event.stopped !== "boolean") return false;
+                    done = true;
+                } else if (id === undefined) return false;
+            }
+            return done && pending === undefined;
+        } catch { return false; }
+    }
+    if (backend === "vllm" && operation === "video-stream") {
+        if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+        try {
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            if (!text.endsWith("\n")) return false;
+            const events = text.slice(0, -1).split("\n").map(parseUnique);
+            let done = false;
+            for (const event of events) {
+                if (!event || typeof event.type !== "string" || done || event.type === "error") return false;
+                if (event.type === "response.text.delta" && typeof event.delta !== "string") return false;
+                if (event.type === "response.text.done" && typeof event.text !== "string") return false;
+                if (event.type === "response.output_audio.delta" && (!isBase64(event.data) || !event.data || event.format !== "wav")) return false;
+                if (event.type === "video.frames.consumed" && (!Array.isArray(event.frame_ids)
+                    || !Array.isArray(event.frames) || !(event.latest_pts_ms === null || Number.isFinite(event.latest_pts_ms)))) return false;
+                if (event.type === "session.done") done = true;
+            }
+            return done;
+        } catch { return false; }
+    }
+    if (backend === "vllm" && operation === "openpi-session") {
+        if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+        try {
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            if (!text.endsWith("\n")) return false;
+            const events = text.slice(0, -1).split("\n").map(parseUnique);
+            const body = request.body ?? (request.body_json ? parseUnique(request.body_json) : {});
+            if (!Array.isArray(body.requests) || !body.requests.length || events.length !== body.requests.length + 1
+                || events[0]?.type !== "policy_server_config") return false;
+            const config = events[0].config;
+            if (!config || typeof config !== "object" || Array.isArray(config)) return false;
+            const positive = n => Number.isSafeInteger(n) && n > 0;
+            for (const key of ["action_horizon", "max_action_horizon", "default_action_horizon", "action_dim"])
+                if (Object.hasOwn(config, key) && !positive(config[key])) return false;
+            if (Object.hasOwn(config, "action_space") && (typeof config.action_space !== "string" || !config.action_space)) return false;
+            if (config.action_horizon && config.max_action_horizon && config.action_horizon > config.max_action_horizon) return false;
+            if (config.action_keys && (!Array.isArray(config.action_keys) || !config.action_keys.length
+                || !config.action_keys.every(k => typeof k === "string" && k) || new Set(config.action_keys).size !== config.action_keys.length)) return false;
+            const ndarray = (value, n, dense, single) => {
+                if (!value || value.__ndarray__ !== true || !Array.isArray(value.shape) || !value.shape.length
+                    || !value.shape.every(positive) || typeof value.dtype !== "string" || !isBase64(value.data_base64)) return false;
+                const match = /^([<>=|]?)([biuf])(1|2|4|8)$/.exec(value.dtype);
+                if (!match || (match[1] === "|" && match[3] !== "1") || (match[2] === "b" && match[3] !== "1")
+                    || (match[2] === "f" && match[3] === "1")) return false;
+                const size = value.shape.reduce((a, b) => a * b, Number(match[3]));
+                if (!Number.isSafeInteger(size) || size > 64 * 1024 * 1024 || Buffer.from(value.data_base64, "base64").length !== size) return false;
+                const shape = value.shape;
+                if (shape.length === 1) return dense && n === 1 && !config.action_horizon && !config.max_action_horizon
+                    && !config.action_dim && !config.action_keys;
+                if (shape.length !== 2 && shape.length !== 3 || n > 1 && (shape.length !== 3 || shape[0] !== n)) return false;
+                const horizon = shape.at(-2), dim = shape.at(-1);
+                return (!config.action_horizon || horizon === config.action_horizon)
+                    && (!config.max_action_horizon || horizon <= config.max_action_horizon)
+                    && (!config.action_dim || single && dim === config.action_dim);
+            };
+            for (let i = 0; i < body.requests.length; ++i) {
+                const source = body.requests[i], event = events[i + 1], endpoint = source?.endpoint ?? "infer";
+                if (!event || event.endpoint !== endpoint) return false;
+                if (endpoint === "reset") { if (event.result?.status !== "reset successful") return false; continue; }
+                if (endpoint !== "infer") return false;
+                const n = source.sampling_params?.n ?? 1;
+                if (!positive(n)) return false;
+                const result = event.result;
+                if (result?.__ndarray__ === true) {
+                    if (config.action_keys || !ndarray(result, n, true, true)) return false;
+                } else {
+                    if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+                    const keys = Object.keys(result);
+                    if (!keys.length || config.action_keys && (keys.length !== config.action_keys.length
+                        || !config.action_keys.every(k => Object.hasOwn(result, k)))
+                        || !config.action_keys && config.action_dim && keys.length > 1
+                        || !keys.every(k => ndarray(result[k], n, false, keys.length === 1))) return false;
+                    const leading = keys.map(k => JSON.stringify(result[k].shape.slice(0, -1)));
+                    if (!leading.every(s => s === leading[0])) return false;
+                }
+            }
+            return true;
+        } catch { return false; }
+    }
+    if (backend === "vllm" && operation === "duplex") {
+        if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+        try {
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            if (!text.endsWith("\n")) return false;
+            const events = text.slice(0, -1).split("\n").map(parseUnique);
+            const resume = request.parameters?.resume_mode === true;
+            const expected = request.parameters?.response_count ?? 1;
+            if (!Number.isSafeInteger(expected) || expected < 1 || events.length < 3) return false;
+            let sequence = resume ? request.parameters?.last_received_server_event_seq : undefined;
+            let completed = 0, active = false, resumedInFlight = resume;
+            for (const [index, event] of events.entries()) {
+                if (!event || typeof event !== "object" || Array.isArray(event) || typeof event.type !== "string"
+                    || ["error", "session.expired", "session.replaced", "session.resync_required"].includes(event.type)) return false;
+                if (index === 0) {
+                    if (event.type !== (resume ? "session.resumed" : "session.created")
+                        || typeof event.session?.id !== "string" || !event.session.id
+                        || (resume && (event.session.id !== request.parameters?.resume_session_id
+                            || event.session_id !== request.parameters?.resume_session_id
+                            || typeof event.resume_token !== "string" || !event.resume_token))
+                        || (!resume && (!event.session.capabilities || typeof event.session.capabilities !== "object"))) return false;
+                } else if (["session.created", "session.resumed"].includes(event.type)) return false;
+                if (event.server_event_seq === undefined && ["session.created", "session.stats"].includes(event.type)) {
+                    // These events can be unjournaled.
+                } else {
+                    if (!Number.isSafeInteger(event.server_event_seq) || event.server_event_seq < 0
+                        || (sequence !== undefined && event.server_event_seq <= sequence)) return false;
+                    sequence = event.server_event_seq;
+                }
+                if (event.type === "response.created") { if (active) return false; active = true; resumedInFlight = false; }
+                if (["response.audio.delta", "response.output_audio.delta"].includes(event.type)) {
+                    // vLLM-Omni realtime uses delta; video-stream variants use data.
+                    const audio = event.type === "response.output_audio.delta" ? event.delta ?? event.data : event.delta ?? event.audio;
+                    if ((!active && !resumedInFlight) || typeof audio !== "string" || !audio.length || !isBase64(audio)) return false;
+                }
+                if (event.type === "response.done") {
+                      if ((!active && !resumedInFlight)
+                          || !["completed", "cancelled", "incomplete"].includes(event.response?.status)) return false;
+                    ++completed;
+                    active = false;
+                    resumedInFlight = false;
+                }
+                if (event.type === "session.closed" && active) return false;
+                if (event.type === "session.closed" && (index !== events.length - 1 || completed < expected)) return false;
+            }
+            return events.at(-1).type === "session.closed" && completed >= expected && !active;
+        } catch { return false; }
+    }
+    if (backend === "vllm" && operation === "token-generation") {
+        if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+        try {
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const body = request.body ?? (request.body_json ? parseUnique(request.body_json) : {});
+            if (body.stream !== true) return false;
+            const mode = body.output_mode ?? "tokens";
+            if (!["tokens", "text", "derender"].includes(mode)) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            if (!text.endsWith("\n\n")) return false;
+            let seen = false, done = false;
+            const unsigned = n => Number.isSafeInteger(n) && n >= 0;
+            for (const frame of text.slice(0, -2).split("\n\n")) {
+                const data = frame.split("\n").filter(line => line.startsWith("data:"))
+                    .map(line => line.slice(5).replace(/^ /, "")).join("\n");
+                if (!data) continue;
+                if (done) return false;
+                if (data === "[DONE]") {
+                    if (!seen) return false;
+                    done = true;
+                    continue;
+                }
+                const payload = parseUnique(data);
+                if (!payload || !Array.isArray(payload.choices)
+                    || (!payload.choices.length && payload.usage == null)
+                    || (Object.hasOwn(payload, "output_mode") && payload.output_mode !== mode)) return false;
+                if (payload.usage != null && (typeof payload.usage !== "object" || Array.isArray(payload.usage)
+                    || ["completion_tokens", "prompt_tokens"].some(key =>
+                        Object.hasOwn(payload.usage, key) && !unsigned(payload.usage[key])))) return false;
+                for (const choice of payload.choices) {
+                    const hidden = mode === "derender" && body?.parse_context?.include_reasoning === false;
+                    if (!choice || !unsigned(choice.index) || !(hidden && choice.token_ids === null)
+                        && (!Array.isArray(choice.token_ids) || !choice.token_ids.every(unsigned))
+                        || (choice.finish_reason != null && typeof choice.finish_reason !== "string")
+                        || (mode === "text" && typeof choice.text !== "string")) return false;
+                    if (mode === "derender") {
+                        const delta = choice.delta;
+                        if (!delta || typeof delta !== "object" || Array.isArray(delta)
+                            || ["role", "content", "reasoning"].some(key =>
+                                Object.hasOwn(delta, key) && typeof delta[key] !== "string")
+                            || (Object.hasOwn(delta, "tool_calls") && !Array.isArray(delta.tool_calls))) return false;
+                    }
+                }
+                seen = true;
+            }
+            return seen && done;
+        } catch { return false; }
+    }
     if (["text-generation-webui", "ollama", "llama-cpp", "vllm", "lm-studio", "koboldcpp"].includes(backend) && operation === "messages") {
         let body = request.body;
         if (!body && request.body_json) { try { body = parseUnique(request.body_json); } catch { return false; } }
@@ -995,6 +1355,7 @@ function checkStream(request, bytes) {
             let diarizedDone = false;
             let responseId;
             let responseSequence;
+            let responseCreated = false;
             const finishedChoices = new Set();
             const seenChoices = new Set();
             let body = request.body;
@@ -1157,14 +1518,27 @@ function checkStream(request, bytes) {
                 const record = parseUnique(data);
                 if (responses) {
                     if (!record || typeof record.type !== "string" || !record.type || (event && event !== record.type)) return false;
-                    if (backend === "vllm" && record.sequence_number !== undefined) {
+                    if (backend === "vllm" && operation === "response-get" && body?.starting_after != null
+                        && (!Number.isSafeInteger(record.sequence_number) || record.sequence_number <= body.starting_after)) return false;
+                    if (backend === "vllm") {
                         if (!Number.isSafeInteger(record.sequence_number) || record.sequence_number < 0
-                            || (responseSequence !== undefined && record.sequence_number <= responseSequence)) return false;
+                            || (responseSequence !== undefined && record.sequence_number !== responseSequence + 1)) return false;
+                        // A new Responses stream begins with response.created. A
+                        // retrieved stream can start in the middle of the history.
+                        if (operation === "responses" && responseSequence === undefined
+                            && (record.sequence_number !== 0 || record.type !== "response.created")) return false;
+                        if (record.type === "response.created") {
+                            if (responseCreated || !record.response || typeof record.response.id !== "string" || !record.response.id
+                                || (record.response.status !== undefined && record.response.status !== "in_progress")) return false;
+                            responseCreated = true;
+                        }
                         responseSequence = record.sequence_number;
                     }
                     if (backend === "vllm" && record.type.endsWith(".delta") && typeof record.delta !== "string") return false;
                     terminal = ["response.completed", "response.incomplete"].includes(record.type);
                     if (["response.failed", "error"].includes(record.type)) return false;
+                    if (terminal && record.response?.status !== undefined
+                        && record.response.status !== record.type.slice("response.".length)) return false;
                     if (record.response?.id !== undefined) {
                         if (typeof record.response.id !== "string" || !record.response.id
                             || (responseId !== undefined && responseId !== record.response.id)) return false;
@@ -1204,6 +1578,7 @@ function checkStream(request, bytes) {
 function checkResult(request, response) {
     const schema = getResponseSchema(request);
     if (!schema) return null;
+    if (!validJsonDepth(request) || !validJsonDepth(response)) return false;
     const { rule, editorPath, wordId } = schema;
     // The DLL returns zero bytes for a successful video deletion with no HTTP body.
     if (request.backend === "vllm" && request.operation === "video-delete" && response === "") return true;
@@ -1216,6 +1591,24 @@ function checkResult(request, response) {
             && ["text", "srt", "vtt"].includes(body?.response_format)) return null;
     }
     if (!valid(response, rule, rule)) return false;
+    if (request.backend === "vllm" && request.operation === "speech-stream")
+        return Array.isArray(response) && response.length > 0
+            && response.every(segment => isBase64(segment) && segment.length > 0);
+    if (request.backend === "vllm" && request.operation === "token-generation") {
+        const mode = body?.output_mode ?? "tokens";
+        if (response.output_mode !== undefined && response.output_mode !== mode) return false;
+        for (const choice of response.choices) {
+            if (choice.token_ids === null && !(mode === "derender" && body?.parse_context?.include_reasoning === false)) return false;
+            if (mode === "text" && typeof choice.text !== "string") return false;
+            if (mode === "derender") {
+                const message = choice.message;
+                if (!message || message.role !== "assistant"
+                    || (message.content != null && typeof message.content !== "string")
+                    || (message.reasoning != null && typeof message.reasoning !== "string")
+                    || (Object.hasOwn(message, "tool_calls") && !Array.isArray(message.tool_calls))) return false;
+            }
+        }
+    }
     if (request.backend === "vllm" && request.operation === "messages" && body?.tool_choice?.type === "tool"
         && !response.content.some(block => block.type === "tool_use" && block.name === body.tool_choice.name)) return false;
     if (request.backend === "text-generation-webui" && request.operation === "tg-image") {
@@ -1379,6 +1772,8 @@ function checkResult(request, response) {
         && (response.id !== body?.response_id
             || (request.operation === "response-cancel" && response.status !== "cancelled"))) return false;
     if (request.backend === "ollama" && request.operation === "usage") {
+        if (!validUtcTimestamp(response.from) || !validUtcTimestamp(response.until)
+            || response.buckets.some(bucket => !validUtcTimestamp(bucket.from) || !validUtcTimestamp(bucket.until))) return false;
         const range = request.parameters?.usage_range || "7d";
         const scope = request.parameters?.usage_scope || "self";
         const grouped = request.parameters?.usage_group_by === "model";
@@ -1386,12 +1781,35 @@ function checkResult(request, response) {
             || response.granularity !== (range === "24h" ? "hour" : "day")) return false;
         if (grouped && (response.group_by !== "model" || !Array.isArray(response.totals.groups)
             || !response.buckets.every(bucket => Array.isArray(bucket.groups)))) return false;
+        if (grouped) {
+            // Buckets use the same ranked model selection as totals, omitting inactive models.
+            const rank = new Map(response.totals.groups.map((group, index) => [group.model, index]));
+            if (rank.size !== response.totals.groups.length) return false;
+            for (const bucket of response.buckets) {
+                let previous = -1;
+                for (const group of bucket.groups) {
+                    const index = rank.get(group.model);
+                    if (index === undefined || index <= previous) return false;
+                    previous = index;
+                }
+            }
+        }
+    }
+    if (request.backend === "ollama" && request.operation === "balance") {
+        const included = response.included;
+        if (included.period && (!validUtcTimestamp(included.period.from) || !validUtcTimestamp(included.period.until))) return false;
+        for (const key of ["session", "weekly"])
+            if (included[key] && !validUtcTimestamp(included[key].resets_at)) return false;
     }
     if (request.backend === "vllm" && request.operation === "server-action") {
         if (request.action === "info" && ((request.parameters?.server_info_format || "json") === "text")
             !== (typeof response.vllm_config === "string")) return false;
         if (request.action === "fault-tolerance-apply" && body?.request_id !== undefined
             && response.request_id !== body.request_id) return false;
+        if (request.action === "fault-tolerance-status" && (!Array.isArray(response.engines)
+            || response.total_engines !== response.engines.length
+            || response.engines.some(engine => !Number.isSafeInteger(engine.id) || engine.id < 0)
+            || new Set(response.engines.map(engine => engine.id)).size !== response.engines.length)) return false;
         if (request.action === "set-weight-version" && body?.new_version !== undefined
             && response.new_version !== body.new_version) return false;
         if (request.action === "weight-checker") {
@@ -1406,6 +1824,10 @@ function checkResult(request, response) {
     }
     if (request.backend === "lm-studio" && request.operation === "model" && request.action === "download-status"
         && body?.job_id !== undefined && response.job_id !== body.job_id) return false;
+    if (request.backend === "llama-cpp" && ["task-output", "task-stop"].includes(request.operation)
+        && (!body || response.id !== body.id || response.conv_id !== body.conv_id.split("::")[0])) return false;
+    if (request.backend === "llama-cpp" && request.operation === "task-create"
+        && (!body || response.id !== body.from_exec_id || response.conv_id !== body.conv_id.split("::")[0])) return false;
     if (request.backend === "llama-cpp" && request.operation === "stream-lookup"
         && Array.isArray(body?.conversation_ids)) {
         const requested = new Set(body.conversation_ids);

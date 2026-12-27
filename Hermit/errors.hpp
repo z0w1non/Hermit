@@ -13,7 +13,6 @@
 #include <boost/system/error_code.hpp>
 #include <boost/current_function.hpp>
 #include <boost/exception/all.hpp>
-#include <boost/stacktrace.hpp>
 
 namespace hermit
 {
@@ -40,7 +39,6 @@ namespace hermit
 
     namespace error_info
     {
-        using Stacktrace = boost::error_info<struct TagStacktrace, boost::stacktrace::stacktrace>;
         using Description = boost::error_info<struct TagDescription, std::string>;
         using FailureExitStatus = boost::error_info<struct TagFailureExitStatus, int>;
         using Origin = boost::error_info<struct TagFailureOrigin, FailureOrigin>;

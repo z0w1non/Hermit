@@ -14,6 +14,7 @@ namespace hermit
     namespace sd::internal
     {
         public_api::HttpRequestData BuildApiRequestData(const Config&, const filesystem::FileReader&);
+        std::string DecodeGeneratedImage(std::string_view response);
         std::string NormalizeGradioPathPrefix(std::string_view configured_path_prefix);
     }
 }

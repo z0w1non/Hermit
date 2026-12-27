@@ -256,6 +256,7 @@ namespace
                     throw std::invalid_argument{ "stream callback" };
             }
             const bool has_data{ input.contains("data_base64") };
+            if (operation == "create-blob" && !has_data) throw std::invalid_argument{ "blob data" };
             if (input.contains("filename") && operation != "transcribe") throw std::invalid_argument{ "filename" };
             if (has_data && operation != "request" && operation != "stream" && operation != "transcribe" && operation != "create-blob"
                 && !(operation == "tts" && cfg.llm.backend_name == "llama-cpp"))
@@ -339,6 +340,24 @@ namespace
                 }
                 if (name == "audio_path" && (cfg.llm.backend_name != "style-bert-vits2" || operation != "audio-get"))
                     throw std::invalid_argument{ "audio parameter scope" };
+                if ((name == "query" && operation != "web-search")
+                    || (name == "url" && operation != "web-fetch")
+                    || ((name == "web_target" || name == "max_results")
+                        && (cfg.llm.backend_name != "ollama" || (operation != "web-search" && operation != "web-fetch")))
+                    || (name == "max_results" && operation != "web-search"))
+                    throw std::invalid_argument{ "web parameter scope" };
+                if ((name == "digest" && (cfg.llm.backend_name != "ollama" || (operation != "blob-check" && operation != "create-blob")))
+                    || (name == "account_key" && (cfg.llm.backend_name != "ollama" || operation != "disconnect"))
+                    || ((name == "usage_range" || name == "usage_scope" || name == "usage_group_by")
+                        && (cfg.llm.backend_name != "ollama" || operation != "usage")))
+                    throw std::invalid_argument{ "Ollama parameter scope" };
+                if (operation == "web-search" || operation == "web-fetch")
+                {
+                    const bool allowed{ operation == "web-search"
+                        ? name == "query" || (cfg.llm.backend_name == "ollama" && (name == "web_target" || name == "max_results"))
+                        : cfg.llm.backend_name == "ollama" && (name == "url" || name == "web_target") };
+                    if (!allowed) throw std::invalid_argument{ "web parameter scope" };
+                }
             }
             const auto media_name = [&](const char* field) -> std::string
             {
@@ -644,6 +663,29 @@ namespace
                 throw std::invalid_argument{ "file access unavailable" };
             } };
             const auto& backend{ cfg.llm.backend_name };
+            if (backend == "vllm" && !cfg.llm.model.empty()
+                && (operation == "token-generation" || operation == "batch-chat" || operation == "rerank" || operation == "pooling"
+                    || operation == "classify" || operation == "score" || operation == "generative-score"
+                    || operation == "cohere-embed" || operation == "cohere-chat" || operation == "cohere-chat-stream"))
+            {
+                const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object() || (body.contains("model") && body.at("model") != cfg.llm.model))
+                    throw std::invalid_argument{ "conflicting model" };
+            }
+            if (operation == "token-generation" && backend == "vllm")
+            {
+                Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object() || (body.contains("stream") && !body.at("stream").is_null()
+                    && !body.at("stream").is_boolean()) || (body.contains("stream") && body.at("stream") == true) != (chunk != nullptr))
+                    throw std::invalid_argument{ "token generation stream callback" };
+                if (!cfg.llm.model.empty())
+                {
+                    body["model"] = cfg.llm.model;
+                    cfg.llm.api_options = body.dump();
+                }
+            }
+            if (operation == "count-message-tokens" && chunk)
+                throw std::invalid_argument{ "count message tokens does not support a stream callback" };
             if (operation == "messages")
             {
                 const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);

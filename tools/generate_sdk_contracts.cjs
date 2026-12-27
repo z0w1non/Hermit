@@ -108,6 +108,7 @@ addActions("koboldcpp", "kc-generation", ["check", "abort", "logprobs"]);
 addActions("koboldcpp", "server-feature", ["shared-story-status", "shared-story-get", "shared-story-set",
     "server-saves-list", "server-saves-load", "server-saves-save", "server-shutdown"]);
 addActions("llama-cpp", "slot", ["save", "restore", "erase"]);
+addActions("llama-cpp", "storage-settings", ["get", "set"]);
 addActions("stable-diffusion-webui", "gradio", ["gradio", "gradio-call"]);
 const actionDoc = read("docs/DLL_ACTION_REFERENCE.md");
 for (const [heading, backend, operation] of [["comfy", "comfyui", "comfy"],
@@ -127,11 +128,11 @@ const outputs = new Map([["common.json", common]]);
 const index = [];
 const binaryOperations = new Set(["speech", "tts", "synthesize", "audio-get", "sd-generate",
     "image", "image-edit", "image-upscale", "video-sync", "video-download"]);
-const streamingOperations = new Set(["stream", "websocket", "router-model-events", "stream-resume",
+const streamingOperations = new Set(["stream", "websocket", "router-model-events", "stream-resume", "task-events",
     "gradio", "kc-generation-stream", "video-stream", "video-stream-output", "duplex", "openpi-session",
     "transcribe-realtime", "cohere-chat-stream"]);
 const optionalCallback = new Set(["generate", "chat", "completion", "infill", "responses", "ollama-response", "response-get",
-    "messages", "transcribe", "translate"]);
+    "messages", "transcribe", "translate", "token-generation"]);
 const mutations = new Set(["model", "lora", "slot", "server-action", "server-feature", "admin-state",
     "reload-config", "create-blob", "voice-upload", "voice-delete", "video-delete", "stream-cancel", "response-cancel",
     "sb-refresh", "comfy-generate", "video", "music-prepare", "stream-control"]);
@@ -146,6 +147,7 @@ const actionEffects = {
         "sagemaker-load": "may_change_server_state", "sagemaker-unload": "may_change_server_state" },
     "llama-cpp/lora": { set: "may_change_server_state" },
     "llama-cpp/slot": { erase: "may_change_server_state", restore: "may_change_server_state", save: "may_change_server_state" },
+    "llama-cpp/storage-settings": { get: "read_only", set: "may_change_server_state" },
     "llama-cpp/model": { delete: "may_change_server_state", download: "may_change_server_state",
         load: "may_change_server_state", unload: "may_change_server_state" },
     "ollama/model": { copy: "may_change_server_state", create: "may_change_server_state", delete: "may_change_server_state",
@@ -328,7 +330,7 @@ responseSchemas["vllm/loras"] = { type: "object", required: ["object", "data"], 
     object: { const: "list" }, data: arrayOf({ type: "object", required: ["id"], properties: { id: string } }) } };
 responseSchemas["text-generation-webui/loras"] = { type: "object", required: ["lora_names"],
     properties: { lora_names: strings } };
-const utcTimestamp = { type: "string", minLength: 1, pattern: "Z$" };
+const utcTimestamp = { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z(?![\\s\\S])" };
 const usageMetrics = { request_count: unsigned, usage_usd: nonnegativeNumber, input_tokens: unsigned,
     cached_input_tokens: unsigned, output_tokens: unsigned };
 const usageGroups = arrayOf({ type: "object", required: ["model", "request_count"],
@@ -362,8 +364,8 @@ responseSchemas["ollama/account"] = { anyOf: [
         error: { const: "unauthorized" }, signin_url: { type: "string", pattern: "^https://ollama[.]com/connect[?]" } } }
 ] };
 responseSchemas["ollama/web-search"] = { type: "object", required: ["results"], properties: {
-    results: arrayOf({ type: "object", properties: { title: string, url: string, content: string } }) } };
-responseSchemas["ollama/web-fetch"] = { type: "object", properties: { title: string, content: string, links: strings } };
+    results: { anyOf: [arrayOf({ type: "object", properties: { title: string, url: string, content: string } }), { type: "null" }] } } };
+responseSchemas["ollama/web-fetch"] = { type: "object", required: ["title", "content", "links"], properties: { title: string, content: string, links: { anyOf: [strings, { type: "null" }] } } };
 responseSchemas["ollama/blob-check"] = { type: "object", required: ["exists"], properties: { exists: boolean } };
 responseSchemas["koboldcpp/loras"] = arrayOf({ type: "object", required: ["name", "alias", "path"],
     properties: { name: nonempty, alias: string, path: string, metadata: { anyOf: [{ type: "null" }, { type: "object" }] } } });
@@ -611,6 +613,16 @@ const comfyActionResponses = {
     "models-experimental-folder": arrayOf(serverObject(["name", "pathIndex", "modified", "created", "size"], {
         name: string, pathIndex: integer, modified: { type: "number" }, created: { type: "number" }, size: { type: "number" } }))
 };
+responseSchemas["llama-cpp/storage-settings"] = { type: "object", required: ["writable"],
+    properties: { writable: boolean, path: string, settings: { anyOf: [{ type: "object" }, { type: "null" }] } },
+    if: { properties: { writable: { const: true } } }, then: { required: ["path", "settings"] } };
+responseSchemas["llama-cpp/task-output"] = { type: "object",
+    required: ["id", "conv_id", "status", "output", "next", "skipped"], properties: {
+        id: unsigned, conv_id: string, status: string, output: string, next: unsigned, skipped: unsigned } };
+responseSchemas["llama-cpp/task-create"] = { type: "object", required: ["id", "conv_id", "status", "offset"],
+    properties: { id: unsigned, conv_id: string, status: string, offset: unsigned } };
+responseSchemas["llama-cpp/task-stop"] = { type: "object", required: ["id", "conv_id", "status"],
+    properties: { id: unsigned, conv_id: string, status: { enum: ["stopped", "exited"] } } };
 responseSchemas["llama-cpp/slots"] = arrayOf({ type: "object", required: ["id", "is_processing"],
     properties: { id: unsigned, is_processing: boolean } });
 responseSchemas["llama-cpp/slot"] = { anyOf: [
@@ -644,7 +656,7 @@ for (const key of ["vllm/image", "vllm/image-edit", "koboldcpp/image-upscale-bat
     responseSchemas[key] = arrayOf(encodedFile);
 responseSchemas["comfyui/comfy-generate"] = arrayOf({ type: "object", required: ["name", "data_base64"],
     properties: { name: string, data_base64: string } });
-responseSchemas["vllm/speech-stream"] = arrayOf(string);
+responseSchemas["vllm/speech-stream"] = { type: "array", minItems: 1, items: { ...base64, minLength: 1 } };
 const matrix = columns => ({ type: "array", minItems: 3, maxItems: 3,
     items: { type: "array", minItems: columns, maxItems: columns, items: number } });
 responseSchemas["vllm/video-depth"] = { type: "object", required: ["metadata", "video_base64", "depth_base64"],
@@ -1067,8 +1079,20 @@ const tokenIds = { type: "array", items: unsigned };
 const rendered = { type: "object", required: ["token_ids"], properties: { token_ids: { ...tokenIds, minItems: 1 } } };
 responseSchemas["vllm/render"] = { anyOf: [rendered, { type: "array", minItems: 1, items: rendered }] };
 responseSchemas["vllm/token-generation"] = { type: "object", required: ["choices"], properties: {
+    request_id: string, model: { anyOf: [string, { type: "null" }] },
+    created: { anyOf: [integer, { type: "null" }] }, usage: { anyOf: [{ type: "object" }, { type: "null" }] },
+    prompt_logprobs: { anyOf: [{ type: "array" }, { type: "null" }] },
+    prompt_token_id_logprobs: { anyOf: [string, { type: "null" }] },
+    prompt_token_ids: { anyOf: [tokenIds, { type: "null" }] },
+    ...Object.fromEntries(["mm_placeholders", "mm_hashes", "metrics", "kv_transfer_params", "ec_transfer_params"]
+        .map(key => [key, { anyOf: [{ type: "object" }, { type: "null" }] }])),
     output_mode: { enum: ["tokens", "text", "derender"] }, choices: { type: "array", minItems: 1,
-        items: { type: "object", required: ["token_ids"], properties: { token_ids: tokenIds,
+        items: { type: "object", required: ["index", "token_ids"], properties: { token_ids: { anyOf: [tokenIds, { type: "null" }] },
+            index: integer, stop_reason: { anyOf: [integer, string, { type: "null" }] },
+            routed_experts: { anyOf: [string, { type: "null" }] },
+            sampling_mask: { anyOf: [{ type: "array", items: { type: "array", items: integer } }, { type: "null" }] },
+            weight_versions: { anyOf: [{ type: "array", items: { type: "object" } }, { type: "null" }] },
+            logprobs: { anyOf: [{ type: "object" }, { type: "null" }] },
             finish_reason: { anyOf: [string, { type: "null" }] }, text: string, message: { type: "object" } } } } } };
 responseSchemas["lm-studio/chat"] = { type: "object", required: ["model_instance_id", "output", "stats"], properties: {
     model_instance_id: nonempty, response_id: nonempty,
@@ -1363,7 +1387,8 @@ for (const backend of backends) {
                 stream: boolean
             } };
         }
-        if (operation === "messages" && ["koboldcpp", "lm-studio", "vllm", "llama-cpp", "ollama"].includes(backend)) {
+        if ((operation === "messages" && ["koboldcpp", "lm-studio", "vllm", "llama-cpp", "ollama"].includes(backend))
+            || (operation === "count-message-tokens" && backend === "vllm")) {
             properties.body = { type: "object", required: ["model", "max_tokens", "messages"], properties: {
                 model: nonempty, max_tokens: { type: "integer", minimum: 1 }, stream: boolean,
                 messages: { type: "array", minItems: 1, items: { type: "object", required: ["role", "content"], properties: {
@@ -1424,6 +1449,14 @@ for (const backend of backends) {
                 watermarking: { anyOf: [boolean, { type: "null" }] },
                 cache_salt: vllmCacheSalt, min_tokens: integer
             });
+            if (operation === "count-message-tokens") {
+                properties.body.required = ["model", "messages"];
+                properties.body.properties.messages.minItems = 0;
+                const fields = properties.body.properties;
+                properties.body.properties = Object.fromEntries(
+                    ["model", "messages", "output_config", "system", "thinking", "tool_choice", "tools", "chat_template_kwargs"]
+                        .map(key => [key, fields[key]]));
+            }
         }
         const required = [];
         if (["messages", "count-message-tokens"].includes(operation)) required.push("body");
@@ -1502,10 +1535,15 @@ for (const backend of backends) {
             properties.parameters = { type: "object", properties: {
                 billing_start_date: string, billing_end_date: string } };
         if (backend === "ollama" && ["web-search", "web-fetch"].includes(operation))
-            properties.parameters = { type: "object", properties: {
-                web_target: { enum: ["local", "hosted"] }, query: nonempty, url: nonempty,
-                ...(operation === "web-search" ? { max_results: { type: "integer", minimum: 1, maximum: 10 } } : {}) },
+            properties.parameters = { type: "object", additionalProperties: false, properties: {
+                web_target: { enum: ["local", "hosted"] },
+                ...(operation === "web-search" ? { query: nonempty, max_results: { type: "integer", minimum: 1, maximum: 10 } } : { url: nonempty }) },
                 required: [operation === "web-search" ? "query" : "url"] };
+        if (backend === "koboldcpp" && operation === "web-search") {
+            properties.parameters = { type: "object", additionalProperties: false,
+                required: ["query"], properties: { query: nonempty } };
+            required.push("parameters");
+        }
         if (backend === "ollama" && ["web-search", "web-fetch"].includes(operation)) required.push("parameters");
         if (backend === "ollama" && operation === "usage")
             properties.parameters = { type: "object", additionalProperties: false, properties: {
@@ -1513,6 +1551,17 @@ for (const backend of backends) {
                 usage_group_by: { enum: ["", "model"] }, http_path: { const: "/api/usage" } } };
         if (backend === "ollama" && operation === "balance")
             properties.parameters = { type: "object", additionalProperties: false, properties: { http_path: { const: "/api/balance" } } };
+        if (backend === "ollama" && ["blob-check", "create-blob"].includes(operation)) {
+            properties.parameters = { type: "object", additionalProperties: false, required: ["digest"],
+                properties: { digest: { type: "string", pattern: "^sha256:[0-9a-f]{64}(?![\\s\\S])" } } };
+            required.push("parameters");
+            if (operation === "create-blob") required.push("data_base64");
+        }
+        if (backend === "ollama" && operation === "disconnect") {
+            properties.parameters = { type: "object", additionalProperties: false, required: ["account_key"],
+                properties: { account_key: nonempty } };
+            required.push("parameters");
+        }
         if (operation === "transcribe") required.push("data_base64");
         if (["transcribe", "translate"].includes(operation) && ["vllm", "ollama"].includes(backend)) {
             required.push("model");
@@ -1555,9 +1604,26 @@ for (const backend of backends) {
                 properties: { conversation_id: { type: "string", minLength: 1 } } };
             required.push("parameters");
         }
+        if (backend === "llama-cpp" && operation === "task-events") {
+            properties.body = { type: "object", required: ["conversation_ids"], additionalProperties: false,
+                properties: { conversation_ids: { type: "array", minItems: 1,
+                    items: { type: "string", minLength: 1, pattern: "^[^,]+$" } } } };
+            required.push("body");
+        }
         if (backend === "llama-cpp" && operation === "stream-lookup") {
             properties.body = { type: "object", required: ["conversation_ids"], properties: {
                 conversation_ids: { type: "array", items: nonempty } } };
+            required.push("body");
+        }
+        if (backend === "llama-cpp" && ["task-output", "task-stop"].includes(operation)) {
+            properties.body = { type: "object", required: ["conv_id", "id"], additionalProperties: false,
+                properties: { conv_id: nonempty, id: { type: "integer", minimum: 1, maximum: 2147483647 },
+                    ...(operation === "task-output" ? { from: unsigned } : {}) } };
+            required.push("body");
+        }
+        if (backend === "llama-cpp" && operation === "task-create") {
+            properties.body = { type: "object", required: ["conv_id", "from_exec_id"], additionalProperties: false,
+                properties: { conv_id: nonempty, from_exec_id: { type: "integer", minimum: 1, maximum: 2147483647 } } };
             required.push("body");
         }
         if (backend === "llama-cpp" && operation === "stream-control") {
@@ -1600,6 +1666,10 @@ for (const backend of backends) {
                 .map(field => ({ required: [field] })) } });
         const when = (action, then) => conditions.push({ if: { properties: { action: { const: action } },
             required: ["action"] }, then });
+        if (backend === "llama-cpp" && operation === "storage-settings") {
+            when("get", { not: { anyOf: [{ required: ["body"] }, { required: ["body_json"] }] } });
+            when("set", { required: ["body"], properties: { body: { type: "object" } } });
+        }
         if (backend === "ollama" && ["web-search", "web-fetch"].includes(operation)) {
             conditions.push({ if: { properties: { parameters: { properties: { web_target: { const: "local" } },
                 required: ["web_target"] } }, required: ["parameters"] },
@@ -1764,9 +1834,37 @@ for (const backend of backends) {
         }
         if (operation === "token-generation" && backend === "vllm") {
             required.push("body");
+            const nullable = rule => ({ anyOf: [rule, { type: "null" }] });
+            const integers = { type: "array", items: integer };
+            const sampling = { type: "object", properties: {
+                ...Object.fromEntries("n top_k min_tokens output_text_buffer_length".split(" ").map(key => [key, integer])),
+                ...Object.fromEntries("presence_penalty frequency_penalty repetition_penalty temperature top_p min_p".split(" ").map(key => [key, number])),
+                ...Object.fromEntries("flat_logprobs detokenize skip_special_tokens spaces_between_special_tokens include_stop_str_in_output ignore_eos skip_clone".split(" ").map(key => [key, boolean])),
+                ...Object.fromEntries("seed max_tokens logprobs prompt_logprobs prompt_logprob_start stream_interval thinking_token_budget".split(" ").map(key => [key, nullable(integer)])),
+                watermarking: nullable(boolean), skip_reading_prefix_cache: nullable(boolean),
+                stop: nullable({ anyOf: [string, strings] }), stop_token_ids: nullable(integers),
+                prompt_logprob_token_ids: nullable({ type: "array", items: integers }),
+                logprob_token_ids: nullable(integers), allowed_token_ids: nullable(integers),
+                bad_words: nullable(strings), logit_bias: nullable({ type: "object", additionalProperties: number }),
+                structured_outputs: nullable({ type: "object" }), extra_args: nullable({ type: "object" }),
+                repetition_detection: nullable({ type: "object" }), output_kind: { enum: [0, 1, 2] }
+            } };
             properties.body = { type: "object", required: ["token_ids", "sampling_params"], properties: {
-                token_ids: { type: "array", minItems: 1, items: unsigned }, sampling_params: { type: "object" },
-                output_mode: { enum: ["tokens", "text", "derender"] }, stream: { const: false } } };
+                token_ids: { type: "array", minItems: 1, items: unsigned }, sampling_params: sampling,
+                request_id: string, model: nullable(string), token_offsets: nullable({ type: "array", items: {
+                    type: "array", minItems: 2, maxItems: 2, items: integer } }),
+                features: nullable({ type: "object" }), content_parts: nullable({ type: "array", items: { type: "object" } }),
+                reasoning_ended: nullable(boolean), reasoning_parser_kwargs: nullable({ type: "object" }),
+                return_token_ids: nullable(boolean), parse_context: nullable({ type: "object", properties: {
+                    tools: nullable({ type: "array", items: { type: "object" } }),
+                    tool_choice: nullable({ anyOf: [{ enum: ["none", "auto", "required"] }, { type: "object" }] }),
+                    parallel_tool_calls: nullable(boolean), include_reasoning: boolean,
+                    return_tokens_as_token_ids: nullable(boolean), chat_template_kwargs: { type: "object" },
+                    history_tool_call_cnt: unsigned } }),
+                stream_options: nullable({ type: "object", properties: { include_usage: boolean, continuous_usage_stats: boolean } }),
+                cache_salt: vllmCacheSalt, priority: { type: "integer", minimum: -2147483648, maximum: 2147483647 },
+                kv_transfer_params: nullable({ type: "object" }), ec_transfer_params: nullable({ type: "object" }),
+                output_mode: { enum: ["tokens", "text", "derender"] }, stream: nullable(boolean) } };
         }
         if (backend === "vllm" && ["image-segment", "video-segment", "video-depth", "video-bodies"].includes(operation)) {
             const box = { type: "array", minItems: 4, maxItems: 4, items: number };
@@ -1987,6 +2085,8 @@ for (const backend of backends) {
             ...(key === "llama-cpp/lora" ? { action_response_schemas: { set: llamaSuccess } } : {}),
             ...(key === "vllm/lora" ? { action_response_schemas: { load: string, unload: string } } : {}),
             ...(key === "llama-cpp/slot" ? { action_response_schemas: llamaSlotActions } : {}),
+            ...(key === "llama-cpp/storage-settings" ? { action_response_schemas: {
+                get: responseSchemas[key], set: responseSchemas[key] } } : {}),
             ...(["text-generation-webui/model", "text-generation-webui/lora"].includes(key)
                 ? { action_response_schemas: Object.fromEntries(["load", "unload"].map(action => [action, tgActionSuccess])) } : {}),
             ...(key === "stable-diffusion-webui/stable-diffusion-api" ? { action_response_schemas: sdActionResponses } : {}),

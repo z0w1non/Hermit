@@ -606,6 +606,10 @@ TEST(ParseCommandLine, configures_vllm_token_generation)
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
     EXPECT_EQ(cfg.command_mode, hermit::CommandMode::kCreateVllmTokenGeneration);
     EXPECT_EQ(cfg.backend_connection.port, "8000");
+    CommandLineArgs model_args{ "hermit.exe", "token-generation", "create", "--backend", "vllm",
+        "--request-json", R"({"token_ids":[1],"sampling_params":{},"model":"old"})", "--model", "selected" };
+    EXPECT_EQ(hermit::command_line::Parse(model_args.argc(), model_args.argv(), cfg), hermit::command_line::ParseResult::kSuccess);
+    EXPECT_EQ(nlohmann::json::parse(cfg.llm.api_options).at("model"), "selected");
 }
 
 TEST(ParseCommandLine, rejects_duplicate_generation_fields_with_typed_overrides)

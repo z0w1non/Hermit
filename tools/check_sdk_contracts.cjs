@@ -176,7 +176,7 @@ const decisionBody = vllmDecisionRequest.body;
 for (const cache_salt of ["", "x".repeat(129), "a/b", "a@b", "a\\b", "a\0b"]) {
     if (check({ ...vllmDecisionRequest, body: { ...decisionBody, cache_salt } })
         || check({ ...vllmSystemRequest, body: { ...vllmSystemRequest.body, cache_salt } })
-        || check({ backend: "vllm", operation: "responses", body: { input: "hello", cache_salt } })
+    || check({ backend: "vllm", operation: "responses", model: "m", body: { input: "hello", cache_salt } })
         || check({ backend: "vllm", operation: "generate", prompt: "hello", body: { cache_salt } })
         || check({ backend: "vllm", operation: "chat", body: { messages: [{ role: "user", content: "hi" }], cache_salt } }))
         throw new Error("vLLM cache salt boundary failed");
@@ -320,6 +320,10 @@ for (const operation of ["response-get", "response-cancel"]) {
         throw new Error("vLLM response access contract failed");
 }
 const lookup = { backend: "llama-cpp", operation: "stream-lookup", body: { conversation_ids: ["a"] } };
+const taskEvents = { backend: "llama-cpp", operation: "task-events", body: { conversation_ids: ["a"] } };
+if (!check(taskEvents) || check({ ...taskEvents, body: { conversation_ids: [] } })
+    || check({ ...taskEvents, body: { conversation_ids: ["a,b"] } }))
+    throw new Error("llama.cpp task events contract failed");
 const control = { backend: "llama-cpp", operation: "stream-control", body: { id: "a", action: "reasoning_end" } };
 if (!check(control) || check({ ...control, body: { ...control.body, id: "" } })
     || check({ ...control, body: { ...control.body, action: "other" } })
@@ -328,6 +332,39 @@ if (!check(control) || check({ ...control, body: { ...control.body, id: "" } })
 const session = { conversation_id: "a", is_done: false, total_bytes: 1, started_at: 1, completed_at: 0 };
 const slotRequest = { backend: "llama-cpp", operation: "slot", action: "save",
     parameters: { slot_id: 2, slot_file: "slot.bin" } };
+const storageRequest = { backend: "llama-cpp", operation: "storage-settings", action: "get" };
+const taskOutput = { backend: "llama-cpp", operation: "task-output", body: { conv_id: "chat::model", id: 7, from: 2 } };
+const createTask = { backend: "llama-cpp", operation: "task-create", body: { conv_id: "chat::model", from_exec_id: 7 } };
+if (!check(createTask) || check({ ...createTask, body: { conv_id: "chat", from_exec_id: 0 } })
+    || !checkResult(createTask, { id: 7, conv_id: "chat", status: "running", offset: 0 })
+    || checkResult(createTask, { id: 7, conv_id: "other", status: "running", offset: 0 })
+    || checkResult(createTask, { id: 8, conv_id: "chat", status: "running", offset: 0 }))
+    throw new Error("llama.cpp task create contract failed");
+const taskValue = { id: 7, conv_id: "chat", status: "running", output: "abc", next: 5, skipped: 0 };
+const stopTask = { backend: "llama-cpp", operation: "task-stop", body: { conv_id: "chat", id: 7 } };
+if (!check(stopTask) || check({ ...stopTask, body: { ...stopTask.body, from: 0 } })
+    || !checkResult(stopTask, { id: 7, conv_id: "chat", status: "stopped" })
+    || checkResult(stopTask, { id: 7, conv_id: "chat", status: "running" })
+    || checkResult(stopTask, { id: 8, conv_id: "chat", status: "stopped" }))
+    throw new Error("llama.cpp task stop contract failed");
+if (!check(taskOutput) || check({ ...taskOutput, body: { conv_id: "chat", id: 0 } })
+    || !checkResult(taskOutput, taskValue) || checkResult(taskOutput, { ...taskValue, id: 8 })
+    || checkResult(taskOutput, { ...taskValue, conv_id: "other" }))
+    throw new Error("llama.cpp task output contract failed");
+const faultStatus = { backend: "vllm", operation: "server-action", action: "fault-tolerance-status" };
+const faultValue = { schema_version: 1, total_engines: 2, engines: [{ id: 0, status: "healthy" }, { id: 1, status: "healthy" }] };
+if (!checkResult(faultStatus, faultValue) || checkResult(faultStatus, { ...faultValue, total_engines: 3 })
+    || checkResult(faultStatus, { ...faultValue, engines: [faultValue.engines[0], faultValue.engines[0]] })
+    || checkResult(faultStatus, { ...faultValue, engines: [{ id: -1, status: "healthy" }, faultValue.engines[1]] }))
+    throw new Error("vLLM fault status correlation failed");
+const storageSet = { ...storageRequest, action: "set" };
+if (!check(storageRequest) || check({ ...storageRequest, body: {} }) || check(storageSet)
+    || check({ ...storageSet, body: [] }) || !check({ ...storageSet, body: { theme: "dark" } })
+    || !check({ ...storageSet, body_json: '{"theme":"dark"}' })
+    || !checkResult(storageRequest, { writable: false })
+    || !checkResult(storageSet, { writable: true, path: "ui.json", settings: null })
+    || checkResult(storageRequest, { writable: true }))
+    throw new Error("llama.cpp storage settings contract failed");
 if (!check(slotRequest) || check({ ...slotRequest, parameters: { slot_id: 2 } })
     || check({ ...slotRequest, parameters: { slot_id: 2, slot_file: 1 } })
     || !check({ backend: "llama-cpp", operation: "slots", parameters: { fail_on_no_slot: true } })
@@ -346,8 +383,8 @@ const chatStream = { backend: "vllm", operation: "chat" };
 if (!check({ ...chatStream, body: { messages: [{ role: "user", content: "hello" }],
     tool_choice: { type: "function", function: { name: "lookup" } } } })
     || check({ ...chatStream, body: { messages: [{ role: "user" }], tool_choice: { function: {} } } })
-    || check({ backend: "vllm", operation: "responses", body: { input: "hello", tool_choice: { type: "function" } } })
-    || !check({ backend: "vllm", operation: "responses", body: { input: "hello", tool_choice: { type: "function", name: "lookup" } } }))
+    || check({ backend: "vllm", operation: "responses", model: "m", body: { input: "hello", tool_choice: { type: "function" } } })
+    || !check({ backend: "vllm", operation: "responses", model: "m", body: { input: "hello", tool_choice: { type: "function", name: "lookup" } } }))
     throw new Error("vLLM tool choice contract failed");
 const completionStream = { backend: "vllm", operation: "generate" };
 const completionBytes = 'data: {"choices":[{"index":0,"text":"hello","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
@@ -417,11 +454,39 @@ const vllmResponseBytes = [
     { type: "response.completed", sequence_number: 3, response: { id: "r", output: [] } }
 ].map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
 if (!checkStream(vllmResponseStream, vllmResponseBytes)
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"sequence_number":3,', ''))
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"sequence_number":2,', ''))
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"sequence_number":2', '"sequence_number":-1'))
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"sequence_number":3', '"sequence_number":4'))
+    || checkStream(vllmResponseStream, vllmResponseBytes.replace('"output":[]', '"output":[],"status":"incomplete"'))
+    || !checkStream(vllmResponseStream, vllmResponseBytes.replace('"output":[]', '"output":[],"status":"completed"'))
+    || !checkStream(vllmResponseStream, vllmResponseBytes.replace('response.completed', 'response.incomplete')
+        .replace('"output":[]', '"output":[],"status":"incomplete"'))
     || checkStream(vllmResponseStream, vllmResponseBytes.replace('"sequence_number":3', '"sequence_number":2'))
     || checkStream(vllmResponseStream, vllmResponseBytes.replace('"delta":"hello"', '"delta":2'))
     || checkStream(vllmResponseStream, vllmResponseBytes.replace('"id":"r"', '"id":"other"'))
     || !checkStream({ ...vllmResponseStream, body: undefined, body_json: JSON.stringify(vllmResponseStream.body) }, vllmResponseBytes))
     throw new Error("vLLM response stream sequence failed");
+const resumedResponse = { ...vllmResponseStream, body: { ...vllmResponseStream.body, starting_after: 1 } };
+if (!checkStream(resumedResponse, vllmResponseBytes)
+    || checkStream(resumedResponse, vllmResponseBytes.replace('"sequence_number":2', '"sequence_number":1'))
+    || checkStream(resumedResponse, vllmResponseBytes.replace('"sequence_number":2,', ''))
+    || !checkStream({ ...resumedResponse, body: undefined, body_json: JSON.stringify(resumedResponse.body) }, vllmResponseBytes))
+    throw new Error("vLLM response stream resume boundary failed");
+const createdResponseBytes = [
+    { type: "response.created", sequence_number: 0, response: { id: "r", status: "in_progress" } },
+    { type: "response.in_progress", sequence_number: 1, response: { id: "r", status: "in_progress" } },
+    { type: "response.completed", sequence_number: 2, response: { id: "r", output: [], status: "completed" } }
+];
+const encodeResponseEvents = events => events.map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
+if (!checkStream(vllmResponse, encodeResponseEvents(createdResponseBytes))
+    || checkStream(vllmResponse, encodeResponseEvents(createdResponseBytes.slice(1)))
+    || checkStream(vllmResponse, encodeResponseEvents([createdResponseBytes[0],
+        { ...createdResponseBytes[0], sequence_number: 1 }, createdResponseBytes[2]]))
+    || checkStream(vllmResponse, encodeResponseEvents([{ ...createdResponseBytes[0], response: { id: "r", status: "completed" } },
+        ...createdResponseBytes.slice(1)]))
+    || !checkStream(resumedResponse, encodeResponseEvents([createdResponseBytes[2]])))
+    throw new Error("vLLM response stream creation lifecycle failed");
 const koboldNative = { backend: "koboldcpp", operation: "generate", parameters: { http_path: "/api/generate" } };
 for (const [operation, path] of [["usage", "/api/usage"], ["balance", "/api/balance"]]) {
     const local = { backend: "ollama", operation, parameters: { http_path: path } };
@@ -491,7 +556,16 @@ for (const request of [
         || checkStream(request, withUsage.replace('"total_tokens":3', '"total_tokens":4')))
         throw new Error("Stream usage request contract failed");
 }
-const responseRequest = { backend: "vllm", operation: "responses" };
+const responseRequest = { backend: "vllm", operation: "responses", model: "m" };
+for (const backend of ["vllm", "llama-cpp", "ollama", "koboldcpp", "lm-studio"]) {
+    const request = { backend, operation: "responses" };
+    for (const fields of [{ model: "m", prompt: "hello" }, { body: { model: "m", input: [] } },
+        { model: "m", body_json: '{"input":"hello"}' }])
+        if (!check({ ...request, ...fields })) throw new Error("Valid Responses input rejected: " + backend);
+    for (const fields of [{}, { model: "m" }, { prompt: "hello" }, { body: { model: "", input: "hello" } },
+        { model: "m", body: { input: null } }, { model: "m", prompt: "hello", body: { input: "other" } }])
+        if (check({ ...request, ...fields })) throw new Error("Invalid Responses input accepted: " + backend);
+}
 for (const backend of ["vllm", "text-generation-webui"]) {
     const request = { backend, operation: "generate", body: { n: 2 } };
     const result = { id: "r", model: "m", usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 },
@@ -586,6 +660,8 @@ const weightFinish = { backend: "vllm", operation: "server-action", action: "fin
 for (const [operation, field, value] of [["web-search", "query", "hello"], ["web-fetch", "url", "https://example.com/"]]) {
     const request = { backend: "ollama", operation, parameters: { web_target: "local", [field]: value } };
     if (!check(request) || check({ ...request, api_key: "fixture" })
+        || check({ ...request, parameters: { ...request.parameters, [operation === "web-search" ? "url" : "query"]: "ignored" } })
+        || (operation === "web-fetch" && check({ ...request, parameters: { ...request.parameters, max_results: 1 } }))
         || check({ ...request, parameters: { ...request.parameters, web_target: "invalid" } })
         || check({ ...request, host: "bad host" })
         || check({ ...request, host: "https://example.com\n", api_key: "fixture", parameters: { [field]: value } })
@@ -596,6 +672,23 @@ for (const [operation, field, value] of [["web-search", "query", "hello"], ["web
         || (operation === "web-search" && check({ ...request, parameters: { ...request.parameters, max_results: 11 } })))
         throw new Error("Ollama local web contract failed: " + operation);
 }
+const kcWeb = { backend: "koboldcpp", operation: "web-search", parameters: { query: "hello" } };
+if (!check(kcWeb) || check({ ...kcWeb, parameters: { query: "hello", web_target: "local" } })
+    || check({ ...kcWeb, parameters: {} })) throw new Error("KoboldCpp web search scope");
+for (const parameters of [{ query: "ignored" }, { url: "ignored" }, { web_target: "local" }, { max_results: 2 }])
+    if (check({ backend: "ollama", operation: "models", parameters })) throw new Error("Unscoped web parameter accepted");
+for (const operation of ["blob-check", "create-blob"]) {
+    const request = { backend: "ollama", operation, parameters: { digest: "sha256:" + "a".repeat(64) },
+        ...(operation === "create-blob" ? { data_base64: "YQ==" } : {}) };
+    if (!check(request) || check({ ...request, parameters: {} })
+        || check({ ...request, parameters: { digest: "sha256:" + "A".repeat(64) } })
+        || check({ ...request, parameters: { digest: "sha256:abc" } })) throw new Error("Blob digest boundary");
+    if (operation === "create-blob" && check({ backend: "ollama", operation, parameters: request.parameters }))
+        throw new Error("Blob data required");
+}
+for (const account_key of ["", ".", "..", "a/../b", "a\\b", "a\n"])
+    if (check({ backend: "ollama", operation: "disconnect", parameters: { account_key } })) throw new Error("Account key boundary");
+if (!check({ backend: "ollama", operation: "disconnect", parameters: { account_key: "key/id" } })) throw new Error("Account key encoding");
 const serverRequest = action => ({ backend: "vllm", operation: "server-action", action });
 for (const [action, good, bad] of [
     ["run", { stage_input: {}, replica_id: 0 }, { stage_input: {}, replica_id: -1 }],
@@ -895,6 +988,27 @@ if (checkResult({ ...transcription, body: { response_format: "text" } }, "hello"
     || checkResult({ ...transcription, body_json: '{"response_format":"srt"}' }, "subtitle") !== null)
     throw new Error("Transcription format or timing contract failed");
 const imageEdit = { backend: "vllm", operation: "image-edit", body: { prompt: "edit" }, media: { "input.png": "YQ==" } };
+{
+    const nested = depth => { let value = null; while (depth--) value = [value]; return value; };
+    const request = { backend: "ollama", operation: "generate", model: "m", prompt: "hi", body: { nested: nested(130) } };
+    const encoded = r => { const { body, ...rest } = r; return { ...rest, body_json: JSON.stringify(body) }; };
+    if (check(request) || check(encoded(request)))
+        throw new Error("Excessive JSON depth accepted");
+    const shallow = { ...request, body: { nested: nested(120) } };
+    if (!check(shallow) || !check(encoded(shallow)))
+        throw new Error("Valid nested JSON rejected");
+    const cycle = {}; cycle.self = cycle;
+    const sparse = [1, , 3]; sparse.extra = 2;
+    if (check({ ...shallow, body: { value: sparse } })
+        || checkResult({ backend: "ollama", operation: "embeddings" }, sparse) !== false)
+        throw new Error("Sparse arrays with extra properties accepted");
+    if (check({ ...shallow, body: cycle }) || checkResult({ backend: "ollama", operation: "embeddings" }, cycle) !== false
+        || checkStream({ ...shallow, body: cycle }, "") !== false) throw new Error("Cyclic JSON accepted");
+    for (const value of ["\ud800", "\udc00", NaN, Infinity, 1n, new Date(), [, 1]])
+        if (check({ ...shallow, body: { value } })) throw new Error("Non-JSON value accepted");
+    if (!check({ ...shallow, body: { value: "😀" } })
+        || check({ ...shallow, body: { ["\ud800"]: 1 } })) throw new Error("Unicode validation failed");
+}
 if (!check({ ...imageEdit, parameters: { image: "input.png" } })
     || check({ ...imageEdit, parameters: { image: "missing.png" } })
     || check({ ...imageEdit, parameters: { images: ["missing.png"] } })
@@ -977,7 +1091,7 @@ for (const request of [
     { backend: "llama-cpp", operation: "vertex-predict", body: { instances: [{}] } },
     { backend: "vllm", operation: "score", body: { queries: [], documents: ["x"] } },
     { backend: "vllm", operation: "generative-score", body: { query: "x", items: ["y"] } },
-    { backend: "vllm", operation: "token-generation", body: { token_ids: [1], sampling_params: {}, stream: true } },
+    { backend: "vllm", operation: "token-generation", body: { token_ids: [1], sampling_params: { temperature: "invalid" }, stream: true } },
     { backend: "vllm", operation: "server-action", action: "set-weight-version", body: {} },
     { backend: "vllm", operation: "decision", body: { model: "m", input: "x", questions: [{ type: "choice", instructions: "x", choices: [{ value: "one" }] }] } },
     { backend: "vllm", operation: "decision", body: { model: "m", input: "x", questions: [{ type: "score", instructions: "x" }] } },
@@ -989,14 +1103,34 @@ const routes = load("index.json").routes;
 const usageRequest = { backend: "ollama", operation: "usage", parameters: {
     usage_range: "24h", usage_scope: "team", usage_group_by: "model" } };
 const usageResult = { range: "24h", scope: "team", granularity: "hour", group_by: "model",
-    from: "aZ", until: "bZ", totals: { request_count: 0, groups: [] }, buckets: [] };
+    from: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z", totals: { request_count: 0, groups: [] }, buckets: [] };
 if (!checkResult(usageRequest, usageResult)
     || checkResult(usageRequest, { ...usageResult, range: "7d" })
     || checkResult(usageRequest, { ...usageResult, scope: "self" })
     || checkResult(usageRequest, { ...usageResult, granularity: "day" })
     || checkResult(usageRequest, { ...usageResult, totals: { request_count: 0 } })
-    || checkResult(usageRequest, { ...usageResult, buckets: [{ from: "aZ", until: "bZ", request_count: 0 }] }))
+    || checkResult(usageRequest, { ...usageResult, buckets: [{ from: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z", request_count: 0 }] }))
     throw new Error("Ollama usage request/response correlation failed");
+const rankedUsage = { ...usageResult, totals: { request_count: 3, groups: [
+    { model: "first", request_count: 2 }, { model: "second", request_count: 1 }] },
+    buckets: [{ from: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z", request_count: 1, groups: [{ model: "second", request_count: 1 }] }] };
+if (!checkResult(usageRequest, rankedUsage)
+    || checkResult(usageRequest, { ...rankedUsage, totals: { ...rankedUsage.totals,
+        groups: [...rankedUsage.totals.groups, rankedUsage.totals.groups[0]] } })
+    || checkResult(usageRequest, { ...rankedUsage, buckets: [{ ...rankedUsage.buckets[0],
+        groups: [...rankedUsage.totals.groups].reverse() }] })
+    || checkResult(usageRequest, { ...rankedUsage, buckets: [{ ...rankedUsage.buckets[0],
+        groups: [{ model: "unknown", request_count: 1 }] }] }))
+    throw new Error("Ollama usage model group ordering failed");
+for (const invalid of ["aZ", "2026-02-29T00:00:00Z", "2026-01-01T24:00:00Z",
+    "2026-01-01T00:00:00.Z", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00Z\n"]) {
+    if (checkResult(usageRequest, { ...usageResult, from: invalid }) || checkResult(
+        { backend: "ollama", operation: "balance" },
+        { included: { session: { remaining_percent: 50, resets_at: invalid } }, purchased: { balance_usd: 0 } }))
+        throw new Error("Invalid Ollama UTC timestamp accepted");
+}
+if (!checkResult(usageRequest, { ...usageResult, from: "2024-02-29T00:00:00.123456789Z" }))
+    throw new Error("Valid Ollama UTC timestamp rejected");
 const serverActions = routes.find(r => r.backend === "vllm" && r.operation === "server-action").action_response_schemas;
 for (const [action, body, good, bad] of [
     ["fault-tolerance-apply", { request_id: "r" }, { message: "ok", request_id: "r" }, { message: "ok", request_id: "other" }],
@@ -1062,16 +1196,16 @@ const responseCases = [
         { jsonrpc: "2.0", id: 1, result: { tools: [] }, error: { code: 1, message: "x" } }],
     ["koboldcpp", "mcp", { jsonrpc: "2.0", id: "x", error: { code: -1, message: "failed" } },
         { jsonrpc: "2.0", id: "x", error: { code: "1", message: "failed" } }],
-    ["ollama", "usage", { range: "24h", scope: "self", granularity: "hour", from: "aZ", until: "bZ",
+    ["ollama", "usage", { range: "24h", scope: "self", granularity: "hour", from: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z",
         totals: { request_count: 1 }, buckets: [] }, { range: "24h", scope: "self", granularity: "hour",
-        from: "aZ", until: "bZ", group_by: "model", totals: { request_count: 1 }, buckets: [] }],
-    ["ollama", "balance", { included: { session: { remaining_percent: 50, resets_at: "aZ" } },
-        purchased: { balance_usd: 0 } }, { included: { session: { remaining_percent: 101, resets_at: "aZ" } },
+        from: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z", group_by: "model", totals: { request_count: 1 }, buckets: [] }],
+    ["ollama", "balance", { included: { session: { remaining_percent: 50, resets_at: "2026-01-01T00:00:00Z" } },
+        purchased: { balance_usd: 0 } }, { included: { session: { remaining_percent: 101, resets_at: "2026-01-01T00:00:00Z" } },
         purchased: { balance_usd: 0 } }],
     ["ollama", "account", { error: "unauthorized", signin_url: "https://ollama.com/connect?x" },
         { error: "unauthorized", signin_url: "http://example.com" }],
-    ["ollama", "web-search", { results: [{ title: "x" }] }, { results: [{ title: 1 }] }],
-    ["ollama", "web-fetch", { links: ["x"] }, { links: [1] }],
+    ["ollama", "web-search", { results: null }, { results: [{ title: 1 }] }],
+    ["ollama", "web-fetch", { title: "Page", content: "Body", links: null }, { content: "Body" }],
     ["ollama", "blob-check", { exists: false }, { exists: 0 }],
     ["llama-cpp", "slots", [{ id: 0, is_processing: false }], [{ id: -1, is_processing: false }]],
     ["llama-cpp", "slot", { id_slot: 0, n_saved: 1, n_written: 10, filename: "slot.bin" },
@@ -1122,7 +1256,7 @@ const responseCases = [
         stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } },
         { id: "m", type: "message", role: "assistant", model: "m", content: [{ type: "tool_use", name: "x" }],
             stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }],
-    ["vllm", "token-generation", { choices: [{ token_ids: [1] }] }, { choices: [{ token_ids: [-1] }] }],
+    ["vllm", "token-generation", { choices: [{ index: 0, token_ids: [1] }] }, { choices: [{ index: 0, token_ids: [-1] }] }],
     ["vllm", "score", { data: [{ index: 0, object: "score", score: 0.5 }] }, { data: [{ index: -1, object: "score", score: 0.5 }] }],
     ["vllm", "generative-score", { data: [{ index: 0, object: "score", score: 0 }] }, { data: [{ index: 0, object: "score", score: "0" }] }],
     ["vllm", "decision", decisionResult, { answers: [] }],
@@ -1309,6 +1443,89 @@ if (!checkStream(cohereStream, cohereBytes) || checkStream(cohereStream, cohereB
     || !checkStream(routerStream, routerBytes) || checkStream(routerStream, routerBytes.replace('"model":"test"', '"model":3'))
     || checkStream(routerStream, routerBytes.replace('{"status":"loaded"}', '[]')))
     throw new Error("Invalid Cohere or router SSE validation");
+const omniSpeechResultRequest = { backend: 'vllm', operation: 'speech-stream' };
+if (!checkResult(omniSpeechResultRequest, ['YQ==', 'Yg==']) || checkResult(omniSpeechResultRequest, [])
+    || checkResult(omniSpeechResultRequest, ['']) || checkResult(omniSpeechResultRequest, ['not base64']))
+    throw new Error('Invalid speech segment response');
+const videoRequest = { backend: 'vllm', operation: 'video-stream' };
+const videoEvents = [{ type: 'response.text.delta', delta: 'hello' }, { type: 'response.text.done', text: 'hello' },
+    { type: 'session.done' }];
+const videoOutputRequest = { backend: 'vllm', operation: 'video-stream-output' };
+const videoOutputEvents = [{ type: 'video.start', format: 'm4s', request_id: 'v' },
+    { type: 'video.chunk_metadata', request_id: 'v', byte_length: 2 }, { video_chunk_base64: 'YWE=' },
+    { type: 'session.done', request_id: 'v', chunks: 1, stopped: false }];
+const videoBytes = events => events.map(event => JSON.stringify(event)).join('\n') + '\n';
+if (!checkStream(videoRequest, videoBytes(videoEvents))
+    || !checkStream(videoRequest, videoBytes([{ type: 'response.output_audio.delta', data: 'YQ==', format: 'wav' },
+        { type: 'video.frames.consumed', frame_ids: [1], frames: [{}], latest_pts_ms: null }, videoEvents[2]]))
+    || checkStream(videoRequest, videoBytes([{ type: 'response.output_audio.delta', data: 'YQ==', format: 'pcm' }, videoEvents[2]]))
+    || checkStream(videoRequest, videoBytes([{ type: 'response.output_audio.delta', data: 'invalid', format: 'wav' }, videoEvents[2]]))
+    || checkStream(videoRequest, videoBytes([{ type: 'video.frames.consumed', frame_ids: [], frames: [], }, videoEvents[2]]))
+    || checkStream(videoRequest, videoBytes(videoEvents.slice(0, -1)))
+    || checkStream(videoRequest, videoBytes(videoEvents).replace('"delta":"hello"', '"delta":1'))
+    || !checkStream(videoOutputRequest, videoBytes(videoOutputEvents))
+    || checkStream(videoOutputRequest, videoBytes(videoOutputEvents).replace('"byte_length":2', '"byte_length":3'))
+    || checkStream(videoOutputRequest, videoBytes(videoOutputEvents).replace('"chunks":1', '"chunks":2'))
+    || checkStream(videoOutputRequest, videoBytes([videoOutputEvents[0], videoOutputEvents[2], videoOutputEvents[3]])))
+    throw new Error('Invalid video stream lifecycle');
+const llamaToolStream = { backend: 'llama-cpp', operation: 'stream', method: 'POST', path: '/tools' };
+const toolFrames = 'data: {"chunk":"hello"}\n\ndata: {"done":true}\n\n';
+if (!checkStream(llamaToolStream, toolFrames)
+    || !checkStream(llamaToolStream, 'data: {"done":true,"error":"failed"}\n\n')
+    || checkStream(llamaToolStream, toolFrames.trim())
+    || checkStream(llamaToolStream, 'data: {"chunk":42}\n\ndata: {"done":true}\n\n')
+    || checkStream(llamaToolStream, toolFrames + 'data: {"done":true}\n\n')
+    || checkStream(llamaToolStream, 'data: [DONE]\n\n'))
+    throw new Error('Invalid llama.cpp tool stream lifecycle');
+const openpiRequest = { backend: 'vllm', operation: 'openpi-session',
+    body: { requests: [{ endpoint: 'infer', sampling_params: { n: 2 } }, { endpoint: 'reset' }] } };
+const openpiEvents = [
+    { type: 'policy_server_config', config: { action_horizon: 2, action_dim: 1 } },
+    { endpoint: 'infer', result: { __ndarray__: true, dtype: '|u1', shape: [2, 2, 1], data_base64: 'AAAAAA==' } },
+    { endpoint: 'reset', result: { status: 'reset successful' } }
+];
+const openpiBytes = events => events.map(event => JSON.stringify(event)).join('\n') + '\n';
+if (!checkStream(openpiRequest, openpiBytes(openpiEvents))
+    || checkStream(openpiRequest, openpiBytes(openpiEvents).trim())
+    || checkStream(openpiRequest, openpiBytes([openpiEvents[0], openpiEvents[2], openpiEvents[1]]))
+    || checkStream(openpiRequest, openpiBytes(openpiEvents).replace('"shape":[2,2,1]', '"shape":[1,2,1]'))
+    || checkStream(openpiRequest, openpiBytes(openpiEvents).replace('AAAAAA==', 'AAAA'))
+    || checkStream(openpiRequest, openpiBytes(openpiEvents).replace('reset successful', 'failed')))
+    throw new Error('Invalid OpenPI session validation');
+const duplexRequest = { backend: 'vllm', operation: 'duplex' };
+const duplexEvents = [
+    { type: 'session.created', session: { id: 's', capabilities: {} } },
+    { type: 'response.created', server_event_seq: 1 },
+    { type: 'response.audio.delta', server_event_seq: 2, delta: 'YQ==' },
+    { type: 'response.done', server_event_seq: 3, response: { status: 'completed' } },
+    { type: 'session.closed', server_event_seq: 4 }
+];
+const duplexBytes = events => events.map(event => JSON.stringify(event)).join('\n') + '\n';
+const resumedDuplexEvents = [
+    { type: 'session.resumed', session: { id: 's' }, session_id: 's', resume_token: 'rotated', server_event_seq: 1 },
+    { type: 'response.done', server_event_seq: 2, response: { status: 'completed' } },
+    { type: 'session.closed', server_event_seq: 3 }
+];
+if (!checkStream(duplexRequest, duplexBytes(duplexEvents))
+    || !checkStream({ ...duplexRequest, parameters: { resume_mode: true, resume_session_id: 's' } }, duplexBytes(resumedDuplexEvents))
+    || checkStream({ ...duplexRequest, parameters: { resume_mode: true, resume_session_id: 'other' } }, duplexBytes(resumedDuplexEvents))
+    || checkStream(duplexRequest, duplexBytes(duplexEvents).trim())
+    || checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"server_event_seq":2', '"server_event_seq":1'))
+    || checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"completed"', '"failed"'))
+    || !checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"completed"', '"cancelled"'))
+    || !checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"completed"', '"incomplete"'))
+    || checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"YQ=="', '"invalid"'))
+    || checkStream(duplexRequest, duplexBytes([duplexEvents[0], duplexEvents[2], ...duplexEvents.slice(3)]))
+    || !checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"response.audio.delta"', '"response.output_audio.delta"').replace('"delta"', '"data"'))
+    || !checkStream(duplexRequest, duplexBytes(duplexEvents).replace('"response.audio.delta"', '"response.output_audio.delta"'))
+    || checkStream({ ...duplexRequest, parameters: { response_count: 2 } }, duplexBytes(duplexEvents))
+    || checkStream(duplexRequest, duplexBytes(duplexEvents.filter(event => event.type !== 'response.created')))
+    || checkStream(duplexRequest, duplexBytes(duplexEvents.filter(event => event.type !== 'response.done')))
+    || checkStream(duplexRequest, duplexBytes([...duplexEvents.slice(0, 3),
+        { type: 'response.created', server_event_seq: 3 }, ...duplexEvents.slice(3)]))
+    || checkStream(duplexRequest, duplexBytes([...duplexEvents, duplexEvents[2]]))
+    || checkStream(duplexRequest, duplexBytes([duplexEvents[0], { type: 'error', server_event_seq: 1 }, ...duplexEvents.slice(1)])))
+    throw new Error('Invalid duplex lifecycle validation');
 const actionCount = routes.reduce((count, route) => count + route.actions.length, 0);
 if (process.argv[2] !== "--schema-cases")
     console.log("Validated " + examples.length + " SDK request examples, negative cases, " + responseCases.length

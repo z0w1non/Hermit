@@ -620,6 +620,8 @@ TEST(ParseCommandLine, shows_command_and_backend_scoped_options_in_help)
     const ScopedOstreamRedirect cout{ boost::nowide::cout };
 
     EXPECT_EQ(hermit::command_line::Parse(args.argc(), args.argv(), cfg), hermit::command_line::ParseResult::kHelp);
+    EXPECT_LT(cout.str().find("hermit.exe models list --backend ollama"), cout.str().find("使い方:"));
+    EXPECT_LT(cout.str().find("hermit.exe generate --backend ollama --model <model-id> --prompt"), cout.str().find("使い方:"));
     EXPECT_NE(cout.str().find("--text-generation-webui-echo"), std::string::npos);
     EXPECT_EQ(cout.str().find("--koboldcpp-grammar"), std::string::npos);
     for (const std::string_view synopsis : {

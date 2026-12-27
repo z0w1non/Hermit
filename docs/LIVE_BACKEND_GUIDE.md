@@ -1,5 +1,7 @@
 # 実 backend 検証
 
+llama.cpp の設定保存 API は `scripts/setup-live-llama-storage.ps1` で b13735 を準備し、project-local Python で `scripts/test-live-llama-storage.py --model <gguf-path>` を実行します。MSYS2 runtime と loopback 権限を使用します。設定先を一時 directory に隔離し、GET が報告する path を照合してから POST します。再取得結果と保存ファイルを照合し、終了時に一時 directory を削除します。b13603 の 404 は `-Backend llama-cpp -ProbeOperations -LlamaStorageUnavailable` で確認できます。
+
 vLLM Messages の DLL 実測では system role、custom tool と自動 tool 選択設定を使用します。専用 launcher は `-DllMessages` 時に Hermes tool parser を有効にします。ほかの検証で必要な場合は `-EnableAutoToolChoice` を指定できます。応答の成功は tool 呼出しの生成自体を保証しません。
 
 vLLM の隔離検証では `-GpuMemoryUtilization 0.24` のように GPU 利用枠を指定できます。既定は 0.75、fault 検証は 0.35 です。他の GPU 利用に応じて空き容量を確認し、起動できない場合は利用中のプロセスを維持して検証を延期します。利用枠を下げてもモデルと KV cache に必要な容量は確保する必要があります。
@@ -128,7 +130,7 @@ FLUX.2 Klein 4B は `scripts/setup-live-flux-klein.py` で固定 revision と SH
 
 SAM 3 と Stable Audio Open の学習済みモデルは HF アクセスを用意できないため保留です。小型の未学習モデルによる API 検証は成功しています。学習済みモデルの推論品質と互換性は未確認です。アクセス権が得られた場合に限り、各モデルの利用条件を確認して再開します。
 
-π0 は Gemma 条件の確認と取得・隔離利用の承認後、`setup-live-pi0-trained.py` で固定 revision と重みの SHA-256 を照合しました。WSL の `convert-live-pi0-tokenizer.py` で tokenizer を変換し、`test-live-wsl-omni.ps1 -Task pi0-trained -ProbeOperations` で学習済みモデルの推論・50×32 action・reset を確認しました。2026-12-24 に再検証し、`VLLM-064` が成功しました。合成観測を使用し、物理機器は接続しません。
+π0 は Gemma 条件の確認と取得・隔離利用の承認後、`setup-live-pi0-trained.py` で固定 revision と重みの SHA-256 を照合しました。WSL の `convert-live-pi0-tokenizer.py` で tokenizer を変換し、`test-live-wsl-omni.ps1 -Task pi0-trained -ProbeOperations` で学習済みモデルの推論・50×32 action・reset を確認しました。2026-12-24 に再検証し、`VLLM-064` が成功しました。現行 DLL の `-Dll` でも `VLLM-064` の推論と reset を再確認しました。合成観測を使用し、物理機器は接続しません。
 
 SAM3 の `-Task segment-tracker -ProbeOperations` は画像 RLE と動画の複数 prompt・mask video を検証します。`setup-live-omni-fixtures.ps1 -Task segment` と `scripts/setup-live-sam3-tracker-overlay.sh` で準備します。0.35.0rc1 の tracker では複数 frame の object pointer の次元結合が失敗したため、隔離 overlay で shape を補正しました。補正済みサーバーと未学習モデルの証拠として記録します。未変更サーバーの成功証拠は別の `-Task segment-native` に記録します。
 
@@ -180,9 +182,11 @@ VLLM-061 は未学習の小型 Qwen2.5-Omni thinker で動画入力、テキス�
 
 ## 残る実測条件
 
-未補正 Haru DLL の取消なし試験では、入力 commit と音声 delta まで到達しましたが、応答上限を指定しても180秒以内に response.done は届きませんでした。0.35.0rc1 の Haru duplex の data plane は `end_of_turn` に常に `False` を返し、plugin は外部 turn signal と client commit を非対応と宣言します。上流はフレーム単位の継続入力を前提とします。自然終了は未確認です。既存の取消付き成功を自然終了の証拠には数えません。
+未補正 Haru DLL の取消なし試験では、入力 commit と音声 delta まで到達しました。再試験でも240秒以内に `response.done` は届きませんでした。0.35.0rc1 の Haru duplex の data plane は `end_of_turn` に常に `False` を返し、plugin は外部 turn signal と client commit を非対応と宣言します。上流はフレーム単位の継続入力を前提とします。自然終了は未確認です。既存の取消付き成功を自然終了の証拠には数えません。
 
 未補正の vLLM-Omni 0.35.0rc1 と学習済み Haru-4B の DLL duplex は `test-live-wsl-omni.ps1 -Task haru-native -ProbeOperations -Dll` で確認します。VLLM-063 は音声 delta、応答完了、session close を照合します。自然な応答終了の検証は引き続き別条件です。
+
+自然終了専用の検証は同じコマンドに `-NaturalHaru` を指定します。音声を commit して cancel を送らず、`response.done` の `completed`、音声 delta、session close の順序を検査します。GPU の空き容量が不足する場合は実測を保留します。
 
 - Ollama の compaction は Qwen3 4B で成功しました。小型モデルでは HTTP 500 / 400 でした。クラウド認証を要する検索・アカウント操作は未実施です。pprof は Windows/Linux 0.40.24 と Windows 0.40.14 で HTTP 404 でした。Linux の検証は `setup-live-ollama-linux.ps1` と `test-live-wsl-ollama-profile.ps1` で再現できます。クラウド残高・使用量は認証条件に依存します。
 - ComfyUI は `setup-live-comfy-agent.ps1` で公式 Agent 0.2.3 を追加し、`-ComfyAgent` で identity と workflow 一覧を確認しました。events は公式形式の文書購読に対する unauthorized 応答を確認しました。所有権移譲は既存 credential が必要なため未実施です。offline 構成のクラウド操作は 403 でした。Stable Diffusion の拡張転送は隔離した拡張で確認しました。Gradio の経路は導入版と生成する component に依存します。

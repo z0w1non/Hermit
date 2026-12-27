@@ -29,6 +29,20 @@ namespace hermit
 {
     namespace sd
     {
+        std::string internal::DecodeGeneratedImage(std::string_view response)
+        {
+            nlohmann::json document;
+            try { document = hermit::internal::ParseJsonWithUniqueKeys(response); }
+            catch (const nlohmann::json::exception&) { hermit::ThrowBackendResponse("Invalid Stable Diffusion response JSON"); }
+            catch (const std::invalid_argument&) { hermit::ThrowBackendResponse("Invalid Stable Diffusion response JSON"); }
+            if (!document.is_object() || !document.contains("images") || !document.at("images").is_array()
+                || document.at("images").empty() || !document.at("images").front().is_string())
+                hermit::ThrowBackendResponse("Stable Diffusion response requires an image");
+            const auto& encoded{ document.at("images").front().get_ref<const std::string&>() };
+            if (encoded.empty() || !string_utils::IsBase64(encoded, 0))
+                hermit::ThrowBackendResponse("Stable Diffusion response image must be nonempty base64");
+            return string_utils::Base64Decode(encoded);
+        }
         // unused
         std::string MakePngParameters(const StableDiffusionParameters& parameters, std::string_view prompt, std::string_view negative_prompt)
         {
@@ -359,10 +373,7 @@ namespace hermit
             public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            const nlohmann::json response_json = hermit::internal::ParseJsonWithUniqueKeys(response.body);
-            const std::string& base64_image_data{ response_json.at("images").at(0).get_ref<const std::string&>() };
-            if (base64_image_data.empty()) hermit::ThrowException(ImageGenerationException{} << error_info::Description{ "No image data found in the response" });
-            return string_utils::Base64Decode(base64_image_data);
+            return internal::DecodeGeneratedImage(response.body);
         }
 
         std::string ManageApi(const Config& cfg, const public_api::HttpExecutor& executor)

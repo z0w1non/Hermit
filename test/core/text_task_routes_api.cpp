@@ -896,6 +896,58 @@ TEST(ExceptionSafeMain, maps_llama_cpp_chat_control_model_to_cli_request)
     EXPECT_EQ(cout.str(), response_body + "\n");
 }
 
+TEST(ExceptionSafeMain, maps_llama_cpp_task_output_to_cli_request)
+{
+    const std::string response_body{ R"({"id":7,"conv_id":"chat","status":"running","output":"abc","next":5,"skipped":0})" };
+    LoopbackHttpServer server{ [&](const LoopbackHttpServer::Request& request)
+    {
+        EXPECT_EQ(request.method(), boost::beast::http::verb::get);
+        EXPECT_EQ(request.target(), "/tools/tasks/output?conv_id=chat&id=7&from=2");
+        EXPECT_EQ(request["X-Proxy-Token"], "task");
+        LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+        response.set(boost::beast::http::field::content_type, "application/json");
+        response.body() = response_body;
+        return response;
+    } };
+    CommandLineArgs args{ "hermit.exe", "server", "task-output", "--backend", "llama-cpp",
+        "--backend-host", "127.0.0.1", "--backend-port", server.port(), "--request-json",
+        R"({"conv_id":"chat","id":7,"from":2})", "--http-headers", R"({"X-Proxy-Token":"task"})", "--logging-file", "" };
+    const ScopedOstreamRedirect cout{ boost::nowide::cout };
+    EXPECT_EQ(hermit::ExceptionSafeMain(args.argc(), args.argv()), 0);
+    server.Finish();
+    EXPECT_EQ(cout.str(), response_body + "\n");
+}
+
+TEST(ExceptionSafeMain, maps_llama_cpp_storage_settings_to_cli_requests)
+{
+    for (const bool write : { false, true })
+    {
+        const std::string response_body{ R"({"writable":true,"path":"ui.json","settings":{"theme":"dark"}})" };
+        LoopbackHttpServer server{ [&](const LoopbackHttpServer::Request& request)
+        {
+            EXPECT_EQ(request.method(), write ? boost::beast::http::verb::post : boost::beast::http::verb::get);
+            EXPECT_EQ(request.target(), "/storage/settings");
+            EXPECT_EQ(request["X-Proxy-Token"], "storage");
+            if (write) EXPECT_EQ(nlohmann::json::parse(request.body()), nlohmann::json({ {"theme", "dark"} }));
+            else EXPECT_TRUE(request.body().empty());
+            LoopbackHttpServer::Response response{ boost::beast::http::status::ok, 11 };
+            response.set(boost::beast::http::field::content_type, "application/json");
+            response.body() = response_body;
+            return response;
+        } };
+        std::vector<std::string> arguments{ "hermit.exe", "server", write ? "storage-settings-set" : "storage-settings-get",
+            "--backend", "llama-cpp", "--backend-host", "127.0.0.1", "--backend-port", server.port(),
+            "--http-headers", R"({"X-Proxy-Token":"storage"})", "--logging-file", "" };
+        if (write) arguments.insert(arguments.end(), { "--request-json", R"({"theme":"dark"})" });
+        std::vector<char*> argv;
+        for (auto& argument : arguments) argv.push_back(argument.data());
+        const ScopedOstreamRedirect cout{ boost::nowide::cout };
+        EXPECT_EQ(hermit::ExceptionSafeMain(static_cast<int>(argv.size()), argv.data()), 0);
+        server.Finish();
+        EXPECT_EQ(cout.str(), response_body + "\n");
+    }
+}
+
 TEST(ExceptionSafeMain, maps_llama_cpp_slot_cache_options_to_cli_requests)
 {
     struct Case

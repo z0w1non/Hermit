@@ -1141,6 +1141,7 @@
             },
             "messages": {
               "type": "array",
+              "minItems": 0,
               "items": {
                 "type": "object",
                 "required": [
@@ -1151,7 +1152,8 @@
                   "role": {
                     "enum": [
                       "user",
-                      "assistant"
+                      "assistant",
+                      "system"
                     ]
                   },
                   "content": {
@@ -1164,11 +1166,690 @@
                       }
                     ]
                   }
+                },
+                "if": {
+                  "properties": {
+                    "role": {
+                      "enum": [
+                        "user",
+                        "assistant"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "content": {
+                      "items": {
+                        "allOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "type"
+                            ],
+                            "properties": {
+                              "type": {
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "tool_use",
+                                  "tool_result",
+                                  "tool_reference",
+                                  "thinking",
+                                  "redacted_thinking",
+                                  "tool_addition",
+                                  "tool_removal"
+                                ]
+                              }
+                            },
+                            "allOf": [
+                              {
+                                "if": {
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "tool_addition",
+                                        "tool_removal"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "then": {
+                                  "required": [
+                                    "tool"
+                                  ],
+                                  "properties": {
+                                    "tool": {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "enum": [
+                                            "tool_reference",
+                                            "tool_definition"
+                                          ]
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "definition": {
+                                          "type": "object",
+                                          "required": [
+                                            "name",
+                                            "input_schema"
+                                          ],
+                                          "properties": {
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "input_schema": {
+                                              "type": "object"
+                                            },
+                                            "type": {
+                                              "enum": [
+                                                "custom",
+                                                null
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "if": {
+                                        "properties": {
+                                          "type": {
+                                            "const": "tool_reference"
+                                          }
+                                        }
+                                      },
+                                      "then": {
+                                        "required": [
+                                          "name"
+                                        ]
+                                      },
+                                      "else": {
+                                        "required": [
+                                          "definition"
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "if": {
+                                  "properties": {
+                                    "type": {
+                                      "const": "tool_removal"
+                                    }
+                                  }
+                                },
+                                "then": {
+                                  "properties": {
+                                    "tool": {
+                                      "properties": {
+                                        "type": {
+                                          "const": "tool_reference"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "not": {
+                              "type": "object",
+                              "required": [
+                                "type"
+                              ],
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "tool_addition",
+                                    "tool_removal"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "content": {
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "text",
+                              "image",
+                              "tool_use",
+                              "tool_result",
+                              "tool_reference",
+                              "thinking",
+                              "redacted_thinking",
+                              "tool_addition",
+                              "tool_removal"
+                            ]
+                          }
+                        },
+                        "allOf": [
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "tool_addition",
+                                    "tool_removal"
+                                  ]
+                                }
+                              }
+                            },
+                            "then": {
+                              "required": [
+                                "tool"
+                              ],
+                              "properties": {
+                                "tool": {
+                                  "type": "object",
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "tool_reference",
+                                        "tool_definition"
+                                      ]
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "definition": {
+                                      "type": "object",
+                                      "required": [
+                                        "name",
+                                        "input_schema"
+                                      ],
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "input_schema": {
+                                          "type": "object"
+                                        },
+                                        "type": {
+                                          "enum": [
+                                            "custom",
+                                            null
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "if": {
+                                    "properties": {
+                                      "type": {
+                                        "const": "tool_reference"
+                                      }
+                                    }
+                                  },
+                                  "then": {
+                                    "required": [
+                                      "name"
+                                    ]
+                                  },
+                                  "else": {
+                                    "required": [
+                                      "definition"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "const": "tool_removal"
+                                }
+                              }
+                            },
+                            "then": {
+                              "properties": {
+                                "tool": {
+                                  "properties": {
+                                    "type": {
+                                      "const": "tool_reference"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             },
-            "stream": {
-              "type": "boolean"
+            "output_config": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "effort": {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                        null
+                      ]
+                    },
+                    "format": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "const": "json_schema"
+                            },
+                            "schema": {
+                              "anyOf": [
+                                {
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "system": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "text",
+                              "image",
+                              "tool_use",
+                              "tool_result",
+                              "tool_reference",
+                              "thinking",
+                              "redacted_thinking",
+                              "tool_addition",
+                              "tool_removal"
+                            ]
+                          }
+                        },
+                        "allOf": [
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "enum": [
+                                    "tool_addition",
+                                    "tool_removal"
+                                  ]
+                                }
+                              }
+                            },
+                            "then": {
+                              "required": [
+                                "tool"
+                              ],
+                              "properties": {
+                                "tool": {
+                                  "type": "object",
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "tool_reference",
+                                        "tool_definition"
+                                      ]
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "definition": {
+                                      "type": "object",
+                                      "required": [
+                                        "name",
+                                        "input_schema"
+                                      ],
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "input_schema": {
+                                          "type": "object"
+                                        },
+                                        "type": {
+                                          "enum": [
+                                            "custom",
+                                            null
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "if": {
+                                    "properties": {
+                                      "type": {
+                                        "const": "tool_reference"
+                                      }
+                                    }
+                                  },
+                                  "then": {
+                                    "required": [
+                                      "name"
+                                    ]
+                                  },
+                                  "else": {
+                                    "required": [
+                                      "definition"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "type": {
+                                  "const": "tool_removal"
+                                }
+                              }
+                            },
+                            "then": {
+                              "properties": {
+                                "tool": {
+                                  "properties": {
+                                    "type": {
+                                      "const": "tool_reference"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "not": {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "tool_addition",
+                                "tool_removal"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "thinking": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "adaptive",
+                        "between_tools"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "enabled"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "budget_tokens"
+                        ],
+                        "properties": {
+                          "budget_tokens": {
+                            "type": "integer",
+                            "minimum": 1024
+                          },
+                          "display": {
+                            "enum": [
+                              "summarized",
+                              "omitted",
+                              "updates",
+                              null
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "adaptive"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "display": {
+                            "enum": [
+                              "summarized",
+                              "omitted",
+                              "updates",
+                              null
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tool_choice": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "auto",
+                        "any",
+                        "tool",
+                        "none"
+                      ]
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "disable_parallel_tool_use": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "tool"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "name"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tools": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "input_schema"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "custom",
+                          null
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "input_schema": {
+                        "type": "object"
+                      },
+                      "description": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "strict": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "defer_loading": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "chat_template_kwargs": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         }
@@ -6815,7 +7496,7 @@
       ]
     },
     {
-      "description": "body に model と prompt。token 生成 JSON または callback。",
+      "description": "body に token_ids と sampling_params を指定。stream:true では callback が必要。output_mode は tokens、text、derender。",
       "properties": {
         "backend": {
           "const": "vllm"
@@ -6839,7 +7520,504 @@
               }
             },
             "sampling_params": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "top_k": {
+                  "type": "integer"
+                },
+                "min_tokens": {
+                  "type": "integer"
+                },
+                "output_text_buffer_length": {
+                  "type": "integer"
+                },
+                "presence_penalty": {
+                  "type": "number"
+                },
+                "frequency_penalty": {
+                  "type": "number"
+                },
+                "repetition_penalty": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "top_p": {
+                  "type": "number"
+                },
+                "min_p": {
+                  "type": "number"
+                },
+                "flat_logprobs": {
+                  "type": "boolean"
+                },
+                "detokenize": {
+                  "type": "boolean"
+                },
+                "skip_special_tokens": {
+                  "type": "boolean"
+                },
+                "spaces_between_special_tokens": {
+                  "type": "boolean"
+                },
+                "include_stop_str_in_output": {
+                  "type": "boolean"
+                },
+                "ignore_eos": {
+                  "type": "boolean"
+                },
+                "skip_clone": {
+                  "type": "boolean"
+                },
+                "seed": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "max_tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "logprobs": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "prompt_logprobs": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "prompt_logprob_start": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "stream_interval": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "thinking_token_budget": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "watermarking": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "skip_reading_prefix_cache": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "stop": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "stop_token_ids": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "prompt_logprob_token_ids": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "logprob_token_ids": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "allowed_token_ids": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bad_words": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "logit_bias": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "structured_outputs": {
+                  "anyOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "extra_args": {
+                  "anyOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "repetition_detection": {
+                  "anyOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "output_kind": {
+                  "enum": [
+                    0,
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "token_offsets": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "features": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "content_parts": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reasoning_ended": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reasoning_parser_kwargs": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "return_token_ids": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "parse_context": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "tools": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tool_choice": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "none",
+                                "auto",
+                                "required"
+                              ]
+                            },
+                            {
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "parallel_tool_calls": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "include_reasoning": {
+                      "type": "boolean"
+                    },
+                    "return_tokens_as_token_ids": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "chat_template_kwargs": {
+                      "type": "object"
+                    },
+                    "history_tool_call_cnt": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stream_options": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "include_usage": {
+                      "type": "boolean"
+                    },
+                    "continuous_usage_stats": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cache_salt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^@/\\\\\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "priority": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "kv_transfer_params": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ec_transfer_params": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "output_mode": {
               "enum": [
@@ -6849,7 +8027,14 @@
               ]
             },
             "stream": {
-              "const": false
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         }

@@ -9,6 +9,8 @@
 - Ollama に生成に使うモデルが用意されていること。以下の例では `llama3.2` を使います。別のモデルを使う場合は、コマンドの model 名を読み替えてください。
 - 以下のコマンドは PowerShell で実行します。`hermit.exe` が PATH にない場合は、実行ファイルの場所へ移動するか、フルパスを指定してください。
 
+CMake install で配置した場合、CLI は install prefix の `bin` にあります。Windows では対応する MSYS2/GCC runtime DLL を実行ファイルからロードできる場所に配置してください。配布手順書は `share/Hermit/docs/` にあります。
+
 作業用ディレクトリを作り、そこへ移動します。
 
 ```powershell
@@ -107,6 +109,9 @@ hermit.exe generate --output-file another-run.txt
 
 ## 次に試す
 
-- 他の backend、画像・音声生成、ComfyUI workflow は [README](../README.md) の操作例を参照してください。
+- [backend を切り替えて生成する](WORKFLOW_TUTORIAL.md)
+- [文章から画像と音声を作る](MEDIA_WORKFLOW_TUTORIAL.md)
+
+- 他の backend、画像・音声生成、ComfyUI workflow の操作は [技術仕様書](SPECIFICATION.md) を参照してください。
 - command ごとの option は `hermit.exe <command> --help` で確認できます。
 - backend ごとの操作、利用条件、option の既定値と適用範囲は[技術仕様書](SPECIFICATION.md)を参照してください。
