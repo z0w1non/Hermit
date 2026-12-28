@@ -744,7 +744,7 @@ namespace hermit
                         || action == "sagemaker-load" || action == "sagemaker-unload")))) };
             const bool request_json_command{
                 (command == "generate" && backend == "ollama")
-                || (command == "server" && (action == "storage-settings-set" || action == "task-output" || action == "task-stop" || action == "task-create" || action == "task-events") && backend == "llama-cpp")
+                || (command == "server" && (action == "storage-settings-set" || action == "task-output" || action == "task-stop" || action == "task-create" || action == "task-events" || action == "tools-call") && backend == "llama-cpp")
                 || (command == "server" && (action == "omni-sleep" || action == "omni-wake-up" || action == "run") && backend == "vllm")
                 || (command == "speech" && action == "duplex" && backend == "vllm")
                 || (command == "robot-policy" && action == "session" && backend == "vllm")
@@ -1072,7 +1072,7 @@ namespace hermit
                     || (command == "speech" && action == "duplex" && backend == "vllm")
                     || (command == "robot-policy" && action == "session" && backend == "vllm")
                     || (command == "server" && action == "properties" && backend == "koboldcpp")
-                    || (command == "server" && (action == "slots" || action == "metrics" || action == "properties"
+                    || (command == "server" && (action == "slots" || action == "metrics" || action == "properties" || action == "tools-list" || action == "tools-call"
                         || action == "storage-settings-get" || action == "storage-settings-set" || action == "task-output" || action == "task-stop" || action == "task-create" || action == "task-events") && backend == "llama-cpp")
                     || (command == "slot-cache" && backend == "llama-cpp")
                     || (command == "apply-template" && action == "create" && backend == "llama-cpp")

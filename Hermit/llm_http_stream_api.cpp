@@ -104,15 +104,13 @@ namespace hermit
             try { payload = hermit::internal::ParseJsonWithUniqueKeys(data); }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp router model stream requires unique JSON keys and at most 128 nesting levels" });
+                hermit::ThrowBackendResponse("llama.cpp router model stream requires unique JSON keys and at most 128 nesting levels");
             }
             if (!payload.is_object() || !payload.contains("model") || !payload.at("model").is_string()
                 || !payload.contains("event") || !payload.at("event").is_string()
                 || (payload.contains("data") && !payload.at("data").is_object()
                     && !payload.at("data").is_null()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp router model SSE data must contain a string model and event, with optional object data" });
+                hermit::ThrowBackendResponse("llama.cpp router model SSE data must contain a string model and event, with optional object data");
         }
 
         static void ConsumeLlamaCppRouterModelsSseEvents(std::string& event_buffer, std::size_t& scanned, bool flush)
@@ -133,20 +131,17 @@ namespace hermit
             bool rejects_continuous_usage_stats)
         {
             if (request.method != public_api::HttpMethod::kPost || !internal::IsJsonResponseContentType(request.content_type))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion streaming requires a JSON POST request" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI-compatible completion streaming requires a JSON POST request" });
             nlohmann::json body;
             try { body = hermit::internal::ParseJsonWithUniqueKeys(request.body); }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion streaming requires unique JSON keys and at most 128 nesting levels" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI-compatible completion streaming requires unique JSON keys and at most 128 nesting levels" });
             }
             if (!body.is_object() || !body.contains("stream") || !body.at("stream").is_boolean()
                 || !body.at("stream").get<bool>()
                 || (body.contains("stream_options") && !body.at("stream_options").is_object()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion streaming requires stream:true and an optional stream_options object" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI-compatible completion streaming requires stream:true and an optional stream_options object" });
             if (!body.contains("stream_options")) return;
             const nlohmann::json& stream_options{ body.at("stream_options") };
             if ((stream_options.contains("include_usage") && !stream_options.at("include_usage").is_boolean()
@@ -154,16 +149,14 @@ namespace hermit
                 || (stream_options.contains("continuous_usage_stats")
                     && !stream_options.at("continuous_usage_stats").is_boolean()
                     && !stream_options.at("continuous_usage_stats").is_null()))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible stream_options include_usage and continuous_usage_stats must be booleans or null" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI-compatible stream_options include_usage and continuous_usage_stats must be booleans or null" });
             include_usage = stream_options.contains("include_usage") && stream_options.at("include_usage").is_boolean()
                 && stream_options.at("include_usage").get<bool>();
             const bool requested_continuous_usage_stats{ stream_options.contains("continuous_usage_stats")
                 && stream_options.at("continuous_usage_stats").is_boolean()
                 && stream_options.at("continuous_usage_stats").get<bool>() };
             if (rejects_continuous_usage_stats && requested_continuous_usage_stats)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible continuous_usage_stats is not supported by this backend" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI-compatible continuous_usage_stats is not supported by this backend" });
             continuous_usage_stats = supports_continuous_usage_stats && include_usage
                 && requested_continuous_usage_stats;
         }
@@ -175,23 +168,20 @@ namespace hermit
                 || !usage.at("completion_tokens").is_number_integer() || usage.at("completion_tokens") < 0
                 || !usage.contains("total_tokens") || !usage.at("total_tokens").is_number_integer()
                 || usage.at("total_tokens") < 0)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible streaming usage must contain consistent non-negative prompt, completion, and total token counts" });
+                hermit::ThrowBackendResponse("OpenAI-compatible streaming usage must contain consistent non-negative prompt, completion, and total token counts");
             const std::uint64_t prompt_tokens{ usage.at("prompt_tokens").get<std::uint64_t>() };
             const std::uint64_t completion_tokens{ usage.at("completion_tokens").get<std::uint64_t>() };
             const std::uint64_t total_tokens{ usage.at("total_tokens").get<std::uint64_t>() };
             if (prompt_tokens > std::numeric_limits<std::uint64_t>::max() - completion_tokens
                 || total_tokens != prompt_tokens + completion_tokens)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible streaming usage must contain consistent non-negative prompt, completion, and total token counts" });
+                hermit::ThrowBackendResponse("OpenAI-compatible streaming usage must contain consistent non-negative prompt, completion, and total token counts");
             try
             {
                 internal::ParseOpenAiTokenUsage(usage);
             }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible streaming token details are invalid" });
+                hermit::ThrowBackendResponse("OpenAI-compatible streaming token details are invalid");
             }
         }
 
@@ -203,13 +193,11 @@ namespace hermit
                     || delta.at("role").get_ref<const std::string&>().empty()))
                 || (delta.contains("name") && (!delta.at("name").is_string()
                     || delta.at("name").get_ref<const std::string&>().empty())))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible chat stream delta content/refusal/role/name fields have invalid types" });
+                hermit::ThrowBackendResponse("OpenAI-compatible chat stream delta content/refusal/role/name fields have invalid types");
             if (delta.contains("tool_calls") && !delta.at("tool_calls").is_null())
             {
                 if (!delta.at("tool_calls").is_array())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI-compatible chat stream delta tool_calls must be an array" });
+                    hermit::ThrowBackendResponse("OpenAI-compatible chat stream delta tool_calls must be an array");
                 std::unordered_set<std::uint64_t> tool_indexes;
                 for (const nlohmann::json& tool_call : delta.at("tool_calls"))
                 {
@@ -218,18 +206,15 @@ namespace hermit
                         || (tool_call.contains("id") && !tool_call.at("id").is_null() && (!tool_call.at("id").is_string() || tool_call.at("id").get_ref<const std::string&>().empty()))
                         || (tool_call.contains("type") && !tool_call.at("type").is_null() && (!tool_call.at("type").is_string() || tool_call.at("type") != "function"))
                         || (tool_call.contains("function") && !tool_call.at("function").is_null() && !tool_call.at("function").is_object()))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "OpenAI-compatible chat stream tool call requires a non-negative index and valid optional id, type, and function fields" });
+                        hermit::ThrowBackendResponse("OpenAI-compatible chat stream tool call requires a non-negative index and valid optional id, type, and function fields");
                     if (!tool_indexes.insert(tool_call.at("index").get<std::uint64_t>()).second)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "OpenAI-compatible chat stream delta contains duplicate tool call indexes" });
+                        hermit::ThrowBackendResponse("OpenAI-compatible chat stream delta contains duplicate tool call indexes");
                     if (tool_call.contains("function") && !tool_call.at("function").is_null())
                     {
                         const nlohmann::json& function{ tool_call.at("function") };
                         if ((function.contains("name") && !function.at("name").is_null() && (!function.at("name").is_string() || function.at("name").get_ref<const std::string&>().empty()))
                             || (function.contains("arguments") && !function.at("arguments").is_null() && !function.at("arguments").is_string()))
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "OpenAI-compatible chat stream tool function name and argument fragments must be strings" });
+                            hermit::ThrowBackendResponse("OpenAI-compatible chat stream tool function name and argument fragments must be strings");
                     }
                 }
             }
@@ -239,8 +224,7 @@ namespace hermit
                 if (!function_call.is_object()
                     || (function_call.contains("name") && !function_call.at("name").is_null() && (!function_call.at("name").is_string() || function_call.at("name").get_ref<const std::string&>().empty()))
                     || (function_call.contains("arguments") && !function_call.at("arguments").is_null() && !function_call.at("arguments").is_string()))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI-compatible chat stream legacy function_call name and argument fragments must be strings" });
+                    hermit::ThrowBackendResponse("OpenAI-compatible chat stream legacy function_call name and argument fragments must be strings");
             }
         }
 
@@ -251,37 +235,31 @@ namespace hermit
             const std::string data{ ExtractSseData(event) };
             if (data.empty()) return;
             if (saw_done)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion stream emitted data after its [DONE] terminator" });
+                hermit::ThrowBackendResponse("OpenAI-compatible completion stream emitted data after its [DONE] terminator");
             if (data == "[DONE]")
             {
                 if (include_usage && !saw_usage && !saw_kc_error)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "stream_options.include_usage requires a final usage chunk before [DONE]" });
+                    hermit::ThrowBackendResponse("stream_options.include_usage requires a final usage chunk before [DONE]");
                 saw_done = true;
                 return;
             }
             if (saw_usage)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion stream emitted data after its final usage chunk" });
+                hermit::ThrowBackendResponse("OpenAI-compatible completion stream emitted data after its final usage chunk");
             nlohmann::json chunk;
             try { chunk = hermit::internal::ParseJsonWithUniqueKeys(data); }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion SSE data requires unique JSON keys and at most 128 nesting levels" });
+                hermit::ThrowBackendResponse("OpenAI-compatible completion SSE data requires unique JSON keys and at most 128 nesting levels");
             }
             if (recognize_kc_error && chunk.is_object() && chunk.contains("error"))
             {
                 if (!chunk.at("error").is_object())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp OpenAI streaming error data must contain an error object" });
+                    hermit::ThrowBackendResponse("KoboldCpp OpenAI streaming error data must contain an error object");
                 saw_kc_error = true;
                 return;
             }
             if (!chunk.is_object() || !chunk.contains("choices") || !chunk.at("choices").is_array())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion SSE data must contain a choices array" });
+                hermit::ThrowBackendResponse("OpenAI-compatible completion SSE data must contain a choices array");
             const bool has_usage{ chunk.contains("usage") && !chunk.at("usage").is_null() };
             if (has_usage)
             {
@@ -289,12 +267,10 @@ namespace hermit
             }
             const nlohmann::json& choices{ chunk.at("choices") };
             if (choices.empty() && !has_usage)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible completion stream may emit an empty choices array only for a usage chunk" });
+                hermit::ThrowBackendResponse("OpenAI-compatible completion stream may emit an empty choices array only for a usage chunk");
             if (choices.empty()) saw_usage = true;
             if (continuous_usage_stats && !has_usage)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "stream_options.continuous_usage_stats requires usage on each stream chunk" });
+                hermit::ThrowBackendResponse("stream_options.continuous_usage_stats requires usage on each stream chunk");
             std::unordered_set<std::uint64_t> choice_indexes;
             for (const nlohmann::json& choice : choices)
             {
@@ -310,8 +286,7 @@ namespace hermit
                             ? "OpenAI-compatible chat completion stream choice requires a non-negative index, delta object, and optional string finish_reason"
                             : "OpenAI-compatible completion stream choice requires a non-negative index, text string, and optional string finish_reason" });
                 if (!choice_indexes.insert(choice.at("index").get<std::uint64_t>()).second)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI-compatible completion stream chunk contains duplicate choice indexes" });
+                    hermit::ThrowBackendResponse("OpenAI-compatible completion stream chunk contains duplicate choice indexes");
                 if (is_chat_completion) ValidateOpenAiChatDelta(choice.at("delta"));
                 else if (completion_text && choice.at("index") == 0)
                     completion_text->append(choice.at("text").get_ref<const std::string&>());
@@ -347,8 +322,7 @@ namespace hermit
             if (!executor || !handler)
                 throw std::invalid_argument{ "OpenAI chat completion stream executor and handler are required" };
             if (request.method != public_api::HttpMethod::kPost)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI chat completion streaming requires an HTTP POST request" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI chat completion streaming requires an HTTP POST request" });
 
             std::string event_buffer;
             std::size_t scanned{};
@@ -372,13 +346,11 @@ namespace hermit
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (response.stopped_by_handler) return response;
             if (!internal::IsEventStreamContentType(response.content_type))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI chat completion streaming response must use text/event-stream" });
+                hermit::ThrowBackendResponse("OpenAI chat completion streaming response must use text/event-stream");
             ConsumeOpenAiCompletionStreamEvents(event_buffer, scanned, true, include_usage,
                 continuous_usage_stats, false, saw_usage, saw_done, saw_error, true);
             if (!saw_done)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI chat completion stream ended without its [DONE] terminator" });
+                hermit::ThrowBackendResponse("OpenAI chat completion stream ended without its [DONE] terminator");
             return response;
         }
 
@@ -413,13 +385,11 @@ namespace hermit
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (response.stopped_by_handler) return completion_text;
             if (!internal::IsEventStreamContentType(response.content_type))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI completion streaming response must use text/event-stream" });
+                hermit::ThrowBackendResponse("OpenAI completion streaming response must use text/event-stream");
             ConsumeOpenAiCompletionStreamEvents(event_buffer, scanned, false, include_usage,
                 continuous_usage_stats, false, saw_usage, saw_done, saw_error, true, &completion_text);
             if (!saw_done)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI completion stream ended without its [DONE] terminator" });
+                hermit::ThrowBackendResponse("OpenAI completion stream ended without its [DONE] terminator");
             return completion_text;
         }
 
@@ -456,8 +426,7 @@ namespace hermit
                 ValidateOpenAiCompletionStreamRequest(request, include_usage, continuous_usage_stats,
                     supports_continuous_usage_stats, rejects_continuous_usage_stats);
             if (is_llama_cpp_router_models_stream && request.method != public_api::HttpMethod::kGet)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp router model event streaming requires GET /models/sse" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "llama.cpp router model event streaming requires GET /models/sse" });
             const public_api::HttpStreamHandler forwarding_handler{ is_openai_completion
                 ? public_api::HttpStreamHandler{ [&handler, &event_buffer, &scanned, is_chat_completion, &include_usage,
                     &continuous_usage_stats, &saw_usage, &saw_done, &saw_kc_error,
@@ -505,23 +474,19 @@ namespace hermit
             if (is_openai_completion)
             {
                 if (!internal::IsEventStreamContentType(response.content_type))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI-compatible completion streaming response must use text/event-stream" });
+                    hermit::ThrowBackendResponse("OpenAI-compatible completion streaming response must use text/event-stream");
                 ConsumeOpenAiCompletionStreamEvents(event_buffer, scanned, is_chat_completion,
                     include_usage, continuous_usage_stats, cfg.llm.backend_name == "koboldcpp",
                     saw_usage, saw_done, saw_kc_error, true);
                 if (!saw_done && !saw_kc_error)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI-compatible completion stream ended without its [DONE] terminator" });
+                    hermit::ThrowBackendResponse("OpenAI-compatible completion stream ended without its [DONE] terminator");
                 if (cfg.llm.backend_name == "koboldcpp" && saw_kc_error)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp reported a generation error in the OpenAI-compatible stream" });
+                    hermit::ThrowBackendResponse("KoboldCpp reported a generation error in the OpenAI-compatible stream");
             }
             else if (is_llama_cpp_router_models_stream)
             {
                 if (!internal::IsEventStreamContentType(response.content_type))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "llama.cpp router model stream response must use text/event-stream" });
+                    hermit::ThrowBackendResponse("llama.cpp router model stream response must use text/event-stream");
                 ConsumeLlamaCppRouterModelsSseEvents(event_buffer, scanned, true);
             }
             else if (!event_buffer.empty()) ValidateVllmTranscriptionEvent(event_buffer);

@@ -725,7 +725,11 @@ namespace hermit
             if (settings_set) request.content_type = "application/json";
             if (cfg.cu.api_action == "asset-upload") request.content_type = multipart_content_type;
             const public_api::HttpResponseData response{ executor(request) };
-            return detail::ValidateManageApiResponse(cfg, response);
+            try { return detail::ValidateManageApiResponse(cfg, response); }
+            catch (const nlohmann::json::exception&) { ThrowBackendResponse("ComfyUI returned invalid JSON"); }
+            catch (const std::invalid_argument&) { ThrowBackendResponse("ComfyUI returned an invalid response"); }
+            catch (const std::out_of_range&) { ThrowBackendResponse("ComfyUI returned an invalid response"); }
+            catch (const std::runtime_error&) { ThrowBackendResponse("ComfyUI returned an invalid response"); }
         }
 
 

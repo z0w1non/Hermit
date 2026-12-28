@@ -47,8 +47,13 @@ function Get-ValidationPlan
             $full = $true
             $reasons.Add('SDK ABI contract changed')
         }
-        if ($normalized -match '^tools/(check_dll_documentation|generate_dll_.*|check_sdk_.*|generate_sdk_.*)\.cjs$|^docs/DLL_.*\.md$|^library/(contracts/|reference/|SDK_GUIDE\.md|examples/requests\.jsonl)')
+        if ($normalized -match '^tools/(check_dll_documentation|generate_dll_.*|check_sdk_.*|check_schema_keywords|generate_sdk_.*)\.cjs$|^docs/DLL_.*\.md$|^library/(contracts/|reference/|SDK_GUIDE\.md|examples/requests\.jsonl)')
         { [void]$commands.Add('node tools/check_dll_documentation.cjs'); $reasons.Add('SDK documentation changed') }
+        if ($normalized -match '^tools/test_sdk_.*\.cjs$|^library/(test_package\.cmake\.in|examples/.*\.cjs|validate\.cjs)$')
+        {
+            [void]$commands.Add('.\build.ps1 test-package -Compact')
+            $reasons.Add('SDK package tests changed')
+        }
         if ($normalized -in @('build.ps1', 'Makefile', 'CMakeLists.txt', 'bootstrap-toolchain.ps1') -or
             $normalized -match '^scripts/check_.*\.cmake$')
         {
@@ -106,13 +111,17 @@ if ($SelfTest)
     $distribution = Get-ValidationPlan @('scripts/distribution-manifest.psd1') 'Final'
     $testOnly = Get-ValidationPlan @('test/llm_backend/vllm.cpp') 'Final'
     $mixed = Get-ValidationPlan @('test/llm_backend/vllm.cpp', 'Hermit/llm_chat_output.cpp') 'Final'
+    $discovery = Get-ValidationPlan @('library/examples/discover_operations.cjs') 'Edit'
+    $sdkTest = Get-ValidationPlan @('tools/test_sdk_discovery.cjs') 'Edit'
     if ($docs.Commands.Count -ne 0 -or $unknown.Commands -notcontains '.\build.ps1 test -Compact' -or
         !($cli.Commands -match 'test-affected') -or $final.Commands -notcontains '.\build.ps1 test -Compact' -or
         $unsafe.Commands -notcontains '.\build.ps1 test -Compact' -or
         $distribution.Commands -notcontains '.\scripts\report-executable-footprint.ps1 -RequireDistribution' -or
         $distribution.ScriptTests -notcontains '.\scripts\report-executable-footprint.ps1 -SelfTest' -or
         $testOnly.Commands -notcontains '.\build.ps1 test-affected -TestTargets hermit_test_llm_backend -Compact' -or
-        $mixed.Commands -notcontains '.\build.ps1 test -Compact')
+        $mixed.Commands -notcontains '.\build.ps1 test -Compact' -or
+        $discovery.Commands -notcontains '.\build.ps1 test-package -Compact' -or
+        $sdkTest.Commands -notcontains '.\build.ps1 test-package -Compact')
     { throw 'Validation plan self-test failed.' }
     'Validation plan self-test passed.'
     return

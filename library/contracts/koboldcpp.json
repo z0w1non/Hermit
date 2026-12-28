@@ -205,6 +205,15 @@
         },
         "operation": {
           "const": "detokenize"
+        },
+        "tokens": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         }
       },
       "required": [],
@@ -212,18 +221,43 @@
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
-              "data_base64"
+              "body_json"
+            ]
+          },
+          {
+            "required": [
+              "inputs"
+            ]
+          },
+          {
+            "required": [
+              "inputs_json"
+            ]
+          },
+          {
+            "required": [
+              "prompt"
             ]
           }
         ]
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tokens"
+          ]
+        },
+        {
+          "required": [
+            "tokens_json"
+          ]
+        }
+      ]
     },
     {
       "description": "prompt、inputs または body。結果は backend の JSON。",
@@ -1202,6 +1236,151 @@
               ]
             }
           ]
+        },
+        {
+          "properties": {
+            "body": {
+              "type": "object",
+              "properties": {
+                "caption": {
+                  "type": "string"
+                },
+                "lyrics": {
+                  "type": "string"
+                },
+                "keyscale": {
+                  "type": "string"
+                },
+                "timesignature": {
+                  "type": "string"
+                },
+                "vocal_language": {
+                  "type": "string"
+                },
+                "audio_codes": {
+                  "type": "string"
+                },
+                "music_reference_audio_data": {
+                  "type": "string"
+                },
+                "abc": {
+                  "type": "string"
+                },
+                "bpm": {
+                  "type": "number"
+                },
+                "duration": {
+                  "type": "number"
+                },
+                "audio_cover_strength": {
+                  "type": "number"
+                },
+                "lm_temperature": {
+                  "type": "number"
+                },
+                "lm_cfg_scale": {
+                  "type": "number"
+                },
+                "lm_top_p": {
+                  "type": "number"
+                },
+                "lm_rep_pen": {
+                  "type": "number"
+                },
+                "guidance_scale": {
+                  "type": "number"
+                },
+                "shift": {
+                  "type": "number"
+                },
+                "codes_top_p": {
+                  "type": "number"
+                },
+                "codes_temperature": {
+                  "type": "number"
+                },
+                "semantic_top_p": {
+                  "type": "number"
+                },
+                "semantic_temperature": {
+                  "type": "number"
+                },
+                "abc_temperature": {
+                  "type": "number"
+                },
+                "abc_top_p": {
+                  "type": "number"
+                },
+                "semantic_repetition_penalty": {
+                  "type": "number"
+                },
+                "inference_steps": {
+                  "type": "number"
+                },
+                "seed": {
+                  "type": "integer"
+                },
+                "lm_top_k": {
+                  "type": "integer"
+                },
+                "codes_top_k": {
+                  "type": "integer"
+                },
+                "num_inference_steps": {
+                  "type": "integer"
+                },
+                "semantic_top_k": {
+                  "type": "integer"
+                },
+                "abc_top_k": {
+                  "type": "integer"
+                },
+                "semantic_min_tokens": {
+                  "type": "integer"
+                },
+                "semantic_max_tokens": {
+                  "type": "integer"
+                },
+                "gen_codes": {
+                  "type": "boolean"
+                },
+                "rewrite_caption": {
+                  "type": "boolean"
+                },
+                "stereo": {
+                  "type": "boolean"
+                },
+                "use_mp3": {
+                  "type": "boolean"
+                },
+                "musicfamily": {
+                  "enum": [
+                    "acestep",
+                    "yue2"
+                  ]
+                },
+                "response_format": {
+                  "enum": [
+                    "wav",
+                    "mp3"
+                  ]
+                },
+                "cot": {
+                  "enum": [
+                    "full",
+                    "melody",
+                    "off"
+                  ]
+                },
+                "semantic_prefix": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1253,6 +1432,151 @@
               ]
             }
           ]
+        },
+        {
+          "properties": {
+            "body": {
+              "type": "object",
+              "properties": {
+                "caption": {
+                  "type": "string"
+                },
+                "lyrics": {
+                  "type": "string"
+                },
+                "keyscale": {
+                  "type": "string"
+                },
+                "timesignature": {
+                  "type": "string"
+                },
+                "vocal_language": {
+                  "type": "string"
+                },
+                "audio_codes": {
+                  "type": "string"
+                },
+                "music_reference_audio_data": {
+                  "type": "string"
+                },
+                "abc": {
+                  "type": "string"
+                },
+                "bpm": {
+                  "type": "number"
+                },
+                "duration": {
+                  "type": "number"
+                },
+                "audio_cover_strength": {
+                  "type": "number"
+                },
+                "lm_temperature": {
+                  "type": "number"
+                },
+                "lm_cfg_scale": {
+                  "type": "number"
+                },
+                "lm_top_p": {
+                  "type": "number"
+                },
+                "lm_rep_pen": {
+                  "type": "number"
+                },
+                "guidance_scale": {
+                  "type": "number"
+                },
+                "shift": {
+                  "type": "number"
+                },
+                "codes_top_p": {
+                  "type": "number"
+                },
+                "codes_temperature": {
+                  "type": "number"
+                },
+                "semantic_top_p": {
+                  "type": "number"
+                },
+                "semantic_temperature": {
+                  "type": "number"
+                },
+                "abc_temperature": {
+                  "type": "number"
+                },
+                "abc_top_p": {
+                  "type": "number"
+                },
+                "semantic_repetition_penalty": {
+                  "type": "number"
+                },
+                "inference_steps": {
+                  "type": "integer"
+                },
+                "seed": {
+                  "type": "integer"
+                },
+                "lm_top_k": {
+                  "type": "integer"
+                },
+                "codes_top_k": {
+                  "type": "integer"
+                },
+                "num_inference_steps": {
+                  "type": "integer"
+                },
+                "semantic_top_k": {
+                  "type": "integer"
+                },
+                "abc_top_k": {
+                  "type": "integer"
+                },
+                "semantic_min_tokens": {
+                  "type": "integer"
+                },
+                "semantic_max_tokens": {
+                  "type": "integer"
+                },
+                "gen_codes": {
+                  "type": "boolean"
+                },
+                "rewrite_caption": {
+                  "type": "boolean"
+                },
+                "stereo": {
+                  "type": "boolean"
+                },
+                "use_mp3": {
+                  "type": "boolean"
+                },
+                "musicfamily": {
+                  "enum": [
+                    "acestep",
+                    "yue2"
+                  ]
+                },
+                "response_format": {
+                  "enum": [
+                    "wav",
+                    "mp3"
+                  ]
+                },
+                "cot": {
+                  "enum": [
+                    "full",
+                    "melody",
+                    "off"
+                  ]
+                },
+                "semantic_prefix": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1594,7 +1918,7 @@
       ]
     },
     {
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
+      "description": "backend の音声設定を body に指定。llama.cpp は native /tts の WAV・PCM または content_type と data_base64 による multipart を使用。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "properties": {
         "backend": {
           "const": "koboldcpp"

@@ -30,6 +30,7 @@ TEST(llm_backend_parameters, speech_binary_response_keeps_buffer_ownership)
     hermit::Config cfg;
     cfg.llm.api_options = R"({"input":"hello","voice":"alloy"})";
     std::string audio(1024U * 1024U, 'a');
+    audio.replace(0, 12, "RIFFxxxxWAVE");
     const std::uintptr_t original_buffer{ reinterpret_cast<std::uintptr_t>(audio.data()) };
     const hermit::public_api::HttpExecutor executor{ [&audio](const auto&)
     {
@@ -1013,6 +1014,9 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_json_request_sche
         return hermit::public_api::HttpResponseData{ 200, "{}" };
     } };
     const std::vector<std::tuple<std::string, std::string, std::string>> invalid_requests{
+        { "GET", "/api/version", R"({})" },
+        { "GET", "/api/models_info", R"({})" },
+        { "GET", "/api/user_dict", R"({})" },
         { "POST", "/api/g2p", R"({"text":3})" },
         { "POST", "/api/normalize", R"({})" },
         { "POST", "/api/synthesis", R"({"model":"voice","modelFile":"model","text":"hello","moraToneList":[{"mora":"x","tone":"0"}]})" },
@@ -1023,6 +1027,7 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_json_request_sche
         { "POST", "/api/multi_synthesis", R"({"lines":[{"model":"voice","modelFile":"model","text":"hello","moraToneList":[],"speed":0}]})" },
         { "POST", "/api/synthesis", R"({"model":"voice","modelFile":"model","text":"hello","moraToneList":[],"language":"FR"})" },
         { "POST", "/api/multi_synthesis", R"({"lines":[{}]})" },
+        { "POST", "/api/multi_synthesis", R"({"lines":[{"model":"voice","modelFile":"model","text":"hello","moraToneList":[],"speaker":"speaker"}]})" },
         { "POST", "/api/multi_synthesis", R"({"lines":[]})" },
         { "POST", "/api/user_dict_word", R"({"surface":"word","pronunciation":"ワード"})" },
         { "POST", "/api/user_dict_word", R"({"surface":"word","pronunciation":"ワード","accent_type":0,"priority":11})" },
@@ -1093,7 +1098,7 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_read_response_sch
         EXPECT_EQ(hermit::llm::MakeApiRequest(cfg, valid_executor).body, valid_body) << path;
 
         response_body = invalid_body;
-        EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, valid_executor), std::invalid_argument) << path;
+        EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, valid_executor), hermit::CommandLineException) << path;
     }
 }
 
@@ -1122,7 +1127,7 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_synthesis_and_use
     {
         return hermit::public_api::HttpResponseData{ 200, "not-wav", "application/json" };
     } };
-    EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_wav_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_wav_executor), hermit::CommandLineException);
 
     cfg.llm.api_path = "/api/user_dict_word";
     cfg.llm.api_options = R"({"surface":"word","pronunciation":"ワード","accent_type":0})";
@@ -1135,7 +1140,7 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_synthesis_and_use
     {
         return hermit::public_api::HttpResponseData{ 201, R"({"uuid":"not-a-uuid"})", "application/json" };
     } };
-    EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_create_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_create_executor), hermit::CommandLineException);
 
     cfg.llm.api_method = "PUT";
     cfg.llm.api_options = R"({"surface":"word","pronunciation":"ワード","accent_type":0})";
@@ -1149,7 +1154,7 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_synthesis_and_use
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"uuid":"550e8400-e29b-41d4-a716-446655440001"})", "application/json" };
     } };
-    EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, mismatched_uuid_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, mismatched_uuid_executor), hermit::CommandLineException);
 
     cfg.llm.api_method = "DELETE";
     cfg.llm.api_options.clear();
@@ -1178,7 +1183,7 @@ TEST(llm_backend_parameters, validates_style_bert_vits2_editor_user_dictionary_r
         {
             return hermit::public_api::HttpResponseData{ 200, response_body, "application/json" };
         } };
-        EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_executor), std::invalid_argument);
+        EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_executor), hermit::CommandLineException);
     }
 }
 
@@ -2733,6 +2738,40 @@ TEST(llm_backend_parameters, includes_repetition_penalty_range_in_textgen_native
     EXPECT_EQ(request.at("repetition_penalty_range"), 128);
 }
 
+TEST(llm_backend_parameters, classifies_textgen_moderation_input_and_response_separately)
+{
+    hermit::Config cfg;
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "{}", "application/json" };
+    } };
+    cfg.llm.api_options = R"({"input":"hello"})";
+    try
+    {
+        hermit::llm::CreateTgModerations(cfg, invalid);
+        FAIL() << "Invalid response was accepted";
+    }
+    catch (const boost::exception& error)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        const auto* status{ boost::get_error_info<hermit::error_info::FailureExitStatus>(error) };
+        ASSERT_NE(origin, nullptr);
+        ASSERT_NE(status, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+        EXPECT_EQ(*status, 1);
+    }
+    cfg.llm.api_options = R"({"input":false})";
+    try
+    {
+        hermit::llm::CreateTgModerations(cfg, invalid);
+        FAIL() << "Invalid input was accepted";
+    }
+    catch (const boost::exception& error)
+    {
+        EXPECT_EQ(boost::get_error_info<hermit::error_info::Origin>(error), nullptr);
+    }
+}
+
 TEST(llm_backend_parameters, includes_repetition_penalty_in_textgen_native_payload)
 {
     hermit::TgParameters parameters;
@@ -2804,6 +2843,34 @@ TEST(llm_backend_parameters, sends_tg_token_count_to_internal_route_with_api_aut
         return response;
     } };
     EXPECT_EQ(hermit::llm::SendTokenCountRequest(cfg, "world", tcp_executor), 7);
+}
+
+TEST(llm_backend_parameters, classifies_invalid_token_count_responses_as_backend_failures)
+{
+    hermit::Config cfg;
+    cfg.llm.backend = &cfg.tg;
+    cfg.llm.token_count_target = "/v1/internal/token-count";
+    for (const char* body : { "not-json", "{}", R"({"length":"5"})", R"({"length":-1})" })
+    {
+        const hermit::public_api::HttpExecutor executor{ [body](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, body, "application/json" };
+        } };
+        try
+        {
+            hermit::llm::SendTokenCountRequest(cfg, "hello", executor);
+            FAIL() << "Invalid token count was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            const auto* status{ boost::get_error_info<hermit::error_info::FailureExitStatus>(error) };
+            ASSERT_NE(origin, nullptr);
+            ASSERT_NE(status, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+            EXPECT_EQ(*status, 1);
+        }
+    }
 }
 
 TEST(llm_backend_parameters, rejects_responses_with_missing_required_fields)

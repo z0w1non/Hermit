@@ -61,6 +61,8 @@ namespace hermit
         std::string ManageLlamaCppModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string DownloadLlamaCppModel(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string DeleteLlamaCppModel(const Config& cfg, const public_api::HttpExecutor& executor);
+        std::string CallLlamaCppTool(const Config&, const public_api::HttpExecutor&);
+        std::string ListLlamaCppTools(const Config&, const public_api::HttpExecutor&);
         std::string GetLlamaCppSlots(const Config& cfg, const public_api::HttpExecutor& executor);
         std::string GetLlamaCppMetrics(const Config&, const public_api::HttpExecutor&);
         std::string GetLlamaCppProperties(const Config&, const public_api::HttpExecutor&);
@@ -172,11 +174,11 @@ namespace hermit
         std::string CreateLlamaCppInfill(const Config&, const public_api::HttpExecutor&,
             const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler&);
         public_api::HttpResponseData CreateLlamaCppSpeech(const Config&, const public_api::HttpExecutor&,
-            const public_api::HttpStreamExecutor&);
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler& = {});
         public_api::HttpResponseData CreateOllamaSpeech(const Config&, const public_api::HttpExecutor&,
-            const public_api::HttpStreamExecutor&);
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler& = {});
         public_api::HttpResponseData CreateVllmOmniSpeech(const Config&, const public_api::HttpExecutor&,
-            const public_api::HttpStreamExecutor&);
+            const public_api::HttpStreamExecutor&, const public_api::HttpStreamHandler& = {});
         public_api::HttpResponseData GenerateVllmOmniAudio(const Config&, const public_api::HttpExecutor&);
         std::string CreateVllmOmniSpeechBatch(const Config&, const public_api::HttpExecutor&);
         std::vector<std::string> CreateVllmOmniSpeechStream(const Config&, const public_api::WebsocketSessionExecutor&,
@@ -194,7 +196,8 @@ namespace hermit
         public_api::HttpResponseData GenerateKcMusic(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         public_api::HttpResponseData CreateLlamaCppTts(const Config&, const public_api::HttpExecutor&,
-            const public_api::HttpStreamExecutor&, const filesystem::FileReader&);
+            const public_api::HttpStreamExecutor&, const filesystem::FileReader&,
+            const public_api::HttpStreamHandler& = {});
         std::string CreateLlamaCppTranscription(const Config&, const public_api::HttpExecutor&,
             const filesystem::FileReader&);
         std::string PredictLlamaCppVertexAi(const Config&, const public_api::HttpExecutor&,

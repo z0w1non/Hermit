@@ -375,11 +375,26 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
         return hermit::public_api::HttpResponseData{ 200, R"({"plan":"generated-plan"})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::PrepareKcMusic(cfg, prepare_executor), R"({"plan":"generated-plan"})");
+    const hermit::public_api::HttpExecutor invalid_plan{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"seed":"wrong"})", "application/json" };
+    } };
+    EXPECT_THROW(hermit::llm::PrepareKcMusic(cfg, invalid_plan), hermit::CommandLineException);
     const hermit::public_api::HttpExecutor unused{ [](const hermit::public_api::HttpRequestData&)
     {
         ADD_FAILURE() << "Duplicate music fields must be rejected before transport";
         return hermit::public_api::HttpResponseData{};
     } };
+    for (const std::string& options : {
+        R"({"bpm":"120"})", R"({"seed":1.5})", R"({"semantic_prefix":[1,"2"]})",
+        R"({"musicfamily":"other"})", R"({"cot":"other"})", R"({"rewrite_caption":1})" })
+    {
+        cfg.llm.api_options = options;
+        EXPECT_THROW(hermit::llm::PrepareKcMusic(cfg, unused), hermit::CommandLineException);
+        EXPECT_THROW(hermit::llm::GenerateKcMusic(cfg, unused, {}), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"inference_steps":1.5})";
+    EXPECT_THROW(hermit::llm::PrepareKcMusic(cfg, unused), hermit::CommandLineException);
     cfg.llm.api_options = R"({"plan":"first","p\u006can":"second"})";
     EXPECT_THROW(hermit::llm::GenerateKcMusic(cfg, unused, {}), hermit::CommandLineException);
     const hermit::filesystem::FileReader duplicate_file{ [](const std::filesystem::path&, std::ios_base::openmode)
@@ -405,12 +420,27 @@ TEST(llm_backend_parameters, covers_koboldcpp_music_prepare_generate_and_transcr
             EXPECT_EQ(request.headers.at("X-Proxy-Token"), "music-api");
             EXPECT_EQ(nlohmann::json::parse(request.body).at("plan"), "generated-plan");
             const std::string content_type{ format_body.first == "mp3" ? "audio/mpeg" : "audio/wav" };
-            return hermit::public_api::HttpResponseData{ 200, "audio-data", content_type, true };
+            return hermit::public_api::HttpResponseData{ 200,
+                format_body.first == "mp3" ? "ID3audio-data" : "RIFFxxxxWAVEaudio-data", content_type, true };
         } };
         const hermit::public_api::HttpResponseData response{ hermit::llm::GenerateKcMusic(cfg, generate_executor, {}) };
-        EXPECT_EQ(response.body, "audio-data");
+        EXPECT_EQ(response.body, format_body.first == "mp3" ? "ID3audio-data" : "RIFFxxxxWAVEaudio-data");
         EXPECT_TRUE(response.is_binary);
     }
+
+    for (const auto& invalid : {
+        hermit::public_api::HttpResponseData{ 200, "not audio", "audio/wav", true },
+        hermit::public_api::HttpResponseData{ 200, "RIFFxxxxWAVEdata", "audio/mpeg", true },
+        hermit::public_api::HttpResponseData{ 200, "RIFFxxxxWAVEdata", "audio/wav", false } })
+    {
+        cfg.llm.api_options = R"({"plan":"generated-plan"})";
+        const hermit::public_api::HttpExecutor executor{ [&invalid](const auto&) { return invalid; } };
+        EXPECT_THROW(hermit::llm::GenerateKcMusic(cfg, executor, {}), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"plan":"generated-plan","response_format":"mp3"})";
+    const hermit::public_api::HttpExecutor invalid_mp3{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, "not audio", "audio/mpeg", true }; } };
+    EXPECT_THROW(hermit::llm::GenerateKcMusic(cfg, invalid_mp3, {}), hermit::CommandLineException);
 
     cfg.llm.audio_file = "track.wav";
     cfg.llm.api_options = R"({"language":"en","prompt":"recognize notes"})";
@@ -1620,7 +1650,7 @@ TEST(llm_backend_parameters, searches_web_with_koboldcpp)
     cfg.backend_connection.port = "5001";
     cfg.backend_connection.api_key = "server-password";
     cfg.http_headers = R"({"X-Proxy-Token":"web-search"})";
-    const std::string response_body{ R"([{"title":"Release","url":"https://example.test","snippet":"Details"}])" };
+    const std::string response_body{ R"([{"title":"Release","url":"https://example.test","desc":"Summary","content":"Details"}])" };
     const hermit::public_api::HttpExecutor executor{ [&response_body](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
@@ -1641,7 +1671,10 @@ TEST(llm_backend_parameters, searches_web_with_koboldcpp)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"results":[]})", "application/json" };
     } };
-    EXPECT_THROW(hermit::llm::SearchKcWeb(cfg, invalid_response_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::llm::SearchKcWeb(cfg, invalid_response_executor), hermit::CommandLineException);
+    const hermit::public_api::HttpExecutor malformed{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, R"([{"title":"Release","url":"https://example.test","desc":null,"content":"Details"}])" }; } };
+    EXPECT_THROW(hermit::llm::SearchKcWeb(cfg, malformed), hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, validates_koboldcpp_shared_story_and_server_saves)
@@ -3428,6 +3461,35 @@ TEST(llm_backend_parameters, gets_koboldcpp_image_options_and_validates_object_r
             R"({"extension_field":{"enabled":false,"enabled":true}})", "application/json" };
     } };
     EXPECT_THROW(hermit::llm::GetKcImageOptions(cfg, duplicate_executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, classifies_invalid_koboldcpp_image_catalog_responses)
+{
+    hermit::Config cfg;
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "null", "application/json" };
+    } };
+    using Catalog = std::string (*)(const hermit::Config&, const hermit::public_api::HttpExecutor&);
+    for (Catalog catalog : { &hermit::llm::GetKcImageOptions, &hermit::llm::ListKcImageUpscalers,
+        &hermit::llm::ListKcImageLatentUpscaleModes, &hermit::llm::ListKcImageModels,
+        &hermit::llm::ListKcImageLoras, &hermit::llm::ListKcImageSamplers, &hermit::llm::ListKcImageSchedulers })
+    {
+        try
+        {
+            catalog(cfg, invalid);
+            FAIL() << "Invalid catalog response was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            const auto* status{ boost::get_error_info<hermit::error_info::FailureExitStatus>(error) };
+            ASSERT_NE(origin, nullptr);
+            ASSERT_NE(status, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+            EXPECT_EQ(*status, 1);
+        }
+    }
 }
 
 TEST(llm_backend_parameters, lists_koboldcpp_empty_latent_upscale_modes)

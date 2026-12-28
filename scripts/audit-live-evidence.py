@@ -3,7 +3,7 @@ import argparse
 import json
 import pathlib
 import re
-from live_evidence_groups import dll_group, expected_probe_check, matches_case_fingerprint, pending_optional_timeout, resolve_case_indices, superseded_result
+from live_evidence_groups import EVIDENCE_ALIASES, evidence_group, expected_probe_check, matches_case_fingerprint, pending_optional_timeout, resolve_case_indices, superseded_result
 from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
 from comfy_agent_probe_cases import agent_dll_cases
 
@@ -15,16 +15,7 @@ def main():
                         help="Reject historical records without a probe definition fingerprint")
     args = parser.parse_args()
     groups = json.loads(pathlib.Path(__file__).with_name("live-operation-cases.json").read_text(encoding="utf-8-sig"))
-    aliases = {"vllm-omni-audio-native": "vllm-omni-audio",
-               "vllm-omni-video-trained-dll": "dll-live-vllm-omni-video-lifecycle",
-               "vllm-omni-segment-native": "vllm-omni-segment",
-               "vllm-fault-router-fixture": "vllm-fault",
-               "vllm-omni-edit-trained": "vllm-omni-edit",
-               "vllm-omni-haru-native": "vllm-omni-haru",
-               "vllm-omni-video-trained": "vllm-omni-video",
-               }
-    for group in ("koboldcpp-batch-unavailable", "koboldcpp-utilities"):
-        aliases[group + "-v1.127.1"] = group
+    aliases = EVIDENCE_ALIASES
     covered = set()
     pending_attempts = set()
     successful_attempts = set()
@@ -50,10 +41,7 @@ def main():
     for file in sorted(args.evidence.glob("*-operations.json")):
         name = file.name.removesuffix("-operations.json")
         data = json.loads(file.read_text(encoding="utf-8-sig"))
-        group = ("dll-live-models" if name.endswith("-dll-models") else
-                 "dll-live-chat" if name.endswith("-dll-chat") else
-                 aliases.get(name, name))
-        group = dll_group(name, data["backend"], data["results"], groups) or group
+        group = evidence_group(name, data["backend"], data["results"], groups)
         fixture_ids = {"ollama-dll-proxy": {"OLL-042", "OLL-043", "OLL-019", "OLL-026"},
                        "ollama-local-cloud-dll-fixture": {"OLL-042", "OLL-043"},
                        "ollama-dll-account-fixture": {"OLL-041", "OLL-046"},

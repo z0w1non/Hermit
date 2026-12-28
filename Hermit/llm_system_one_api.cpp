@@ -61,15 +61,13 @@ namespace hermit
             const nlohmann::json response_json = llm::internal::ParseGenerationJson(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_object())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio System One API returned an invalid response object" });
+                hermit::ThrowBackendResponse("LM Studio System One API returned an invalid response object");
             }
             for (const auto& [question_id, question] : body.at("questions").items())
             {
                 if (!response_json.at("answers").contains(question_id))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio System One response is missing a required answer" });
+                    hermit::ThrowBackendResponse("LM Studio System One response is missing a required answer");
                 }
             }
             return response.body;
@@ -176,8 +174,7 @@ namespace hermit
                 || !response_json.at("usage").contains("output_tokens") || !response_json.at("usage").at("output_tokens").is_number_integer()
                 || response_json.at("usage").at("output_tokens") < 0)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama System One API returned an invalid response object" });
+                hermit::ThrowBackendResponse("Ollama System One API returned an invalid response object");
             }
             for (const auto& [question_id, question] : body.at("questions").items())
             {
@@ -185,8 +182,7 @@ namespace hermit
                 if (!response_json.at("answers").contains(question_id)
                     || !response_json.at("answers").at(question_id).is_object())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama System One response is missing a required answer" });
+                    hermit::ThrowBackendResponse("Ollama System One response is missing a required answer");
                 }
             }
             return response.body;
@@ -319,8 +315,7 @@ namespace hermit
                     && (!response_json.at("joint").is_object() || !response_json.at("joint").contains("canvases")
                         || !response_json.at("joint").at("canvases").is_array())))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM System One API returned an invalid response object" });
+                hermit::ThrowBackendResponse("vLLM System One API returned an invalid response object");
             }
             if (response_json.contains("joint") && !response_json.at("joint").is_null())
             {
@@ -333,8 +328,7 @@ namespace hermit
                         || std::any_of(canvas.at("questions").begin(), canvas.at("questions").end(), [](const auto& id) { return !id.is_string(); })
                         || std::any_of(canvas.at("slots").begin(), canvas.at("slots").end(), [](const auto& slot) { return !slot.is_number_integer(); }))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM System One response contains an invalid joint canvas" });
+                        hermit::ThrowBackendResponse("vLLM System One response contains an invalid joint canvas");
                     }
                     for (const auto& id : canvas.at("questions"))
                     {
@@ -352,8 +346,7 @@ namespace hermit
                     || !response_json.at("answers").at(question_id).contains("type")
                     || response_json.at("answers").at(question_id).at("type") != question.at("type"))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM System One response is missing a required answer" });
+                    hermit::ThrowBackendResponse("vLLM System One response is missing a required answer");
                 }
                 const auto& answer{ response_json.at("answers").at(question_id) };
                 const auto& diagnostics{ response_json.at("diagnostics") };
@@ -399,8 +392,7 @@ namespace hermit
                     || !diagnostics.at(question_id).contains("label_mass") || !diagnostics.at(question_id).at("label_mass").is_number()
                     || !diagnostics.at(question_id).contains("argmax_is_label") || !diagnostics.at(question_id).at("argmax_is_label").is_boolean())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM System One response contains an invalid answer or diagnostics" });
+                    hermit::ThrowBackendResponse("vLLM System One response contains an invalid answer or diagnostics");
                 }
             }
             return response.body;

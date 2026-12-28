@@ -133,6 +133,8 @@ if(HERMIT_BUILD_TESTS)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-live-evidence-groups.py")
         add_test(NAME hermit_live_gap_checks
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-live-operation-gaps.py")
+        add_test(NAME hermit_live_probe_case_checks
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-live-probe-cases.py")
         add_test(NAME hermit_api_inventory_tests
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-api-test-execution-list.py"
                 "${CMAKE_CURRENT_BINARY_DIR}/api-inventory-tests-$<CONFIG>.txt" --run)

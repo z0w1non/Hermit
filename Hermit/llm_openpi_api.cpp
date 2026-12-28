@@ -175,8 +175,7 @@ namespace hermit::llm
             catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenPI server returned an invalid NumPy value" });
+                hermit::ThrowBackendResponse("OpenPI server returned an invalid NumPy value");
             }
         }
 
@@ -292,15 +291,13 @@ namespace hermit::llm
             if (!single_array)
             {
                 if (!value.is_object() || value.empty())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenPI inference response must be an ndarray or a non-empty dictionary of ndarrays" });
+                    hermit::ThrowBackendResponse("OpenPI inference response must be an ndarray or a non-empty dictionary of ndarrays");
                 std::vector<std::size_t> action_leading_shape;
                 for (const auto& [key, item] : value.items())
                 {
                     static_cast<void>(key);
                     if (!IsOpenPiNdarray(item))
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "OpenPI inference response dictionary values must be ndarrays" });
+                        hermit::ThrowBackendResponse("OpenPI inference response dictionary values must be ndarrays");
                     ValidateOpenPiSampleCount(item, expected_sample_count);
                     ValidateOpenPiActionArray(item, config, false, value.size() == 1U);
                     const nlohmann::json& shape{ item.at("shape") };
@@ -450,7 +447,7 @@ namespace hermit::llm
         {
             if (!message.binary)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server returned a text error frame" });
+                hermit::ThrowBackendResponse("OpenPI server returned a text error frame");
             }
             nlohmann::json response;
             try
@@ -460,15 +457,14 @@ namespace hermit::llm
             catch (const std::bad_alloc&) { throw; }
             catch (const std::exception&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenPI server returned invalid MessagePack" });
+                hermit::ThrowBackendResponse("OpenPI server returned invalid MessagePack");
             }
             if (!response.is_object())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server MessagePack frame must contain an object" });
+                hermit::ThrowBackendResponse("OpenPI server MessagePack frame must contain an object");
 
             if (response.contains("type") && response.at("type") == "error")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenPI server reported an error" });
+                hermit::ThrowBackendResponse("OpenPI server reported an error");
             }
 
             nlohmann::json output;
@@ -481,8 +477,7 @@ namespace hermit::llm
                 catch (const std::bad_alloc&) { throw; }
                 catch (const std::exception&)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenPI server returned invalid policy capabilities" });
+                    hermit::ThrowBackendResponse("OpenPI server returned invalid policy capabilities");
                 }
                 policy_config = response;
                 handshake_received = true;
@@ -494,8 +489,7 @@ namespace hermit::llm
                 if (completed_request.endpoint == "reset"
                     && (!response.contains("status") || !response.at("status").is_string()
                         || response.at("status") != "reset successful"))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenPI reset response must report status reset successful" });
+                    hermit::ThrowBackendResponse("OpenPI reset response must report status reset successful");
                 nlohmann::json result;
                 if (completed_request.endpoint == "infer")
                 {
@@ -510,8 +504,7 @@ namespace hermit::llm
                     catch (const std::bad_alloc&) { throw; }
                     catch (const std::exception&)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "OpenPI inference response violates advertised policy capabilities" });
+                        hermit::ThrowBackendResponse("OpenPI inference response violates advertised policy capabilities");
                     }
                 }
                 else result = DecodeOpenPiResponseValue(std::move(response));
@@ -527,7 +520,6 @@ namespace hermit::llm
         } };
         executor(request, source, handler);
         if (!handshake_received || next_response != requests.size())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "OpenPI WebSocket ended before all policy requests received responses" });
+            hermit::ThrowBackendResponse("OpenPI WebSocket ended before all policy requests received responses");
     }
 }

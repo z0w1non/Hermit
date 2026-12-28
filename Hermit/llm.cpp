@@ -129,23 +129,20 @@ namespace hermit
                         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
                         if (line.empty() || saw_done)
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama generation stream contains an empty line or data after its terminal record" });
+                            hermit::ThrowBackendResponse("Ollama generation stream contains an empty line or data after its terminal record");
                         }
                         nlohmann::json record;
                         try { record = hermit::internal::ParseJsonWithUniqueKeys(line); }
                         catch (const std::invalid_argument&)
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama generation stream requires unique JSON keys and at most 128 nesting levels" });
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{ "Ollama generation stream requires unique JSON keys and at most 128 nesting levels" });
                         }
                         if (!record.is_object() || !record.contains("model") || !record.at("model").is_string()
                             || record.at("model").get_ref<const std::string&>().empty() || !record.contains("created_at")
                             || !record.at("created_at").is_string() || !record.contains("done")
                             || !record.at("done").is_boolean())
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "Ollama generation stream returned an invalid record" });
+                            hermit::ThrowBackendResponse("Ollama generation stream returned an invalid record");
                         }
                         if (is_chat)
                         {
@@ -153,8 +150,7 @@ namespace hermit
                                 || record.at("message").value("role", std::string{}) != "assistant"
                                 || (record.at("message").contains("content") && !record.at("message").at("content").is_string()))
                             {
-                                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                    "Ollama chat stream returned an invalid assistant message" });
+                                hermit::ThrowBackendResponse("Ollama chat stream returned an invalid assistant message");
                             }
                             if (record.at("message").contains("content"))
                                 generated += record.at("message").at("content").get_ref<const std::string&>();
@@ -163,8 +159,7 @@ namespace hermit
                         {
                             if (!record.contains("response") || !record.at("response").is_string())
                             {
-                                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                    "Ollama generate stream returned an invalid response fragment" });
+                                hermit::ThrowBackendResponse("Ollama generate stream returned an invalid response fragment");
                             }
                             generated += record.at("response").get_ref<const std::string&>();
                         }
@@ -184,8 +179,7 @@ namespace hermit
             });
             if (content_type != "application/x-ndjson" || !pending.empty() || !saw_record || !saw_done)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama generation stream requires application/x-ndjson and a complete terminal record" });
+                hermit::ThrowBackendResponse("Ollama generation stream requires application/x-ndjson and a complete terminal record");
             }
             if (is_chat)
             {

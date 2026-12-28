@@ -15,6 +15,20 @@ function isBase64(value) {
     }
     return true;
 }
+// Match the local target boundary used by the HTTP adapters. Query values are
+// checked for valid escapes but are not interpreted as path segments.
+function safeLocalTarget(target) {
+    if (typeof target !== "string" || !target.startsWith("/") || target.startsWith("//")
+        || /[\\#\x00-\x20\x7f]/.test(target) || /%(?![0-9a-fA-F]{2})/.test(target)) return false;
+    let decoded = target.split("?", 1)[0];
+    for (let depth = 0; ; ++depth) {
+        decoded = decoded.replace(/%([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+        if (decoded.startsWith("//") || /[\\\x00-\x1f\x7f]/.test(decoded)
+            || decoded.split("/").some(segment => segment === "." || segment === "..")) return false;
+        if (!/%[0-9a-fA-F]{2}/.test(decoded)) return true;
+        if (depth >= 7) return false;
+    }
+}
 function hasMaskSignature(value, format) {
     if (!isBase64(value)) return false;
     const prefix = Buffer.from(value.slice(0, 16), "base64");
@@ -223,7 +237,9 @@ function valid(value, rule, document) {
         || (rule.pattern && rule.pattern !== base64Pattern && !new RegExp(rule.pattern).test(value))
         || ((rule.contentEncoding === "base64" || rule.pattern === base64Pattern) && !isBase64(value)))) return false;
     if (typeof value === "number" && (!Number.isFinite(value)
-        || value < (rule.minimum ?? -Infinity) || value > (rule.maximum ?? Infinity))) return false;
+        || value < (rule.minimum ?? -Infinity) || value > (rule.maximum ?? Infinity)
+        || (rule.exclusiveMinimum !== undefined && value <= rule.exclusiveMinimum)
+        || (rule.exclusiveMaximum !== undefined && value >= rule.exclusiveMaximum))) return false;
     if (Array.isArray(value) && (value.length < (rule.minItems || 0) || value.length > (rule.maxItems ?? Infinity)
         || (rule.prefixItems && !rule.prefixItems.every((r, i) => i >= value.length || valid(value[i], r, document)))
         || (rule.items === false && value.length > (rule.prefixItems || []).length)
@@ -256,6 +272,7 @@ function check(request) {
         if (!Object.hasOwn(request, encoded)) continue;
         delete normalized[encoded];
         if (request[encoded] === "" && field === "body") continue;
+        if (request[encoded] === "" && field === "headers") { normalized.headers = {}; continue; }
         try {
             normalized[field] = parseUnique(request[encoded]);
         } catch {
@@ -263,6 +280,33 @@ function check(request) {
         }
     }
     if (!valid(normalized, schema, schema)) return false;
+    if (["request", "stream", "websocket", "websocket-handshake"].includes(request.operation)
+        && !safeLocalTarget(request.path)) return false;
+    if (["request", "stream"].includes(request.operation)) {
+        if (request.method !== undefined && !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(request.method)) return false;
+        if (request.content_type !== undefined && /[\x00-\x1f\x7f]/.test(request.content_type)) return false;
+        if (Object.hasOwn(request, "data_base64") && (typeof request.data_base64 !== "string"
+            || !request.data_base64.length || !isBase64(request.data_base64)
+            || Object.hasOwn(request, "body") || Object.hasOwn(request, "body_json"))) return false;
+        if (normalized.body !== undefined && (normalized.body === null || typeof normalized.body !== "object")) return false;
+    }
+    if (normalized.headers) {
+        const names = new Set();
+        const reserved = new Set(["host", "content-length", "transfer-encoding", "connection", "content-type"]);
+        if (request.api_key) {
+            const nativeMessages = request.operation === "messages" && request.backend === "text-generation-webui";
+            reserved.add(nativeMessages ? "x-api-key" : "authorization");
+        }
+        if (["websocket", "websocket-handshake"].includes(request.operation))
+            for (const name of ["upgrade", "sec-websocket-key", "sec-websocket-version", "sec-websocket-accept",
+                "sec-websocket-protocol", "sec-websocket-extensions"]) reserved.add(name);
+        for (const [name, value] of Object.entries(normalized.headers)) {
+            const lower = name.toLowerCase();
+            if (!name.length || /[^!#$%&'*+\-.^_`|~0-9A-Za-z]/.test(name) || reserved.has(lower) || names.has(lower)
+                || typeof value !== "string" || /[\x00-\x08\x0a-\x1f\x7f]/.test(value)) return false;
+            names.add(lower);
+        }
+    }
     if (request.backend === "vllm" && ["token-generation", "batch-chat", "rerank", "pooling", "classify", "score",
         "generative-score", "cohere-embed", "cohere-chat", "cohere-chat-stream"].includes(request.operation)
         && request.model && normalized.body && Object.hasOwn(normalized.body, "model")
@@ -276,7 +320,7 @@ function check(request) {
         if (!normalized.body || Object.hasOwn(normalized.body, "tool_choice") || Object.hasOwn(normalized.body, "metadata")
             || hasCacheControl(normalized.body)) return false;
     }
-    if (request.backend === "text-generation-webui" && request.operation === "detokenize"
+    if (request.operation === "detokenize"
         && (!Array.isArray(normalized.tokens) || !normalized.tokens.length || !normalized.tokens.every(
             token => Number.isInteger(token) && token >= 0 && token <= 2147483647))) return false;
     if (request.backend === "text-generation-webui" && request.operation === "chat-prompt") {
@@ -293,6 +337,10 @@ function check(request) {
     }
     if (request.backend === "style-bert-vits2" && request.operation === "request") {
         const path = request.path.split("?")[0];
+        const schemas = load("index.json").routes.find(route =>
+            route.backend === request.backend && route.operation === "request").path_request_schemas;
+        const schema = schemas?.[path.startsWith("/api/user_dict_word/") ? "/api/user_dict_word" : path];
+        if (schema && normalized.body !== undefined && !valid(normalized.body, schema, schema)) return false;
         const method = request.method || "POST";
         const read = ["/api/version", "/api/models_info", "/api/user_dict"].includes(path);
         const dictionary = path === "/api/user_dict_word" || path.startsWith("/api/user_dict_word/");
@@ -300,7 +348,7 @@ function check(request) {
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
         const text = ["/api/g2p", "/api/normalize"].includes(path);
         const synthesis = ["/api/synthesis", "/api/multi_synthesis"].includes(path);
-        if (read && method !== "GET") return false;
+        if (read && (method !== "GET" || normalized.body !== undefined)) return false;
         if (text || synthesis || dictionary) {
             const create = path === "/api/user_dict_word";
             if (dictionary && !create && !uuid.test(wordId)) return false;
@@ -806,6 +854,22 @@ function check(request) {
             else if (binarySeen) return false;
         }
     }
+    if (["websocket", "websocket-handshake"].includes(request.operation)) {
+        if (request.method !== undefined && request.method !== "GET"
+            || ["body", "body_json", "data_base64", "content_type"].some(key => Object.hasOwn(request, key))) return false;
+        if (request.operation === "websocket-handshake" && (Object.hasOwn(request, "messages")
+            || Object.hasOwn(request, "receive_count"))) return false;
+        for (const message of request.messages || []) {
+            if (Object.hasOwn(message, "binary_base64")) {
+                if (request.backend === "stable-diffusion-webui" || !isBase64(message.binary_base64)) return false;
+            } else {
+                try {
+                    const event = parseUnique(message.text);
+                    if (!event || typeof event !== "object" || Array.isArray(event)) return false;
+                } catch { return false; }
+            }
+        }
+    }
     return true;
 }
 // Return null when no JSON response contract exists for this route.
@@ -833,6 +897,16 @@ function validUtcTimestamp(value) {
     const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
     const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     return m >= 1 && m <= 12 && d >= 1 && d <= days[m - 1] && h < 24 && min < 60 && sec < 60;
+}
+function compareUtcTimestamps(left, right) {
+    const [a, b] = [left, right].map(value => {
+        const [seconds, fraction = ""] = value.slice(0, -1).split(".");
+        return { seconds, fraction };
+    });
+    if (a.seconds !== b.seconds) return a.seconds < b.seconds ? -1 : 1;
+    const size = Math.max(a.fraction.length, b.fraction.length);
+    const x = a.fraction.padEnd(size, "0"), y = b.fraction.padEnd(size, "0");
+    return x === y ? 0 : x < y ? -1 : 1;
 }
 // Validate a complete captured stream. Callback chunks themselves may split UTF-8
 // characters and event boundaries, so callers must concatenate bytes first.
@@ -937,6 +1011,42 @@ function checkStream(request, bytes) {
     if (!validJsonDepth(request)) return false;
     const { backend, operation } = request;
     if (!load("index.json").routes.some(r => r.backend === backend && r.operation === operation)) return null;
+    if (backend === "llama-cpp" && operation === "task-events") {
+        if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
+        try {
+            const buffer = Buffer.from(bytes);
+            if (buffer.length > 128 * 1024 * 1024) return false;
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/\r\n/g, "\n");
+            const body = request.body ?? (request.body_json ? parseUnique(request.body_json) : null);
+            if (!Array.isArray(body?.conversation_ids) || !body.conversation_ids.length
+                || body.conversation_ids.some(id => typeof id !== "string" || !id || id.includes(","))
+                || !text.endsWith("\n\n")) return false;
+            const ids = new Set(body.conversation_ids.map(id => id.split("::")[0]));
+            const uint = n => Number.isSafeInteger(n) && n >= 0;
+            const task = t => t && typeof t === "object" && !Array.isArray(t) && uint(t.id) && t.id > 0
+                && ids.has(t.conv_id) && typeof t.status === "string" && uint(t.offset);
+            let snapshot = false;
+            for (const frame of text.slice(0, -2).split("\n\n")) {
+                const lines = frame.split("\n");
+                if (lines.some(line => line && !line.startsWith(":") && !line.startsWith("data:"))) return false;
+                const data = lines.filter(line => line.startsWith("data:"))
+                    .map(line => line.slice(5).replace(/^ /, "")).join("\n");
+                if (!data) continue;
+                const event = parseUnique(data);
+                if (!event || typeof event !== "object" || Array.isArray(event)) return false;
+                if (event.event === "snapshot") {
+                    if (snapshot || !Array.isArray(event.tasks) || !event.tasks.every(task)) return false;
+                    snapshot = true;
+                } else if (!snapshot || !ids.has(event.conv_id)) return false;
+                else if (event.event === "task_output") {
+                    if (!uint(event.id) || !event.id || !uint(event.offset)) return false;
+                } else if (["task_started", "task_exited"].includes(event.event)) {
+                    if (!task(event.task) || event.task.conv_id !== event.conv_id) return false;
+                } else return false;
+            }
+            return snapshot;
+        } catch { return false; }
+    }
     if (backend === "llama-cpp" && operation === "stream" && request.path === "/tools") {
         try {
             if (typeof bytes !== "string" && !Buffer.isBuffer(bytes)) return false;
@@ -1241,7 +1351,9 @@ function checkStream(request, bytes) {
               const format = body.response_format ?? "wav";
               if (body.stream_format === "audio") return null;
               if (!["wav", "pcm"].includes(format)) return false;
-              let audio = false, done = false;
+              let audio = false, done = false, sampleRate, channels, audioLength = 0;
+              const header = [];
+              let headerLength = 0;
               for (const frame of text.slice(0, -2).split("\n\n")) {
                   let name = "", data = [];
                   for (const line of frame.split("\n")) {
@@ -1259,7 +1371,17 @@ function checkStream(request, bytes) {
                   if (name === "speech.audio.delta") {
                       if (event.response_format !== format || !isBase64(event.audio) || !event.audio.length
                           || !Number.isSafeInteger(event.sample_rate) || event.sample_rate <= 0
-                          || !Number.isSafeInteger(event.channels) || event.channels <= 0) return false;
+                          || !Number.isSafeInteger(event.channels) || event.channels <= 0
+                          || (audio && (sampleRate !== event.sample_rate || channels !== event.channels))) return false;
+                      sampleRate = event.sample_rate;
+                      channels = event.channels;
+                      const decoded = Buffer.from(event.audio, "base64");
+                      audioLength += decoded.length;
+                      if (headerLength < 12) {
+                          const part = decoded.subarray(0, 12 - headerLength);
+                          header.push(part);
+                          headerLength += part.length;
+                      }
                       audio = true;
                   } else if (name === "speech.audio.done") {
                       const u = event.usage;
@@ -1271,7 +1393,11 @@ function checkStream(request, bytes) {
                       done = true;
                   } else return false;
               }
-              return done && audio;
+              if (!done || !audio) return false;
+              if (format === "pcm") return audioLength > 0 && audioLength % 2 === 0;
+              const prefix = Buffer.concat(header);
+              return prefix.length === 12 && prefix.toString("latin1", 0, 4) === "RIFF"
+                  && prefix.toString("latin1", 8, 12) === "WAVE";
           } catch { return false; }
       }
     if (backend === "vllm" && operation === "image-edit") {
@@ -1575,6 +1701,44 @@ function checkStream(request, bytes) {
     } catch { return false; }
     return terminal;
 }
+// Raw DLL results contain bytes, without HTTP response headers.
+function checkBytes(request, bytes) {
+    const editorAudio = request?.backend === "style-bert-vits2" && request.operation === "request"
+        && typeof request.path === "string" && ["/api/synthesis", "/api/multi_synthesis"].includes(request.path.split("?")[0]);
+    const styleAudio = request?.backend === "style-bert-vits2"
+        && (["synthesize", "audio-get"].includes(request.operation) || editorAudio);
+    if (styleAudio) {
+        if (!(bytes instanceof Uint8Array)) return false;
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        return data.length >= 12 && ["RIFF", "RIFX", "RF64", "BW64"].includes(data.toString("latin1", 0, 4))
+            && data.toString("latin1", 8, 12) === "WAVE";
+    }
+    const music = request?.backend === "koboldcpp" && request.operation === "music";
+    const omni = request?.backend === "vllm" && ["audio-generate", "speech"].includes(request.operation);
+    const nativeTts = request?.backend === "llama-cpp" && request.operation === "tts";
+    const speech = ["ollama", "llama-cpp"].includes(request?.backend) && request.operation === "speech";
+    if (!music && !omni && !nativeTts && !speech) return null;
+    if (!(bytes instanceof Uint8Array)) return false;
+    let body = request.body;
+    if (body === undefined && request.body_json !== undefined) {
+        try { body = parseUnique(request.body_json); } catch { return false; }
+    }
+    const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (nativeTts && request.data_base64 !== undefined)
+        return (data.length >= 12 && data.toString("latin1", 0, 4) === "RIFF"
+            && data.toString("latin1", 8, 12) === "WAVE") || (data.length > 0 && data.length % 2 === 0);
+    const format = music && body?.use_mp3 === true ? "mp3" : body?.response_format ?? "wav";
+    if (format === "wav") return data.length >= 12 && data.toString("latin1", 0, 4) === "RIFF"
+        && data.toString("latin1", 8, 12) === "WAVE";
+    if (!nativeTts && format === "mp3") return data.length >= 4 && (data.toString("latin1", 0, 3) === "ID3"
+        || data[0] === 0xff && (data[1] & 0xe0) === 0xe0);
+    if (omni && format === "flac") return data.length > 42 && data.toString("latin1", 0, 4) === "fLaC";
+    if (((omni || speech) && format === "pcm") || (nativeTts && ["pcm", "pcm16"].includes(format)))
+        return data.length > 0 && data.length % 2 === 0;
+    if (omni && format === "opus") return data.toString("latin1", 0, 4) === "OggS"
+        && data.subarray(0, 128).includes(Buffer.from("OpusHead"));
+    return false;
+}
 function checkResult(request, response) {
     const schema = getResponseSchema(request);
     if (!schema) return null;
@@ -1647,6 +1811,15 @@ function checkResult(request, response) {
                 && hasImageArchiveCount(response[0].data_base64, count, format);
         if (response.length !== count) return false;
         return response.every(item => item.content_type === mime && hasImageSignature(item.data_base64, format));
+    }
+    if (request.backend === "koboldcpp" && request.operation === "image-upscale-batch") {
+        const images = request.parameters?.images;
+        const count = Array.isArray(images) ? images.length + (request.parameters?.image ? 1 : 0) : undefined;
+        if (count !== undefined && response.length !== count) return false;
+        return response.length >= 2 && response.every(item => {
+            const format = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" }[item.content_type];
+            return format !== undefined && hasImageSignature(item.data_base64, format);
+        });
     }
     if (request.backend === "vllm" && request.operation === "video-get"
         && response.id !== request.parameters?.video_id) return false;
@@ -1774,6 +1947,13 @@ function checkResult(request, response) {
     if (request.backend === "ollama" && request.operation === "usage") {
         if (!validUtcTimestamp(response.from) || !validUtcTimestamp(response.until)
             || response.buckets.some(bucket => !validUtcTimestamp(bucket.from) || !validUtcTimestamp(bucket.until))) return false;
+        if (compareUtcTimestamps(response.from, response.until) >= 0) return false;
+        let previous = response.from;
+        for (const bucket of response.buckets) {
+            if (compareUtcTimestamps(previous, bucket.from) > 0 || compareUtcTimestamps(bucket.from, bucket.until) >= 0
+                || compareUtcTimestamps(bucket.until, response.until) > 0) return false;
+            previous = bucket.until;
+        }
         const range = request.parameters?.usage_range || "7d";
         const scope = request.parameters?.usage_scope || "self";
         const grouped = request.parameters?.usage_group_by === "model";
@@ -1797,7 +1977,8 @@ function checkResult(request, response) {
     }
     if (request.backend === "ollama" && request.operation === "balance") {
         const included = response.included;
-        if (included.period && (!validUtcTimestamp(included.period.from) || !validUtcTimestamp(included.period.until))) return false;
+        if (included.period && (!validUtcTimestamp(included.period.from) || !validUtcTimestamp(included.period.until)
+            || compareUtcTimestamps(included.period.from, included.period.until) >= 0)) return false;
         for (const key of ["session", "weekly"])
             if (included[key] && !validUtcTimestamp(included[key].resets_at)) return false;
     }
@@ -1826,12 +2007,17 @@ function checkResult(request, response) {
         && body?.job_id !== undefined && response.job_id !== body.job_id) return false;
     if (request.backend === "llama-cpp" && ["task-output", "task-stop"].includes(request.operation)
         && (!body || response.id !== body.id || response.conv_id !== body.conv_id.split("::")[0])) return false;
+    if (request.backend === "llama-cpp" && request.operation === "tools-list") {
+        if (new Set(response.map(tool => tool.tool)).size !== response.length
+            || response.some(tool => tool.type === "mcp" && !tool.mcp_server)) return false;
+    }
     if (request.backend === "llama-cpp" && request.operation === "task-create"
         && (!body || response.id !== body.from_exec_id || response.conv_id !== body.conv_id.split("::")[0])) return false;
     if (request.backend === "llama-cpp" && request.operation === "stream-lookup"
         && Array.isArray(body?.conversation_ids)) {
         const requested = new Set(body.conversation_ids);
-        if (!Array.isArray(response) || response.some(session => !requested.has(session.conversation_id))) return false;
+        if (!Array.isArray(response) || response.some(session => ![...requested].some(id =>
+            session.conversation_id === id || session.conversation_id.startsWith(id + "::")))) return false;
     }
     if (request.backend === "llama-cpp" && request.operation === "slot") {
         const slot = request.parameters || {};
@@ -1984,7 +2170,24 @@ function checkResult(request, response) {
     }
     return true;
 }
-module.exports = { valid, load, check, checkResult, checkStream, getResponseSchema };
+// Resolve only explicitly documented method/path pairs. Generic requests can
+// reach extensions with unknown side effects.
+function requestGuidance(route, request) {
+    const path = typeof request.path === "string" ? request.path : "";
+    const key = /^\/api\/user_dict_word\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(path)
+        ? "/api/user_dict_word/{uuid}" : path;
+    const hasBody = ["body", "body_json", "data_base64"].some(field => Object.hasOwn(request, field));
+    const method = request.method || "POST";
+    const methods = (!hasBody || ["POST", "PUT", "DELETE"].includes(method))
+        && Object.hasOwn(route.path_method_effects || {}, key) ? route.path_method_effects[key] : null;
+    const effect = methods && Object.hasOwn(methods, method) ? methods[method] : null;
+    if (effect) return { effects: effect, retry_advice: effect === "read_only"
+        ? "retry_if_still_needed" : "inspect_state_before_retry" };
+    return { effects: route.action_effects?.[request.action] ?? route.effects,
+        retry_advice: route.action_retry_advice?.[request.action] ?? route.retry_advice };
+}
+
+module.exports = { valid, load, check, checkResult, checkBytes, checkStream, getResponseSchema, requestGuidance };
 if (require.main === module) {
     try {
         const input = parseUnique(fs.readFileSync(0, "utf8"));
@@ -1995,6 +2198,10 @@ if (require.main === module) {
                 throw new Error("Invalid base64");
             accepted = checkStream(input.request, Buffer.from(input.data_base64, "base64"));
             if (accepted === null) throw new Error("No stream contract");
+        } else if (process.argv[2] === "--bytes") {
+            if (!isBase64(input.data_base64)) throw new Error("Invalid base64");
+            accepted = checkBytes(input.request, Buffer.from(input.data_base64, "base64"));
+            if (accepted === null) throw new Error("No byte contract");
         } else if (process.argv[2] === "--result") {
             accepted = checkResult(input.request, input.response);
             if (accepted === null) throw new Error("No JSON response schema");

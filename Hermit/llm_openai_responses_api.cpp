@@ -66,8 +66,7 @@ namespace hermit
                 if (event_name.empty() && data.empty()) return;
                 if (data.empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI Responses SSE event requires a JSON data field" });
+                    hermit::ThrowBackendResponse("OpenAI Responses SSE event requires a JSON data field");
                 }
                 nlohmann::json payload;
                 try
@@ -76,14 +75,12 @@ namespace hermit
                 }
                 catch (const std::exception&)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI Responses SSE data must contain valid JSON with unique keys and at most 128 nesting levels" });
+                    hermit::ThrowBackendResponse("OpenAI Responses SSE data must contain valid JSON with unique keys and at most 128 nesting levels");
                 }
                 if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                     || payload.at("type").get_ref<const std::string&>().empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI Responses SSE data must contain a non-empty string type" });
+                    hermit::ThrowBackendResponse("OpenAI Responses SSE data must contain a non-empty string type");
                 }
                 const std::string& type{ payload.at("type").get_ref<const std::string&>() };
                 if (!state.expected_response_id.empty() && payload.contains("response")
@@ -92,13 +89,11 @@ namespace hermit
                     hermit::ThrowBackendResponse("vLLM response stream returned an unexpected response ID");
                 if (!event_name.empty() && event_name != type)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI Responses SSE event name must match its JSON type" });
+                    hermit::ThrowBackendResponse("OpenAI Responses SSE event name must match its JSON type");
                 }
                 if (state.saw_terminal_event)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "OpenAI Responses SSE stream emitted an event after its terminal event" });
+                    hermit::ThrowBackendResponse("OpenAI Responses SSE stream emitted an event after its terminal event");
                 }
                 if (type == "response.completed" || type == "response.failed" || type == "response.incomplete"
                     || type == "error")
@@ -144,13 +139,11 @@ namespace hermit
             }
             if (body.contains("stream") && !body.at("stream").is_boolean())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses stream must be a boolean" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI Responses stream must be a boolean" });
             }
             if (body.value("stream", false))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses streaming is not supported by this command" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI Responses streaming is not supported by this command" });
             }
             public_api::HttpTransportOptions options;
             options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
@@ -169,8 +162,7 @@ namespace hermit
             if (!response_json.is_object() || !response_json.contains("id") || !response_json.at("id").is_string()
                 || !response_json.contains("output") || !response_json.at("output").is_array())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses API returned an invalid response object" });
+                hermit::ThrowBackendResponse("OpenAI Responses API returned an invalid response object");
             }
             return response.body;
         }
@@ -315,8 +307,7 @@ namespace hermit
                 || (!response_json.at("input_tokens").is_number_unsigned()
                     && response_json.at("input_tokens").get<std::int64_t>() < 0))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible input token count returned an invalid response object" });
+                hermit::ThrowBackendResponse("OpenAI-compatible input token count returned an invalid response object");
             }
             return response.body;
         }
@@ -330,8 +321,7 @@ namespace hermit
                 || !body.contains("model") || !body.at("model").is_string() || body.at("model").get_ref<const std::string&>().empty()
                 || !body.contains("input") || (!body.at("input").is_string() && !body.at("input").is_array()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp Responses input token count requires model and string or array input" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "llama.cpp Responses input token count requires model and string or array input" });
             }
             const std::string target{ cfg.llm.api_path == "/responses/input_tokens"
                 ? "/responses/input_tokens" : "/v1/responses/input_tokens" };
@@ -361,8 +351,7 @@ namespace hermit
         {
             if (cfg.llm.backend_name != "ollama")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama Responses requires the ollama backend" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Ollama Responses requires the ollama backend" });
             }
             return CreateOpenAiResponse(cfg, executor);
         }
@@ -377,8 +366,7 @@ namespace hermit
                 || (body.contains("stream") && (!body.at("stream").is_boolean() || body.at("stream").get<bool>()))
                 || body.contains("previous_response_id") || body.contains("conversation"))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama Responses compaction requires a stateless model/input request with stream disabled" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Ollama Responses compaction requires a stateless model/input request with stream disabled" });
             }
 
             public_api::HttpTransportOptions options;
@@ -425,8 +413,7 @@ namespace hermit
                 || response_json.at("output").front().at("encrypted_content").get_ref<const std::string&>().empty()
                 || !valid_usage)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama Responses compaction returned an invalid response object" });
+                hermit::ThrowBackendResponse("Ollama Responses compaction returned an invalid response object");
             }
             return response.body;
         }
@@ -443,8 +430,7 @@ namespace hermit
                 || (!body.at("input").is_string() && !body.at("input").is_array())
                 || !body.contains("stream") || !body.at("stream").is_boolean() || !body.at("stream").get<bool>())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses streaming requires model, string or array input, and stream:true" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "OpenAI Responses streaming requires model, string or array input, and stream:true" });
             }
             if (cfg.llm.backend_name == "ollama" && (body.contains("previous_response_id") || body.contains("conversation")))
             {
@@ -479,20 +465,17 @@ namespace hermit
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (!internal::IsEventStreamContentType(response.content_type))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses streaming API did not return text/event-stream" });
+                hermit::ThrowBackendResponse("OpenAI Responses streaming API did not return text/event-stream");
             }
             if (stream_state.consumer_cancelled || response.stopped_by_handler) return response;
             ConsumeOpenAiResponsesSseEvents(stream_state, true);
             if (!stream_state.consumer_cancelled && !stream_state.saw_terminal_event)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses SSE stream ended without a terminal event" });
+                hermit::ThrowBackendResponse("OpenAI Responses SSE stream ended without a terminal event");
             }
             if (stream_state.saw_error_event)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI Responses stream reported a failed, incomplete, or error event" });
+                hermit::ThrowBackendResponse("OpenAI Responses stream reported a failed, incomplete, or error event");
             }
             return response;
         }
@@ -514,8 +497,7 @@ namespace hermit
         {
             if (cfg.llm.backend_name != "ollama")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama Responses requires the ollama backend" });
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Ollama Responses requires the ollama backend" });
             }
             return CreateOpenAiResponse(cfg, executor, stream_executor, handler);
         }

@@ -160,6 +160,8 @@ int main(int argc, char** argv)
                 response.body() = R"([{"kind":"user","text":"hello","message_id":"1"},{"kind":"assistant","text":"reply","message_id":"2"}])";
             else if (request.target() == "/api/chat/history?filename=invalid")
                 response.body() = R"([{"kind":"user"}])";
+            else if (request.target() == "/api/chat/history?filename=malformed")
+                response.body() = "secret invalid JSON";
             else if (request.target() == "/api/chat/waiting?client_id=client" || request.target() == "/chat/waiting?client_id=client")
                 response.body() = R"([{"prompt_id":"p","request_id":"r","node_id":"1"}])";
             else if (request.target() == "/api/chat/input" || request.target() == "/chat/input")
@@ -321,7 +323,9 @@ int main(int argc, char** argv)
             }
             else if (request.target() == "/v1/internal/decode")
             {
-                if (nlohmann::json::parse(request.body()).at("tokens") != nlohmann::json::array({1, 2}))
+                const auto tokens = nlohmann::json::parse(request.body()).at("tokens");
+                if (tokens != nlohmann::json::array({1, 2}) && tokens != nlohmann::json::array({0, 1, 2147483647})
+                    && tokens != nlohmann::json::array({0, 1}))
                     response.result(boost::beast::http::status::bad_request);
                 response.body() = R"({"text":"hello"})";
             }
@@ -338,6 +342,29 @@ int main(int argc, char** argv)
                         : "data: {\"id\":\"t\",\"object\":\"translation.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n";
                 }
                 else response.body() = R"({"text":"hello"})";
+            }
+            else if (request.target() == "/v1/audio/speech")
+            {
+                const auto body = nlohmann::json::parse(request.body());
+                if (body.value("stream_format", std::string{}) == "sse")
+                {
+                    response.set(boost::beast::http::field::content_type, "text/event-stream");
+                    response.body() = "event: speech.audio.delta\ndata: {\"type\":\"speech.audio.delta\",\"audio\":\"AQI=\",\"response_format\":\"pcm\",\"sample_rate\":24000,\"channels\":1}\n\n"
+                        "event: speech.audio.done\ndata: {\"type\":\"speech.audio.done\",\"duration\":1.0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}\n\n";
+                }
+                else
+                {
+                    response.set(boost::beast::http::field::content_type, "audio/pcm");
+                    response.body() = std::string{ "\x01\x02", 2 };
+                }
+            }
+            else if (request.target() == "/tts")
+            {
+                const auto body = nlohmann::json::parse(request.body());
+                response.set(boost::beast::http::field::content_type, "audio/pcm");
+                if (body.value("input", std::string{}) != "hello" || body.value("response_format", std::string{}) != "pcm")
+                    response.result(boost::beast::http::status::bad_request);
+                response.body() = std::string{ "\x01\x02\0\x03", 4 };
             }
             else if (request.target() == "/binary")
             {
@@ -434,6 +461,84 @@ int main(int argc, char** argv)
             request["port"] = server.port();
             return library.Execute(request.dump());
         };
+        // Preserve the JSON number spelling rather than round-tripping through
+        // a serializer, which may normalize integral floating-point values.
+        for (const char* field : { "connect_timeout", "request_timeout" })
+        {
+            const auto request_with = [&](const char* value)
+            {
+                return std::string{ R"({"backend":"ollama","operation":"request","method":"GET","path":"/test","host":"127.0.0.1","port":")" }
+                    + server.port() + "\",\"" + field + "\":" + value + "}";
+            };
+            for (const char* value : { "1", "1.0", "1e0", "2147483.0" })
+                Require(library.Execute(request_with(value)).status == HERMIT_OK);
+            for (const char* value : { "0", "-1.0", "1.5", "2147484", "\"1\"", "null", "true" })
+                Require(library.Execute(request_with(value)).status == HERMIT_INVALID_REQUEST);
+        }
+        const auto json_prefix = std::string{ R"({"host":"127.0.0.1","port":")" } + server.port() + "\",";
+        for (const char* field : { "model_id", "speaker_id" })
+        {
+            const auto style_request = [&](const char* value)
+            {
+                return json_prefix + R"("backend":"style-bert-vits2","operation":"synthesize","prompt":"inherit-language","parameters":{)"
+                    + "\"" + field + "\":" + value + "}}";
+            };
+            for (const char* value : { "0.0", "1e0" })
+                Require(library.Execute(style_request(value)).status == HERMIT_OK);
+            for (const char* value : { "-1", "1.5", "2147483648" })
+                Require(library.Execute(style_request(value)).status == HERMIT_INVALID_REQUEST);
+        }
+        for (const char* tokens : { "[0.0,1e0,2147483647.0]", "[0,1]" })
+        {
+            const auto request = json_prefix + R"("backend":"text-generation-webui","operation":"detokenize","tokens":)"
+                + tokens + "}";
+            Require(library.Execute(request).status == HERMIT_OK);
+        }
+        for (const char* tokens : { "[]", "[-1]", "[1.5]", "[2147483648]" })
+        {
+            const auto request = json_prefix + R"("backend":"text-generation-webui","operation":"detokenize","tokens":)"
+                + tokens + "}";
+            Require(library.Execute(request).status == HERMIT_INVALID_REQUEST);
+        }
+        {
+            Json request{ {"backend", "llama-cpp"}, {"operation", "tts"}, {"host", "127.0.0.1"},
+                {"port", server.port()}, {"body", {{"input", "hello"}, {"response_format", "pcm"}, {"stream", true}}} };
+            Require(library.Execute(request.dump()).status == HERMIT_INVALID_REQUEST);
+            std::string received;
+            auto streamed = library.Execute(request.dump(), [&](std::string_view bytes) { received += bytes; return true; });
+            Require(streamed.status == HERMIT_OK && received == std::string{ "\x01\x02\0\x03", 4 }
+                && streamed.data == received);
+            streamed = library.Execute(request.dump(), [](std::string_view) { return false; });
+            Require(streamed.status == HERMIT_CANCELLED);
+            request["body"]["stream"] = false;
+            Require(library.Execute(request.dump(), [](std::string_view) { return true; }).status == HERMIT_INVALID_REQUEST);
+            Require(library.Execute(request.dump()).status == HERMIT_OK);
+        }
+        for (const char* backend : { "llama-cpp", "ollama", "vllm" })
+        {
+            Json request{ {"backend", backend}, {"operation", "speech"}, {"host", "127.0.0.1"},
+                {"port", server.port()}, {"body", {{"model", "m"}, {"input", "hello"},
+                    {"response_format", "pcm"}, {"stream_format", "audio"}}} };
+            Require(library.Execute(request.dump()).status == HERMIT_INVALID_REQUEST);
+            std::string received;
+            auto result = library.Execute(request.dump(), [&](std::string_view bytes) { received += bytes; return true; });
+            Require(result.status == HERMIT_OK && received == std::string{ "\x01\x02", 2 } && result.data == received);
+            result = library.Execute(request.dump(), [](std::string_view) { return false; });
+            Require(result.status == HERMIT_CANCELLED);
+            request["body"].erase("stream_format");
+            Require(library.Execute(request.dump(), [](std::string_view) { return true; }).status == HERMIT_INVALID_REQUEST);
+            Require(library.Execute(request.dump()).status == HERMIT_OK);
+            if (std::string_view{ backend } == "vllm")
+            {
+                request["body"]["stream_format"] = "sse";
+                received.clear();
+                result = library.Execute(request.dump(), [&](std::string_view bytes) { received += bytes; return true; });
+                Require(result.status == HERMIT_OK && result.data == std::string{ "\x01\x02", 2 }
+                    && received.find("speech.audio.done") != std::string::npos);
+                result = library.Execute(request.dump(), [](std::string_view) { return false; });
+                Require(result.status == HERMIT_CANCELLED);
+            }
+        }
         for (const auto& request : std::vector<Json>{
             {{"backend", "ollama"}, {"operation", "web-search"}, {"parameters", {{"query", "hello"}, {"url", "ignored"}}}},
             {{"backend", "ollama"}, {"operation", "web-fetch"}, {"parameters", {{"url", "https://example.com"}, {"max_results", 1}}}},
@@ -878,6 +983,10 @@ int main(int argc, char** argv)
         result = run({ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", "chat-history"},
             {"parameters", {{"prefix", "api"}}}, {"body", {{"filename", "invalid"}}} });
         Require(result.status == HERMIT_BACKEND_ERROR);
+        result = run({ {"backend", "comfyui"}, {"operation", "comfy"}, {"action", "chat-history"},
+            {"parameters", {{"prefix", "api"}}}, {"body", {{"filename", "malformed"}}} });
+        Require(result.status == HERMIT_BACKEND_ERROR && result.http_status == 200
+            && result.data.find("secret") == std::string::npos);
         result = run({ {"backend", "llama-cpp"}, {"operation", "router-models"}, {"parameters", {{"reload", true}}} });
         Require(result.status == HERMIT_OK && Json::parse(result.data).at("data").is_array());
         std::string events;

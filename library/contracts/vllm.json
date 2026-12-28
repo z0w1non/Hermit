@@ -2238,6 +2238,15 @@
         },
         "operation": {
           "const": "detokenize"
+        },
+        "tokens": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         }
       },
       "required": [],
@@ -2245,18 +2254,43 @@
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
-              "data_base64"
+              "body_json"
+            ]
+          },
+          {
+            "required": [
+              "inputs"
+            ]
+          },
+          {
+            "required": [
+              "inputs_json"
+            ]
+          },
+          {
+            "required": [
+              "prompt"
             ]
           }
         ]
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tokens"
+          ]
+        },
+        {
+          "required": [
+            "tokens_json"
+          ]
+        }
+      ]
     },
     {
       "description": "messages に client event、parameters に response_count 等、callback 必須。",
@@ -7151,6 +7185,95 @@
         },
         "operation": {
           "const": "speech"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "input": {
+              "type": "string",
+              "minLength": 1
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "voice": {
+              "type": "string",
+              "minLength": 1
+            },
+            "response_format": {
+              "enum": [
+                "wav",
+                "pcm",
+                "mp3",
+                "flac",
+                "opus"
+              ]
+            },
+            "speed": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 4
+            },
+            "stream": {
+              "type": "boolean"
+            },
+            "stream_format": {
+              "enum": [
+                "",
+                "audio",
+                "sse",
+                null
+              ]
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "stream"
+                    ],
+                    "properties": {
+                      "stream": {
+                        "const": true
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "stream_format"
+                    ],
+                    "properties": {
+                      "stream_format": {
+                        "enum": [
+                          "audio",
+                          "sse"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "then": {
+                "properties": {
+                  "response_format": {
+                    "enum": [
+                      "wav",
+                      "pcm"
+                    ]
+                  },
+                  "speed": {
+                    "const": 1
+                  }
+                }
+              }
+            }
+          ]
         }
       },
       "required": [],
@@ -7169,7 +7292,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "body に batch 設定。JSON 応答。",

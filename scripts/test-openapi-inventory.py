@@ -10,6 +10,52 @@ spec.loader.exec_module(inventory)
 
 
 class InventoryTests(unittest.TestCase):
+    def test_mapped_input_types_are_checked_after_binding(self):
+        document = {"components": {"schemas": {
+            "StableDiffusionProcessingTxt2Img": {"properties": {"prompt": {"type": "string"}}},
+            "StableDiffusionProcessingImg2Img": {"properties": {"init_images": {"type": "array"},
+                "mask": {"type": "string"}}}}}}
+        route = {"properties": {"operation": {"const": "sd-generate"},
+            "body": {"properties": {}}, "parameters": {"properties": {
+                "image": {"type": "string"}, "mask": {"type": "string"}}}}}
+        contract = {"oneOf": [route]}
+        common = {"$defs": {"request": {"properties": {"prompt": {"type": "string"}}}}}
+        check = lambda: inventory.missing_sdk_fields(document, contract, common, "stable-diffusion-webui")
+        self.assertEqual(check(), [])
+        common["$defs"]["request"]["properties"]["prompt"] = {"type": "boolean"}
+        self.assertEqual(check(), [("sd-generate", "prompt <type>")])
+        route["properties"]["parameters"]["properties"]["image"] = {"type": "boolean"}
+        self.assertIn(("sd-generate-img2img", "init_images <media binding>"), check())
+
+    def test_sdk_type_audit_rejects_missing_upstream_or_local_routes(self):
+        missing = inventory.mismatched_sdk_types({"components": {"schemas": {}}}, {"oneOf": []}, "vllm", require_all=True)
+        self.assertIn(("chat", "<missing schema or route>", ["missing"]), missing)
+        document = {"components": {"schemas": {"ChatCompletionRequest": {"properties": {"temperature": {"type": "number"}}}}}}
+        contract = {"oneOf": [{"properties": {"operation": {"const": "chat"}, "body": {"type": "object"}}}]}
+        self.assertIn(("chat", "<missing schema or route>", ["missing"]),
+                      inventory.mismatched_sdk_types(document, contract, "vllm", require_all=True))
+
+    def test_dictionary_values_follow_upstream_schema(self):
+        document = {"components": {"schemas": {"Value": {"type": "object", "required": ["count"],
+            "properties": {"count": {"type": "integer"}}}}}}
+        upstream = {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Value"}}
+        sdk = {"type": "object", "additionalProperties": {"type": "object", "required": [],
+            "properties": {"count": {"type": "string"}}}}
+        compare = lambda: inventory.nested_field_mismatches(upstream, sdk, document, "scores")
+        self.assertEqual(compare(), [("scores{}.count", "required"), ("scores{}.count", "type")])
+        sdk["additionalProperties"] = False
+        self.assertEqual(compare(), [("scores{}", "additionalProperties")])
+        sdk["additionalProperties"] = True
+        self.assertEqual(compare(), [])
+
+    def test_dictionary_response_values_preserve_null(self):
+        upstream = {"type": "object", "additionalProperties": {"anyOf": [
+            {"type": "string"}, {"type": "null"}]}}
+        sdk = {"type": "object", "additionalProperties": {"type": "string"}}
+        self.assertEqual(inventory.missing_response_nulls(upstream, sdk, {}, "labels"), [("labels{}", "null")])
+        sdk["additionalProperties"] = {"type": ["string", "null"]}
+        self.assertEqual(inventory.missing_response_nulls(upstream, sdk, {}, "labels"), [])
+
     def test_required_fields_include_new_upstream_fields_and_reviewed_aliases(self):
         document = {"components": {"schemas": {
             "ResponsesRequest": {"required": ["input", "model"]},
@@ -162,6 +208,15 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inventory.missing_enum_values({"enum": [True, 1, "x", None]}, {"enum": [1, "x"]}), [True])
         self.assertEqual(inventory.missing_enum_values({"enum": ["a"]}, {}), [])
         self.assertEqual(inventory.missing_enum_values({"enum": ["a", "b"]}, {"const": "a"}), ["b"])
+
+    def test_numeric_bounds_compare_inclusive_and_exclusive_endpoints(self):
+        compare = inventory.narrower_bounds
+        self.assertEqual(compare({"minimum": 1}, {"exclusiveMinimum": 1}), ["exclusiveMinimum"])
+        self.assertEqual(compare({"maximum": 5}, {"exclusiveMaximum": 5}), ["exclusiveMaximum"])
+        self.assertEqual(compare({"exclusiveMinimum": 1}, {"minimum": 1}), [])
+        self.assertEqual(compare({"exclusiveMaximum": 5}, {"maximum": 5}), [])
+        self.assertEqual(compare({"minimum": 1, "exclusiveMinimum": 2}, {"minimum": 2}), [])
+        self.assertEqual(compare({"maximum": 5, "exclusiveMaximum": 4}, {"maximum": 3}), ["maximum"])
 
     def test_explicit_bounds_and_nullable_branches(self):
         upstream = {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 100}, {"type": "null"}]}

@@ -41,8 +41,7 @@ namespace hermit
                         && (!model.contains("object") || model.at("object").is_string());
                 }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible model list response must contain a list object with string model IDs" });
+                hermit::ThrowBackendResponse("OpenAI-compatible model list response must contain a list object with string model IDs");
             }
             if (requires_complete_model_records && !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
                 {

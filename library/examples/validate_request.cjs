@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+const { requestGuidance } = require(path.join(root, 'validate.cjs'));
 
 // Return fixed guidance only. Never include request values or unknown field names.
 function rejectionHint(request) {
@@ -43,8 +44,7 @@ try {
         if (!route) throw new Error('Route unavailable');
         process.stdout.write(JSON.stringify({
             backend: route.backend, operation: route.operation, action: request.action,
-            effects: route.action_effects?.[request.action] ?? route.effects,
-            retry_advice: route.action_retry_advice?.[request.action] ?? route.retry_advice,
+            ...requestGuidance(route, request),
             callback: route.callback
         }) + '\n');
     }

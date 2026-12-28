@@ -22,6 +22,36 @@ function change(name, mutate) {
 try {
     for (const name of names) fs.copyFileSync(path.join(contracts, name), path.join(temporary, name));
     compare(true);
+    change("index.json", index => {
+        const route = index.routes.find(r => r.backend === "style-bert-vits2" && r.operation === "request");
+        route.path_method_effects["/api/models_info"].GET = "may_change_server_state";
+    });
+    if (!compare(false).includes("/api/models_info/GET effect changed"))
+        throw new Error("Missing path effect diagnostic");
+    fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
+    // The common result is output, so a weaker candidate guarantee is a break.
+    change("common.json", common => { common.$defs.result.required.push("extra"); });
+    if (!compare(false).includes("result/response/required weakened"))
+        throw new Error("Missing common result guarantee diagnostic");
+    fs.copyFileSync(path.join(contracts, "common.json"), path.join(temporary, "common.json"));
+    change("common.json", common => { common.$defs.result.properties.http_status.maximum = 999; });
+    compare(true);
+    fs.copyFileSync(path.join(contracts, "common.json"), path.join(temporary, "common.json"));
+    change("common.json", common => {
+        const status = common.$defs.result.properties.http_status;
+        status.exclusiveMaximum = status.maximum;
+        delete status.maximum;
+    });
+    if (!compare(false).includes("exclusiveMaximum weakened"))
+        throw new Error("Missing inclusive response endpoint diagnostic");
+    fs.copyFileSync(path.join(contracts, "common.json"), path.join(temporary, "common.json"));
+    change("common.json", common => {
+        const timeout = common.$defs.request.properties.connect_timeout;
+        delete timeout.minimum;
+        timeout.exclusiveMinimum = 0;
+    });
+    if (!compare(false).includes("minimum narrowed")) throw new Error("Missing input endpoint diagnostic");
+    fs.copyFileSync(path.join(contracts, "common.json"), path.join(temporary, "common.json"));
     // Removing a conjunction from the baseline exposes narrowing in the current contract.
     change("ollama.json", schema => {
         const route = schema.oneOf.find(rule => rule.properties.operation.const === "messages");
@@ -87,6 +117,20 @@ try {
     });
     if (!compare(false).includes("/response/required weakened"))
         throw new Error("Missing specialized path response diagnostic");
+    fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
+    change("index.json", index => {
+        const route = index.routes.find(r => r.backend === "style-bert-vits2" && r.operation === "request");
+        route.path_request_schemas["/api/synthesis"].properties.speed = { type: "number", minimum: 0 };
+    });
+    if (!compare(false).includes("/api/synthesis/request"))
+        throw new Error("Missing specialized path request diagnostic");
+    fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
+    change("index.json", index => {
+        const route = index.routes.find(r => r.backend === "style-bert-vits2" && r.operation === "request");
+        delete route.path_request_schemas["/api/synthesis"];
+    });
+    if (!compare(false).includes("/api/synthesis/request added constraint"))
+        throw new Error("Missing newly specialized path request diagnostic");
     fs.copyFileSync(path.join(contracts, "index.json"), path.join(temporary, "index.json"));
     // A baseline that permits more values than the candidate is a valid response refinement.
     change("index.json", index => {

@@ -31,7 +31,41 @@ import zipfile
 import struct
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from live_evidence_groups import attach_voice_fixture, case_fingerprint, has_backend_cases, valid_ollama_pprof, valid_vllm_abort_response, valid_duplex_audio, valid_duplex_natural
+from live_evidence_groups import attach_voice_fixture, case_fingerprint, has_backend_cases, valid_ollama_pprof, valid_vllm_abort_response, valid_duplex_audio, valid_duplex_natural, validate_check_version
+
+
+def valid_style_editor_audio(data, require_gap=False):
+    """Require a readable, complete PCM WAV with non-silent samples."""
+    try:
+        with wave.open(io.BytesIO(data), "rb") as audio:
+            frames = audio.getnframes()
+            width = audio.getsampwidth()
+            channels = audio.getnchannels()
+            if frames <= 0 or width != 2 or channels <= 0 or audio.getframerate() <= 0:
+                return False
+            samples = audio.readframes(frames)
+            if len(samples) != frames * width * channels or not any(samples):
+                return False
+            if require_gap:
+                # multi_synthesis inserts exactly int(rate * silenceAfter)
+                # zero-valued PCM frames between synthesized lines.
+                frame_size = width * channels
+                minimum = int(audio.getframerate() * 0.45)
+                start = None
+                last_nonzero = -1
+                for index in range(frames):
+                    frame = samples[index * frame_size:(index + 1) * frame_size]
+                    if any(frame):
+                        if start is not None and index - start >= minimum and last_nonzero >= 0:
+                            return True
+                        start = None
+                        last_nonzero = index
+                    elif start is None:
+                        start = index
+                return False
+            return True
+    except (EOFError, ValueError, wave.Error):
+        return False
 
 
 def valid_textgen_image_response(request, response):
@@ -689,6 +723,7 @@ def main():
     task_id = None
     conversation = "hermit-live-" + uuid.uuid4().hex
     for case_index, case in enumerate(cases):
+        validate_check_version(case)
         if "dll_request" in case and case["dll_request"]["backend"] != args.backend:
             continue
         common = (["--comfyui-host", "127.0.0.1", "--comfyui-port", str(args.port), "--config", ""]
@@ -844,6 +879,10 @@ def main():
                 if case.get("check") in ("dll_kobold_admin", "dll_kobold_admin_options"):
                     arguments += ["--key-env", "HERMIT_LIVE_KCPP_ADMINPASSWORD"]
                 if case.get("check") == "dll_vllm_image_stream_single_stage":
+                    arguments.extend(("--stream", "--discard-chunks"))
+                if case.get("check") in ("dll_vllm_speech_sse", "dll_vllm_speech_pcm",
+                                          "dll_vllm_speech_audio_wav", "dll_vllm_speech_audio_pcm"):
+                    # Check the assembled audio result; callbacks carry transport bytes, including SSE.
                     arguments.append("--discard-chunks")
                 try:
                     result = (subprocess.CompletedProcess(arguments, 0, b"", b"")
@@ -1246,6 +1285,7 @@ def main():
                     except (ValueError, AttributeError, TypeError):
                         valid = False
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
+                                      **({"timed_out": True} if getattr(result, "timed_out", False) else {}),
                                     "valid": valid, "check": case["check"]})
                     continue
                 if case.get("check") == "dll_kobold_native_route":
@@ -1402,10 +1442,18 @@ def main():
                             plan = json.loads(result.stdout)
                             valid = result.returncode == 0 and isinstance(plan, dict) and bool(plan)
                             if valid:
+                                valid = check_sdk_response(request, result.stdout)
+                            if valid:
                                 generated_request = {"backend": "koboldcpp", "operation": "music", "body": plan}
                                 request_file.write_text(json.dumps(generated_request) + "\n", encoding="utf-8")
                                 generated = subprocess.run(arguments, capture_output=True, timeout=1250, env=env)
-                                valid = generated.returncode == 0 and generated.stdout.startswith(b"RIFF") and generated.stdout[8:12] == b"WAVE"
+                                node = shutil.which("node")
+                                root = pathlib.Path(__file__).resolve().parent.parent
+                                envelope = json.dumps({"request": generated_request,
+                                    "data_base64": base64.b64encode(generated.stdout).decode("ascii")}).encode("utf-8")
+                                valid = generated.returncode == 0 and bool(node) and subprocess.run(
+                                    [node, str(root / "library/validate.cjs"), "--bytes"], input=envelope,
+                                    capture_output=True, timeout=30).returncode == 0
                         elif case["check"] == "dll_kobold_interrogate":
                             valid = result.returncode == 0 and bool(result.stdout.strip())
                         else:
@@ -1531,11 +1579,11 @@ def main():
                             if isinstance(mora, list) and mora:
                                 line = {"model": "jvnv-F1-jp", "modelFile": values["style_model_file"],
                                         "text": "こんにちは。", "moraToneList": mora}
-                                request["body"] = {"lines": [line]} if case["id"] == "SB-011" else line
+                                request["body"] = {"lines": [{**line, "silenceAfter": 0.5}, line]} if case["id"] == "SB-011" else line
                                 request_file.write_text(json.dumps(request) + "\n", encoding="utf-8")
                                 audio = subprocess.run(arguments, capture_output=True, timeout=600, env=env)
                                 audio_exit = audio.returncode
-                                valid = audio.returncode == 0 and audio.stdout[:4] == b"RIFF" and audio.stdout[8:12] == b"WAVE" and len(audio.stdout) > 44
+                                valid = audio.returncode == 0 and valid_style_editor_audio(audio.stdout, case["id"] == "SB-011")
                     except (ValueError, OSError, subprocess.TimeoutExpired):
                         valid = False
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
@@ -2430,7 +2478,8 @@ def main():
                         print(case["id"], "DLL duplex diagnostics", result.returncode, categories,
                               status.groups() if status else (), "output bytes", len(result.stdout), flush=True)
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
-                                    "valid": valid, "check": case["check"]})
+                                    "valid": valid, "check": case["check"],
+                                    **({"timed_out": True} if getattr(result, "timed_out", False) else {})})
                     print(case["id"], "DLL duplex", "passed" if valid else "failed", flush=True)
                     continue
                 if case.get("check") in ("dll_vllm_video_stream", "dll_vllm_video_output"):
@@ -2560,12 +2609,21 @@ def main():
                 if case.get("check") == "dll_audio_format":
                     data = result.stdout
                     fmt = request["body"]["response_format"]
-                    valid = result.returncode == 0 and (
-                        (fmt == "mp3" and len(data) > 4 and
-                         (data.startswith(b"ID3") or (data[0] == 255 and data[1] & 0xe0 == 0xe0)))
-                        or (fmt == "flac" and len(data) > 42 and data.startswith(b"fLaC"))
-                        or (fmt == "opus" and data.startswith(b"OggS") and b"OpusHead" in data[:128])
-                        or (fmt == "pcm" and len(data) > 0 and len(data) % 2 == 0))
+                    if request["backend"] == "vllm" and request["operation"] in ("audio-generate", "speech"):
+                        node = shutil.which("node")
+                        root = pathlib.Path(__file__).resolve().parent.parent
+                        envelope = json.dumps({"request": request,
+                            "data_base64": base64.b64encode(data).decode("ascii")}).encode("utf-8")
+                        valid = result.returncode == 0 and bool(node) and subprocess.run(
+                            [node, str(root / "library/validate.cjs"), "--bytes"], input=envelope,
+                            capture_output=True, timeout=30).returncode == 0
+                    else:
+                        valid = result.returncode == 0 and (
+                            (fmt == "mp3" and len(data) > 4 and
+                             (data.startswith(b"ID3") or (data[0] == 255 and data[1] & 0xe0 == 0xe0)))
+                            or (fmt == "flac" and len(data) > 42 and data.startswith(b"fLaC"))
+                            or (fmt == "opus" and data.startswith(b"OggS") and b"OpusHead" in data[:128])
+                            or (fmt == "pcm" and len(data) > 0 and len(data) % 2 == 0))
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_audio_format_" + fmt})
                     print(case["id"], "DLL audio", fmt, "passed" if valid else "failed", flush=True)
@@ -3416,6 +3474,14 @@ def main():
                                      audio.getnframes() * audio.getnchannels() * audio.getsampwidth())
                     except (wave.Error, EOFError):
                         valid = False
+                    if valid and request.get("backend") == "llama-cpp" and request.get("operation") == "tts":
+                        node = shutil.which("node")
+                        root = pathlib.Path(__file__).resolve().parent.parent
+                        envelope = json.dumps({"request": request,
+                            "data_base64": base64.b64encode(result.stdout).decode("ascii")}).encode("utf-8")
+                        valid = bool(node) and subprocess.run(
+                            [node, str(root / "library/validate.cjs"), "--bytes"], input=envelope,
+                            capture_output=True, timeout=30).returncode == 0
                     results.append({"id": case["id"], "case_index": case_index, "exit": result.returncode,
                                     "valid": valid, "check": "dll_wav"})
                     print(case["id"], "DLL WAV", "passed" if valid else "failed", flush=True)

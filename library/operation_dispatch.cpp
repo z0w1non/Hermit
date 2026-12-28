@@ -145,6 +145,8 @@ namespace hermit::library_internal
         if (backend == "llama-cpp")
         {
             if (operation == "storage-settings") return llm::LlamaCppStorageSettings(cfg, executor);
+            if (operation == "tools-list") return llm::ListLlamaCppTools(cfg, executor);
+            if (operation == "tools-call") return llm::CallLlamaCppTool(cfg, executor);
             if (operation == "task-output") return llm::GetLlamaCppTaskOutput(cfg, executor);
             if (operation == "task-stop") return llm::StopLlamaCppTask(cfg, executor);
             if (operation == "task-create") return llm::CreateLlamaCppTask(cfg, executor);
@@ -237,7 +239,7 @@ namespace hermit::library_internal
         }
         if (backend == "llama-cpp")
         {
-            if (operation == "tts") return llm::CreateLlamaCppTts(cfg, executor, stream, reader);
+            if (operation == "tts") return llm::CreateLlamaCppTts(cfg, executor, stream, reader, handler);
             if (operation == "transcribe") return json(llm::CreateLlamaCppTranscription(cfg, executor, reader));
         }
         return std::nullopt;

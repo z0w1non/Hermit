@@ -18,6 +18,59 @@ test('validates all runs before execution', () => {
   assert.doesNotThrow(() => validate({ executable: process.execPath, runs: [run] }));
   assert.throws(() => validate({ executable: process.execPath, runs: [run, run] }));
   assert.throws(() => validate({ executable: process.execPath, runs: [{ ...run, metrics: 'unknown' }] }));
+  for (const timeout_ms of [0, -1, 1.5, 2147483648])
+    assert.throws(() => validate({ executable: process.execPath, runs: [{ ...run, timeout_ms }] }));
+  assert.doesNotThrow(() => validate({ executable: process.execPath, runs: [{ ...run, timeout_ms: 1 }] }));
+});
+
+test('classifies an expired run without saving partial output', async () => {
+  const result = await collect(process.execPath, { ...run, timeout_ms: 100,
+    args: ['-e', 'process.stdout.write("partial"); setInterval(() => {}, 1000)'] });
+  assert.equal(result.status, 'error');
+  assert.equal(result.failure_kind, 'timeout');
+  assert.equal(Object.hasOwn(result, 'output'), false);
+});
+
+test('validates each NDJSON record before recording success', async () => {
+  const invoke = text => collect(process.execPath, { ...run, format: 'ndjson',
+    args: ['-e', 'process.stdout.write(process.argv[1])', text] });
+  const valid = await invoke('{"done":false}\n{"done":true}\n');
+  assert.equal(valid.status, 'ok');
+  assert.equal(valid.output, '{"done":false}\n{"done":true}\n');
+  for (const text of ['', '{"done":true}\ninvalid\n']) {
+    const result = await invoke(text);
+    assert.equal(result.failure_kind, 'invalid_output');
+    assert.equal(Object.hasOwn(result, 'output'), false);
+  }
+});
+
+test('rejects malformed UTF-8 in structured output', async () => {
+  for (const format of ['json', 'ndjson', 'sse']) {
+    const result = await collect(process.execPath, { ...run, format,
+      args: ['-e', 'process.stdout.write(Buffer.from([123,34,120,34,58,34,255,34,125]))'] });
+    assert.equal(result.failure_kind, 'invalid_output');
+    assert.equal(Object.hasOwn(result, 'output'), false);
+  }
+  const valid = await collect(process.execPath, { ...run,
+    args: ['-e', 'process.stdout.write(JSON.stringify({text:"日本語😀"}))'] });
+  assert.equal(valid.output.text, '日本語😀');
+});
+
+test('timeout closes stdout inherited by a short-lived descendant', async () => {
+  const start = performance.now();
+  const result = await collect(process.execPath, { ...run, timeout_ms: 500, args: ['-e',
+    'require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},3000)"],{stdio:["ignore",1,"ignore"]}); setInterval(()=>{},1000)'] });
+  assert.equal(result.failure_kind, 'timeout');
+  assert.ok(performance.now() - start < 2800);
+});
+
+test('output limit closes inherited stdout and preserves the first failure', async () => {
+  const start = performance.now();
+  const result = await collect(process.execPath, { ...run, timeout_ms: 5000, args: ['-e',
+    'require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},3000)"],{stdio:["ignore",1,"ignore"]}); process.stdout.write(Buffer.alloc(17*1024*1024)); setInterval(()=>{},1000)'] });
+  assert.equal(result.failure_kind, 'output_limit');
+  assert.equal(Object.hasOwn(result, 'output'), false);
+  assert.ok(performance.now() - start < 2800);
 });
 
 test('expands reusable cases and variants in stable order', () => {
@@ -35,6 +88,9 @@ test('expands reusable cases and variants in stable order', () => {
   assert.throws(() => expandManifest({ ...matrix, cases: [matrix.cases[0], matrix.cases[0]] }));
   assert.throws(() => expandManifest({ ...matrix, variants: [] }));
   assert.throws(() => validate(expandManifest({ ...matrix, variants: [{ id: 'v', args: [], format: 'bad' }] })));
+  const timed = expandManifest({ ...matrix, variants: [{ id: 'v', args: [], format: 'text', timeout_ms: 50 }] });
+  validate(timed);
+  assert.ok(timed.runs.every(run => run.timeout_ms === 50));
 });
 
 test('collects output and client timing without recording arguments', async () => {
@@ -154,16 +210,17 @@ test('collects native CLI responses and usage from loopback', { skip: !process.e
         'backend-api', 'request', '--config', '', '--backend', 'ollama', '--backend-host', '127.0.0.1',
         '--backend-port', String(server.address().port), '--http-path', '/api/generate', '--http-method', 'POST'
       ] }],
-      cases: [{ id: 'a', args: ['--request-json', '{"prompt":"hello","stream":false}'] }]
+      cases: [{ id: 'a', args: ['--request-json', '{"prompt":"hello","stream":false}'] },
+        { id: 'b', args: ['--request-json', '{"prompt":"world","stream":false}'] }]
     }));
     fs.writeFileSync(suiteFile, JSON.stringify({ variants: ['native'],
-      cases: [{ id: 'a', expect: { at: '/response', expect: { type: 'string', contains: 'hello' } } }] }));
+      cases: ['a', 'b'].map(id => ({ id, expect: { at: '/response', expect: { type: 'string', contains: 'hello' } } })) }));
     await execute(process.execPath, [path.join(__dirname, 'collect_evaluation.cjs'), manifest, results], { timeout: 15000 });
     const { stdout } = await execute(process.execPath, [path.join(__dirname, 'evaluate_results.cjs'), suiteFile, results]);
     const report = JSON.parse(stdout);
-    assert.equal(report.counts.pass, 1);
-    assert.deepEqual(report.variants[0].metrics.server_output_tokens, { count: 1, mean: 1 });
-    assert.deepEqual(requests, [['POST', '/api/generate', 'hello']]);
+    assert.equal(report.counts.pass, 2);
+    assert.deepEqual(report.variants[0].metrics.server_output_tokens, { count: 2, mean: 1 });
+    assert.deepEqual(requests, [['POST', '/api/generate', 'hello'], ['POST', '/api/generate', 'world']]);
   } finally {
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });

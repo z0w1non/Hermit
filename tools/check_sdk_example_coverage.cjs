@@ -37,7 +37,8 @@ for (const route of routes) {
         throw new Error("Invalid retry advice " + route.backend + "/" + route.operation);
     if (!["required", "operation_dependent", "unused"].includes(route.callback))
         throw new Error("Invalid callback contract " + route.backend + "/" + route.operation);
-    if (route.callback === "operation_dependent" && !routeExamples.some(r => r.body?.stream === true))
+    if (route.callback === "operation_dependent" && !routeExamples.some(r => r.body?.stream === true
+        || r.body?.stream_format === "audio" || r.body?.stream_format === "sse"))
         throw new Error("Missing streaming example " + route.backend + "/" + route.operation);
     for (const action of route.actions) {
         ++actionCount;

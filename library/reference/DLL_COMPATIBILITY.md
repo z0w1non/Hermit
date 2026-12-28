@@ -29,6 +29,8 @@ backend の操作定義は operation 名で照合するため、定義順の変�
 
 入力 schema の `default` 注釈の追加・削除・変更もレビュー対象として報告します。注釈自体は値を送信しません。実行時の省略値と wire mapping は別途確認してください。
 
+数値の包含・排他境界は同じ端点として比較します。入力で従来の境界値を拒否する変更と、応答で従来除外した境界値を許す変更を互換性違反として報告します。
+
 開発履歴の入力例は `node tools/test_historical_sdk_examples.cjs <commit>` で現行 validator に照合できます。`@file:` は検査用の base64 に置換します。拒否された行は移行対象です。入力例の照合は旧 DLL の実行互換性を保証しません。
 
 既知の認証変更には移行候補を出力します。Ollama の既存 hosted URL も対象にし、明示的な local proxy は hosted に変更しません。候補の鍵は置換用の文字列です。実行時に安全な方法で設定してください。
@@ -51,4 +53,12 @@ repository 履歴の C/C++ header が利用できる場合、package test はそ
 
 応答 schema の比較では必須 field の保証の削除、列挙値の追加、値域や件数の拡大を検出します。応答の保証強化は構造比較で許容します。閉じた object に新しい field を追加する場合は互換性違反として検出します。利用側が受理できる応答の範囲を確認し、変更の影響をレビューしてください。
 
+共通の result schema も応答として比較します。status、HTTP status、data の保証が弱まる変更を検出します。
+
 既存 action や path に専用の応答 schema を追加した場合、従来適用されていた既定 schema と比較します。専用 schema の追加によって既存の必須 field が失われる場合も報告します。
+
+既存 path の専用入力 schema の削除や受理範囲の縮小も互換性検査の対象です。Style-Bert-VITS2 Editor の入力は path 別に比較します。
+
+辞書の `additionalProperties` に型がある場合、新しい名前付き field も従来の値 schema と比較します。入力では受理範囲の縮小、応答では値の保証の弱化を検出します。
+
+応答 schema の allOf は順序を無視して比較します。既存の制約の削除・弱化を検出し、追加の制約による応答範囲の縮小を許容します。

@@ -37,22 +37,17 @@ namespace hermit::llm
     {
         const nlohmann::json response = internal::ParseResponseJson(std::string{ body });
         if (!response.is_object() || !response.contains("text") || !response.at("text").is_string())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "audio JSON response must contain string text" });
+            hermit::ThrowBackendResponse("audio JSON response must contain string text");
         if (response.contains("task") && !response.at("task").is_string())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "audio response task must be a string" });
+            hermit::ThrowBackendResponse("audio response task must be a string");
         if (response.contains("duration") && !response.at("duration").is_number())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "audio response duration must be numeric" });
+            hermit::ThrowBackendResponse("audio response duration must be numeric");
         if (response.contains("language") && !response.at("language").is_string())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "audio response language must be a string" });
+            hermit::ThrowBackendResponse("audio response language must be a string");
         if (response.contains("segments"))
         {
             if (!response.at("segments").is_array())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "audio response segments must be an array" });
+                hermit::ThrowBackendResponse("audio response segments must be an array");
             for (const auto& segment : response.at("segments"))
             {
                 if (!segment.is_object() || !segment.contains("text") || !segment.at("text").is_string()
@@ -63,15 +58,13 @@ namespace hermit::llm
                     || (segment.contains("id") && !segment.at("id").is_string()
                         && !segment.at("id").is_number_integer() && !segment.at("id").is_number_unsigned())
                     || (segment.contains("speaker") && !segment.at("speaker").is_string()))
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "audio response segments require valid start/end, string text, string or integer optional id, and string optional speaker" });
+                    hermit::ThrowBackendResponse("audio response segments require valid start/end, string text, string or integer optional id, and string optional speaker");
             }
         }
         if (response.contains("words"))
         {
             if (!response.at("words").is_array())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "audio response words must be an array" });
+                hermit::ThrowBackendResponse("audio response words must be an array");
             for (const auto& word : response.at("words"))
             {
                 if (!word.is_object() || !word.contains("word") || !word.at("word").is_string()
@@ -79,13 +72,11 @@ namespace hermit::llm
                     || !word.contains("end") || !word.at("end").is_number()
                     || word.at("start").get<double>() < 0.0
                     || word.at("end").get<double>() < word.at("start").get<double>())
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "audio response words require string word and valid numeric start/end" });
+                    hermit::ThrowBackendResponse("audio response words require string word and valid numeric start/end");
             }
         }
         if (response.contains("usage") && !response.at("usage").is_object())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "audio response usage must be an object" });
+            hermit::ThrowBackendResponse("audio response usage must be an object");
     }
 
     VllmTranscriptionEventResult internal::ValidateVllmTranscriptionEvent(std::string_view event_block, bool strict)
@@ -343,8 +334,7 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "Text Generation Web UI transcription response must use a JSON content type" });
+            hermit::ThrowBackendResponse("Text Generation Web UI transcription response must use a JSON content type");
         ValidateAudioJsonResponse(response.body);
         return response.body;
     }
@@ -401,8 +391,7 @@ namespace hermit::llm
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp transcription response must use a JSON content type" });
+            hermit::ThrowBackendResponse("KoboldCpp transcription response must use a JSON content type");
         }
         ValidateAudioJsonResponse(response.body);
         return response.body;
@@ -446,13 +435,11 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp music transcription response must use a JSON content type" });
+            hermit::ThrowBackendResponse("KoboldCpp music transcription response must use a JSON content type");
         const nlohmann::json result = internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("text") || !result.at("text").is_string()
             || !result.contains("abc") || !result.at("abc").is_string())
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp music transcription response requires string text and abc fields" });
+            hermit::ThrowBackendResponse("KoboldCpp music transcription response requires string text and abc fields");
         return response.body;
     }
 
@@ -509,8 +496,7 @@ namespace hermit::llm
                         ? ValidateVllmTranscriptionEvent(frame, true) : ValidateVllmTranscriptionChunk(frame, translation,
                             &final_usage, include_usage, continuous_usage) };
                     if (event_status == VllmTranscriptionEventResult::kError)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM transcription stream returned an error event" });
+                        hermit::ThrowBackendResponse("vLLM transcription stream returned an error event");
                     saw_done_event = event_status == VllmTranscriptionEventResult::kCompleted || saw_done_event;
                     saw_chunk = saw_chunk || event_status == VllmTranscriptionEventResult::kCompleted;
                     saw_done_terminator = event_status == VllmTranscriptionEventResult::kTerminated || saw_done_terminator;
@@ -523,8 +509,7 @@ namespace hermit::llm
         public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
         if (response.stopped_by_handler) return true;
         if (!internal::IsEventStreamContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM transcription streaming response must use text/event-stream" });
+            hermit::ThrowBackendResponse("vLLM transcription streaming response must use text/event-stream");
         if (!event_buffer.empty())
         {
             if (saw_done_terminator)
@@ -534,8 +519,7 @@ namespace hermit::llm
                 ? ValidateVllmTranscriptionEvent(event_buffer, true) : ValidateVllmTranscriptionChunk(event_buffer, translation,
                     &final_usage, include_usage, continuous_usage) };
             if (event_status == VllmTranscriptionEventResult::kError)
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM transcription stream returned an error event" });
+                hermit::ThrowBackendResponse("vLLM transcription stream returned an error event");
             saw_done_event = event_status == VllmTranscriptionEventResult::kCompleted || saw_done_event;
             saw_chunk = saw_chunk || event_status == VllmTranscriptionEventResult::kCompleted;
             saw_done_terminator = event_status == VllmTranscriptionEventResult::kTerminated || saw_done_terminator;
@@ -596,8 +580,7 @@ namespace hermit::llm
             const nlohmann::json body = internal::ParseResponseJson(response.body);
             if (!body.is_object() || !body.contains("text") || !body.at("text").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp transcription JSON response must contain a string text field" });
+                hermit::ThrowBackendResponse("llama.cpp transcription JSON response must contain a string text field");
             }
         }
         return response.body;

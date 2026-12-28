@@ -75,6 +75,8 @@ namespace hermit
                     << "  hermit server task-output --backend llama-cpp --request-json <object> [options]\n"
                     << "  hermit server task-stop --backend llama-cpp --request-json <object> [options]\n"
                     << "  hermit server task-create --backend llama-cpp --request-json <object> [options]\n"
+                    << "  hermit server tools-list --backend llama-cpp [options]\n"
+                    << "  hermit server tools-call --backend llama-cpp --request-json <object> [options]\n"
                     << "  hermit server task-events --backend llama-cpp --request-json <object> [options]\n"
                     << "  Hermit slot-cache <save|restore|erase> --backend llama-cpp --llama-cpp-slot-id <id> [--llama-cpp-slot-cache-file <name>] [options]\n"
                     << "  Hermit server metrics --backend llama-cpp [--model <model-id>] [options]\n"

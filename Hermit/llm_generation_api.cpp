@@ -108,8 +108,7 @@ namespace hermit
                 public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
                 if (!internal::IsEventStreamContentType(response.content_type))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "llama.cpp streaming completion response must use text/event-stream" });
+                    hermit::ThrowBackendResponse("llama.cpp streaming completion response must use text/event-stream");
                 }
                 return {};
             }
@@ -127,8 +126,7 @@ namespace hermit
                 || (response_json.is_object() && !is_completion_record(response_json))
                 || (response_json.is_array() && !std::all_of(response_json.begin(), response_json.end(), is_completion_record)))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp native completion response must be an object or array of completion records" });
+                hermit::ThrowBackendResponse("llama.cpp native completion response must be an object or array of completion records");
             }
             return response.body;
         }
@@ -197,8 +195,7 @@ namespace hermit
             if (!response_body.is_object() || !response_body.contains("success") || !response_body.at("success").is_boolean()
                 || (response_body.contains("message") && !response_body.at("message").is_string()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp chat control response must contain boolean success and optional string message" });
+                hermit::ThrowBackendResponse("llama.cpp chat control response must contain boolean success and optional string message");
             }
             return response.body;
         }
@@ -218,7 +215,8 @@ namespace hermit
             return request;
         }
 
-        static void ValidateLlamaCppTaskEvent(std::string_view frame, const std::unordered_set<std::string>& conversations)
+        static void ValidateLlamaCppTaskEvent(std::string_view frame, const std::unordered_set<std::string>& conversations,
+            bool& received_snapshot)
         {
             std::string data;
             while (!frame.empty())
@@ -251,19 +249,20 @@ namespace hermit
             } };
             if (kind == "snapshot")
             {
-                if (!event.contains("tasks") || !event.at("tasks").is_array()
+                if (received_snapshot || !event.contains("tasks") || !event.at("tasks").is_array()
                     || !std::all_of(event.at("tasks").begin(), event.at("tasks").end(), valid_task)) invalid();
+                received_snapshot = true;
             }
             else if (kind == "task_started" || kind == "task_exited")
             {
-                if (!event.contains("conv_id") || !event.at("conv_id").is_string()
+                if (!received_snapshot || !event.contains("conv_id") || !event.at("conv_id").is_string()
                     || !conversations.contains(event.at("conv_id").get<std::string>())
                     || !event.contains("task") || !valid_task(event.at("task"))
                     || event.at("task").at("conv_id") != event.at("conv_id")) invalid();
             }
             else if (kind == "task_output")
             {
-                if (!event.contains("conv_id") || !event.at("conv_id").is_string()
+                if (!received_snapshot || !event.contains("conv_id") || !event.at("conv_id").is_string()
                     || !conversations.contains(event.at("conv_id").get<std::string>())
                     || !event.contains("id") || !event.at("id").is_number_integer()
                     || event.at("id").get<std::int64_t>() <= 0
@@ -298,24 +297,24 @@ namespace hermit
             const auto request{ MakeLlamaCppStreamRequest(cfg, target.encoded_target(), public_api::HttpMethod::kGet) };
             std::string pending;
             std::size_t scanned{};
+            bool received_snapshot{};
             const public_api::HttpStreamHandler checked{ [&](std::string_view chunk)
             {
                 internal::FeedStreamChunks(pending, chunk, [&](std::size_t previous)
                 {
                     internal::NormalizeAppendedStreamLineEndings(pending, previous, &scanned);
                     internal::ConsumeStreamFrames(pending, scanned, [&](std::string_view frame)
-                        { ValidateLlamaCppTaskEvent(frame, conversations); });
+                        { ValidateLlamaCppTaskEvent(frame, conversations, received_snapshot); });
                     return true;
                 });
                 return handler(chunk);
             } };
             const auto response{ executor(request, checked) };
-            if (!response.stopped_by_handler && !pending.empty())
+            if (!response.stopped_by_handler && (!pending.empty() || !received_snapshot))
                 hermit::ThrowBackendResponse("Incomplete llama.cpp task event");
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (!internal::IsEventStreamContentType(response.content_type))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp task events response must use text/event-stream" });
+                hermit::ThrowBackendResponse("llama.cpp task events response must use text/event-stream");
             return response;
         }
 
@@ -336,8 +335,7 @@ namespace hermit
             public_api::EnsureSuccess({ response.status_code, {}, response.content_type, false, response.headers });
             if (!internal::IsEventStreamContentType(response.content_type))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp resumed stream response must use text/event-stream" });
+                hermit::ThrowBackendResponse("llama.cpp resumed stream response must use text/event-stream");
             }
             return response;
         }
@@ -345,7 +343,7 @@ namespace hermit
         std::string LookupLlamaCppStreams(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const nlohmann::json options = internal::ParseGenerationJson(cfg.llm.api_options);
-            if (!options.is_object() || !options.contains("conversation_ids") || !options.at("conversation_ids").is_array()
+            if (!options.is_object() || options.size() != 1 || !options.contains("conversation_ids") || !options.at("conversation_ids").is_array()
                 || !std::all_of(options.at("conversation_ids").begin(), options.at("conversation_ids").end(),
                     [](const nlohmann::json& id) { return id.is_string() && !id.get_ref<const std::string&>().empty(); }))
             {
@@ -357,17 +355,20 @@ namespace hermit
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
             const nlohmann::json response_body = internal::ParseResponseJson(response.body);
-            if (!response_body.is_array() || !std::all_of(response_body.begin(), response_body.end(), [](const nlohmann::json& session)
+            const auto requested{ options.at("conversation_ids").get<std::vector<std::string>>() };
+            if (!response_body.is_array() || !std::all_of(response_body.begin(), response_body.end(), [&](const nlohmann::json& session)
                 {
                     return session.is_object() && session.contains("conversation_id") && session.at("conversation_id").is_string()
+                        && std::any_of(requested.begin(), requested.end(), [&](const std::string& id)
+                            { const auto& actual{ session.at("conversation_id").get_ref<const std::string&>() };
+                              return actual == id || actual.starts_with(id + "::"); })
                         && session.contains("is_done") && session.at("is_done").is_boolean()
-                        && session.contains("total_bytes") && session.at("total_bytes").is_number_integer()
+                        && session.contains("total_bytes") && session.at("total_bytes").is_number_unsigned()
                         && session.contains("started_at") && session.at("started_at").is_number_integer()
                         && session.contains("completed_at") && session.at("completed_at").is_number_integer();
                 }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp stream lookup response must be an array of session records" });
+                hermit::ThrowBackendResponse("llama.cpp stream lookup response must be an array of session records");
             }
             return response.body;
         }
@@ -387,8 +388,7 @@ namespace hermit
             public_api::EnsureSuccess(response);
             if (response.status_code != 204 || !response.body.empty())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp stream cancellation must return an empty 204 response" });
+                hermit::ThrowBackendResponse("llama.cpp stream cancellation must return an empty 204 response");
             }
         }
 
@@ -464,8 +464,7 @@ namespace hermit
                 if (!response_json.is_object() || !response_json.contains("success") || !is_boolean_string(response_json.at("success"))
                     || !response_json.contains("done") || !is_boolean_string(response_json.at("done")))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp abort response must contain string success and done fields set to true or false" });
+                    hermit::ThrowBackendResponse("KoboldCpp abort response must contain string success and done fields set to true or false");
                 }
             }
             else if (action == "logprobs")
@@ -474,8 +473,7 @@ namespace hermit
                 if (!response_json.is_object() || (response_json.contains("logprobs")
                     && !response_json.at("logprobs").is_null() && !response_json.at("logprobs").is_object()))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp last_logprobs response must be an object with an optional nullable logprobs object" });
+                    hermit::ThrowBackendResponse("KoboldCpp last_logprobs response must be an object with an optional nullable logprobs object");
                 }
             }
             return response.body;

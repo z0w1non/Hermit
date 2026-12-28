@@ -46,8 +46,7 @@ namespace hermit
                 || !std::isfinite(response_json.at("total_usage").get<double>())
                 || response_json.at("total_usage").get<double>() < 0.0)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI billing usage response must contain a non-negative numeric total_usage" });
+                hermit::ThrowBackendResponse("Text Generation Web UI billing usage response must contain a non-negative numeric total_usage");
             }
             return response.body;
         }
@@ -104,8 +103,7 @@ namespace hermit
                     [](const nlohmann::json& value) { return value.get<double>() == 0.0; }) };
             if (!valid_results || (results->size() != expected_result_count && !disabled_moderation_stub))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI moderation response must contain results with flagged, categories, and category_scores" });
+                hermit::ThrowBackendResponse("Text Generation Web UI moderation response must contain results with flagged, categories, and category_scores");
             }
             return response.body;
         }
@@ -183,8 +181,7 @@ namespace hermit
                 || response_json.at("data").empty() || !valid_count(response_json.at("data").size())
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), valid_image))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI image generation response must contain created and image data" });
+                hermit::ThrowBackendResponse("Text Generation Web UI image generation response must contain created and image data");
             }
             return response.body;
         }
@@ -205,8 +202,7 @@ namespace hermit
             if (!response_json.is_object() || !response_json.contains("status") || !response_json.at("status").is_string()
                 || response_json.at("status") != "ok")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI health response must contain status 'ok'" });
+                hermit::ThrowBackendResponse("Text Generation Web UI health response must contain status 'ok'");
             }
             return response.body;
         }
@@ -231,8 +227,7 @@ namespace hermit
                     return name.is_string();
                 }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI model info response must contain string model_name and string lora_names" });
+                hermit::ThrowBackendResponse("Text Generation Web UI model info response must contain string model_name and string lora_names");
             }
             return response.body;
         }
@@ -282,8 +277,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI model action response must be JSON string 'OK'" });
+                hermit::ThrowBackendResponse("Text Generation Web UI model action response must be JSON string 'OK'");
             }
             return response.body;
         }
@@ -303,8 +297,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI stop response must be JSON string 'OK'" });
+                hermit::ThrowBackendResponse("Text Generation Web UI stop response must be JSON string 'OK'");
             }
             return response.body;
         }
@@ -377,8 +370,7 @@ namespace hermit
                     return !entry.is_number();
                 }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI logits response must contain numeric logits" });
+                hermit::ThrowBackendResponse("Text Generation Web UI logits response must contain numeric logits");
             }
             return response.body;
         }
@@ -426,8 +418,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI chat prompt response must contain a string prompt" });
+                hermit::ThrowBackendResponse("Text Generation Web UI chat prompt response must contain a string prompt");
             }
             return response.body;
         }
@@ -452,8 +443,7 @@ namespace hermit
                     return name.is_string();
                 }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI LoRA list must contain string lora_names" });
+                hermit::ThrowBackendResponse("Text Generation Web UI LoRA list must contain string lora_names");
             }
             return response.body;
         }
@@ -501,8 +491,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_string() || response_json.get_ref<const std::string&>() != "OK")
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI LoRA action response must be JSON string 'OK'" });
+                hermit::ThrowBackendResponse("Text Generation Web UI LoRA action response must be JSON string 'OK'");
             }
             return response.body;
         }
@@ -528,8 +517,7 @@ namespace hermit
                 }) || !response_json.contains("length") || !response_json.at("length").is_number_integer()
                 || response_json.at("length").get<std::size_t>() != response_json.at("tokens").size())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI encode response must contain integer tokens and matching length" });
+                hermit::ThrowBackendResponse("Text Generation Web UI encode response must contain integer tokens and matching length");
             }
             return response.body;
         }
@@ -550,8 +538,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Text Generation Web UI decode response must contain string text" });
+                hermit::ThrowBackendResponse("Text Generation Web UI decode response must contain string text");
             }
             return response.body;
         }

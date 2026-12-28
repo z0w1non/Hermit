@@ -69,6 +69,8 @@
 {"backend":"llama-cpp","operation":"metrics"}
 {"backend":"llama-cpp","operation":"slots"}
 {"backend":"llama-cpp","operation":"slot","action":"erase","parameters":{"slot_id":0}}
+{"backend":"llama-cpp","operation":"tools-list"}
+{"backend":"llama-cpp","operation":"tools-call","body":{"tool":"get_info","params":{}}}
 {"backend":"llama-cpp","operation":"stream-control","body":{"id":"ID","action":"reasoning_end"}}
 {"backend":"llama-cpp","operation":"stream-lookup","body":{"conversation_ids":["ID"]}}
 {"backend":"llama-cpp","operation":"stream-cancel","parameters":{"conversation_id":"ID"}}
@@ -167,7 +169,7 @@
 {"backend":"koboldcpp","operation":"image-latent-upscale-modes"}
 {"backend":"koboldcpp","operation":"image-upscale","media":{"input.png":"@file:image"},"parameters":{"image":"input.png"}}
 {"backend":"koboldcpp","operation":"image-upscale-batch","media":{"input.png":"@file:image","second.png":"@file:image"},"parameters":{"images":["input.png","second.png"]}}
-{"backend":"koboldcpp","operation":"music-prepare","body":{"prompt":"A short melody"}}
+{"backend":"koboldcpp","operation":"music-prepare","body":{"caption":"A short melody"}}
 {"backend":"koboldcpp","operation":"music","body":{"model":"MODEL","prompt":"Hello"},"media":{"input.wav":"@file:audio"},"parameters":{"audio":"input.wav"}}
 {"backend":"koboldcpp","operation":"music-transcribe","media":{"input.wav":"@file:audio"},"parameters":{"audio":"input.wav"},"model":"MODEL"}
 {"backend":"llama-cpp","operation":"tts","body":{"model":"MODEL","input":"Hello","voice":"VOICE"}}
@@ -247,6 +249,16 @@
 {"backend":"ollama","operation":"usage","parameters":{"http_path":"/api/usage"}}
 {"backend":"ollama","operation":"balance","parameters":{"http_path":"/api/balance"}}
 {"backend":"koboldcpp","operation":"tts","parameters":{"http_path":"/voice/vits"},"body":{"text":"Hello"}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/version","method":"GET"}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/g2p","method":"POST","body":{"text":"Hello"}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/normalize","method":"POST","body":{"text":"Hello"}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/models_info","method":"GET"}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/synthesis","method":"POST","body":{"model":"MODEL","modelFile":"MODEL_FILE","text":"Hello","moraToneList":[{"mora":"ハ","tone":0}]}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/multi_synthesis","method":"POST","body":{"lines":[{"model":"MODEL","modelFile":"MODEL_FILE","text":"Hello","moraToneList":[{"mora":"ハ","tone":0}]}]}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/user_dict","method":"GET"}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/user_dict_word","method":"POST","body":{"surface":"例","pronunciation":"レイ","accent_type":0}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/user_dict_word/00000000-0000-0000-0000-000000000001","method":"PUT","body":{"surface":"例","pronunciation":"レイ","accent_type":0}}
+{"backend":"style-bert-vits2","operation":"request","path":"/api/user_dict_word/00000000-0000-0000-0000-000000000001","method":"DELETE"}
 {"backend":"ollama","operation":"generate","body":{"model":"MODEL","prompt":"Hello","stream":true}}
 {"backend":"text-generation-webui","operation":"generate","body":{"model":"MODEL","prompt":"Hello","stream":true}}
 {"backend":"koboldcpp","operation":"generate","body":{"model":"MODEL","prompt":"Hello","stream":true}}
@@ -275,6 +287,11 @@
 {"backend":"llama-cpp","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
 {"backend":"ollama","operation":"messages","body":{"model":"MODEL","max_tokens":32,"messages":[{"role":"user","content":"Hello"}],"stream":true}}
 {"backend":"vllm","operation":"token-generation","body":{"model":"MODEL","token_ids":[1,2],"sampling_params":{},"stream":true}}
+{"backend":"ollama","operation":"speech","body":{"model":"MODEL","input":"Hello","voice":"VOICE","stream_format":"audio"}}
+{"backend":"llama-cpp","operation":"speech","body":{"model":"MODEL","input":"Hello","voice":"VOICE","stream_format":"audio"}}
+{"backend":"vllm","operation":"speech","body":{"model":"MODEL","input":"Hello","voice":"VOICE","stream":true}}
+{"backend":"vllm","operation":"speech","body":{"model":"MODEL","input":"Hello","voice":"VOICE","stream_format":"audio"}}
+{"backend":"llama-cpp","operation":"tts","body":{"model":"MODEL","input":"Hello","voice":"VOICE","stream":true}}
 {"backend":"ollama","operation":"transcribe","data_base64":"@file:audio","filename":"input.wav","model":"MODEL","body":{"stream":true}}
 {"backend":"vllm","operation":"transcribe","data_base64":"@file:audio","filename":"input.wav","model":"MODEL","body":{"stream":true}}
 {"backend":"ollama","operation":"translate","media":{"input.wav":"@file:audio"},"parameters":{"audio":"input.wav"},"model":"MODEL","body":{"stream":true}}

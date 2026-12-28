@@ -1,12 +1,14 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -84,7 +86,7 @@ int main(int argc, char** argv)
     if (argc < 4)
     {
         std::cerr << "Usage: hermit_execute <dll> <requests.jsonl> <line> [--host H] [--port P] "
-            "[--key-env NAME] [--file NAME=PATH] [--stream] [--cancel] [--json-lines] [--output FILE]\n";
+            "[--key-env NAME] [--file NAME=PATH] [--stream] [--discard-chunks] [--cancel] [--json-lines] [--output FILE]\n";
         return 2;
     }
     try
@@ -144,33 +146,53 @@ int main(int argc, char** argv)
         if (request.find("\"@file:") != std::string::npos)
             throw std::runtime_error{ "Unresolved file marker; supply --file NAME=PATH" };
         request += '}';
-        std::ofstream file;
+        using FileHandle = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+        FileHandle file{ nullptr, &std::fclose };
         if (!output.empty())
         {
-            if (std::filesystem::exists(output)) throw std::runtime_error{ "Output already exists" };
-            file.open(output, std::ios::binary);
+            // Create exclusively so an existing file cannot be overwritten in a race.
+#ifdef _WIN32
+            file.reset(_wfopen(output.c_str(), L"wbx"));
+#else
+            file.reset(std::fopen(output.c_str(), "wbx"));
+#endif
             if (!file) throw std::runtime_error{ "Cannot open output" };
         }
 #ifdef _WIN32
         if (output.empty()) _setmode(_fileno(stdout), _O_BINARY);
 #endif
-        std::ostream& destination{ output.empty() ? std::cout : file };
+        const auto write = [&](std::string_view bytes)
+        {
+            if (file) return std::fwrite(bytes.data(), 1, bytes.size(), file.get()) == bytes.size();
+            std::cout.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            return bool(std::cout);
+        };
+        const auto flush = [&]
+        {
+            if (file) return std::fflush(file.get()) == 0;
+            std::cout.flush();
+            return bool(std::cout);
+        };
         hermit::Library library{ std::filesystem::path{ argv[1] } };
-        bool received{};
+        bool received{}, write_failed{};
         const auto result{ stream ? library.Execute(request, [&](std::string_view chunk)
             {
                 received = true;
                 if (!discard_chunks)
                 {
-                    destination.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                    if (json_lines && (chunk.empty() || chunk.back() != '\n')) destination.put('\n');
-                    destination.flush();
+                    if (!write(chunk) || (json_lines && (chunk.empty() || chunk.back() != '\n') && !write("\n"))
+                        || !flush())
+                    {
+                        write_failed = true;
+                        return false;
+                    }
                 }
-                return bool(destination) && !cancel;
+                return !cancel;
             }) : library.Execute(request) };
+        if (write_failed) throw std::runtime_error{ "Cannot write output" };
         if (result.status == HERMIT_OK && !result.data.empty())
-            destination.write(result.data.data(), static_cast<std::streamsize>(result.data.size()));
-        if (!destination) throw std::runtime_error{ "Cannot write output" };
+            if (!write(result.data)) throw std::runtime_error{ "Cannot write output" };
+        if (!flush()) throw std::runtime_error{ "Cannot write output" };
         if (cancel && result.status == HERMIT_CANCELLED) return 0;
         if (cancel) throw std::runtime_error{ received ? "Stream did not report cancellation" : "No callback received for cancellation" };
         if (result.status != HERMIT_OK)

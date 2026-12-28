@@ -48,8 +48,7 @@ namespace hermit
                 || !std::all_of(response_json.at("data").begin(), response_json.at("data").end(), [](const nlohmann::json& model)
                     { return model.is_object() && model.contains("id") && model.at("id").is_string(); }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM LoRA model list response must contain a list of models with string IDs" });
+                hermit::ThrowBackendResponse("vLLM LoRA model list response must contain a list of models with string IDs");
             }
             return response.body;
         }
@@ -127,8 +126,7 @@ namespace hermit
                 const std::string expected{ "Success: LoRA adapter '" + body.at(name_key).get<std::string>()
                     + (is_load ? "' added successfully." : "' removed successfully.") };
                 if (response.status_code != 200 || response.body != expected)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM LoRA response does not confirm the requested adapter operation" });
+                    hermit::ThrowBackendResponse("vLLM LoRA response does not confirm the requested adapter operation");
             }
             return response.body;
         }
@@ -169,8 +167,7 @@ namespace hermit
                         && (!adapter.contains("alora_invocation_tokens") || adapter.at("alora_invocation_tokens").is_array());
                 }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp LoRA list response must be an array of adapters with non-negative integer id, string path, and numeric scale" });
+                hermit::ThrowBackendResponse("llama.cpp LoRA list response must be an array of adapters with non-negative integer id, string path, and numeric scale");
             }
             return response.body;
         }
@@ -213,8 +210,7 @@ namespace hermit
             if (!response_json.is_object() || !response_json.contains("success") || !response_json.at("success").is_boolean()
                 || !response_json.at("success").get<bool>())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp LoRA update response must contain success=true" });
+                hermit::ThrowBackendResponse("llama.cpp LoRA update response must contain success=true");
             }
             return response.body;
         }

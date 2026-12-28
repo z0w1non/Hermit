@@ -6,6 +6,16 @@
 
 目的は、複数 backend の切り替え、テキスト・画像・音声の連携、直接 API 実装との比較を通じ、利用者の作業削減と追加負担を確認することです。評価結果から効果のある改善を選びます。新しい公開機能や要求の追加は前提にしません。
 
+生成結果の収集に任意の run・variant 別 timeout を追加し、期限超過を分類して後続の実行を継続できるようにしました。部分出力の非保存と境界値を回帰で確認し、Windows 全体27/27が成功しました。
+
+NDJSON の不正行を収集成功として扱う問題を修正しました。収集・評価の回帰を package gate に組み込み、Windows 全体27/27を確認しました。
+
+JSON・NDJSON・SSE の不正 UTF-8 を収集時に拒否する回帰を追加し、Windows 全体27/27が成功しました。
+
+収集の出力上限超過時に、継承された stdout を閉じて子プロセスを終了するよう修正しました。継承 stdout の回帰と Windows 全体27/27が成功しました。
+
+制作工程の実モデル比較を warmup 1回・交互順序の測定3回に変更しました。音声入力上限を両方式で揃え、PowerShell の UTF-8 読取りと Unicode 境界の回帰を追加しました。測定条件と結果は [比較評価](SCENARIO_EVALUATION.md) に記録します。
+
 | 段階 | 成果物 | 依存・開始条件 | 完了条件・検証ゲート | 状態 |
 | --- | --- | --- | --- | --- |
 | 1. 比較設計 | 代表シナリオ、直接 API と Hermit の比較条件、測定手順 | 現行 CLI・DLL・SDK の利用例を確認 | 入出力、backend・モデル・版、環境、成功・失敗条件を揃え、測定できない項目を明記 | 比較条件を記録済み |
@@ -190,17 +200,22 @@ macro 無効時に `stdin` builtin のためだけに入力を待つ処理を除
 
 ### AI エージェント連携の効率化
 
-エージェントが少ない資料参照・呼び出し・再試行で安全に操作を完了できることを目指します。既存 CLI・DLL・SDK を利用し、追加機能は不足が確認された場合に評価します。
+最優先事項として AI エージェント連携を進めます。本節で個別に指定する第1～7項目と開発エージェントの効率化は、一般の30分制限を適用せず、延長許可を要しません。完了条件と既決の保留条件は維持します。
 
-| 優先順 | 項目 | 成果・完了条件 |
+AI エージェントが Hermit の操作を選択し、安全に実行して失敗から復旧できるようにします。既存 CLI・DLL・SDK を活用し、追加機能は不足が確認された場合に評価します。
+
+| 優先順 | 開発項目 | 完了条件 |
 | --- | --- | --- |
-| 1 | 操作の発見 | SDK 契約から backend・操作・必須入力・出力形式を取得できる代表例を用意 |
-| 2 | 通信前の入力検証 | 既存 validator で不正入力を検出し、修正後に実行する例を確認 |
-| 3 | 失敗判定 | 例外・構造化エラー計画と連携し、分類と HTTP status から対処を判断できる範囲を確認 |
-| 4 | 標準入出力 | 標準入出力計画と連携し、生成結果と診断を分離して受け渡す |
-| 5 | 長時間処理 | timeout・取消・部分結果・再実行可否を利用例で明確にする |
-| 6 | 利用手順 | 操作選択から結果取得までを短い手順で再現できる |
-| 7 | MCP 接続 | CLI・SDK で不足する具体的な利用需要と保守負担を確認して採否を判断 |
+| 1 | 操作の発見 | SDK 契約から対応 backend・操作・必須入力・出力形式を取得する代表例を用意 |
+| 2 | 事前検証 | 既存 validator で不正入力を通信前に検出し、修正後に実行できる |
+| 3 | 構造化エラー | 例外・診断計画と連携し、原因分類と取得可能な HTTP status から対処を判断できる範囲を確認 |
+| 4 | 標準入出力 | 標準入出力計画と連携し、パイプで入力・生成結果・診断を分離できる |
+| 5 | 長時間処理 | timeout・取消・部分結果・再実行可否の扱いを代表例で確認 |
+| 6 | 実践教材 | 操作選択から結果取得まで短い手順で再現できる |
+| 7 | MCP 連携 | CLI・SDK で不足する利用場面と保守負担を確認して採否を判断 |
+
+最初に既存 SDK 契約の取得、リクエスト検証、DLL 実行、結果またはエラーの判定、次の処理への受け渡しを一つの代表例で確認します。不足が判明した機能を優先し、例外・標準入出力・教材の既存計画と重複する作業は統合します。
+
 
 #### 開発エージェントの効率化
 
@@ -212,7 +227,7 @@ macro 無効時に `stdin` builtin のためだけに入力を待つ処理を除
 
 同じ代表タスクを改善前後で比較し、成功までの呼び出し数、入力修正回数、資料読み込み量、復旧操作数、成功率、実装時間を記録します。トークン消費は取得できる場合に実測します。
 
-既存 SDK を使う代表例から着手し、例外・標準入出力・教材の既存計画と重複する作業は統合します。自動再試行は副作用と重複生成の可能性を確認し、診断に入力内容や認証情報を含めません。無断の telemetry は導入しません。各改善に30分制限と必須検証を適用し、公開契約の変更には必要なユーザー判断を得ます。
+既存 SDK を使う代表例から着手し、例外・標準入出力・教材の既存計画と重複する作業は統合します。自動再試行は副作用と重複生成の可能性を確認し、診断に入力内容や認証情報を含めません。無断の telemetry は導入しません。本計画の個別指定項目は30分制限の対象外とし、完了条件まで継続できます。必須検証を維持し、公開契約の変更には必要なユーザー判断を得ます。
 
 第1～7項目を確認済みです。操作・action の発見、固定の入力修正ヒント、SDK 実行と失敗分類を配布例で確認しました。標準入出力は CLI isolation、timeout・取消・部分出力は SDK package 回帰で確認しました。開発エージェントの案内は AGENTS.md に整理しました。MCP は具体的な不足が確認できず見送りました。
 
@@ -255,7 +270,7 @@ streaming 比較に初回本文到着時間を追加しました。分割 UTF-8 
 
 ### 改善作業の時間制限
 
-- 利用価値の評価・改善は、1改善項目あたり原則30分以内とします。比較設計から検証までの経過時間を対象とし、同じ項目を細分化して制限を回避しません。
+- 利用価値の評価・改善は、1改善項目あたり原則30分以内とします。AI エージェント連携計画で個別指定した項目は適用除外とし、同計画の指定を優先します。比較設計から検証までの経過時間を対象とし、同じ項目を細分化して制限を回避しません。
 - 30分に達した時点で成果、残作業、期待効果を確認します。継続する場合は理由と必要時間を示し、ユーザーの明示的な許可を得ます。
 - 許可が得られていない場合は安全な状態で切り上げ、次の実装項目へ移ります。未完了部分は成果・阻害要因・再開条件を簡潔に記録します。
 - 変更の安全な終了と必須の回帰検証は省略しません。30分を超えた場合も、これらに必要な作業を終え、新たな改善には着手しません。
@@ -507,7 +522,7 @@ Windows x64/MSYS2/GCC で full test 18/18、SDK package test 1/1、CLI inventory
 - 2　変更対象が対応付け済み test のみなら最終確認でも対象 module を選択し、production の変更や未知の範囲は full gate を維持します。選択規則の自己テストと Windows の full/affected を確認しました。測定条件と限界は [build 計測](../build-profile/README.md) に記録しました。
 - 3　全9 backend の実環境を構築し、専用モデル・起動条件ごとの操作を検証しました。応答形式と経路の不一致を修正し、回帰テストを追加しました。操作別の証拠と残条件は [実 backend 検証](LIVE_BACKEND_GUIDE.md) と [ISS-030](ISSUES.md) を参照します。vLLM Responses と SAM 3D Body は実測済みです。Hermit 自体の非 Windows 全体検証は既定の保留条件を維持します。
 - 4　SDK の llama.cpp router events で明示 GET が拒否される不整合を修正しました。省略・GET の成功と POST の拒否を loopback で確認しました。CLI/INI の option presence、既定値省略、競合、timeout 境界、wire mapping は既存の契約 test と inventory gate を確認します。実 server の仕様差は段階3で追跡します。
-- 5　JSON escape の出力領域を事前確保し、制御文字の多い入力で約 80 ms から 53 ms に短縮しました。通常文字のみでは測定上約 3 ms 増えたため、通常経路の全体影響は未測定として残します。メディア・streaming は既存の転送方式と回帰を維持します。起動単独と実モデル速度は未測定です。サイズ、差分 build、測定条件は [build 計測](../build-profile/README.md) を参照します。
+- 5　JSON escape の出力領域を事前確保し、制御文字の多い入力で約 80 ms から 53 ms に短縮しました。通常文字のみでは測定上約 3 ms 増えたため、通常経路の全体影響は未測定として残します。メディア・streaming は既存の転送方式と回帰を維持します。現行 CLI の help 起動は21回の中央値 27.95 ms でした。現行 production の cache 無効 clean build は153.31秒で成功しました。実モデル速度は別条件で評価します。サイズ、差分 build、測定条件は [build 計測](../build-profile/README.md) を参照します。
 - 6　C/C++ サンプルの失敗表示を status と HTTP status に統一しました。入力索引から共通実行例を選べます。C ABI と C++ の個別例を維持し、Windows の package/loopback gate と代表経路の実 server で確認しました。
 - 7　追加 backend は具体的な利用先と検証環境が得られた時点で再評価します。raw route は既存 `backend-api` で利用でき、専用化には schema と回帰の保守が必要です。workflow の結果比較は既存の収集・比較 tool を使用します。専用評価機能の追加は実利用で不足が示された場合に再評価します。新しい公開契約や移行は今回追加しません。
 
@@ -547,7 +562,7 @@ Windows の公開 WSS endpoint で DLL の TLS upgrade、初期フレーム、�
 
 #### 操作台帳と契約の粒度
 
-[操作リファレンス](DLL_OPERATION_REFERENCE.md) と [配布契約索引](../library/contracts/index.json) は9 backend、241 operation/backend 組を扱います。全 backend 指定を展開した組数で、管理 action などの分岐は含みません。 [操作一覧](CPP_LIBRARY.md)、[DLL 実装](../library/hermit_library.cpp)、[dispatch](../library/operation_dispatch.cpp)、各 adapter、[API 台帳](BACKEND_WEB_API_COVERAGE.md)、既存テストを照合します。対象数は変更ごとに再集計します。
+[操作リファレンス](DLL_OPERATION_REFERENCE.md) と [配布契約索引](../library/contracts/index.json) は9 backend、243 operation/backend 組を扱います。全 backend 指定を展開した組数で、管理 action などの分岐は含みません。 [操作一覧](CPP_LIBRARY.md)、[DLL 実装](../library/hermit_library.cpp)、[dispatch](../library/operation_dispatch.cpp)、各 adapter、[API 台帳](BACKEND_WEB_API_COVERAGE.md)、既存テストを照合します。対象数は変更ごとに再集計します。
 
 operation × backend を基本単位とし、action、method、通信方式、streaming、入出力形式で契約が分かれる経路を個別に識別します。各経路に前提条件、公式仕様の版と参照先、資料・例・テスト・実測の対応を持たせます。`contracts/` 配下に共通定義、backend 別定義、例、互換性比較用の公開版、索引を置く構成を先行検証します。
 
@@ -577,7 +592,13 @@ operation × backend を基本単位とし、action、method、通信方式、st
 
 段階ごとに対象総数、成功、失敗、未検証、保留、理由付き対象外を集計します。適用対象の契約・field・応答・例の記載率、掲載例と意味のテスト成功率、保証対象環境の実測成功率をそれぞれ 100 % とします。未検証・保留を成功に含めず、適用対象に残る間は完了としません。資料と実装の未解決不一致、未承認の破壊的変更、内部ソースの参照を要する利用手順がすべて 0 件であることを確認します。
 
+設定済み live プローブの指紋照合は [検証ガイド](LIVE_BACKEND_GUIDE.md) の集計を使用します。1,353件中1,352件成功、失敗・未検証0件、Haru 自然終了1件保留です。拒否確認や fixture を含み、未定義の派生経路や保証対象環境の全成功を示しません。
+
+プローブ集計の回帰を通常 gate に追加し、Windows 全体27/27 が成功しました。
+
 #### 現在の検証範囲
+
+共通入力とファイル入力の変換後の型を保存済み OpenAPI と照合しました。不一致の回帰を追加し、4 backend の照合と Windows 全体27/27が成功しました。LM Studio、OpenPI、Ollama・llama.cpp の音声、Style-Bert-VITS2 の不正応答を backend error に分類し、入力拒否との区別を回帰で確認しました。Style-Bert-VITS2 の応答エラーは server の値を診断に含めないよう固定文に統一し、DLL の loopback と Windows 全体27/27で確認しました。
 
 OpenPI 入力の endpoint、sampling count、ndarray の dtype・shape・Base64 を SDK validator で照合し、speech-stream の入力制約も追加しました。拒否時の未送信を package で検査し、Windows 全体26/26が成功しました。
 
@@ -707,11 +728,72 @@ Ollama usage・balance の UTC timestamp を CLI と SDK で暦日まで検査�
 
 llama.cpp の設定取得・置換を専用 CLI・DLL 操作に移し、SDK 入出力契約を追加しました。b13735 の隔離ファイルで往復を確認し、Windows 全体26/26、package 1/1 が成功しました。証拠監査1344件、問題0件です。操作台帳の記載は550件ですが、認証・分散環境などの保留条件は引き続き第3・13段階で追跡します。
 
-llama.cpp の背景 task 移動・イベント購読・出力取得・停止を専用 CLI・DLL に追加しました。b13735 で実行中 task の移動、snapshot、更新イベント、callback 取消を確認しました。Windows 全体26/26、証拠監査1348件、問題0件です。SDK 索引は241組、入力例477件です。
+Ollama usage の期間内 bucket の順序・重複と balance の期間境界を CLI・SDK で検証します。llama.cpp の専用 tool 呼出しを CLI・DLL・SDK に追加し、隔離サーバーで結果を確認しました。背景 task 移動・イベント購読・出力取得・停止と tool catalog を専用 CLI・DLL に追加しました。b13735 で実行中 task の移動、snapshot、更新イベント、callback 取消、tool 一覧を確認しました。モデル別 session ID の lookup・byte 単位再開・取消も実測しました。Windows 全体26/26が成功しました。
 
 vLLM fault status の engine ID の重複・負数・件数不一致を DLL と SDK で拒否します。上流 0.35.0 の状態生成と照合し、HTTP router fixture の DLL 2/2、Windows 全体26/26、package 1/1 が成功しました。GPU recovery 自体は未検証です。
 
 llama.cpp の background task 出力・停止を専用 CLI・DLL 操作に追加しました。隔離した b13735 の固定出力と停止状態を確認し、Windows 全体26/26、package 1/1 が成功しました。
+
+llama.cpp の tool 呼出し・背景 task・stream 操作を隔離実測し、tool catalog と SDK の MCP server 名・conversation ID の境界検査を揃えました。Ollama の期間境界と KoboldCpp の web search 応答も回帰検証しました。Windows 全体26/26と実測証拠1353件の監査が成功しました。Haru は音声 delta の受信後に timeout となり、自然終了は未確認です。認証・分散環境の残条件は [ISS-030](ISSUES.md) を参照してください。
+
+共通 result schema の互換性比較を応答方向に修正し、KoboldCpp の music-prepare 応答の既知 field 型を上流 OpenAPI に照合しました。SDK 契約・互換性回帰と Windows package 1/1 が成功しました。
+
+KoboldCpp music-prepare の既知入力 field の型・列挙値を CLI・DLL・SDK で検査し、実モデルの準備経路を再確認しました。生成資料の不一致を修正後、Windows 全体26/26と証拠監査が成功しました。
+
+KoboldCpp music の準備応答の field 型と生成音声の media type・先頭 signature を検査するようにしました。異常応答の回帰を追加し、Windows 全体26/26と実モデルの DLL 生成を確認しました。
+
+配布 SDK に KoboldCpp music の byte 検査を追加し、実 DLL の準備応答と生成音声にも SDK 契約を適用しました。package 1/1 と実モデルの検証が成功しました。
+
+vLLM-Omni の speech と audio-generate に共通の音声形式検査を適用し、SDK と実測 probe を同期しました。Windows 全体26/26、音声生成の WAV・MP3・FLAC・PCM 4/4 と補正環境の Opus 1/1 が成功しました。既存の GPU 利用プロセスは変更していません。
+
+GPU 容量回復後に vLLM-Omni speech を再実測し、DLL の通常生成・stream・batch を含む 8/8 が成功しました。
+
+配布 SDK ガイドの PowerShell 手順を取り出し、独立した loopback で成功・HTTP 503 の終了状態まで実行する package gate を追加しました。Windows の native pipeline で discovery JSON の日本語が破損したため、CLI の JSON 出力を ASCII escape に統一しました。package 1/1 が成功しました。
+
+配布 API リファレンスの C 例を原文のまま harness に組み込み、ABI 不一致時の未実行と成功・失敗時の解放を検査します。package 1/1 が成功しました。
+
+同リファレンスの C++ 例を実行可能な関数に整理し、配布 header・DLL と loopback でモデル一覧、stream、HTTP 503 を検証します。package 1/1 が成功しました。
+
+C 例の成功データと失敗診断を stdout・stderr に分離し、package で両方の出力と解放を確認しました。実 vLLM-Omni speech の再実測も 8/8 成功し、証拠再集計は専用 DLL 546 ID と一致しました。
+
+llama.cpp native TTS の応答で media type の完全一致と WAV signature・PCM byte 長を検査し、SDK の byte 検査にも反映しました。異常応答の回帰、SDK 契約検査、Windows 全体26/26、隔離 Kokoro の DLL WAV 3/3 が成功しました。承認済みの π0 学習済み推論・reset も DLL で再確認しました。証拠監査は1353件、環境保留1件、問題0件で、専用 DLL 546 ID が台帳と一致しました。
+
+native TTS の専用 DLL 入力に JSON・multipart の SDK schema を追加しました。排他的数値境界の validator と回帰を追加し、生成契約・操作リファレンスの照合と Windows package 1/1 が成功しました。
+
+llama.cpp native TTS の DLL streaming callback を adapter へ接続し、取消と JSON の stream 指定の整合を検査します。DLL loopback の成功・取消・指定不一致、Windows 全体26/26、隔離 Kokoro の WAV 3/3 が成功しました。
+
+Ollama・llama.cpp・vLLM-Omni speech の DLL callback を接続し、指定不一致と取消を loopback で検証しました。Windows 全体26/26 と隔離 vLLM-Omni の音声 8/8 が成功しました。SSE と最終音声を分離して検査します。
+
+Ollama・llama.cpp speech の WAV signature と PCM 長を adapter・SDK で検査し、streaming の配布例と経路検査を同期しました。Windows 全体26/26、隔離 Ollama 5/5、llama.cpp 3/3 が成功しました。
+
+Ollama・llama.cpp・vLLM speech の配布入力 schema に必須 input、形式、速度、stream 条件を反映しました。JSON text と構造化入力の境界検査、SDK package 1/1 が成功しました。
+
+vLLM speech SSE の音声 delta 間で sample rate と channel 数が変わる応答を DLL・SDK で拒否します。境界回帰と Windows 全体26/26が成功しました。
+
+SDK の vLLM speech SSE 検査に、復元した WAV signature と PCM の偶数 byte 長を追加しました。異常応答の契約回帰が成功しました。
+
+配布 execute 例の音声保存で callback と最終結果が重複しない手順を明記し、Ollama・llama.cpp・vLLM の保存と取消を package loopback で確認しました。Windows package 1/1 が成功しました。
+
+TextGen・KoboldCpp・llama.cpp・vLLM の DLL detokenize を package loopback で確認しました。整数として表現可能な JSON 数値の正規化、送信 field、vLLM の model 指定を検査します。一時ファイルの後始末を修正し、Windows 全体27/27が成功しました。上流契約と実環境の未検証範囲は第9・13段階で追跡します。
+
+OpenAPI 照合で辞書型の値 schema を再帰検査し、値の型・必須 field と閉じた辞書の不一致を検出します。応答の辞書値の null も検査します。OpenAPI 回帰41件と取得済み4 backend の照合が成功しました。DLL token 往復は vLLM を含む4 backend の実環境で成功しました。
+
+SDK 互換性検査で、辞書の既存値制約と新しい名前付き field の関係を入力・応答の両方向で比較します。自己テストと配布契約の回帰を追加し、生成参照資料を同期しました。Windows 全体27/27が成功しました。
+
+全 SDK 掲載例の拒否 loopback で HTTP 400 と SDK status を検査し、WebSocket upgrade 拒否が内部エラーになる問題を修正しました。Windows 全体27/27が成功しました。POSIX は実測保留です。
+
+HTTPS と WebSocket のプラットフォーム通信失敗を SDK の backend error に分類し、HTTPS 接続切断の loopback 回帰を追加しました。Windows 全体27/27が成功しました。POSIX の実測は保留です。
+
+受信済み WebSocket frame の後に peer が切断する場合の終了処理を修正し、loopback 回帰を追加しました。SDK 掲載例の route 検証では入力の接続先を loopback に正規化し、Ollama usage/balance はローカル proxy 経路を明示しました。全484例の HTTP 拒否と SDK status を確認し、Windows 全体27/27が成功しました。cloud 認証成功経路は既存の実環境検証範囲に従います。
+
+SDK package の generic HTTP・stream・WebSocket 掲載例では、loopback が受け取った method、target、upgrade の有無も入力と照合します。Windows package 1/1 が成功しました。
+
+generic HTTP と stream の全7 method を対応 backend で追加検証し、query・percent escape・追加 header・JSON と binary body の送信内容を loopback で照合しました。ComfyUI の generic stream は非対応として拒否を検証します。WebSocket は text・binary frame の順序と payload、受信 envelope を照合しました。Windows 全体27/27が成功しました。
+
+WebSocket の frame 検証を全9 backend に広げました。Stable Diffusion WebUI は text のみ、他は binary も送信する契約を確認し、Windows package 1/1 が成功しました。
+
+WebSocket binary frame の125・126・65535・65536 byte 境界を loopback で復号し、payload の一致を確認しました。Windows package 1/1 が成功しました。
+
 
 ### Boost 依存と処理効率の改善
 
@@ -740,13 +822,51 @@ lookup benchmark では route tree/flat が 0.944/0.962 ms、固定 field tree/f
 
 変更時は [依存整理スキル](../.agents/skills/hermit-dependency-organization/SKILL.md)、[検証手順](TESTING.md)、[依存とライセンス](DEPENDENCIES.md) に従います。関連 test と必須 gate、SDK の公開境界、CMake・bootstrap・notice の変更影響を確認します。非 Windows 実測は既存の保留条件を維持します。計測結果は build-profile、採否の根拠は [開発知識](DEVELOPMENT_KNOWLEDGE.md)、具体的な欠陥は [課題台帳](ISSUES.md) に記録し、本書には段階の状態と次の作業を反映します。
 
-制作工程の画像失敗時に、保存済み文章から画像だけを再開する CLI・PowerShell・直接 HTTP の手順を整備しました。失敗後の再実行と出力保護を Windows package 1/1 で確認しました。実モデルを用いた制作工程全体の比較は未検証です。
+制作工程の画像失敗時に、保存済み文章から画像だけを再開する CLI・PowerShell・直接 HTTP の手順を整備しました。失敗後の再実行と出力保護を Windows package 1/1 で確認しました。実モデルを用いた制作工程の比較も実施し、結果を [比較評価](SCENARIO_EVALUATION.md) に記録しました。
 
 隔離した llama.cpp・Stable Diffusion・Style-Bert-VITS2 で制作工程を実測し、両方式で文章・画像・音声を取得しました。画像条件と測定限界は [比較評価](SCENARIO_EVALUATION.md) に記録しました。
 
 制作例を履歴保存なしの chat API に変更し、生成文を新規ファイルへ保存するようにしました。直接 HTTP の切断・不正 JSON・画像と音声の署名不一致を回帰検証しました。実環境の音声入力制限に合わせて比較用 prompt を短縮し、再実測に成功しました。Windows 全体26/26、package 1/1 が成功しました。
 
 vLLM Responses の SDK stream 検査で sequence number の欠落・飛び番を拒否します。上流の連番生成と照合し、実 vLLM の作成・取得・取消・stream 8検証と Windows 全体26/26が成功しました。
+
+配布 execute 例の vLLM 生音声・SSE を loopback で実行し、最終音声の一致と取消を確認しました。Windows package 1/1 が成功しました。
+
+SDK 契約の Schema keyword 検査を SDK 資料 gate に統合し、索引から対象 backend を列挙して未対応 keyword の異常例も確認しました。Windows 全体27/27が成功しました。
+
+保存済み OpenAPI 4件の契約照合が成功しました。SDK 応答の allOf 比較を順序に依存しない形へ修正し、制約削除・弱化の回帰を追加しました。配布資料を再生成し、Windows 全体27/27が成功しました。
+
+配布された制作工程チュートリアルの PowerShell 例を実行し、画像保存後の音声失敗と各工程の再開を package test で確認しました。生成文の保持も照合し、Windows package 1/1 が成功しました。
+
+配布 backend 切替教材の掲載コマンドを Windows で実行し、3 backend の一覧と生成結果を loopback で照合しました。package 1/1 が成功しました。
+
+SDK 管理 action の未知値を16組の配布 DLL で実行し、HTTP 送信前の拒否を確認しました。package gate と検証選択に追加し、Windows 全体27/27が成功しました。
+
+SDK 実行例の出力を排他的な新規作成に変更し、同じ出力先を競合する2プロセスの一方だけが成功することを確認しました。Windows package 1/1 が成功しました。
+
+Style-Bert-VITS2 Editor の10経路の入力例を配布契約に追加し、DLL の method・path・body と応答を loopback で照合しました。SDK の WAV 検査を同 adapter の対応コンテナに揃え、Windows 全体27/27が成功しました。実 Editor の検証証拠は実測台帳で別途管理します。
+
+Editor の合成・辞書入力を path 別 SDK schema に記載し、上流 Pydantic 宣言の field・型・必須指定とネストを source から照合しました。入力制約の強化を互換性検査で検出する回帰を追加しました。
+
+SDK 操作案内に任意の schema 表示を追加し、path 別の入出力と選択 action の応答契約を取得できるようにしました。新規 path 制約の互換性検出と検証選択の回帰を確認しました。
+
+Style-Bert-VITS2 Editor の音素・モデル一覧・辞書応答を上流モデル宣言と照合する静的検査を追加しました。上流照合と検査器の異常例5件が成功しました。
+
+Style-Bert-VITS2 Editor の合成実測で WAV のフレーム完全性と非無音を検査し、隔離モデルの単一・複数行合成 2/2 が成功しました。実測証拠の指紋監査も成功しました。
+
+合成判定の版をプローブ定義指紋に含め、強化前の証拠を再利用しないよう更新しました。新しい指紋で再実測し、証拠監査を確認しました。
+
+Editor の複数行プローブを2行入力へ変更し、指定した無音区間の前後に音声があることを検査しました。隔離実環境の単一・複数行 2/2 と証拠指紋監査が成功しました。
+
+Editor の読み取り専用経路で本文を送信できる問題を修正しました。DLL と SDK の拒否および未送信の回帰を追加し、Windows 全体27/27が成功しました。
+
+Editor の複数行合成で上流が無視する speaker 指定を拒否し、単一行との違いを配布 schema と仕様へ反映しました。上流の推論引数照合、Windows 全体27/27、隔離合成2/2が成功しました。
+
+Editor の SDK 操作案内に method/path 別の副作用を追加し、読み取りと辞書変更の再試行案内を区別しました。未知の経路は操作全体の案内を使用します。配布契約の互換性回帰と Windows 全体27/27が成功しました。
+
+Ollama の汎用転送でも version、モデル一覧、実行中モデル、cloud status の読み取り経路を SDK 案内に追加しました。POST や未知の経路は従来の案内を維持します。
+
+残る7 backend の固定 GET 経路を SDK の副作用案内に追加しました。query、想定外の本文、未知の経路では慎重な操作全体の案内を維持します。SDK 契約検査と Windows 全体27/27が成功しました。
 
 ## 計画の運用
 

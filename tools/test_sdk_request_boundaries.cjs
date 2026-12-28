@@ -11,6 +11,19 @@ const examples = fs.readFileSync(requestsFile, "utf8").trim().split(/\r?\n/).map
 const { checkResult } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
 const { checkStream } = require(path.join(path.dirname(path.dirname(requestsFile)), "validate.cjs"));
 {
+    const request = { backend: "llama-cpp", operation: "task-events", body: { conversation_ids: ["chat::model"] } };
+    const frame = event => "data: " + JSON.stringify(event) + "\n\n";
+    const task = { id: 7, conv_id: "chat", status: "running", offset: 0 };
+    const snapshot = frame({ event: "snapshot", tasks: [task] });
+    const output = frame({ event: "task_output", conv_id: "chat", id: 7, offset: 4 });
+    const exited = frame({ event: "task_exited", conv_id: "chat", task: { ...task, status: "exited" } });
+    if (!checkStream(request, snapshot + output + exited) || !checkStream(request, snapshot)
+        || checkStream(request, output) || checkStream(request, snapshot + snapshot)
+        || checkStream(request, snapshot + output.replace('"chat"', '"other"'))
+        || checkStream(request, snapshot + output.replace('"offset":4', '"offset":-1'))
+        || checkStream(request, snapshot + output.slice(0, -1))) throw new Error("llama.cpp task event stream boundary");
+}
+{
     for (const operation of ["batch-chat", "pooling", "classify", "score", "generative-score", "cohere-embed"]) {
         const body = { model: "selected", messages: [[{ role: "user", content: "hi" }]],
             input: "hi", queries: "hi", documents: "hi", query: "hi", items: ["hi"],
@@ -380,6 +393,123 @@ async function main() {
     const file = path.join(temporary, "requests.jsonl");
     try {
         const cases = [];
+        {
+            const request = { backend: "comfyui", operation: "stream", method: "GET", path: "/system_stats",
+                host: "127.0.0.1", port };
+            if (check(request)) throw new Error("ComfyUI generic stream is not supported");
+            cases.push({ key: "comfyui/stream", name: "unsupported operation", request });
+        }
+        for (const backend of ["text-generation-webui", "koboldcpp", "llama-cpp", "vllm"]) {
+            const base = { backend, operation: "detokenize", host: "127.0.0.1", port };
+            if (!check({ ...base, tokens: [0, 2147483647] })
+                || !check({ ...base, tokens_json: "[0.0,1e0]" })) throw new Error("Valid token IDs rejected");
+            for (const fields of [{ tokens: [] }, { tokens: [-1] }, { tokens: [1.5] },
+                { tokens: [2147483648] }, { tokens_json: "[4294967297]" }, { tokens_json: "[]" },
+                { tokens: [1], body: {} }, { tokens: [1], prompt: "ignored" }, { tokens: [1], inputs: ["ignored"] }]) {
+                const request = { ...base, ...fields };
+                if (check(request)) throw new Error("Invalid token IDs accepted by " + backend);
+                cases.push({ key: backend + "/detokenize", name: "invalid tokens", request });
+            }
+        }
+        for (const value of ["0", "65536", "99999", "000001", "80\n", "80\r", "80\u2028", "+80", " 80", "80 "]) {
+            const request = { backend: "ollama", operation: "models", host: "127.0.0.1", port: value };
+            if (check(request)) throw new Error("SDK accepted invalid port");
+            cases.push({ key: "ollama/models", name: "invalid port", request });
+        }
+        {
+            for (const operation of ["request", "stream"]) {
+                const base = { backend: "ollama", operation, host: "127.0.0.1", port, path: "/api/test" };
+                for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
+                    if (!check({ ...base, method })) throw new Error("Valid HTTP method rejected");
+                for (const [name, fields] of [
+                    ["method", { method: "get" }], ["unsupported method", { method: "TRACE" }],
+                    ["scalar body", { body: "text" }], ["encoded scalar", { body_json: "1" }],
+                    ["empty binary", { data_base64: "" }], ["invalid binary", { data_base64: "!" }],
+                    ["binary and JSON", { data_base64: "YQ==", body: {} }],
+                    ["content type control", { content_type: "text/plain\r\nX: y" }]
+                ]) {
+                    const request = { ...base, ...fields };
+                    if (check(request)) throw new Error("SDK accepted HTTP " + name);
+                    cases.push({ key: "ollama/" + operation, name, request });
+                }
+            }
+        }
+        {
+            const base = { backend: "ollama", operation: "websocket", host: "127.0.0.1", port, path: "/ws" };
+            if (!check({ ...base, messages: [{ text: '{"type":"ping"}' }, { binary_base64: "YQ==" }] }))
+                throw new Error("Valid WebSocket frames rejected");
+            for (const [name, fields] of [
+                ["method", { method: "POST" }], ["body", { body: {} }],
+                ["upgrade header", { headers: { Upgrade: "websocket" } }],
+                ["key header", { headers: { "Sec-WebSocket-Key": "fixture" } }],
+                ["non-object frame", { messages: [{ text: "[]" }] }],
+                ["invalid JSON frame", { messages: [{ text: "ping" }] }],
+                ["duplicate frame field", { messages: [{ text: '{"a":1,"a":2}' }] }],
+                ["invalid binary", { messages: [{ binary_base64: "!" }] }],
+                ["frame order", { messages: [{ binary_base64: "YQ==" }, { text: "{}" }] }]
+            ]) {
+                const request = { ...base, ...fields };
+                if (check(request)) throw new Error("SDK accepted WebSocket " + name);
+                cases.push({ key: "ollama/websocket", name, request });
+            }
+            const handshake = { ...base, operation: "websocket-handshake" };
+            for (const fields of [{ method: "POST" }, { messages: [] }, { receive_count: 1 }]) {
+                const request = { ...handshake, ...fields };
+                if (check(request)) throw new Error("SDK accepted unused handshake options");
+                cases.push({ key: "ollama/websocket-handshake", name: "unused options", request });
+            }
+        }
+        {
+            for (const operation of ["request", "stream", "websocket", "websocket-handshake"]) {
+                const base = { backend: "ollama", operation, host: "127.0.0.1", port };
+                for (const path of ["/", "/models/a%2Fb?cursor=x%20y", "/path?next=..%2Fother"])
+                    if (!check({ ...base, path })) throw new Error("Valid local target rejected");
+                for (const path of ["relative", "//remote/path", "/a/../b", "/a/%2e%2e/b", "/a/%252e%252e/b",
+                    "/a%2F..%2Fb", "/a%5Cb", "/a%00b", "/a%7Fb", "/a%", "/a?x=%GG", "/a#fragment", "/a b", "/a\\b"]) {
+                    const request = { ...base, path };
+                    if (check(request)) throw new Error("SDK accepted unsafe local target " + operation);
+                    cases.push({ key: "ollama/" + operation, name: "unsafe target", request });
+                }
+            }
+        }
+        {
+            const base = { backend: "ollama", operation: "models", host: "127.0.0.1", port };
+            if (!check({ ...base, headers: { "X-Trace": "value\tpart" } })
+                || !check({ ...base, headers_json: "" })) throw new Error("Valid header rejected");
+            for (const [name, fields] of [
+                ["reserved host", { headers: { Host: "example" } }],
+                ["reserved type", { headers: { "Content-Type": "application/json" } }],
+                ["invalid name", { headers: { "X Bad": "value" } }],
+                ["control value", { headers: { "X-Trace": "a\r\nb" } }],
+                ["case duplicate", { headers: { "X-Trace": "a", "x-trace": "b" } }],
+                ["encoded duplicate", { headers_json: '{"X-Trace":"a","x-trace":"b"}' }],
+                ["authorization conflict", { api_key: "fixture", headers: { Authorization: "Bearer other" } }]
+            ]) {
+                const request = { ...base, ...fields };
+                if (check(request)) throw new Error("SDK accepted " + name);
+                cases.push({ key: "ollama/models", name, request });
+            }
+            const messages = examples.find(example => example.backend === "text-generation-webui" && example.operation === "messages");
+            if (!messages) throw new Error("Missing TextGen messages example");
+            const conflict = { ...messages, host: "127.0.0.1", port, api_key: "fixture", headers: { "X-Api-Key": "other" } };
+            if (check(conflict)) throw new Error("SDK accepted native API key conflict");
+            cases.push({ key: "text-generation-webui/messages", name: "native API key conflict", request: conflict });
+        }
+        {
+            const base = { backend: "llama-cpp", operation: "tts", host: "127.0.0.1", port };
+            const multipart = { ...base, data_base64: "YQ==", content_type: "multipart/form-data; boundary=test" };
+            for (const [name, request] of [
+                ["missing input", { ...base, body: { input: "" } }],
+                ["format", { ...base, body: { input: "hello", response_format: "mp3" } }],
+                ["flow steps", { ...base, body: { input: "hello", flow_steps: 1025 } }],
+                ["zero speed", { ...base, body_json: '{"input":"hello","speed":0}' }],
+                ["missing boundary", { ...multipart, content_type: "multipart/form-data" }],
+                ["multipart model", { ...multipart, model: "model" }]
+            ]) {
+                if (check(request)) throw new Error("SDK accepted invalid llama.cpp TTS " + name);
+                cases.push({ key: "llama-cpp/tts", name, request });
+            }
+        }
         for (const backend of ["vllm", "llama-cpp", "ollama", "koboldcpp", "lm-studio"]) {
             for (const [name, fields] of [["missing model", { prompt: "hello" }],
                 ["missing input", { model: "m" }], ["invalid input", { model: "m", body: { input: 1 } }],
@@ -558,11 +688,25 @@ async function main() {
             ["/api/synthesis", "POST", line, [{ ...line, speed: 0 }, { ...line, language: "jp" },
                 { ...line, moraToneList: [{ mora: "a", tone: 2 }] }]],
             ["/api/multi_synthesis", "POST", { lines: [line] }, [{ lines: [] },
-                { lines: [{ ...line, silenceAfter: -1 }, line] }]],
+                { lines: [{ ...line, silenceAfter: -1 }, line] },
+                { lines: [{ ...line, speaker: "speaker" }] }]],
             ["/api/user_dict_word", "POST", { surface: "a", pronunciation: "a", accent_type: 0 },
                 [{ surface: "a", pronunciation: "a", accent_type: -1 }, { surface: "a", pronunciation: "a", accent_type: 0, priority: 11 }]],
             ["/api/user_dict_word/not-a-uuid", "PUT", { surface: "a", pronunciation: "a", accent_type: 0 }, []]
         ];
+        if (!check({ ...editorBase, path: "/api/synthesis", method: "POST", body: { ...line, speaker: "speaker" } })
+            || !check({ ...editorBase, path: "/api/multi_synthesis", method: "POST",
+                body: { lines: [{ ...line, speaker: null }] } }))
+            throw new Error("Editor speaker scope boundary");
+        for (const path of ["/api/version", "/api/models_info", "/api/user_dict"]) {
+            const request = { ...editorBase, path, method: "GET" };
+            if (!check(request) || check({ ...request, body: {} })
+                || check({ ...request, body_json: "{}" }) || check({ ...request, method: "POST" }))
+                throw new Error("SDK accepted an invalid editor read request " + path);
+            for (const invalid of [{ ...request, body: {} }, { ...request, body_json: "{}" },
+                { ...request, method: "POST" }])
+                cases.push({ key: path, name: "editor read", request: invalid });
+        }
         for (const [path, method, body, invalid] of editorCases) {
             const base = { ...editorBase, path, method, body };
             const pathInvalid = path.endsWith("not-a-uuid");
@@ -693,9 +837,24 @@ async function main() {
         // Use actual published bodies for required-field omissions. Select fields
         // from the installed schema, including action-specific conditions.
         for (const example of examples) {
-            if (!example.body || typeof example.body !== "object" || Array.isArray(example.body)) continue;
             const schema = load(example.backend + ".json").oneOf.find(rule =>
                 rule.properties.operation.const === example.operation);
+            // Check operation-specific required inputs as well as fields inside
+            // backend JSON bodies. Discriminator fields are covered separately.
+            for (const field of schema.required || []) {
+                if (["backend", "operation", "action"].includes(field) || !Object.hasOwn(example, field)) continue;
+                const request = structuredClone(example);
+                delete request[field];
+                if (check(request))
+                    throw new Error("SDK validator accepted missing required input "
+                        + [example.backend, example.operation, field].join("/"));
+                if (JSON.stringify(request).includes("@file:")) continue;
+                request.host = "127.0.0.1";
+                request.port = port;
+                cases.push({ key: [example.backend, example.operation, example.action || ""].join("/"),
+                    name: "missing " + field, request });
+            }
+            if (!example.body || typeof example.body !== "object" || Array.isArray(example.body)) continue;
             const required = new Set(schema.properties.body?.required || []);
             for (const condition of schema.allOf || []) {
                 if (example.action && condition.if?.properties?.action?.const === example.action)

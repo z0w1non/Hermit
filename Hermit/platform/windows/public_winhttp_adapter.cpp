@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "public_http_adapter.hpp"
+#include "errors.hpp"
 #include "http_headers_internal.hpp"
 #include "transport_timeout_internal.hpp"
 #include "platform/platform_http_adapter.hpp"
@@ -60,7 +61,7 @@ namespace hermit::public_api
             if (value.empty()) return {};
             const int length{ MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
                 internal::WindowsConversionLength(value.size()), nullptr, 0) };
-            if (length == 0) throw std::runtime_error{ "Invalid UTF-8 in HTTPS request" };
+            if (length == 0) throw std::invalid_argument{ "Invalid UTF-8 in HTTPS request" };
             std::wstring result(static_cast<std::size_t>(length), L'\0');
             MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), internal::WindowsConversionLength(value.size()),
                 result.data(), length);
@@ -76,10 +77,10 @@ namespace hermit::public_api
             return result;
         }
 
-        void EnsureWinHttp(BOOL result, std::string_view operation)
+        void EnsureWinHttp(BOOL result, std::string_view)
         {
-            if (!result) throw std::runtime_error{ std::string{ operation } + " failed with WinHTTP error "
-                + std::to_string(GetLastError()) };
+            if (!result) throw HttpReceiveException{} << error_info::system::ErrorCode{ boost::system::error_code{
+                static_cast<int>(GetLastError()), boost::system::system_category() } };
         }
 
         WinHttpRequestHandles OpenRequest(const HttpRequestData& data)
@@ -87,7 +88,7 @@ namespace hermit::public_api
             internal::ValidateHttpHeaders(data);
             WinHttpHandle session{ WinHttpOpen(L"Hermit", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0) };
-            if (!session) throw std::runtime_error{ "WinHttpOpen failed with WinHTTP error " + std::to_string(GetLastError()) };
+            if (!session) throw HttpReceiveException{};
             EnsureWinHttp(WinHttpSetTimeouts(session.get(), internal::WinHttpTimeoutMilliseconds(data.options.connect_timeout),
                 internal::WinHttpTimeoutMilliseconds(data.options.connect_timeout),
                 internal::WinHttpTimeoutMilliseconds(data.options.request_timeout),
@@ -95,14 +96,14 @@ namespace hermit::public_api
             const std::wstring host{ ToWide(data.host) };
             WinHttpHandle connection{ WinHttpConnect(session.get(), host.c_str(),
                 internal::WindowsNetworkPort(data.port), 0) };
-            if (!connection) throw std::runtime_error{ "WinHttpConnect failed with WinHTTP error " + std::to_string(GetLastError()) };
+            if (!connection) throw HttpReceiveException{};
             const wchar_t* method{ data.method == HttpMethod::kGet ? L"GET" : data.method == HttpMethod::kPost ? L"POST"
                 : data.method == HttpMethod::kPut ? L"PUT" : data.method == HttpMethod::kPatch ? L"PATCH"
                 : data.method == HttpMethod::kDelete ? L"DELETE" : data.method == HttpMethod::kHead ? L"HEAD" : L"OPTIONS" };
             const std::wstring target{ ToWide(data.target) };
             WinHttpHandle request{ WinHttpOpenRequest(connection.get(), method, target.c_str(), nullptr,
                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) };
-            if (!request) throw std::runtime_error{ "WinHttpOpenRequest failed with WinHTTP error " + std::to_string(GetLastError()) };
+            if (!request) throw HttpReceiveException{};
             DWORD disabled_features{ WINHTTP_DISABLE_REDIRECTS };
             EnsureWinHttp(WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE,
                 &disabled_features, sizeof(disabled_features)), "WinHttpSetOption(DISABLE_REDIRECTS)");
@@ -199,7 +200,7 @@ namespace hermit::public_api
                 const std::string_view chunk{ buffer.data(), received };
                 total_size += received;
                 if (total_size > Tcp::kMaxResponseBodySize)
-                    throw std::runtime_error{ "HTTPS response body exceeds the 128 MiB limit" };
+                    throw HttpReceiveException{};
                 if (body) body->append(chunk);
                 if (handler)
                 {

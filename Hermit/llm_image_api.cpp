@@ -101,8 +101,7 @@ namespace hermit::llm
             const bool valid_zip{ content_type == "application/zip" && std::string_view{ response.body }.starts_with(kZipSignature)
                 && internal::HasImageArchiveCount(response.body, expected_count, output_format) };
             if (!response.is_binary || response.body.empty() || (expected_count == 1U ? !valid_image : !valid_zip))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image file response must match output_format or be a ZIP archive matching requested n" });
+                hermit::ThrowBackendResponse("vLLM-Omni image file response must match output_format or be a ZIP archive matching requested n");
             response.content_type = valid_image ? expected_content_type : "application/zip";
             std::vector<public_api::HttpResponseData> images;
             images.push_back(std::move(response));
@@ -110,15 +109,13 @@ namespace hermit::llm
         }
 
         if (response.is_binary || !internal::IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image JSON response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni image JSON response must use a JSON content type");
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_object() || !response_json.contains("created")
             || !response_json.at("created").is_number_integer() || !response_json.contains("data")
             || !response_json.at("data").is_array() || response_json.at("data").size() != expected_count)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni image JSON response requires created and exactly n data entries" });
+            hermit::ThrowBackendResponse("vLLM-Omni image JSON response requires created and exactly n data entries");
         }
         std::vector<public_api::HttpResponseData> images;
         images.reserve(expected_count);
@@ -127,8 +124,7 @@ namespace hermit::llm
             if (!image.is_object() || !image.contains("b64_json") || !image.at("b64_json").is_string()
                 || image.at("b64_json").get_ref<const std::string&>().empty())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image JSON response entries require non-empty b64_json" });
+                hermit::ThrowBackendResponse("vLLM-Omni image JSON response entries require non-empty b64_json");
             }
             std::string image_data;
             try
@@ -137,12 +133,10 @@ namespace hermit::llm
             }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image JSON response b64_json must be valid base64" });
+                hermit::ThrowBackendResponse("vLLM-Omni image JSON response b64_json must be valid base64");
             }
             if (!HasExpectedImageSignature(image_data))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni image JSON response data must match output_format" });
+                hermit::ThrowBackendResponse("vLLM-Omni image JSON response data must match output_format");
             images.push_back({ response.status_code, std::move(image_data), expected_content_type, true });
         }
         return images;

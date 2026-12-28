@@ -295,6 +295,17 @@ TEST(llm_backend_parameters, rejects_invalid_lmstudio_native_chat_request_or_res
         const hermit::public_api::HttpExecutor executor_for_variant{ make_invalid_response_executor(variant) };
         EXPECT_THROW(hermit::llm::CreateLmstudioChat(cfg, executor_for_variant), hermit::CommandLineException)
             << variant;
+        try
+        {
+            hermit::llm::CreateLmstudioChat(cfg, executor_for_variant);
+            FAIL() << "Invalid response was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            ASSERT_NE(origin, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+        }
     }
 }
 
@@ -400,6 +411,17 @@ TEST(llm_backend_parameters, rejects_invalid_lmstudio_native_chat_stream_events)
         } };
         EXPECT_THROW(hermit::llm::CreateLmstudioChat(cfg, unused_executor, stream_executor, output_handler),
             hermit::CommandLineException) << stream;
+        try
+        {
+            hermit::llm::CreateLmstudioChat(cfg, unused_executor, stream_executor, output_handler);
+            FAIL() << "Invalid stream was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            ASSERT_NE(origin, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+        }
     }
 }
 

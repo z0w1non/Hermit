@@ -86,29 +86,44 @@ int list_models(hermit_get_api_v1* getter)
     if (!api || api->version != 1 || api->size < sizeof(*api)
         || !api->execute || !api->release) return 1;
     hermit_result_v1 result = api->execute(request, strlen(request), NULL, NULL);
-    int status = result.status;
-    if (result.data) fwrite(result.data, 1, result.size, stdout);
+    int success = result.status == HERMIT_OK;
+    if (success && result.size && (!result.data || fwrite(result.data, 1, result.size, stdout) != result.size))
+        success = 0;
+    if (result.status != HERMIT_OK)
+        fprintf(stderr, "Hermit status %d, HTTP %d\n", result.status, result.http_status);
     api->release(&result);
-    return status == HERMIT_OK ? 0 : 1;
+    return success ? 0 : 1;
 }
 ```
 
+次の C++ 例は、読み込み済みの `hermit::Library` と接続先 port を受け取ります。呼出し側は DLL path で `Library` を構築し、戻り値の status と HTTP status を確認します。
+
 ```cpp
-hermit::Library library{ "hermit_library.dll" };
-hermit::LibraryRequest request;
-request.backend = "ollama";
-request.operation = "models";
-const auto result = library.Execute(request);
-if (result.status == HERMIT_OK)
-    std::cout << result.data;
+hermit::LibraryResult list_models(const hermit::Library& library, const std::string& port)
+{
+    hermit::LibraryRequest request;
+    request.backend = "ollama";
+    request.operation = "models";
+    request.host = "127.0.0.1";
+    request.port = port;
+    return library.Execute(request);
+}
 ```
 
 streaming の例では body に `stream:true` を指定します。
 
 ```cpp
-const auto result = library.Execute(
-    R"({"backend":"ollama","operation":"generate","body":{"model":"llama3.2","prompt":"Hello","stream":true}})",
-    [](std::string_view chunk) { std::cout << chunk; return true; });
+hermit::LibraryResult stream_text(const hermit::Library& library, const std::string& port)
+{
+    hermit::LibraryRequest request;
+    request.backend = "ollama";
+    request.operation = "generate";
+    request.host = "127.0.0.1";
+    request.port = port;
+    request.body_json = R"({"model":"llama3.2","prompt":"Hello","stream":true})";
+    return library.Execute(request,
+        [](std::string_view chunk) { std::cout << chunk; return true; });
+}
 ```
 
 実行には対象 backend が必要です。配布方法と独立 consumer の構成は [CPP_LIBRARY.md](CPP_LIBRARY.md) と [examples](../library/examples) を参照してください。

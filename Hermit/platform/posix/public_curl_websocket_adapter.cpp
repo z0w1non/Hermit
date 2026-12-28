@@ -21,6 +21,7 @@
 #include <curl/websockets.h>
 
 #include "public_websocket_adapter.hpp"
+#include "errors.hpp"
 #include "http_headers_internal.hpp"
 #include "websocket_message_limit_internal.hpp"
 #include "platform/posix/curl_runtime.hpp"
@@ -52,14 +53,10 @@ namespace hermit::public_api
         };
         using CurlHeaderList = std::unique_ptr<curl_slist, CurlHeaderListDeleter>;
 
-        void EnsureCurl(CURLcode result, std::string_view operation, const char* error_buffer = nullptr)
+        void EnsureCurl(CURLcode result, std::string_view, const char* = nullptr)
         {
             if (result == CURLE_OK) return;
-            std::string error{ operation };
-            error += " failed: ";
-            if (error_buffer && *error_buffer) error += error_buffer;
-            else error += curl_easy_strerror(result);
-            throw std::runtime_error{ std::move(error) };
+            throw HttpReceiveException{};
         }
 
         template<typename Value>
@@ -176,14 +173,16 @@ namespace hermit::public_api
                     AppendHeader(headers_, "Authorization", *request.options.authorization);
                 if (headers_) SetCurlOption(handle_.get(), CURLOPT_HTTPHEADER, headers_.get());
 
-                EnsureCurl(curl_easy_perform(handle_.get()), "curl_easy_perform(WebSocket handshake)", error_buffer_.data());
+                const CURLcode handshake_result{ curl_easy_perform(handle_.get()) };
                 long status{};
                 EnsureCurl(curl_easy_getinfo(handle_.get(), CURLINFO_RESPONSE_CODE, &status), "curl_easy_getinfo(WebSocket status)");
-                if (status != 101)
-                    throw std::runtime_error{ "WebSocket upgrade expected HTTP 101, received " + std::to_string(status) };
+                if (status != 0 && status != 101)
+                    throw HttpStatusException{} << error_info::http::response::Status{ static_cast<int>(status) };
+                if (handshake_result != CURLE_OK) throw HttpReceiveException{};
+                if (status != 101) throw HttpReceiveException{};
                 EnsureCurl(curl_easy_getinfo(handle_.get(), CURLINFO_ACTIVESOCKET, &socket_),
                     "curl_easy_getinfo(WebSocket socket)");
-                if (socket_ == CURL_SOCKET_BAD) throw std::runtime_error{ "WebSocket connection has no active socket" };
+                if (socket_ == CURL_SOCKET_BAD) throw HttpReceiveException{};
             }
 
             bool Receive(WebsocketMessage& message,
@@ -205,7 +204,7 @@ namespace hermit::public_api
                     }
                     if (result == CURLE_GOT_NOTHING) return false;
                     EnsureCurl(result, "curl_ws_recv", error_buffer_.data());
-                    if (!metadata) throw std::runtime_error{ "curl_ws_recv did not return WebSocket frame metadata" };
+                    if (!metadata) throw HttpReceiveException{};
 
                     if ((metadata->flags & CURLWS_CLOSE) != 0)
                     {
@@ -220,10 +219,10 @@ namespace hermit::public_api
                     const unsigned int frame_type{ static_cast<unsigned int>(metadata->flags)
                         & (CURLWS_TEXT | CURLWS_BINARY) };
                     if (frame_type != CURLWS_TEXT && frame_type != CURLWS_BINARY)
-                        throw std::runtime_error{ "curl_ws_recv returned an unsupported WebSocket frame type" };
+                        throw HttpReceiveException{};
                     if (frame_starts_message && !is_binary) is_binary = frame_is_binary;
                     else if (*is_binary != frame_is_binary)
-                        throw std::runtime_error{ "WebSocket message changed text/binary type between fragments" };
+                        throw HttpReceiveException{};
 
                     internal::CheckWebsocketMessageSize(payload.size(), received, Tcp::kMaxResponseBodySize);
                     payload.append(buffer.data(), received);
@@ -256,7 +255,7 @@ namespace hermit::public_api
                     WebsocketMessage ignored;
                     if (!Receive(ignored, deadline)) return;
                     if (deadline && std::chrono::steady_clock::now() >= *deadline)
-                        throw std::runtime_error{ "Timed out waiting for the WebSocket close handshake" };
+                        throw HttpReceiveException{};
                 }
             }
 
@@ -271,7 +270,7 @@ namespace hermit::public_api
                     {
                         const auto remaining{ std::chrono::duration_cast<std::chrono::milliseconds>(
                             *deadline - std::chrono::steady_clock::now()).count() };
-                        if (remaining <= 0) throw std::runtime_error{ "WebSocket request timed out" };
+                        if (remaining <= 0) throw HttpReceiveException{};
                         timeout = static_cast<int>(std::min<std::int64_t>(remaining, timeout));
                     }
                     pollfd descriptor{ static_cast<int>(socket_), events, 0 };
@@ -279,18 +278,18 @@ namespace hermit::public_api
                     if (result > 0)
                     {
                         if ((descriptor.revents & POLLNVAL) != 0)
-                            throw std::runtime_error{ "WebSocket active socket became invalid" };
+                            throw HttpReceiveException{};
                         return;
                     }
                     if (result == 0)
                     {
                         if (deadline && std::chrono::steady_clock::now() >= *deadline)
-                            throw std::runtime_error{ "WebSocket request timed out" };
+                            throw HttpReceiveException{};
                         if (on_wait) on_wait();
                         continue;
                     }
                     if (errno == EINTR) continue;
-                    throw std::runtime_error{ "poll failed while waiting for WebSocket data" };
+                    throw HttpReceiveException{};
                 }
             }
 
@@ -335,13 +334,21 @@ namespace hermit::public_api
                 if (message.binary) connection.SendBinary(message.data);
                 else connection.SendText(message.data);
             }
+            bool handler_completed{};
+            std::size_t received_count{};
             for (std::size_t index{}; index < incoming_message_count; ++index)
             {
                 WebsocketMessage message;
                 if (!connection.Receive(message, MakeDeadline(request.options.request_timeout))) break;
-                if (handler && !handler(message)) break;
+                ++received_count;
+                if (handler && !handler(message)) { handler_completed = true; break; }
             }
-            connection.Close();
+            if (handler_completed || (incoming_message_count > 0 && received_count == incoming_message_count))
+            {
+                try { connection.Close(); }
+                catch (const HttpReceiveException&) {}
+            }
+            else connection.Close();
         }
     }
 
@@ -396,15 +403,21 @@ namespace hermit::public_api
                 }
                 else if (result == WebsocketMessageSourceResult::kDone) source_done = true;
             } };
+            bool handler_completed{};
             for (;;)
             {
                 pump_source();
 
                 WebsocketMessage incoming;
                 if (!connection.Receive(incoming, MakeDeadline(request.options.request_timeout), pump_source)) break;
-                if (!handler(incoming)) break;
+                if (!handler(incoming)) { handler_completed = true; break; }
             }
-            connection.Close();
+            if (handler_completed)
+            {
+                try { connection.Close(); }
+                catch (const HttpReceiveException&) {}
+            }
+            else connection.Close();
         };
     }
 }

@@ -27,8 +27,7 @@ namespace hermit::llm
             }
             catch (const std::invalid_argument&)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Tokenizer response requires unique JSON keys and at most 128 nesting levels" });
+                hermit::ThrowBackendResponse("Tokenizer response requires unique JSON keys and at most 128 nesting levels");
             }
         }
     }
@@ -122,8 +121,7 @@ namespace hermit::llm
             };
             if (!response_json.is_object() || !response_json.contains("tokens") || !response_json.at("tokens").is_array()
                 || !std::all_of(response_json.at("tokens").begin(), response_json.at("tokens").end(), valid_token))
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp tokenize response must contain tokens matching with_pieces" });
+                hermit::ThrowBackendResponse("llama.cpp tokenize response must contain tokens matching with_pieces");
         }
         else if (is_kc)
         {
@@ -134,8 +132,7 @@ namespace hermit::llm
                 || !std::all_of(response_json.at(token_field).begin(), response_json.at(token_field).end(),
                     [](const nlohmann::json& token) { return token.is_number_integer(); }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Tokenize response must contain numeric value and integer ids or tokens" });
+                hermit::ThrowBackendResponse("KoboldCpp Tokenize response must contain numeric value and integer ids or tokens");
             }
         }
         else if (is_vllm)
@@ -160,8 +157,7 @@ namespace hermit::llm
                         || !std::all_of(response_json.at("token_strs").begin(), response_json.at("token_strs").end(),
                             [](const nlohmann::json& token) { return token.is_string(); }))))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Tokenize response must contain count, positive max_model_len, integer tokens, and aligned optional token_strs" });
+                hermit::ThrowBackendResponse("vLLM Tokenize response must contain count, positive max_model_len, integer tokens, and aligned optional token_strs");
             }
         }
         return response.body;
@@ -204,8 +200,7 @@ namespace hermit::llm
         {
             const auto response_json = ParseTokenResponse(response.body);
             if (!response_json.is_object() || !response_json.contains("content") || !response_json.at("content").is_string())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp detokenize response must contain string content" });
+                hermit::ThrowBackendResponse("llama.cpp detokenize response must contain string content");
         }
         else if (is_kc)
         {
@@ -213,8 +208,7 @@ namespace hermit::llm
             if (!response_json.is_object() || !response_json.contains("result") || !response_json.at("result").is_string()
                 || !response_json.contains("success") || !response_json.at("success").is_boolean())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp Detokenize response must contain string result and boolean success" });
+                hermit::ThrowBackendResponse("KoboldCpp Detokenize response must contain string result and boolean success");
             }
         }
         else if (is_vllm)
@@ -222,8 +216,7 @@ namespace hermit::llm
             const nlohmann::json response_json = ParseTokenResponse(response.body);
             if (!response_json.is_object() || !response_json.contains("prompt") || !response_json.at("prompt").is_string())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Detokenize response must contain a string prompt" });
+                hermit::ThrowBackendResponse("vLLM Detokenize response must contain a string prompt");
             }
         }
         return response.body;

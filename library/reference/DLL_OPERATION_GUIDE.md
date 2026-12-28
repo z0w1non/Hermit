@@ -2,7 +2,7 @@
 
 TextGen の `messages` は `body.messages` と正の整数 `max_tokens` を指定します。`system` は文字列または配列、`stop_sequences` は文字列配列、`tools` は object の配列です。`tool_choice`、`thinking`、`metadata` は object を指定でき、任意の nullable field は null を許容します。stream を有効にする場合は callback を指定します。
 
-TextGen の `tokenize` は `prompt` を指定します。`detokenize` は `tokens` または `tokens_json` に非空の非負整数配列を指定します。両操作では `body` を受け付けません。encode 応答の length は tokens の件数と一致する必要があります。
+TextGen の `tokenize` は `prompt` を指定します。TextGen・KoboldCpp・llama.cpp・vLLM の `detokenize` は `tokens` または `tokens_json` に非空の整数配列を指定します。各 ID の範囲は 0〜2147483647 です。TextGen の両操作では `body` を受け付けません。encode 応答の length は tokens の件数と一致する必要があります。
 
 TextGen の `model` の load は `body.model_name` と任意の `args`、`instruction_template`、`instruction_template_str` を指定します。文字列テンプレートが指定された場合は上流で優先されます。`lora` の load は `body.lora_names` の文字列配列を指定します。両操作の unload には本文を指定しません。
 
@@ -11,6 +11,10 @@ vLLM-Omni の `image-edit` で `body.stream=true` を指定する場合は callb
 配布 `validate.cjs` の `checkStream(request, bytes)` は上流 SSE の AR delta、画像の件数と形式、終端を検査します。DLL callback の bytes は上流 SSE そのものではありません。最終画像は実行結果から取得します。
 
 vLLM-Omni の `speech` で SSE を使用する場合、`checkStream` は上流の音声 delta、形式、usage と終端を検査します。DLL の実行結果は合成した音声 bytes です。上流 SSE の検査には上流のイベント列を渡します。
+
+`speech` の `stream_format:audio` と vLLM-Omni の `stream_format:sse` または `stream:true` では callback が必要です。callback は受信した音声または SSE の bytes を通知します。成功時の実行結果には組み立てた音声 bytes が入ります。callback の bytes と実行結果を連結しないでください。callback が 0 を返すと取消状態になります。
+
+配布 execute 例で音声だけを保存する場合は `--stream --discard-chunks` を指定します。
 
 vLLM の `cohere-chat-stream` は callback で SSE bytes を返します。SDK の `checkStream` は message-start から message-end までの順序を検査し、末尾の `[DONE]` を許容します。callback が 0 を返すと取消状態になります。llama.cpp の `router-model-events` では model・event・任意の data の型を検査します。購読は取消または接続終了まで続きます。
 
@@ -92,7 +96,7 @@ media は basename をキー、base64 を値とする object です。画像入�
 
 ## 共通の検証と既定値
 
-JSON request は最大 128 MiB です。重複キー、未知の最上位 field と未知の parameters は拒否します。port は文字列の 1〜65535、timeout は秒単位の正整数です。media と filename は英数字、点、ハイフン、アンダースコアからなる 128文字以内の basename を使用します。空データは指定できません。
+JSON request は最大 128 MiB です。重複キー、未知の最上位 field と未知の parameters は拒否します。port は 1〜65535 の十進数字からなる最大5桁の文字列です。timeout は秒単位の整数で 1〜2147483 を指定します。media と filename は英数字、点、ハイフン、アンダースコアからなる 128文字以内の basename を使用します。空データは指定できません。
 
 WebSocket の receive_count は 1〜10000 です。messages の text を binary_base64 より先に指定します。callback は同期実行され、false を返した後は結果を HERMIT_CANCELLED として扱います。通信先が切断した場合は backend error になります。
 

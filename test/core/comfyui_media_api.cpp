@@ -1187,7 +1187,7 @@ TEST(ExceptionSafeMain, saves_llama_cpp_speech_with_mime_extension)
 {
     const hermit::test::ScopedTempDirectory temporary_directory{};
     const auto output_root{ temporary_directory.path() / "runtime-llama-speech-output-test" };
-    const std::string audio{ "WAVE\0speech", 11 };
+    const std::string audio{ "RIFFxxxxWAVE\0speech", 19 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -1213,7 +1213,7 @@ TEST(ExceptionSafeMain, maps_llama_cpp_speech_route_alias_to_cli_request)
 {
     const hermit::test::ScopedTempDirectory temporary_directory{};
     const auto output_root{ temporary_directory.path() / "runtime-llama-speech-alias-output-test" };
-    const std::string audio{ "alias-wave\0data", 15 };
+    const std::string audio{ "RIFFxxxxWAVE\0data", 17 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -1252,7 +1252,7 @@ TEST(ExceptionSafeMain, maps_llama_cpp_native_tts_to_cli_request)
         input.write(multipart_body.data(), static_cast<std::streamsize>(multipart_body.size()));
         ASSERT_TRUE(input.good());
     }
-    const std::string audio{ "native-wave\0data", 16 };
+    const std::string audio{ "RIFFxxxxWAVE\0data", 17 };
     LoopbackHttpServer server{ [&multipart_body, &audio](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);
@@ -1341,7 +1341,7 @@ TEST(ExceptionSafeMain, saves_koboldcpp_music_with_mime_extension)
         ASSERT_TRUE(plan.is_open());
         plan << R"({"plan":"file-plan","response_format":"mp3"})";
     }
-    const std::string audio{ "MP3\0music", 8 };
+    const std::string audio{ "ID3\0music", 9 };
     LoopbackHttpServer server{ [&audio](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);

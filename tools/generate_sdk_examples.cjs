@@ -12,7 +12,7 @@ const groups = {
         "decision", "systemone", "score", "generative-score", "rerank", "pooling", "classify", "moderations",
         "logits", "chat-prompt", "tg-image", "embeddings", "kc-generation-stream", "kc-generation", "json-to-grammar", "mcp"],
     tokens: ["tokenize", "detokenize"],
-    management: ["model", "lora", "slot", "storage-settings", "task-create", "task-events", "task-output", "task-stop", "server-action", "admin-state", "server-feature", "reload-config", "response-cancel",
+    management: ["model", "lora", "slot", "storage-settings", "task-create", "task-events", "task-output", "task-stop", "tools-call", "server-action", "admin-state", "server-feature", "reload-config", "response-cancel",
         "stream-control", "stream-lookup", "stream-cancel", "stream-resume", "blob-check", "create-blob",
         "web-search", "web-fetch", "get-model", "show-model", "router-models"],
     media: ["speech", "tts", "synthesize", "audio-get", "transcribe", "translate", "transcribe-realtime",
@@ -23,7 +23,7 @@ const groups = {
     transport: ["request", "stream", "websocket", "websocket-handshake", "router-model-events", "duplex",
         "openpi-session", "video-stream", "video-stream-output", "speech-stream", "gradio", "comfy", "stable-diffusion-api"]
 };
-const query = ["models", "health", "metrics", "slots", "properties", "version", "usage", "balance", "cloud-status", "response-get",
+const query = ["models", "health", "metrics", "slots", "tools-list", "properties", "version", "usage", "balance", "cloud-status", "response-get",
     "account", "signout", "disconnect", "recommendations", "running-models", "voices", "image-progress",
     "image-result", "image-options", "image-models", "image-loras", "image-samplers", "image-schedulers",
     "image-upscalers", "image-latent-upscale-modes", "video-list", "sb-models", "sb-refresh", "sb-status",
@@ -67,6 +67,7 @@ const bodies = {
     mcp: { jsonrpc: "2.0", id: 1, method: "tools/list" },
     "stream-control": { id: "ID", action: "reasoning_end" }, "stream-lookup": { conversation_ids: ["ID"] },
     "task-create": { conv_id: "CONVERSATION_ID", from_exec_id: 1 },
+    "tools-call": { tool: "get_info", params: {} },
     "task-events": { conversation_ids: ["CONVERSATION_ID"] },
     "task-output": { conv_id: "CONVERSATION_ID", id: 1, from: 0 },
     "task-stop": { conv_id: "CONVERSATION_ID", id: 1 }
@@ -172,7 +173,7 @@ function make(backend, operation) {
     if (operation === "render") r.path = "/v1/chat/completions/render";
     if (operation === "derender") r.path = "/v1/completions/derender";
     if (["image", "video", "video-sync", "music", "music-prepare"].includes(operation)) r.body = { model: "MODEL", prompt: "Hello" };
-    if (operation === "music-prepare") r.body = { prompt: "A short melody" };
+    if (operation === "music-prepare") r.body = { caption: "A short melody" };
     if (["video-download", "video-get", "video-delete"].includes(operation)) r.parameters = { video_id: "ID" };
     if (["video-segment", "video-depth", "video-bodies", "video-stream", "video-stream-output"].includes(operation)) {
         r.media = { "input.mp4": "@file:video" }; r.parameters = { video: "input.mp4" };
@@ -262,6 +263,20 @@ for (const [operation, http_path] of [["usage", "/api/usage"], ["balance", "/api
     rows.push({ category: "query", request: { backend: "ollama", operation, parameters: { http_path } } });
 rows.push({ category: "media", request: { backend: "koboldcpp", operation: "tts",
     parameters: { http_path: "/voice/vits" }, body: { text: "Hello" } } });
+// The separately hosted Style-Bert-VITS2 Editor uses the generic HTTP
+// operation. Include its concrete routes alongside the server examples.
+const editorId = "00000000-0000-0000-0000-000000000001";
+const editorLine = { model: "MODEL", modelFile: "MODEL_FILE", text: "Hello",
+    moraToneList: [{ mora: "ハ", tone: 0 }] };
+const editorWord = { surface: "例", pronunciation: "レイ", accent_type: 0 };
+for (const [method, path, body] of [
+    ["GET", "/api/version"], ["POST", "/api/g2p", { text: "Hello" }],
+    ["POST", "/api/normalize", { text: "Hello" }], ["GET", "/api/models_info"],
+    ["POST", "/api/synthesis", editorLine], ["POST", "/api/multi_synthesis", { lines: [editorLine] }],
+    ["GET", "/api/user_dict"], ["POST", "/api/user_dict_word", editorWord],
+    ["PUT", "/api/user_dict_word/" + editorId, editorWord], ["DELETE", "/api/user_dict_word/" + editorId]
+]) rows.push({ category: "management", request: { backend: "style-bert-vits2", operation: "request",
+    path, method, ...(body ? { body } : {}) } });
 // Additional modes share the same operation and backend as the primary example.
 rows.push({ category: "text", request: { backend: "ollama", operation: "generate",
     body: { model: "MODEL", prompt: "Hello", stream: true } } });
@@ -269,6 +284,14 @@ rows.push({ category: "text", request: { backend: "ollama", operation: "generate
 // retain their file markers and are supplied through --file by the consumer.
 for (const { request } of [...rows]) {
     const { backend, operation } = request;
+    if ((operation === "speech" && ["ollama", "llama-cpp", "vllm"].includes(backend))
+        || (operation === "tts" && backend === "llama-cpp" && !request.data_base64)) {
+        const streaming = operation === "speech" && backend !== "vllm" ? { stream_format: "audio" } : { stream: true };
+        rows.push({ category: category(operation), request: { ...request, body: { ...request.body, ...streaming } } });
+        if (operation === "speech" && backend === "vllm")
+            rows.push({ category: category(operation), request: { ...request, body: { ...request.body, stream_format: "audio" } } });
+        continue;
+    }
     if (operation === "response-get") {
         rows.push({ category: category(operation), request: { ...request,
             body: { ...request.body, stream: true, starting_after: 0 } } });

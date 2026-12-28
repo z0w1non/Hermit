@@ -44,7 +44,11 @@ Configure a CMake consumer with `find_package(Hermit CONFIG REQUIRED)` and link 
 
 ## Requests
 
-Pass UTF-8 JSON to `execute` with its byte length, up to 128 MiB. The C++ string overload accepts the same JSON. The structured overload serializes its fields into the same envelope. Start with `{"backend":"ollama","operation":"models"}`. The default host is localhost, the port is backend-specific, and timeouts are 10 and 300 seconds. Explicit timeouts must be positive.
+For Style-Bert-VITS2 Editor, use the `request` examples with the Editor server port (normally 5000). The examples cover text conversion, model information, synthesis and dictionary operations. Replace model paths and the dictionary UUID before use. Use the returned audio as bytes and `checkBytes` to validate its WAV container.
+
+The single-line synthesis endpoint accepts `speaker`. The upstream multi-line endpoint does not pass it to inference, so omit it or use null in each line.
+
+Pass UTF-8 JSON to `execute` with its byte length, up to 128 MiB. The C++ string overload accepts the same JSON. The structured overload serializes its fields into the same envelope. Start with `{"backend":"ollama","operation":"models"}`. The default host is localhost, the port is backend-specific, and timeouts are 10 and 300 seconds. An explicit port is a decimal string from 1 to 65535. Explicit timeouts are integers from 1 to 2147483 seconds.
 
 The installed `share/Hermit/contracts/common.json` defines the envelope, parameter types and mutually exclusive fields. Select the matching backend JSON in the same directory for operation and action constraints. Keep the files together so relative references resolve. The schemas describe Hermit fields and selected validation rules. Backend-specific `body` values and response bytes can depend on the server version, model and extensions. Consult the backend's API documentation and the installed reference for these fields. Schema validation does not guarantee server support or replace runtime validation.
 
@@ -60,6 +64,8 @@ For offline operation discovery, run `node examples/discover_operations.cjs` in 
 
 The returned `request_schema` is the selected branch of `contracts/<backend>.json`. Its references resolve relative to that file. Read it together with `contracts/common.json` for required fields, alternatives and conditional constraints. Action-specific requirements can be conditional. The example line numbers refer to `examples/requests.jsonl`. Validate the completed request with `node examples/validate_request.cjs` before calling the SDK. Discovery and validation do not contact the server.
 
+Append `--schemas` to include response schemas and any path-specific request and response schemas. For example, `node examples/discover_operations.cjs style-bert-vits2 request --schemas` exposes the Editor contracts. With an action, the selected action also includes its response schema when available.
+
 For example, select Ollama models, validate the request and then use the installed execute example with the indicated request line. In PowerShell, the validation step can be run as follows.
 
 ```powershell
@@ -69,14 +75,15 @@ node examples/discover_operations.cjs ollama models
 
 Continue only when validation exits with 0. Use the reported example line in `hermit_execute_example` with the matching DLL and request file. Check the SDK status and HTTP status before using the result.
 
-With the consumer built and `$consumer` and `$dll` set to their paths, the following runs the selected example against the local Ollama server.
+With the consumer built, set `$consumer` and `$dll` to their paths and `$port` to the local Ollama port (normally 11434). The following runs the selected example from the installed Hermit data directory.
 
 ```powershell
-$route = node examples/discover_operations.cjs ollama models | ConvertFrom-Json
+$routeJson = node examples/discover_operations.cjs ollama models
 if ($LASTEXITCODE -ne 0) { throw 'Discovery failed' }
+$route = $routeJson | ConvertFrom-Json
 '{"backend":"ollama","operation":"models"}' | node examples/validate_request.cjs
 if ($LASTEXITCODE -ne 0) { throw 'Validation failed' }
-& $consumer $dll examples/requests.jsonl $route.example_lines[0]
+& $consumer $dll examples/requests.jsonl $route.example_lines[0] --host 127.0.0.1 --port $port
 if ($LASTEXITCODE -ne 0) { throw 'Execution failed' }
 ```
 
@@ -89,6 +96,16 @@ For a successful vLLM `video-delete` with no response body, pass an empty string
 Responses stream validation also checks that a terminal event agrees with the response status when supplied. For complete captured chat, Responses, vLLM token-generation, or llama.cpp native completion and infill streams, use `node validate.cjs --stream` with `request` and `data_base64`, or call `checkStream(request, bytes)` from JavaScript. Concatenate callback bytes before validation. The validator checks NDJSON or SSE framing, terminal events, OpenAI chat deltas and usage counts, vLLM token choices and mode-specific deltas, and LM Studio native chat event ordering and results. For vLLM duplex, it checks session ordering, increasing event sequences, audio delta encoding and completed response status before graceful close. It returns null for unsupported operations. Runtime validation remains authoritative for backend-specific event fields. Cancelled or truncated streams are not complete streams and fail this check.
 
 For vLLM Responses streams, every event must have a nonnegative integer sequence number and consecutive events must advance by one. A new stream starts with `response.created` at sequence zero. A resumed stream must start after the requested `starting_after` value.
+
+For llama.cpp `tts`, `checkBytes` checks the WAV signature or the even byte length of PCM/PCM16. Multipart requests with `data_base64` allow either format. The SDK does not receive the response media type in this check.
+
+For Ollama and llama.cpp `speech`, `checkBytes` checks the WAV signature or the even byte length of PCM according to `response_format`. Streaming callbacks carry audio chunks and the successful result contains the assembled audio. Do not concatenate both outputs.
+
+For vLLM speech SSE, `checkStream` requires a consistent sample rate and channel count across audio deltas.
+
+It also checks the assembled WAV signature or even PCM byte length. This check does not decode or verify the full audio file.
+
+For JSON `tts`, set `body.stream` to true and provide a callback to receive audio chunks. Returning false cancels the request. Multipart `tts` can also use a callback, since the form is opaque to Hermit. The final successful result contains the collected audio bytes.
 
 For llama.cpp `stream` requests with `path: "/tools"`, `checkStream` checks SSE JSON chunks and the final `done` event. A valid terminal event may contain an `error` string. Inspect it to determine whether the tool succeeded. The server may remove this internal endpoint in future versions.
 
@@ -106,6 +123,8 @@ The index's `effects` and optional `action_effects` describe known server state 
 
 The index's `retry_advice` and `action_retry_advice` distinguish `retry_if_still_needed` from `inspect_state_before_retry`. A timeout or cancellation can occur after the server accepted a request. Check the selected action and server state before retrying a state-changing or operation-dependent request. These fields provide guidance to the caller.
 
+For documented generic request paths, `validate_request.cjs` also resolves method/path pairs. The `path_method_effects` entry is available through discovery with `--schemas`. Unknown paths, query strings and unexpected request bodies retain the operation-level guidance.
+
 The index's `callback` indicates whether a streaming callback is required, unused, or depends on the selected operation and request. For `operation_dependent`, consult the operation reference and backend contract. Supply a callback for streaming requests and return false to cancel. Callback bytes may be split across transport chunks.
 
 The installed `examples` directory is a standalone CMake consumer project. Configure it with the installation prefix in `CMAKE_PREFIX_PATH`, then build it with a compatible toolchain and Boost. Run `hermit_c_example <dll> --check` or `hermit_consumer <dll> --check` for local ABI checks. The execute example accepts a DLL path, the request file, a one-based line number and optional host, port, key environment variable, media files, streaming and output arguments. Run it without arguments for usage.
@@ -116,11 +135,21 @@ Start with `reference/DLL_QUICKSTART.md`, then use `reference/DLL_OPERATION_GUID
 
 Specify `body` or `body_json`, never both. The same rule applies to headers, inputs and tokens and their JSON-string forms. Binary input uses base64. Media entries map safe basenames to base64. Replace `@file:` placeholders in the example requests with actual base64 before validation or execution. For authentication, supply `api_key` securely at runtime. For generic HTTP or WebSocket operations, specify a local path. WebSocket messages contain either text or binary_base64, with text frames first. For generate and responses, nonempty top-level model and prompt values must agree with corresponding body fields when present. For responses, provide a nonempty model and a string or array input through the top-level fields or body. The top-level prompt supplies input.
 
+Additional HTTP headers must have valid token names and string values without control characters other than tab. Names are case-insensitively unique. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, and `Content-Type` are reserved. When `api_key` is provided, omit `Authorization` from additional headers. Text Generation Web UI Messages uses `X-Api-Key` for this credential instead.
+
+Generic request, stream and WebSocket paths must start with a single slash. Fragments, whitespace, backslashes, malformed percent escapes and path traversal, including nested percent-encoded traversal, are rejected. Query values may contain encoded slashes and dots.
+
+Generic HTTP request and stream operations accept GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. JSON bodies must be objects or arrays. Use `data_base64` for a nonempty binary body and omit `body` and `body_json` when supplying it. Content-Type must not contain control characters.
+
+WebSocket handshakes require GET and no HTTP body. WebSocket upgrade and `Sec-WebSocket-*` handshake headers are reserved. Text frames must contain JSON objects with unique keys. Send text frames before binary frames. Stable Diffusion WebUI does not accept binary WebSocket input. A handshake-only request does not accept messages or a receive count.
+
 The validator rejects cyclic objects and JSON nested beyond 128 levels. The limit also applies to JSON-string fields when they are parsed. Strings must contain valid Unicode, and numbers must be finite. Use plain JSON objects and dense arrays for request values.
 
 ## Results and lifetime
 
 Check status and HTTP status separately. Status 0 is success, 1 invalid request, 2 backend error, 3 internal error, and 4 cancellation. HTTP status is zero when unavailable. Data may contain arbitrary bytes and is not NUL-terminated. Release every C result with the originating table's release function. The C++ wrapper releases it automatically.
+
+A WebSocket upgrade rejected with an HTTP response reports status 2 and the received HTTP status. A successful upgrade requires HTTP 101.
 
 Use the status to choose the next action.
 
@@ -132,7 +161,9 @@ Use the status to choose the next action.
 | 3 | Stop the workflow and investigate the internal failure. |
 | 4 | Preserve any partial output separately and check server state before repeating a state-changing operation. |
 
-The execute example writes status information to stderr and result data to stdout or the requested output file. A failed stream can leave partial data in that destination. The example does not mark that data as complete.
+The execute example writes status information to stderr and result data to stdout or the requested output file. The output file must not already exist. It is created exclusively. A failed stream can leave partial data in that destination. The example does not mark that data as complete.
+
+The example writes callback chunks and the final result to the same destination by default. For speech or TTS operations that return assembled audio, use `--stream --discard-chunks` to write only the final audio. For operations that return their data only through callbacks, use `--stream` alone.
 
 For streaming, supply a callback. The data pointer or view remains valid only during that callback. Return zero from C or false from C++ to cancel. Cancellation does not guarantee that the server stops work. C++ callback exceptions are rethrown after result release. Do not throw across the C boundary.
 

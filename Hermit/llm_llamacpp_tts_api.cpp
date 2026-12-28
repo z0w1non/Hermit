@@ -21,8 +21,19 @@
 
 namespace hermit::llm
 {
+    namespace
+    {
+        bool MatchesNativeTtsAudio(const std::string_view format, const std::string_view bytes)
+        {
+            if (format == "wav") return bytes.size() >= 12 && bytes.starts_with("RIFF") && bytes.substr(8, 4) == "WAVE";
+            if (format == "pcm" || format == "pcm16") return !bytes.empty() && bytes.size() % 2 == 0;
+            return false;
+        }
+    }
+
     public_api::HttpResponseData CreateLlamaCppTts(const Config& cfg, const public_api::HttpExecutor& executor,
-        const public_api::HttpStreamExecutor& stream_executor, const filesystem::FileReader& reader)
+        const public_api::HttpStreamExecutor& stream_executor, const filesystem::FileReader& reader,
+        const public_api::HttpStreamHandler& handler)
     {
         std::string body;
         std::string content_type;
@@ -119,14 +130,17 @@ namespace hermit::llm
                     "llama.cpp native TTS streaming requires a stream executor" });
             }
             std::string audio_data;
-            const public_api::HttpStreamHandler audio_handler{ [&audio_data](std::string_view chunk)
+            bool cancelled{};
+            const public_api::HttpStreamHandler audio_handler{ [&audio_data, &handler, &cancelled](std::string_view chunk)
             {
                 audio_data.append(chunk);
-                return true;
+                if (handler && !handler(chunk)) cancelled = true;
+                return !cancelled;
             } };
             public_api::HttpStreamResponseData stream_response{ stream_executor(request, audio_handler) };
             response = { stream_response.status_code, std::move(audio_data), std::move(stream_response.content_type), true,
                 std::move(stream_response.headers) };
+            if (cancelled) return response;
         }
         else
         {
@@ -136,11 +150,14 @@ namespace hermit::llm
         std::string normalized_content_type{ response.content_type };
         std::transform(normalized_content_type.begin(), normalized_content_type.end(), normalized_content_type.begin(),
             [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-        const bool valid_audio_type{ is_multipart
-            ? normalized_content_type.starts_with("audio/wav") || normalized_content_type.starts_with("audio/pcm")
-            : response_format == "wav" ? normalized_content_type.starts_with("audio/wav")
-                : normalized_content_type.starts_with("audio/pcm") };
-        if (!valid_audio_type || response.body.empty() || !response.is_binary)
+        if (const auto semicolon{ normalized_content_type.find(';') }; semicolon != std::string::npos)
+            normalized_content_type.resize(semicolon);
+        const bool is_wav{ normalized_content_type == "audio/wav" };
+        const bool is_pcm{ normalized_content_type == "audio/pcm" };
+        const bool matches_format{ is_multipart ? (is_wav && MatchesNativeTtsAudio("wav", response.body))
+                || (is_pcm && MatchesNativeTtsAudio("pcm", response.body))
+            : (response_format == "wav" ? is_wav : is_pcm) && MatchesNativeTtsAudio(response_format, response.body) };
+        if (!matches_format || !response.is_binary)
         {
             hermit::ThrowBackendResponse("llama.cpp native TTS response must contain non-empty binary audio in the requested format");
         }

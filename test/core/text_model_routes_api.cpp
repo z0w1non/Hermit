@@ -448,7 +448,7 @@ TEST(ExceptionSafeMain, maps_ollama_local_web_options_to_cli_requests)
 
 TEST(ExceptionSafeMain, maps_koboldcpp_web_search_to_cli_request)
 {
-    const std::string response_body{ R"([{"title":"Release","url":"https://example.test","snippet":"Details"}])" };
+    const std::string response_body{ R"([{"title":"Release","url":"https://example.test","desc":"Summary","content":"Details"}])" };
     LoopbackHttpServer server{ [&response_body](const LoopbackHttpServer::Request& request)
     {
         EXPECT_EQ(request.method(), boost::beast::http::verb::post);

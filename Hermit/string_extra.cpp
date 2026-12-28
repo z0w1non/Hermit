@@ -4,6 +4,7 @@
 #include "tcp.hpp"
 #include "public_http_adapter.hpp"
 #include "media_config.hpp"
+#include "llm_types.hpp"
 #include "string_utils.hpp"
 #include "value.hpp"
 #include "errors.hpp"
@@ -27,6 +28,14 @@ namespace
                 || value.get<std::int64_t>() > std::numeric_limits<int>::max())))
             throw std::invalid_argument{ "Token count must be a non-negative integer in range" };
         return value.get<int>();
+    }
+
+    int ParseBackendTokenCount(const hermit::LlmBackendParameters& backend, const std::string& response)
+    {
+        try { return backend.ParseResponseForTokenCount(response); }
+        catch (const nlohmann::json::exception&) {}
+        catch (const std::invalid_argument&) {}
+        hermit::ThrowBackendResponse("Backend token count response must contain a non-negative integer in range");
     }
 
     void RemoveUnspecifiedFields(nlohmann::json& request, const std::set<std::string>& explicitly_set_fields,
@@ -491,7 +500,7 @@ namespace hermit
         const Tcp::Response response{ transport.expires_after(std::chrono::seconds{ cfg.timeout_request }).PerformRequest(request) };
         HERMIT_LOG(trace) << "Received HTTP response body (" << response.body().size() << " bytes)";
 
-        return cfg.llm.backend->ParseResponseForTokenCount(response.body());
+        return ParseBackendTokenCount(*cfg.llm.backend, response.body());
     }
 
     int llm::SendTokenCountRequest(const Config& cfg, std::string_view prompt, const Tcp::RequestExecutor& executor)
@@ -506,7 +515,7 @@ namespace hermit
         request.prepare_payload();
         const Tcp::Response response{ executor(host, port, request) };
         Tcp::EnsureSuccess(response);
-        return cfg.llm.backend->ParseResponseForTokenCount(response.body());
+        return ParseBackendTokenCount(*cfg.llm.backend, response.body());
     }
 
     int llm::SendTokenCountRequest(const Config& cfg, std::string_view prompt, const public_api::HttpExecutor& executor)
@@ -523,7 +532,7 @@ namespace hermit
         public_api::AddHttpHeaders(cfg.http_headers, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        return cfg.llm.backend->ParseResponseForTokenCount(response.body);
+        return ParseBackendTokenCount(*cfg.llm.backend, response.body);
     }
 
 } // namespace Hermit

@@ -12,6 +12,7 @@
 
 #include "filesystem.hpp"
 #include "config.hpp"
+#include "errors.hpp"
 #include "sb_api.hpp"
 #include "http.hpp"
 #include "public_http_adapter.hpp"
@@ -24,6 +25,14 @@ namespace hermit
         namespace
         {
             using Json = nlohmann::json;
+
+            template<typename Function>
+            auto ValidateBackendResponse(Function&& function)
+            {
+                try { return function(); }
+                catch (const Json::exception&) { ThrowBackendResponse("Style-Bert-VITS2 returned invalid JSON"); }
+                catch (const std::invalid_argument&) { ThrowBackendResponse("Style-Bert-VITS2 returned an invalid response"); }
+            }
 
             void RequireObject(const Json& value, std::string_view endpoint, std::string_view field)
             {
@@ -297,7 +306,7 @@ namespace hermit
             public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            ValidateWavResponse(response.content_type, response.body, cfg.sb.target);
+            ValidateBackendResponse([&] { ValidateWavResponse(response.content_type, response.body, cfg.sb.target); });
             return response.body;
         }
 
@@ -313,7 +322,7 @@ namespace hermit
             public_api::AddHttpHeaders(cfg.http_headers, request);
             const public_api::HttpResponseData response{ executor(request) };
             public_api::EnsureSuccess(response);
-            ValidateWavResponse(response.content_type, response.body, cfg.sb.target);
+            ValidateBackendResponse([&] { ValidateWavResponse(response.content_type, response.body, cfg.sb.target); });
             return response.body;
         }
 
@@ -332,7 +341,7 @@ namespace hermit
         nlohmann::json GetModelsInfo(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const auto response{ ExecuteApiRequest(cfg, "/models/info", public_api::HttpMethod::kGet, {}, executor) };
-            return ParseModelInfoResponse(response.body);
+            return ValidateBackendResponse([&] { return ParseModelInfoResponse(response.body); });
         }
 
         nlohmann::json RefreshModels(const Config& cfg)
@@ -344,7 +353,7 @@ namespace hermit
         nlohmann::json RefreshModels(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const auto response{ ExecuteApiRequest(cfg, "/models/refresh", public_api::HttpMethod::kPost, "{}", executor) };
-            return ParseModelInfoResponse(response.body);
+            return ValidateBackendResponse([&] { return ParseModelInfoResponse(response.body); });
         }
 
         nlohmann::json GetStatus(const Config& cfg)
@@ -356,7 +365,7 @@ namespace hermit
         nlohmann::json GetStatus(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const auto response{ ExecuteApiRequest(cfg, "/status", public_api::HttpMethod::kGet, {}, executor) };
-            return ParseStatusResponse(response.body);
+            return ValidateBackendResponse([&] { return ParseStatusResponse(response.body); });
         }
 
         nlohmann::json GetPhonemes(const Config& cfg, std::string_view text)
@@ -369,7 +378,7 @@ namespace hermit
         {
             const std::string target{ MakeTextRequestUrl("/g2p", text) };
             const auto response{ ExecuteApiRequest(cfg, target, public_api::HttpMethod::kPost, {}, executor) };
-            return ParsePhonemesResponse(response.body);
+            return ValidateBackendResponse([&] { return ParsePhonemesResponse(response.body); });
         }
 
         std::string GetAudio(const Config& cfg, std::string_view path)
@@ -387,7 +396,7 @@ namespace hermit
         {
             const std::string target{ MakeQueryUrl(cfg.sb.audio_target, "path", path) };
             const auto response{ ExecuteApiRequest(cfg, target, public_api::HttpMethod::kGet, {}, executor) };
-            ValidateWavResponse(response.content_type, response.body, cfg.sb.audio_target);
+            ValidateBackendResponse([&] { ValidateWavResponse(response.content_type, response.body, cfg.sb.audio_target); });
             return response.body;
         }
     } // namespace sb

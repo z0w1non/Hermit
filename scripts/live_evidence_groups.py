@@ -15,11 +15,46 @@ def pending_optional_timeout(case, result):
     return case.get("optional_environment") is True and result.get("valid") is False and result.get("timed_out") is True
 
 
+def probe_case_status(case, results):
+    """Summarize bound attempts for one configured probe, without counting legacy evidence."""
+    bound = [r for r in results if "case_sha256" in r and matches_case_fingerprint(r, case)]
+    # A later or earlier pass cannot erase a bound failure. Historical
+    # supersession is handled separately by the evidence audit.
+    if any(r.get("valid") is not True and not pending_optional_timeout(case, r) for r in bound):
+        return "failed"
+    if any(r.get("valid") is True for r in bound):
+        return "passed"
+    if bound or case.get("optional_environment") is True:
+        return "pending"
+    return "unverified"
+
+
+EVIDENCE_ALIASES = {
+    "vllm-omni-audio-native": "vllm-omni-audio",
+    "vllm-omni-video-trained-dll": "dll-live-vllm-omni-video-lifecycle",
+    "vllm-omni-segment-native": "vllm-omni-segment",
+    "vllm-fault-router-fixture": "vllm-fault",
+    "vllm-omni-edit-trained": "vllm-omni-edit",
+    "vllm-omni-haru-native": "vllm-omni-haru",
+    "vllm-omni-video-trained": "vllm-omni-video",
+    "koboldcpp-batch-unavailable-v1.127.1": "koboldcpp-batch-unavailable",
+    "koboldcpp-utilities-v1.127.1": "koboldcpp-utilities",
+}
+
+
+def evidence_group(name, backend, results, groups):
+    """Resolve a result filename using the same rules as the evidence audit."""
+    group = ("dll-live-models" if name.endswith("-dll-models") else
+             "dll-live-chat" if name.endswith("-dll-chat") else EVIDENCE_ALIASES.get(name, name))
+    return dll_group(name, backend, results, groups) or group
+
+
 def valid_duplex_audio(event):
     """Recognize nonempty base64 audio in supported realtime event formats."""
     if event.get("type") not in ("response.output_audio.delta", "response.audio.delta"):
         return False
-    audio = event.get("delta", event.get("data", event.get("audio")))
+    fields = ("delta", "data") if event["type"] == "response.output_audio.delta" else ("delta", "audio")
+    audio = next((event[field] for field in fields if event.get(field) is not None), None)
     if not isinstance(audio, str) or not audio:
         return False
     try:
@@ -34,15 +69,32 @@ def valid_duplex_natural(events):
         return False
     types = [event.get("type") for event in events]
     if (not types or types[0] != "session.created" or types[-1] != "session.closed"
-            or "error" in types or types.count("session.created") != 1
+            or any(t in types for t in ("error", "session.expired", "session.replaced", "session.resync_required", "session.resumed"))
+            or types.count("session.created") != 1
             or types.count("session.closed") != 1 or types.count("response.created") != 1
             or types.count("response.done") != 1):
         return False
+    session = events[0].get("session")
+    if (not isinstance(session, dict) or not isinstance(session.get("id"), str) or not session["id"]
+            or not isinstance(session.get("capabilities"), dict)):
+        return False
+    sequence = None
+    for event in events:
+        if "server_event_seq" not in event and event.get("type") in ("session.created", "session.stats"):
+            continue
+        current = event.get("server_event_seq")
+        if type(current) is not int or current < 0 or (sequence is not None and current <= sequence):
+            return False
+        sequence = current
     try:
         created = types.index("response.created")
         done = types.index("response.done")
         response = events[done].get("response", {})
         return (created < done and isinstance(response, dict) and response.get("status") == "completed"
+                and not any(t in ("response.audio.delta", "response.output_audio.delta")
+                            for t in types[:created] + types[done + 1:])
+                and all(valid_duplex_audio(event) for event in events[created + 1:done]
+                        if event.get("type") in ("response.audio.delta", "response.output_audio.delta"))
                 and any(valid_duplex_audio(event) for event in events[created + 1:done]))
     except ValueError:
         return False
@@ -140,6 +192,16 @@ def case_fingerprint(case):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def validate_check_version(case):
+    """Reject unsupported revisions before running a versioned probe."""
+    if case.get("check") == "dll_vllm_duplex_natural" and case.get("check_version") != 2:
+        raise ValueError("Unsupported natural duplex check version")
+    if case.get("check") == "dll_style_editor_synthesis":
+        expected = 3 if case.get("id") == "SB-011" else 2
+        if case.get("check_version") != expected:
+            raise ValueError("Unsupported Style Editor synthesis check version")
+
+
 def valid_vllm_abort_response(value):
     """Validate the vLLM development abort endpoint response."""
     return (isinstance(value, dict) and value.get("status") == "aborted"
@@ -201,6 +263,7 @@ def superseded_result(directory, name, result, groups):
 def dll_group(name, backend, results, groups):
     explicit = {
         "llama-cpp-task-output": "llama-cpp-task-output",
+        "llama-cpp-stream-session": "llama-cpp-stream-session",
         "text-generation-webui-dll-embeddings": "dll-live-tg-embeddings",
         "ollama-dll-pprof": "dll-live-ollama-pprof",
         "vllm-dll-sleep-lifecycle": "dll-live-vllm-sleep-lifecycle",

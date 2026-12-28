@@ -1,4 +1,5 @@
 #include "public_http_adapter.hpp"
+#include "errors.hpp"
 #include "http_headers_internal.hpp"
 #include "platform/platform_http_adapter.hpp"
 
@@ -55,11 +56,11 @@ namespace hermit::public_api
             std::exception_ptr callback_exception;
         };
 
-        void EnsureCurl(CURLcode result, std::string_view operation)
+        void EnsureCurl(CURLcode result, std::string_view)
         {
             if (result != CURLE_OK)
             {
-                throw std::runtime_error{ std::string{ operation } + " failed: " + curl_easy_strerror(result) };
+                throw HttpReceiveException{};
             }
         }
 
@@ -155,7 +156,7 @@ namespace hermit::public_api
                 state.received_size += size;
                 if (state.received_size > Tcp::kMaxResponseBodySize)
                 {
-                    throw std::runtime_error{ "HTTPS response body exceeds the 128 MiB limit" };
+                    throw HttpReceiveException{};
                 }
                 const std::string_view chunk{ data, size };
                 if (state.response_body) state.response_body->append(chunk);
@@ -206,7 +207,7 @@ namespace hermit::public_api
                                 state.response_status) };
                             if (error != std::errc{} || end != status_text.data() + status_text.size())
                             {
-                                throw std::runtime_error{ "Invalid HTTP status line" };
+                                throw HttpReceiveException{};
                             }
                         }
                     }
@@ -284,15 +285,14 @@ namespace hermit::public_api
             SetCurlOption(handle, CURLOPT_WRITEDATA, &state);
         }
 
-        void PerformRequest(CURL* handle, CurlTransferState& state, char* error_buffer)
+        void PerformRequest(CURL* handle, CurlTransferState& state, char*)
         {
             const CURLcode result{ curl_easy_perform(handle) };
             if (state.callback_exception) std::rethrow_exception(state.callback_exception);
             if (state.stopped_by_handler && result == CURLE_WRITE_ERROR) return;
             if (result != CURLE_OK)
             {
-                const std::string_view detail{ error_buffer[0] == '\0' ? curl_easy_strerror(result) : error_buffer };
-                throw std::runtime_error{ std::string{ "HTTPS request failed: " } + std::string{ detail } };
+                throw HttpReceiveException{};
             }
         }
 
@@ -325,7 +325,7 @@ namespace hermit::public_api
             posix::EnsureCurlInitialized();
 
             CurlHandle handle{ curl_easy_init() };
-            if (!handle) throw std::runtime_error{ "curl_easy_init failed" };
+            if (!handle) throw HttpReceiveException{};
             HttpResponseData full_response;
             CurlTransferState state;
             if constexpr (std::is_same_v<Response, HttpResponseData>) state.response_body = &full_response.body;

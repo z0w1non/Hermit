@@ -230,8 +230,7 @@ namespace hermit::llm
         {
             if (message.binary)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM-Omni duplex returned an unexpected binary frame" });
+                hermit::ThrowBackendResponse("vLLM-Omni duplex returned an unexpected binary frame");
             }
             const nlohmann::json event = internal::ParseStreamJson(message.data);
             if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
@@ -348,8 +347,7 @@ namespace hermit::llm
         executor(request, source, handler);
         if (!session_closed)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni duplex session ended before response completion and graceful close" });
+            hermit::ThrowBackendResponse("vLLM-Omni duplex session ended before response completion and graceful close");
         }
     }
 

@@ -86,8 +86,7 @@ namespace hermit
                                 && !result.at("document").is_array());
                     }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "llama.cpp rerank response must be a Jina object or TEI array with non-negative indices and finite scores" });
+                hermit::ThrowBackendResponse("llama.cpp rerank response must be a Jina object or TEI array with non-negative indices and finite scores");
             }
             return response.body;
         }
@@ -118,8 +117,7 @@ namespace hermit
                 && response_json.at("success").is_boolean() && response_json.at("success").get<bool>();
             if (!legacy_grammar && !result_grammar)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp JSON-to-grammar response must contain a grammar or successful string result" });
+                hermit::ThrowBackendResponse("KoboldCpp JSON-to-grammar response must contain a grammar or successful string result");
             }
             return response.body;
         }

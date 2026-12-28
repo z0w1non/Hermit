@@ -45,24 +45,20 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp speaker list response must use a JSON content type" });
+            hermit::ThrowBackendResponse("KoboldCpp speaker list response must use a JSON content type");
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (xtts_details && (!response_json.is_array() || !std::all_of(response_json.begin(), response_json.end(),
             [](const nlohmann::json& speaker) { return speaker.is_object(); })))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp XTTS speaker details response must be an array of objects" });
+            hermit::ThrowBackendResponse("KoboldCpp XTTS speaker details response must be an array of objects");
         if (openai_compatible && (!response_json.is_object() || !response_json.contains("status")
             || !response_json.at("status").is_string() || response_json.at("status") != "ok"
             || !response_json.contains("voices")))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp OpenAI-compatible voice list response requires status 'ok' and a voices array" });
+            hermit::ThrowBackendResponse("KoboldCpp OpenAI-compatible voice list response requires status 'ok' and a voices array");
         const nlohmann::json& speakers{ openai_compatible ? response_json.at("voices") : response_json };
         if (!speakers.is_array() || (!xtts_details && !std::all_of(speakers.begin(), speakers.end(),
             [](const nlohmann::json& speaker) { return speaker.is_string(); }))
             )
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp speaker list response must contain an array of strings" });
+            hermit::ThrowBackendResponse("KoboldCpp speaker list response must contain an array of strings");
         return response.body;
     }
 
@@ -81,8 +77,7 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni voice list response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni voice list response must use a JSON content type");
         const nlohmann::json body = internal::ParseResponseJson(response.body);
         const auto string_array = [](const nlohmann::json& value)
         {
@@ -100,8 +95,7 @@ namespace hermit::llm
                         && voice.contains("file_size") && voice.at("file_size").is_number()
                         && voice.contains("mime_type") && voice.at("mime_type").is_string();
                 }))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni voice list response must contain voices and uploaded_voices arrays" });
+            hermit::ThrowBackendResponse("vLLM-Omni voice list response must contain voices and uploaded_voices arrays");
         return response.body;
     }
 
@@ -183,14 +177,12 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni voice upload response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni voice upload response must use a JSON content type");
         const nlohmann::json result = internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("success") || result.at("success") != true
             || !result.contains("voice") || !result.at("voice").is_object()
             || !result.at("voice").contains("name") || result.at("voice").at("name") != cfg.vllm_omni_voice.name)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni voice upload response must confirm success and return the requested voice name" });
+            hermit::ThrowBackendResponse("vLLM-Omni voice upload response must confirm success and return the requested voice name");
         return response.body;
     }
 
@@ -210,12 +202,10 @@ namespace hermit::llm
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
         if (!IsJsonResponseContentType(response.content_type))
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni voice deletion response must use a JSON content type" });
+            hermit::ThrowBackendResponse("vLLM-Omni voice deletion response must use a JSON content type");
         const nlohmann::json result = internal::ParseResponseJson(response.body);
         if (!result.is_object() || !result.contains("success") || result.at("success") != true)
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni voice deletion response must confirm success" });
+            hermit::ThrowBackendResponse("vLLM-Omni voice deletion response must confirm success");
         return response.body;
     }
 }

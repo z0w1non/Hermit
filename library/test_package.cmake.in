@@ -159,6 +159,13 @@ run_checked("${cmake}" -S "${guide_source}" -B "${guide_build}" -G [==[@CMAKE_GE
 run_checked("${cmake}" --build "${guide_build}" --config Release)
 set(node [==[@HERMIT_NODE_EXECUTABLE@]==])
 if(node AND EXISTS "${node}")
+    if(WIN32)
+        run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_installed_sdk_guide.cjs]==]
+            "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit"
+            "${consumer}/hermit_execute_example@CMAKE_EXECUTABLE_SUFFIX@"
+            "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+            "${build_dir}/library-package-test")
+    endif()
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_installed_cli_tutorial.cjs]==]
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit" "${prefix}/@CMAKE_INSTALL_BINDIR@/hermit@CMAKE_EXECUTABLE_SUFFIX@"
         "${build_dir}/library-package-test")
@@ -178,11 +185,26 @@ find_package(Hermit CONFIG REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/sources.cmake")
 add_library(snippets OBJECT ${sources})
 target_link_libraries(snippets PRIVATE hermit::cpp)
+add_executable(reference_c_harness [==[@CMAKE_CURRENT_SOURCE_DIR@/test/sdk_reference_c_harness.c]==])
+get_target_property(hermit_include_dirs hermit::cpp INTERFACE_INCLUDE_DIRECTORIES)
+target_include_directories(reference_c_harness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ${hermit_include_dirs})
+add_executable(reference_cpp_harness [==[@CMAKE_CURRENT_SOURCE_DIR@/test/sdk_reference_cpp_harness.cpp]==])
+target_include_directories(reference_cpp_harness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(reference_cpp_harness PRIVATE hermit::cpp)
 ]=])
     run_checked("${cmake}" -S "${snippet_source}" -B "${snippet_build}" -G [==[@CMAKE_GENERATOR@]==]
         "-DCMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@" "-DCMAKE_C_COMPILER=@CMAKE_C_COMPILER@"
         "-DCMAKE_MAKE_PROGRAM=@CMAKE_MAKE_PROGRAM@" "-DCMAKE_PREFIX_PATH=${prefix}" "-DBoost_ROOT=@Boost_ROOT@")
     run_checked("${cmake}" --build "${snippet_build}" --config Release)
+    execute_process(COMMAND "${snippet_build}/reference_c_harness@CMAKE_EXECUTABLE_SUFFIX@"
+        RESULT_VARIABLE reference_status OUTPUT_VARIABLE reference_stdout ERROR_VARIABLE reference_stderr)
+    if(NOT reference_status EQUAL 0 OR NOT reference_stdout STREQUAL "fixture"
+        OR NOT reference_stderr MATCHES "^Hermit status 2, HTTP 0[\r\n]+$")
+        message(FATAL_ERROR "C reference example did not separate successful data and failure diagnostics")
+    endif()
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_reference_cpp.cjs]==]
+        "${snippet_build}/reference_cpp_harness@CMAKE_EXECUTABLE_SUFFIX@"
+        "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@")
     # Exercise the separately distributed quickstart example as a consumer too.
     file(READ "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/reference/DLL_QUICKSTART.md" quickstart)
     string(FIND "${quickstart}" "```cpp" quick_start)
@@ -214,6 +236,9 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_invalid_examples.cjs]==]
         "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/invalid-requests.jsonl")
+    run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_action_rejections.cjs]==]
+        "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
+        "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit" "${build_dir}/library-package-test")
     run_checked("${node}" [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_sdk_request_boundaries.cjs]==]
         "${consumer}" "${prefix}/@HERMIT_LIBRARY_INSTALL_DIR@/hermit_library@CMAKE_SHARED_LIBRARY_SUFFIX@"
         "${prefix}/@CMAKE_INSTALL_DATADIR@/Hermit/examples/requests.jsonl")
@@ -285,6 +310,8 @@ target_link_libraries(snippets PRIVATE hermit::cpp)
         "HERMIT_TEST_REPEATED_SDK=${consumer}/hermit_repeated_models_example@CMAKE_EXECUTABLE_SUFFIX@"
         "HERMIT_TEST_TEMP_DIRECTORY=${build_dir}/library-package-test"
         "${node}" --test
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_collect_evaluation.cjs]==]
+        [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_evaluate_results.cjs]==]
         [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_hermit_scenarios.cjs]==]
         [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_live_switch.cjs]==]
         [==[@CMAKE_CURRENT_SOURCE_DIR@/tools/test_compare_media_workflow.cjs]==]

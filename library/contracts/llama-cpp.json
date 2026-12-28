@@ -238,6 +238,15 @@
         },
         "operation": {
           "const": "detokenize"
+        },
+        "tokens": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         }
       },
       "required": [],
@@ -245,18 +254,43 @@
         "anyOf": [
           {
             "required": [
-              "body",
-              "data_base64"
+              "body"
             ]
           },
           {
             "required": [
-              "body_json",
-              "data_base64"
+              "body_json"
+            ]
+          },
+          {
+            "required": [
+              "inputs"
+            ]
+          },
+          {
+            "required": [
+              "inputs_json"
+            ]
+          },
+          {
+            "required": [
+              "prompt"
             ]
           }
         ]
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tokens"
+          ]
+        },
+        {
+          "required": [
+            "tokens_json"
+          ]
+        }
+      ]
     },
     {
       "description": "prompt、inputs または body。結果は backend の JSON。",
@@ -1261,6 +1295,57 @@
         },
         "operation": {
           "const": "speech"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "input": {
+              "type": "string",
+              "minLength": 1
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "voice": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            },
+            "response_format": {
+              "enum": [
+                "wav",
+                "pcm"
+              ]
+            },
+            "speed": {
+              "type": "number"
+            },
+            "instructions": {
+              "type": "string"
+            },
+            "stream_format": {
+              "const": "audio"
+            }
+          }
         }
       },
       "required": [],
@@ -1279,7 +1364,19 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
     },
     {
       "description": "llama-cpp の設定を get で取得し、set で body の設定オブジェクトに置換します。",
@@ -1528,6 +1625,7 @@
           "required": [
             "conversation_ids"
           ],
+          "additionalProperties": false,
           "properties": {
             "conversation_ids": {
               "type": "array",
@@ -1879,6 +1977,149 @@
       }
     },
     {
+      "description": "llama-cpp の tool と params を body で指定して実行します。会話 ID は parameters.conversation_id で指定できます。",
+      "properties": {
+        "backend": {
+          "const": "llama-cpp"
+        },
+        "operation": {
+          "const": "tools-call"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "tool",
+            "params"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "type": "string",
+              "minLength": 1
+            },
+            "params": {
+              "type": "object",
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "cwd"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "runtime"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "conversation_id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "resp_type"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+(?![\\s\\S])"
+            }
+          }
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ]
+    },
+    {
+      "description": "llama-cpp の有効な tool 定義一覧を JSON で取得します。body は指定できません。",
+      "properties": {
+        "backend": {
+          "const": "llama-cpp"
+        },
+        "operation": {
+          "const": "tools-list"
+        }
+      },
+      "required": [],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "body",
+              "data_base64"
+            ]
+          },
+          {
+            "required": [
+              "body_json",
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              },
+              {
+                "required": [
+                  "data_base64"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "description": "data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。",
       "properties": {
         "backend": {
@@ -1926,7 +2167,7 @@
       }
     },
     {
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
+      "description": "backend の音声設定を body に指定。llama.cpp は native /tts の WAV・PCM または content_type と data_base64 による multipart を使用。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "properties": {
         "backend": {
           "const": "llama-cpp"
@@ -1951,7 +2192,160 @@
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "data_base64"
+            ]
+          },
+          "then": {
+            "required": [
+              "content_type"
+            ],
+            "properties": {
+              "content_type": {
+                "type": "string",
+                "pattern": "^multipart/form-data;.*boundary=[^;\\s]+"
+              }
+            },
+            "not": {
+              "required": [
+                "model"
+              ],
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "else": {
+            "required": [],
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "lang": {
+                    "type": "string"
+                  },
+                  "raw_prompt": {
+                    "type": "boolean"
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "speaker_ref_b64": {
+                    "type": "string"
+                  },
+                  "speaker_ref_text": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "response_format": {
+                    "enum": [
+                      "wav",
+                      "pcm",
+                      "pcm16"
+                    ]
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  },
+                  "top_k": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "seed": {
+                    "type": "integer",
+                    "minimum": -1
+                  },
+                  "flow_steps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1024
+                  },
+                  "n_predict": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "top_p": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "repeat_penalty": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "speed": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "loudness": {
+                    "type": "number",
+                    "maximum": 0
+                  },
+                  "cfg_scale": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "input"
+                    ],
+                    "properties": {
+                      "input": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "prompt"
+                    ],
+                    "properties": {
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "body"
+                ]
+              },
+              {
+                "required": [
+                  "body_json"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "description": "body に instances 配列。predictions JSON を返す。",

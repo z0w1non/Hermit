@@ -31,6 +31,8 @@
 | `metrics` | llama-cpp | llama-cpp の metrics を取得します。server 側の metrics 有効化が必要です。 |
 | `slots` | llama-cpp | llama-cpp の slot 一覧を取得します。parameters.fail_on_no_slot を指定できます。 |
 | `slot` | llama-cpp | action=save/restore/erase、parameters.slot_id。save/restore は slot_file が必要。 |
+| `tools-list` | llama-cpp | llama-cpp の有効な tool 定義一覧を JSON で取得します。body は指定できません。 |
+| `tools-call` | llama-cpp | llama-cpp の tool と params を body で指定して実行します。会話 ID は parameters.conversation_id で指定できます。 |
 | `stream-control` | llama-cpp | body に id と action=reasoning_end。JSON 応答。 |
 | `stream-lookup` | llama-cpp | body に conversation_ids の非空文字列配列。stream 情報の JSON。 |
 | `stream-cancel` | llama-cpp | parameters.conversation_id が必要。204 を受けると空の結果。 |
@@ -112,7 +114,7 @@
 | `music-prepare` | koboldcpp | body に music 準備設定。backend の JSON 応答。 |
 | `music` | koboldcpp | body と media の音声入力。音声 bytes。 |
 | `music-transcribe` | koboldcpp | media と parameters.audio を指定。転写 JSON。 |
-| `tts` | llama-cpp、koboldcpp | backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。 |
+| `tts` | llama-cpp、koboldcpp | backend の音声設定を body に指定。llama.cpp は native /tts の WAV・PCM または content_type と data_base64 による multipart を使用。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。 |
 | `transcribe` | ollama、vllm、llama-cpp、text-generation-webui、koboldcpp | data_base64 と任意の filename。llama-cpp は multipart 全体と content_type を指定。 |
 | `translate` | ollama、vllm | media に音声、parameters.audio と body にモデル設定。転写 JSON または callback。 |
 | `transcribe-realtime` | llama-cpp、vllm | media に音声、parameters.audio と sample_rate、callback。WebSocket でイベントを通知。 |

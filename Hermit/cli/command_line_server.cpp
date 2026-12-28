@@ -214,6 +214,30 @@ namespace hermit::command_line::internal
             cfg.command_mode = CommandMode::kManageKcServerFeature;
             return ParseResult::kSuccess;
         }
+        if (action == "tools-call" && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
+        {
+            if (cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
+            {
+                boost::nowide::cerr << "llama.cpp tools-call requires a JSON request.\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            cfg.llm.backend_name = "llama-cpp";
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.command_mode = CommandMode::kCallLlamaCppTool;
+            return ParseResult::kSuccess;
+        }
+        if (action == "tools-list" && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
+        {
+            if (!cfg.llm.api_options.empty() || !cfg.llm.api_body_file.empty() || !cfg.llm.api_content_type.empty())
+            {
+                boost::nowide::cerr << "llama.cpp tools-list does not accept a request body.\n";
+                return ParseResult::kProgramOptionsError;
+            }
+            cfg.llm.backend_name = "llama-cpp";
+            cfg.backend_connection.port = vm.at("backend-port").defaulted() ? "9931" : cfg.backend_connection.port;
+            cfg.command_mode = CommandMode::kListLlamaCppTools;
+            return ParseResult::kSuccess;
+        }
         if (action == "slots" && vm.contains("backend") && vm.at("backend").as<std::string>() == "llama-cpp")
         {
             cfg.llm.backend_name = "llama-cpp";

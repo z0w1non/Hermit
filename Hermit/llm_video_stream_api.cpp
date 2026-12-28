@@ -442,8 +442,7 @@ namespace hermit::llm
         executor(request, source, handler);
         if (!completed || chunk_pending)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "vLLM-Omni video output stream ended before a complete session.done event" });
+            hermit::ThrowBackendResponse("vLLM-Omni video output stream ended before a complete session.done event");
         }
     }
 }

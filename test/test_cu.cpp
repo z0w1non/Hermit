@@ -7,9 +7,37 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <boost/exception/get_error_info.hpp>
 
 #include "generation.hpp"
 #include "errors.hpp"
+
+TEST(cu, classifies_malformed_backend_responses_without_exposing_body)
+{
+    hermit::Config cfg;
+    cfg.cu.api_action = "deploy-summary";
+    const hermit::public_api::HttpExecutor executor{ [](const auto&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "secret invalid JSON", "application/json" };
+    } };
+    try
+    {
+        hermit::cu::ManageApi(cfg, executor);
+        FAIL() << "Expected backend response failure";
+    }
+    catch (const hermit::CommandLineException& error)
+    {
+        const auto* origin = boost::get_error_info<hermit::error_info::Origin>(error);
+        const auto* status = boost::get_error_info<hermit::error_info::FailureExitStatus>(error);
+        ASSERT_NE(origin, nullptr);
+        ASSERT_NE(status, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+        EXPECT_EQ(*status, 1);
+        const auto* description = boost::get_error_info<hermit::error_info::Description>(error);
+        ASSERT_NE(description, nullptr);
+        EXPECT_EQ(description->find("secret"), std::string::npos);
+    }
+}
 
 TEST(cu, rejects_duplicate_action_options_before_transport)
 {
@@ -306,7 +334,7 @@ TEST(cu, checks_asset_hash_existence_with_head_status_contract)
         {
             return invalid_response;
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, invalid_executor), std::runtime_error);
+        EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, invalid_executor), hermit::CommandLineException);
     }
 }
 
@@ -355,7 +383,7 @@ TEST(cu, creates_asset_reference_from_hash_with_json_contract)
         return hermit::public_api::HttpResponseData{ 200,
             R"({"id":"asset-id","name":"asset","created_new":false,"created_at":"now","updated_at":"now","tags":[],"user_metadata":{}})", "application/json" };
     } };
-    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_status_executor), std::runtime_error);
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_status_executor), hermit::CommandLineException);
 }
 
 TEST(cu, updates_asset_metadata_and_rejects_invalid_update_fields)
@@ -400,7 +428,7 @@ TEST(cu, updates_asset_metadata_and_rejects_invalid_update_fields)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"id":"asset-id"})", "application/json" };
     } };
-    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response_executor), std::runtime_error);
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response_executor), hermit::CommandLineException);
 }
 
 TEST(cu, deletes_assets_only_after_an_empty_no_content_response)
@@ -427,7 +455,7 @@ TEST(cu, deletes_assets_only_after_an_empty_no_content_response)
         {
             return invalid_response;
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error);
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), hermit::CommandLineException);
     }
 }
 
@@ -479,7 +507,7 @@ TEST(cu, mutates_asset_tags_with_typed_add_and_remove_contracts)
                 ? R"({"added":[],"already_present":[]})" : R"({"removed":[],"not_present":[],"total_tags":[]})";
             return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response_executor), std::runtime_error);
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response_executor), hermit::CommandLineException);
     }
 }
 
@@ -568,7 +596,7 @@ TEST(cu, scans_and_prunes_assets_with_typed_contracts)
         {
             return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error) << action;
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), hermit::CommandLineException) << action;
     }
 }
 
@@ -590,7 +618,7 @@ TEST(cu, rejects_malformed_asset_detail_schema)
         {
             return hermit::public_api::HttpResponseData{ 200, response, "application/json" };
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, executor), std::runtime_error);
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, executor), hermit::CommandLineException);
     }
 }
 
@@ -644,7 +672,7 @@ TEST(cu, downloads_asset_content_as_binary_with_safe_disposition)
         return hermit::public_api::HttpResponseData{ 204, "" };
     } };
     invalid_cfg.cu.api_options.clear();
-    EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, no_content_executor), std::runtime_error);
+    EXPECT_THROW(hermit::cu::ManageApi(invalid_cfg, no_content_executor), hermit::CommandLineException);
 }
 
 TEST(cu, lists_asset_tags_with_validated_filters_and_response)
@@ -699,7 +727,7 @@ TEST(cu, lists_asset_tags_with_validated_filters_and_response)
         {
             return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error) << invalid_response;
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), hermit::CommandLineException) << invalid_response;
     }
 }
 
@@ -754,7 +782,7 @@ TEST(cu, refines_asset_tags_with_repeated_filters_and_validates_histogram)
         {
             return hermit::public_api::HttpResponseData{ 200, invalid_response, "application/json" };
         } };
-        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), std::runtime_error) << invalid_response;
+        EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_executor), hermit::CommandLineException) << invalid_response;
     }
 }
 
@@ -769,7 +797,7 @@ TEST(cu, rejects_malformed_asset_created_responses)
     {
         return hermit::public_api::HttpResponseData{ 201, R"({"id":"asset-id","name":"model.bin"})", "application/json" };
     } };
-    EXPECT_THROW(hermit::cu::ManageApi(cfg, executor, reader), std::runtime_error);
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, executor, reader), hermit::CommandLineException);
 }
 
 TEST(cu, validates_reused_asset_status_against_created_new)
@@ -1585,7 +1613,7 @@ TEST(cu, manages_experimental_model_listings_and_webp_previews)
     {
         return hermit::public_api::HttpResponseData{ 200, "not a webp", "image/png" };
     } };
-    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_preview_executor), std::runtime_error);
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_preview_executor), hermit::CommandLineException);
 }
 
 TEST(cu, forwards_asset_export_task_status_url_and_archive_routes)
@@ -1734,7 +1762,7 @@ TEST(cu, rejects_invalid_asset_export_requests_and_responses)
     {
         return hermit::public_api::HttpResponseData{ 200, R"({"task_id":"bad","status":"created","message":"ok"})", "application/json" };
     } };
-    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response), std::runtime_error);
+    EXPECT_THROW(hermit::cu::ManageApi(cfg, invalid_response), hermit::CommandLineException);
 
     cfg.cu.api_options.clear();
     const std::vector<std::string> invalid_export_names{

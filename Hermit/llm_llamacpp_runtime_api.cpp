@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -22,6 +23,72 @@ namespace hermit
 {
     namespace llm
     {
+        std::string CallLlamaCppTool(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            const nlohmann::json input = internal::ParseGenerationJson(cfg.llm.api_options);
+            if (!input.is_object() || input.size() != 2 || !input.contains("tool") || !input.at("tool").is_string()
+                || input.at("tool").get_ref<const std::string&>().empty() || !input.contains("params") || !input.at("params").is_object())
+                hermit::ThrowException(CommandLineException{} << error_info::Description{
+                    "llama.cpp tool call requires a tool name and params object" });
+            for (const char* field : { "cwd", "runtime", "conversation_id", "resp_type" })
+                if (input.at("params").contains(field))
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{
+                        "llama.cpp tool routing fields must be supplied as HTTP headers" });
+            if (std::any_of(cfg.llama_cpp.conversation_id.begin(), cfg.llama_cpp.conversation_id.end(),
+                [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+                hermit::ThrowException(CommandLineException{} << error_info::Description{ "Invalid conversation ID" });
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                "/tools", input.dump(), std::move(options)) };
+            request.method = public_api::HttpMethod::kPost;
+            request.content_type = "application/json";
+            internal::AddApiHeaders(cfg, request);
+            if (!cfg.llama_cpp.conversation_id.empty()) request.headers.emplace("X-Conversation-Id", cfg.llama_cpp.conversation_id);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            if (!internal::ParseResponseJson(response.body).is_object())
+                hermit::ThrowBackendResponse("Invalid llama.cpp tool response");
+            return response.body;
+        }
+
+        std::string ListLlamaCppTools(const Config& cfg, const public_api::HttpExecutor& executor)
+        {
+            public_api::HttpTransportOptions options;
+            options.connect_timeout = std::chrono::seconds{ cfg.timeout_connect };
+            options.request_timeout = std::chrono::seconds{ cfg.timeout_request };
+            if (!cfg.backend_connection.api_key.empty()) options.authorization = "Bearer " + cfg.backend_connection.api_key;
+            auto request{ public_api::MakeHttpRequestData(cfg.backend_connection.host, cfg.backend_connection.port,
+                "/tools", {}, std::move(options)) };
+            request.method = public_api::HttpMethod::kGet;
+            internal::AddApiHeaders(cfg, request);
+            const auto response{ executor(request) };
+            public_api::EnsureSuccess(response);
+            const nlohmann::json tools = internal::ParseResponseJson(response.body);
+            if (!tools.is_array() || !std::all_of(tools.begin(), tools.end(), [](const nlohmann::json& tool)
+                {
+                      return tool.is_object() && tool.contains("tool") && tool.at("tool").is_string()
+                          && !tool.at("tool").get_ref<const std::string&>().empty()
+                        && tool.contains("display_name") && tool.at("display_name").is_string()
+                        && tool.contains("type") && tool.at("type").is_string()
+                        && tool.contains("permissions") && tool.at("permissions").is_object()
+                          && tool.at("permissions").contains("write") && tool.at("permissions").at("write").is_boolean()
+                          && (!tool.contains("uses_cwd") || tool.at("uses_cwd").is_boolean())
+                          && (!tool.contains("mcp_server") || tool.at("mcp_server").is_string())
+                          && (tool.at("type") != "mcp" || (tool.contains("mcp_server")
+                              && tool.at("mcp_server").is_string() && !tool.at("mcp_server").get_ref<const std::string&>().empty()))
+                          && tool.contains("definition") && tool.at("definition").is_object();
+                }))
+                hermit::ThrowBackendResponse("Invalid llama.cpp tool catalog");
+            std::unordered_set<std::string> names;
+            for (const auto& tool : tools)
+                if (!names.insert(tool.at("tool").get<std::string>()).second)
+                    hermit::ThrowBackendResponse("Duplicate llama.cpp tool name");
+            return response.body;
+        }
+
         std::string CreateLlamaCppTask(const Config& cfg, const public_api::HttpExecutor& executor)
         {
             const nlohmann::json input = internal::ParseGenerationJson(cfg.llm.api_options);

@@ -329,15 +329,13 @@ namespace hermit
                     || !response.at("usage").contains("input_tokens") || !IsNonnegativeTokenCount(response.at("usage").at("input_tokens"))
                     || !response.at("usage").contains("output_tokens") || !IsNonnegativeTokenCount(response.at("usage").at("output_tokens")))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama Anthropic Messages response requires a valid stop_reason and non-negative token usage" });
+                    hermit::ThrowBackendResponse("Ollama Anthropic Messages response requires a valid stop_reason and non-negative token usage");
                 }
                 for (const nlohmann::json& block : response.at("content"))
                 {
                     if (!block.is_object() || !block.contains("type") || !block.at("type").is_string())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama Anthropic Messages response contains an invalid content block" });
+                        hermit::ThrowBackendResponse("Ollama Anthropic Messages response contains an invalid content block");
                     }
                     const std::string& type{ block.at("type").get_ref<const std::string&>() };
                     if ((type == "text" && (!block.contains("text") || !block.at("text").is_string()))
@@ -347,8 +345,7 @@ namespace hermit
                             || !block.contains("input") || !block.at("input").is_object()))
                         || (type != "text" && type != "thinking" && type != "tool_use"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Ollama Anthropic Messages response contains an unsupported or invalid content block" });
+                        hermit::ThrowBackendResponse("Ollama Anthropic Messages response contains an unsupported or invalid content block");
                     }
                 }
             }
@@ -385,8 +382,7 @@ namespace hermit
                             && block.contains("input") && block.at("input").is_object()));
                 }
                 if (!valid)
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Anthropic Messages response contains invalid content or stop metadata" });
+                    hermit::ThrowBackendResponse("Anthropic Messages response contains invalid content or stop metadata");
             }
 
             void ValidateTgAnthropicMessagesResponse(const nlohmann::json& response)
@@ -400,15 +396,13 @@ namespace hermit
                     || !response.at("usage").contains("output_tokens")
                     || !IsNonnegativeTokenCount(response.at("usage").at("output_tokens")))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Text Generation Web UI Anthropic Messages response requires stop metadata and non-negative token usage" });
+                    hermit::ThrowBackendResponse("Text Generation Web UI Anthropic Messages response requires stop metadata and non-negative token usage");
                 }
                 for (const nlohmann::json& block : response.at("content"))
                 {
                     if (!block.is_object() || !block.contains("type") || !block.at("type").is_string())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Text Generation Web UI Anthropic Messages response contains an invalid content block" });
+                        hermit::ThrowBackendResponse("Text Generation Web UI Anthropic Messages response contains an invalid content block");
                     }
                     const std::string& type{ block.at("type").get_ref<const std::string&>() };
                     if ((type == "text" && (!block.contains("text") || !block.at("text").is_string()))
@@ -419,8 +413,7 @@ namespace hermit
                             || !block.contains("input") || !block.at("input").is_object()))
                         || (type != "text" && type != "thinking" && type != "tool_use"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Text Generation Web UI Anthropic Messages response contains an unsupported or invalid content block" });
+                        hermit::ThrowBackendResponse("Text Generation Web UI Anthropic Messages response contains an unsupported or invalid content block");
                     }
                 }
             }
@@ -716,8 +709,7 @@ namespace hermit
                 || !response_json.contains("model") || !response_json.at("model").is_string()
                 || response_json.at("model").get_ref<const std::string&>().empty())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Anthropic Messages API returned an invalid response object" });
+                hermit::ThrowBackendResponse("Anthropic Messages API returned an invalid response object");
             }
             if (cfg.llm.backend_name == "ollama") ValidateOllamaAnthropicMessagesResponse(response_json);
             if (cfg.llm.backend_name == "text-generation-webui") ValidateTgAnthropicMessagesResponse(response_json);
@@ -787,8 +779,7 @@ namespace hermit
                 {
                     ConsumeAnthropicSseEvents(event_buffer, scanned, stream_state, true, allow_omitted_stop_fields);
                     if (!stream_state.saw_error && !stream_state.saw_message_stop)
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "Anthropic stream ended before message_stop" });
+                        hermit::ThrowBackendResponse("Anthropic stream ended before message_stop");
                     if (!stream_state.saw_error && !stream_state.required_tool_name.empty() && !stream_state.saw_required_tool)
                         hermit::ThrowBackendResponse("Anthropic stream did not return the requested tool");
                 }
@@ -824,8 +815,7 @@ namespace hermit
                     && response_json.at("context_management").contains("original_input_tokens")
                     && !IsNonnegativeTokenCount(response_json.at("context_management").at("original_input_tokens"))))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Anthropic count_tokens API returned an invalid response object" });
+                hermit::ThrowBackendResponse("Anthropic count_tokens API returned an invalid response object");
             }
             return response.body;
         }

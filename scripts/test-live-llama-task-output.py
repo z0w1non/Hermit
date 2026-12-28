@@ -68,6 +68,26 @@ def main():
                 if result.returncode:
                     raise RuntimeError("Hermit task operation failed")
                 return json.loads(result.stdout)
+            cli_catalog = invoke([str(hermit), "server", "tools-list", "--config", "", "--backend", "llama-cpp",
+                                  "--backend-host", "127.0.0.1", "--backend-port", str(port)])
+            catalog_file = pathlib.Path(directory) / "catalog.jsonl"
+            catalog_file.write_text(json.dumps({"backend": "llama-cpp", "operation": "tools-list"}) + "\n", encoding="utf-8")
+            sdk_catalog = invoke([str(consumer), str(dll), str(catalog_file), "1", "--host", "127.0.0.1", "--port", str(port)])
+            if cli_catalog != sdk_catalog or not any(tool.get("tool") == "exec_shell_command" for tool in cli_catalog):
+                raise RuntimeError("Tool catalog did not match configured tools")
+            call_body = {"tool": "exec_shell_command", "params": {
+                "description": "Print tool call test marker",
+                "command": 'powershell -NoProfile -Command "Write-Output hermit-tool-marker"'}}
+            cli_call = invoke([str(hermit), "server", "tools-call", "--config", "", "--backend", "llama-cpp",
+                               "--backend-host", "127.0.0.1", "--backend-port", str(port),
+                               "--llama-cpp-conversation-id", "hermit-task-test",
+                               "--request-json", json.dumps(call_body)])
+            call_file = pathlib.Path(directory) / "call.jsonl"
+            call_file.write_text(json.dumps({"backend": "llama-cpp", "operation": "tools-call", "body": call_body,
+                                             "parameters": {"conversation_id": "hermit-task-test"}}) + "\n", encoding="utf-8")
+            sdk_call = invoke([str(consumer), str(dll), str(call_file), "1", "--host", "127.0.0.1", "--port", str(port)])
+            if any("hermit-tool-marker" not in json.dumps(value) for value in (cli_call, sdk_call)):
+                raise RuntimeError("Tool call did not return the test marker")
             events_body = {"conversation_ids": ["hermit-task-test"]}
             events_file = pathlib.Path(directory) / "events.jsonl"
             events_file.write_text(json.dumps({"backend": "llama-cpp", "operation": "task-events", "body": events_body}) + "\n", encoding="utf-8")

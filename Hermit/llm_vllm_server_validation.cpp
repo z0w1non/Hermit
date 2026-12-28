@@ -34,15 +34,13 @@ namespace hermit
                 if (!request_body.is_object() || request_body.size() != expected_size || !request_body.contains("stage_ids")
                     || !request_body.at("stage_ids").is_array() || request_body.at("stage_ids").empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni control request must contain stage_ids and only the fields supported by the selected action" });
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni control request must contain stage_ids and only the fields supported by the selected action" });
                 }
                 if (cfg.llm.model_action == "omni-sleep"
                     && (!request_body.contains("level") || !IsJsonInteger(request_body.at("level"))
                         || (request_body.at("level") != 1 && request_body.at("level") != 2)))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni sleep level must be integer 1 or 2" });
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni sleep level must be integer 1 or 2" });
                 }
                 std::vector<std::int64_t> stage_ids;
                 for (const nlohmann::json& value : request_body.at("stage_ids"))
@@ -52,8 +50,7 @@ namespace hermit
                         const std::uint64_t stage_id{ value.get<std::uint64_t>() };
                         if (stage_id > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "vLLM-Omni stage IDs must be non-negative 32-bit integers" });
+                            hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni stage IDs must be non-negative 32-bit integers" });
                         }
                         stage_ids.push_back(static_cast<std::int64_t>(stage_id));
                     }
@@ -64,8 +61,7 @@ namespace hermit
                     }
                     else
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni stage IDs must be non-negative 32-bit integers" });
+                        hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni stage IDs must be non-negative 32-bit integers" });
                     }
                 }
                 return stage_ids;
@@ -84,8 +80,7 @@ namespace hermit
                 }
                 if (!acks->is_array() || acks->empty())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni control response must be a non-empty array of ACK objects" });
+                    hermit::ThrowBackendResponse("vLLM-Omni control response must be a non-empty array of ACK objects");
                 }
                 const std::set<std::int64_t> requested(requested_stage_ids.begin(), requested_stage_ids.end());
                 std::set<std::int64_t> acknowledged;
@@ -97,8 +92,7 @@ namespace hermit
                         || !ack.contains("rank") || !IsJsonInteger(ack.at("rank")) || !ack.contains("freed_bytes")
                         || !IsJsonInteger(ack.at("freed_bytes")) || !ack.contains("metadata") || !ack.at("metadata").is_object())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni ACK must contain task_id, SUCCESS status, integer stage_id/rank/freed_bytes, and metadata object" });
+                        hermit::ThrowBackendResponse("vLLM-Omni ACK must contain task_id, SUCCESS status, integer stage_id/rank/freed_bytes, and metadata object");
                     }
                     const auto is_nonnegative_int64{ [](const nlohmann::json& value)
                     {
@@ -109,14 +103,12 @@ namespace hermit
                     if (!is_nonnegative_int64(ack.at("stage_id")) || !is_nonnegative_int64(ack.at("rank"))
                         || !is_nonnegative_int64(ack.at("freed_bytes")))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni ACK stage_id, rank, and freed_bytes must be non-negative signed integers" });
+                        hermit::ThrowBackendResponse("vLLM-Omni ACK stage_id, rank, and freed_bytes must be non-negative signed integers");
                     }
                     const std::int64_t stage_id{ ack.at("stage_id").get<std::int64_t>() };
                     if (!requested.contains(stage_id))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni ACK stage_id must be requested" });
+                        hermit::ThrowBackendResponse("vLLM-Omni ACK stage_id must be requested");
                     }
                     acknowledged.insert(stage_id);
                 }
@@ -124,14 +116,12 @@ namespace hermit
                 {
                     if (!acknowledged.contains(requested_stage_id))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni ACK response must include each requested stage" });
+                        hermit::ThrowBackendResponse("vLLM-Omni ACK response must include each requested stage");
                     }
                 }
                 if (cfg.llm.model_action != "omni-sleep" && cfg.llm.model_action != "omni-wake-up")
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM-Omni ACK validation requires an Omni sleep or wake-up action" });
+                    hermit::ThrowException(CommandLineException{} << error_info::Description{ "vLLM-Omni ACK validation requires an Omni sleep or wake-up action" });
                 }
             }
             void ValidateVllmServerActionResponse(const Config& cfg, const public_api::HttpResponseData& response,
@@ -149,16 +139,14 @@ namespace hermit
                 }
                 if (cfg.llm.model_action == "fault-tolerance-apply" && response.status_code != 202)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM fault-tolerance apply response must use HTTP 202 Accepted" });
+                    hermit::ThrowBackendResponse("vLLM fault-tolerance apply response must use HTTP 202 Accepted");
                 }
                 if (cfg.llm.model_action == "run")
                 {
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM-Omni /v1/run response must be a JSON object" });
+                        hermit::ThrowBackendResponse("vLLM-Omni /v1/run response must be a JSON object");
                     }
                 }
     
@@ -168,8 +156,7 @@ namespace hermit
                     if (!response_json.is_object() || !response_json.contains("version")
                         || !response_json.at("version").is_string() || response_json.at("version").get_ref<const std::string&>().empty())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM version response must contain a non-empty string version" });
+                        hermit::ThrowBackendResponse("vLLM version response must contain a non-empty string version");
                     }
                 }
                 else if (cfg.llm.model_action == "load")
@@ -180,23 +167,20 @@ namespace hermit
                             && (!response_json.at("server_load").is_number_integer()
                                 || response_json.at("server_load").get<std::int64_t>() < 0)))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM load response must contain a non-negative integer server_load" });
+                        hermit::ThrowBackendResponse("vLLM load response must contain a non-negative integer server_load");
                     }
                 }
                 else if (cfg.llm.model_action == "metrics" && (response.body.empty() || response.body.find("# HELP ") == std::string::npos
                     || response.body.find("# TYPE ") == std::string::npos))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM metrics response must contain Prometheus HELP and TYPE records" });
+                    hermit::ThrowBackendResponse("vLLM metrics response must contain Prometheus HELP and TYPE records");
                 }
                 else if (cfg.llm.model_action == "tokenizer-info")
                 {
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM tokenizer info response must be a JSON object" });
+                        hermit::ThrowBackendResponse("vLLM tokenizer info response must be a JSON object");
                     }
                 }
                 else if (cfg.llm.model_action == "kv-event-sources")
@@ -206,8 +190,7 @@ namespace hermit
                         || !std::all_of(response_json.begin(), response_json.end(), [](const auto& source_entry)
                             { return source_entry.is_object(); }))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM KV event sources response must map data-parallel ranks to configuration objects" });
+                        hermit::ThrowBackendResponse("vLLM KV event sources response must map data-parallel ranks to configuration objects");
                     }
                 }
                 else if (cfg.llm.model_action == "info")
@@ -219,8 +202,7 @@ namespace hermit
                         || !response_json.contains("vllm_env") || !response_json.at("vllm_env").is_object()
                         || !response_json.contains("system_env") || !response_json.at("system_env").is_object())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM server info response must contain vllm_config, vllm_env, and system_env" });
+                        hermit::ThrowBackendResponse("vLLM server info response must contain vllm_config, vllm_env, and system_env");
                     }
                 }
                 else if (cfg.llm.model_action == "pause" || cfg.llm.model_action == "resume")
@@ -239,8 +221,7 @@ namespace hermit
                     if (!response_json.is_object() || !response_json.contains("is_paused")
                         || !response_json.at("is_paused").is_boolean())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM pause status response must contain a boolean is_paused" });
+                        hermit::ThrowBackendResponse("vLLM pause status response must contain a boolean is_paused");
                     }
                 }
                 else if (cfg.llm.model_action == "weight-info")
@@ -248,8 +229,7 @@ namespace hermit
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM weight info response must be a JSON object" });
+                        hermit::ThrowBackendResponse("vLLM weight info response must be a JSON object");
                     }
                 }
                 else if (cfg.llm.model_action == "world-size")
@@ -257,8 +237,7 @@ namespace hermit
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object() || !response_json.contains("world_size"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM world size response must contain a positive integer world_size" });
+                        hermit::ThrowBackendResponse("vLLM world size response must contain a positive integer world_size");
                     }
                     const nlohmann::json& world_size_value{ response_json.at("world_size") };
                     const bool has_positive_world_size{ world_size_value.is_number_unsigned()
@@ -266,8 +245,7 @@ namespace hermit
                         : world_size_value.is_number_integer() && world_size_value.get<std::int64_t>() > 0 };
                     if (!has_positive_world_size)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM world size response must contain a positive integer world_size" });
+                        hermit::ThrowBackendResponse("vLLM world size response must contain a positive integer world_size");
                     }
                 }
                 else if (cfg.llm.model_action == "is-sleeping")
@@ -276,8 +254,7 @@ namespace hermit
                     if (!response_json.is_object() || !response_json.contains("is_sleeping")
                         || !response_json.at("is_sleeping").is_boolean())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM sleep status response must contain a boolean is_sleeping" });
+                        hermit::ThrowBackendResponse("vLLM sleep status response must contain a boolean is_sleeping");
                     }
                 }
                 else if (cfg.llm.model_action == "sleep")
@@ -287,8 +264,7 @@ namespace hermit
                         || !response_json.contains("level") || !response_json.at("level").is_number_integer()
                         || response_json.at("level").get<int>() != cfg.vllm.sleep_level)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM sleep response must contain status sleeping and the requested level" });
+                        hermit::ThrowBackendResponse("vLLM sleep response must contain status sleeping and the requested level");
                     }
                 }
                 else if (cfg.llm.model_action == "wake-up")
@@ -298,15 +274,13 @@ namespace hermit
                         || (response_json.at("status") != "awake" && response_json.at("status") != "sleeping")
                         || !response_json.contains("tags") || (!response_json.at("tags").is_null() && !response_json.at("tags").is_array()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM wake-up response must contain status awake or sleeping and optional tags" });
+                        hermit::ThrowBackendResponse("vLLM wake-up response must contain status awake or sleeping and optional tags");
                     }
                     if (response_json.at("tags").is_array()
                         && std::any_of(response_json.at("tags").begin(), response_json.at("tags").end(),
                             [](const nlohmann::json& tag) { return !tag.is_string(); }))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM wake-up response tags must contain strings" });
+                        hermit::ThrowBackendResponse("vLLM wake-up response tags must contain strings");
                     }
                 }
                 else if (cfg.llm.model_action == "release-kv-cache")
@@ -314,8 +288,7 @@ namespace hermit
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object() || response_json.value("status", std::string{}) != "kv_cache_released")
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM KV cache release response status must be kv_cache_released" });
+                        hermit::ThrowBackendResponse("vLLM KV cache release response status must be kv_cache_released");
                     }
                 }
                 else if (cfg.llm.model_action == "reset-prefix-cache")
@@ -324,8 +297,7 @@ namespace hermit
                     if (!response_json.is_object() || !response_json.contains("success")
                         || !response_json.at("success").is_boolean() || !response_json.at("success").get<bool>())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM prefix cache reset response must contain success=true" });
+                        hermit::ThrowBackendResponse("vLLM prefix cache reset response must contain success=true");
                     }
                 }
                 else if (cfg.llm.model_action == "checkpoint-prepare" || cfg.llm.model_action == "checkpoint-status"
@@ -335,24 +307,21 @@ namespace hermit
                     if (!response_json.is_object() || !response_json.contains("state") || !response_json.at("state").is_string()
                         || (response_json.contains("error") && !response_json.at("error").is_string()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM checkpoint response must contain a string state and an optional string error" });
+                        hermit::ThrowBackendResponse("vLLM checkpoint response must contain a string state and an optional string error");
                     }
                 }
                 else if (cfg.llm.model_action == "ping")
                 {
                     if (!response.body.empty())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM SageMaker ping response must be empty" });
+                        hermit::ThrowBackendResponse("vLLM SageMaker ping response must be empty");
                     }
                 }
                 else if (cfg.llm.model_action == "invocations")
                 {
                     if (response.body.empty())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM SageMaker invocations response must not be empty" });
+                        hermit::ThrowBackendResponse("vLLM SageMaker invocations response must not be empty");
                     }
                 }
                 else if (cfg.llm.model_action == "scale-elastic-ep")
@@ -360,8 +329,7 @@ namespace hermit
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object() || !response_json.contains("message") || !response_json.at("message").is_string())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM elastic EP scale response must contain a string message" });
+                        hermit::ThrowBackendResponse("vLLM elastic EP scale response must contain a string message");
                     }
                 }
                 else if (cfg.llm.model_action == "is-scaling-elastic-ep")
@@ -378,8 +346,7 @@ namespace hermit
                         || (!response_json.at("requested_data_parallel_size").is_null()
                             && !response_json.at("requested_data_parallel_size").is_number_integer()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM elastic EP status response must contain scaling state and phase metadata" });
+                        hermit::ThrowBackendResponse("vLLM elastic EP status response must contain scaling state and phase metadata");
                     }
                 }
                 else if (cfg.llm.model_action == "fault-tolerance-apply")
@@ -443,8 +410,7 @@ namespace hermit
                             && response_json.at("match").get<bool>() == response_json.at("mismatches").empty() };
                     if (!valid_response)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM weight checker response does not match the requested checksum, reset, or compare contract" });
+                        hermit::ThrowBackendResponse("vLLM weight checker response does not match the requested checksum, reset, or compare contract");
                     }
                 }
                 else if (cfg.llm.model_action == "set-weight-version")
@@ -455,8 +421,7 @@ namespace hermit
                         || !response_json.at("new_version").is_string()
                         || response_json.at("new_version") != weight_transfer_options.at("new_version"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM weight version response must confirm the requested new_version" });
+                        hermit::ThrowBackendResponse("vLLM weight version response must confirm the requested new_version");
                     }
                 }
                 else if (cfg.llm.model_action == "collective-rpc" && !response.body.empty())
@@ -464,8 +429,7 @@ namespace hermit
                     const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                     if (!response_json.is_object() || !response_json.contains("results") || !response_json.at("results").is_array())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "vLLM collective RPC response must contain an array of worker results" });
+                        hermit::ThrowBackendResponse("vLLM collective RPC response must contain an array of worker results");
                     }
                 }
     

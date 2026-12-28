@@ -362,8 +362,7 @@ namespace hermit
                         return name.is_string();
                     }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Text Generation Web UI model list response must contain string model_names" });
+                    hermit::ThrowBackendResponse("Text Generation Web UI model list response must contain string model_names");
                 }
             }
             else if (cfg.llm.backend_name == "ollama" && cfg.llm.models_target == "/api/tags")
@@ -371,8 +370,7 @@ namespace hermit
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaModelList(response_json, false))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama /api/tags response must contain model records with name, model, digest, size, and details" });
+                    hermit::ThrowBackendResponse("Ollama /api/tags response must contain model records with name, model, digest, size, and details");
                 }
             }
             else if (cfg.llm.backend_name == "koboldcpp" && cfg.llm.models_target == "/api/tags")
@@ -382,8 +380,7 @@ namespace hermit
                     || !std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [](const nlohmann::json& model)
                         { return model.is_object(); }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp Ollama /api/tags response must contain a models array of objects" });
+                    hermit::ThrowBackendResponse("KoboldCpp Ollama /api/tags response must contain a models array of objects");
                 }
             }
             else if (cfg.llm.backend_name == "lm-studio" && cfg.llm.models_target == "/api/v1/models")
@@ -391,8 +388,7 @@ namespace hermit
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsLmStudioNativeModelList(response_json))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native model list response must contain documented model records" });
+                    hermit::ThrowBackendResponse("LM Studio native model list response must contain documented model records");
                 }
             }
             else if (cfg.llm.backend_name == "lm-studio" && cfg.llm.models_target == "/api/v0/models")
@@ -413,8 +409,7 @@ namespace hermit
                             && model.contains("max_context_length") && model.at("max_context_length").is_number();
                     }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio REST v0 model list response must contain a list of model records with the documented fields" });
+                    hermit::ThrowBackendResponse("LM Studio REST v0 model list response must contain a list of model records with the documented fields");
                 }
             }
             else if (cfg.llm.backend_name == "llama-cpp"
@@ -428,8 +423,7 @@ namespace hermit
                         return model.is_object() && model.contains("id") && model.at("id").is_string();
                     }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "llama.cpp router model list response must contain data with string model IDs" });
+                    hermit::ThrowBackendResponse("llama.cpp router model list response must contain data with string model IDs");
                 }
             }
             else if (cfg.llm.backend_name == "llama-cpp"
@@ -444,8 +438,7 @@ namespace hermit
                         return model.is_object() && model.contains("id") && model.at("id").is_string();
                     }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "llama.cpp OpenAI-compatible model list response must contain a list with string model IDs" });
+                    hermit::ThrowBackendResponse("llama.cpp OpenAI-compatible model list response must contain a list with string model IDs");
                 }
             }
             else if (cfg.llm.backend_name == "vllm"
@@ -460,8 +453,7 @@ namespace hermit
                         return model.is_object() && model.contains("id") && model.at("id").is_string();
                     }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM OpenAI-compatible model list response must contain a list with string model IDs" });
+                    hermit::ThrowBackendResponse("vLLM OpenAI-compatible model list response must contain a list with string model IDs");
                 }
             }
             return response.body;
@@ -488,8 +480,7 @@ namespace hermit
                     || !std::all_of(response_json.at("models").begin(), response_json.at("models").end(), [](const nlohmann::json& model)
                         { return model.is_object(); }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp Ollama /api/ps response must contain a models array of objects" });
+                    hermit::ThrowBackendResponse("KoboldCpp Ollama /api/ps response must contain a models array of objects");
                 }
             }
             if (cfg.llm.backend_name == "ollama")
@@ -497,8 +488,7 @@ namespace hermit
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaModelList(response_json, true))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama /api/ps response must contain running model records with name, model, digest, size, and details" });
+                    hermit::ThrowBackendResponse("Ollama /api/ps response must contain running model records with name, model, digest, size, and details");
                 }
             }
             return response.body;
@@ -548,8 +538,7 @@ namespace hermit
                     || !model.contains("state") || !model.at("state").is_string()
                     || !model.contains("max_context_length") || !model.at("max_context_length").is_number())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio REST v0 model response must contain the documented model fields" });
+                    hermit::ThrowBackendResponse("LM Studio REST v0 model response must contain the documented model fields");
                 }
                 return response.body;
             }
@@ -586,8 +575,7 @@ namespace hermit
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!response_json.is_object())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "KoboldCpp Ollama /api/show response must be an object" });
+                    hermit::ThrowBackendResponse("KoboldCpp Ollama /api/show response must be an object");
                 }
             }
             else if (cfg.llm.backend_name == "ollama")
@@ -595,8 +583,7 @@ namespace hermit
                 const nlohmann::json response_json = llm::internal::ParseResponseJson(response.body);
                 if (!IsOllamaShowResponse(response_json))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Ollama /api/show response must be an object with correctly typed model metadata" });
+                    hermit::ThrowBackendResponse("Ollama /api/show response must be an object with correctly typed model metadata");
                 }
             }
             return response.body;
@@ -684,8 +671,7 @@ namespace hermit
                 ? std::string_view{ body.at("job_id").get_ref<const std::string&>() } : std::string_view{} };
             if (!IsLmStudioModelManagementResponse(response_json, cfg.llm.model_action, expected_instance_id, expected_job_id))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio model management response does not match the documented schema" });
+                hermit::ThrowBackendResponse("LM Studio model management response does not match the documented schema");
             }
             return response.body;
         }

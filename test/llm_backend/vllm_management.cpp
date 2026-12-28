@@ -966,6 +966,20 @@ TEST(llm_backend_parameters, validates_vllm_audio_json_response_shapes)
             return hermit::public_api::HttpResponseData{ 200, body, "application/json; charset=utf-8" };
         } };
         EXPECT_THROW(hermit::llm::MakeApiRequest(cfg, invalid_executor, reader), hermit::CommandLineException) << body;
+        try
+        {
+            hermit::llm::MakeApiRequest(cfg, invalid_executor, reader);
+            FAIL() << "Invalid audio response was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            const auto* status{ boost::get_error_info<hermit::error_info::FailureExitStatus>(error) };
+            ASSERT_NE(origin, nullptr);
+            ASSERT_NE(status, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+            EXPECT_EQ(*status, 1);
+        }
     }
     const hermit::public_api::HttpExecutor text_executor{ [](const hermit::public_api::HttpRequestData&)
     {

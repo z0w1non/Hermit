@@ -9,7 +9,7 @@ const { once } = require('node:events');
 const { performance } = require('node:perf_hooks');
 const execute = promisify(execFile);
 // Generated text remains data even when it contains template syntax.
-const description = ' sunset {{datetime}}\nsecond line ';
+let description = ' sunset {{datetime}}\nsecond line ';
 const direct = require('./examples/media_workflow_direct.cjs');
 
 // Fixed synthetic media are sufficient to test transport and file handoff.
@@ -154,6 +154,19 @@ async function compare(executable, parent) {
         image_calls: observed.filter(([kind]) => kind === 'image').length,
         audio_calls: observed.filter(([kind]) => kind === 'audio').length,
         recovered_without_image_retry: true, recovery_ms: Math.round((performance.now() - recoveryStart) * 100) / 100 });
+      const original = description;
+      try {
+        description = 'a'.repeat(99) + '\uD83D\uDE00' + 'tail';
+        const boundedText = path.join(dir, 'bounded.txt');
+        await runScript(['-NoProfile', '-File', script, '-Hermit', executable, '-LlamaPort', port,
+          '-DiffusionPort', port, '-VoicePort', port, '-MaxDescriptionLength', '100', '-TextFile', boundedText,
+          '-ImageFile', path.join(dir, 'bounded.png'), '-AudioFile', path.join(dir, 'bounded.wav'),
+          '-Model', 'fixture', '-Prompt', 'describe a landscape', '-Command', 'generate']);
+        if (await fs.readFile(boundedText, 'utf8') !== 'a'.repeat(99))
+          throw new Error('Description file boundary mismatch');
+        if (JSON.stringify(calls.slice(-2)) !== JSON.stringify([['image', 'a'.repeat(99)], ['audio', 'a'.repeat(99)]]))
+          throw new Error('Description wire boundary mismatch');
+      } finally { description = original; }
     }
     return rows;
   } finally {

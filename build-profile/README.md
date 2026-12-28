@@ -159,7 +159,7 @@ Windows x64 / MSYS2 GCC 16.2.0 / Release `-O1 -DNDEBUG -pipe -ftime-report`。cc
 - Gradio modern `/call`/SSE は専用 TU へ分離し、request builder/path/session helpers は private boundary で共有した。分割後の per-TU compile time は未計測。
 - TU report は変更前後で source content と実行状態が完全に同一でないため、秒未満の差を効果とみなさない。clean-build の wall-time 改善は別途反復計測が必要。
 
-変更前 baseline は `gcc-ftime-focus-20261211.log`、変更後の fresh report は `gcc-ftime-refactor-20261211.log`、serial focused reports は `gcc-ftime-refactor-focus-20261211.log` にある。これらは ignored build artifacts であり repository に含めない。
+変更前後の fresh report と serial focused report は上記の計測条件で取得した。旧 raw log は整理済みで、比較結果は本書に保持する。再測定時は project launcher から専用 tree を作成する。
 
 ---
 
@@ -596,3 +596,9 @@ HEAD と作業ツリーを交互に3回測定しました。`iteration.cpp` の�
 ## CLI startup measurement
 
 Windows x64/MSYS2/GCC の既存 build-network で `scripts/measure-startup.ps1 -Runs 21` を実行しました。ウォームアップ後の `--help` 起動、出力回収、終了を含む経過時間は最小 35.57 ms、中央値 40.98 ms、最大 54.70 ms でした。実行ファイルは 9,096,192 bytes でした。プロセス起動と PowerShell の計測処理を含み、モデル推論時間は含みません。
+
+現行 build-network を再ビルドして同じ手順を実行した結果は最小 26.94 ms、中央値 27.95 ms、最大 35.18 ms、実行ファイル 9,183,232 bytes でした。ビルド内容と測定時の負荷が異なるため、差を特定の変更による高速化率とは解釈しません。
+
+## 現行 production の clean build
+
+Windows x64/MSYS2/GCC の新規 tree で `CCACHE_DISABLE=1` を指定し、Release `-O1 -DNDEBUG -pipe` を完全ビルドしました。153.31 秒、compile 133 件、link 3 件で成功しました。CLI は 9,183,232 bytes、DLL は 7,568,896 bytes でした。構成と起動を含む時間で、CTest はこの build tree では実行していません。

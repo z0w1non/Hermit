@@ -6,7 +6,7 @@ const path = require('node:path');
 const contracts = path.resolve(__dirname, '..', 'contracts');
 const read = name => JSON.parse(fs.readFileSync(path.join(contracts, name), 'utf8'));
 
-function discover(backend, operation, action) {
+function discover(backend, operation, action, includeSchemas = false) {
     const index = read('index.json');
     const backends = [...new Set(index.routes.map(route => route.backend))].sort();
     if (backend === undefined) return { backends };
@@ -40,6 +40,12 @@ function discover(backend, operation, action) {
         common_required: common.$defs.request.required,
         request_schema: requestSchema
     };
+    if (includeSchemas) {
+        result.response_schema = route.response_schema;
+        result.path_request_schemas = route.path_request_schemas;
+        result.path_response_schemas = route.path_response_schemas;
+        result.path_method_effects = route.path_method_effects;
+    }
     if (action !== undefined) {
         result.selected_action = {
             action,
@@ -47,19 +53,25 @@ function discover(backend, operation, action) {
             effects: route.action_effects?.[action] ?? route.effects,
             retry_advice: route.action_retry_advice?.[action] ?? route.retry_advice
         };
+        if (includeSchemas)
+            result.selected_action.response_schema = route.action_response_schemas?.[action] ?? route.response_schema;
     }
     return result;
 }
 
 if (require.main === module) {
     const args = process.argv.slice(2);
+    const includeSchemas = args.at(-1) === '--schemas';
+    if (includeSchemas) args.pop();
     if (args.length > 3) {
         process.exitCode = 2;
     } else {
         try {
-            const result = discover(...args);
+            const result = discover(args[0], args[1], args[2], includeSchemas);
             if (result === null) process.exitCode = 1;
-            else process.stdout.write(JSON.stringify(result) + '\n');
+            // Keep native-shell JSON pipelines independent of the active code page.
+            else process.stdout.write(JSON.stringify(result).replace(/[\u0080-\uffff]/g,
+                char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) + '\n');
         } catch {
             process.exitCode = 2;
         }

@@ -30,7 +30,7 @@ namespace hermit
         kGetTgModelInfo, kManageTgModel, kStopTgGeneration, kGetTgLogits, kCreateTgChatPrompt, kGetTgBillingUsage, kGetKcInfo,
         kListKcAdminOptions, kReloadKcConfig, kManageKcAdminState, kManageKcServerFeature,
         kListTgLoras, kManageTgLoras, kListVllmLoras, kManageVllmLora, kListLlamaCppLoras, kSetLlamaCppLoras, kListKcImageLoras,
-        kCheckVllmHealth, kCheckLlamaCppHealth, kCheckOllamaHealth, kCheckKcHealth, kGetLlamaCppSlots, kLlamaCppStorageSettings, kGetLlamaCppTaskOutput, kStopLlamaCppTask, kCreateLlamaCppTask, kStreamLlamaCppTaskEvents,
+        kCheckVllmHealth, kCheckLlamaCppHealth, kCheckOllamaHealth, kCheckKcHealth, kCallLlamaCppTool, kListLlamaCppTools, kGetLlamaCppSlots, kLlamaCppStorageSettings, kGetLlamaCppTaskOutput, kStopLlamaCppTask, kCreateLlamaCppTask, kStreamLlamaCppTaskEvents,
         kGetLlamaCppMetrics, kGetLlamaCppProperties, kGetKcProperties, kManageLlamaCppSlot, kCreateLlamaCppApplyTemplate, kExecuteVllmServerAction,
         kManageComfyuiApi, kManageSdApi, kRequestSdApi, kStreamSdApi, kWebsocketSdApi, kGradioSdApi, kRequestLlmApi, kCallKcMcp, kStreamLlmApi, kLlmApiWebSocketHandshake,
         kLlmApiWebSocket,

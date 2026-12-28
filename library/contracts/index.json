@@ -23,7 +23,7 @@
         }
       },
       "example_lines": [
-        129
+        131
       ]
     },
     {
@@ -127,7 +127,7 @@
       },
       "example_lines": [
         29,
-        256
+        268
       ]
     },
     {
@@ -151,7 +151,7 @@
         }
       },
       "example_lines": [
-        133
+        135
       ]
     },
     {
@@ -346,7 +346,7 @@
       },
       "example_lines": [
         23,
-        251
+        263
       ]
     },
     {
@@ -443,7 +443,7 @@
         ]
       },
       "example_lines": [
-        130
+        132
       ]
     },
     {
@@ -480,8 +480,8 @@
         "const": "OK"
       },
       "example_lines": [
-        126,
-        300
+        128,
+        317
       ]
     },
     {
@@ -508,7 +508,7 @@
         }
       },
       "example_lines": [
-        123
+        125
       ]
     },
     {
@@ -666,7 +666,7 @@
       },
       "example_lines": [
         48,
-        271
+        283
       ]
     },
     {
@@ -704,7 +704,7 @@
       },
       "example_lines": [
         61,
-        295
+        312
       ]
     },
     {
@@ -735,7 +735,7 @@
         }
       },
       "example_lines": [
-        128
+        130
       ]
     },
     {
@@ -804,7 +804,7 @@
       },
       "example_lines": [
         1,
-        246
+        248
       ]
     },
     {
@@ -854,7 +854,7 @@
         "description": "Result count must match input except for the disabled moderation stub."
       },
       "example_lines": [
-        131
+        133
       ]
     },
     {
@@ -866,8 +866,25 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/v1/models": {
+          "GET": "read_only"
+        },
+        "/v1/internal/health": {
+          "GET": "read_only"
+        },
+        "/v1/internal/model/info": {
+          "GET": "read_only"
+        },
+        "/v1/internal/model/list": {
+          "GET": "read_only"
+        },
+        "/v1/internal/lora/list": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        211
+        213
       ]
     },
     {
@@ -883,7 +900,7 @@
         "const": "OK"
       },
       "example_lines": [
-        134
+        136
       ]
     },
     {
@@ -896,7 +913,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        229
+        231
       ]
     },
     {
@@ -949,7 +966,7 @@
         }
       },
       "example_lines": [
-        132
+        134
       ]
     },
     {
@@ -1080,7 +1097,7 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        178
+        180
       ]
     },
     {
@@ -1093,7 +1110,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        220
+        222
       ]
     },
     {
@@ -1106,7 +1123,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        233
+        235
       ]
     },
     {
@@ -1126,7 +1143,7 @@
         }
       },
       "example_lines": [
-        136
+        138
       ]
     },
     {
@@ -1299,10 +1316,10 @@
         }
       },
       "example_lines": [
-        138,
-        301,
-        305,
-        306
+        140,
+        318,
+        322,
+        323
       ]
     },
     {
@@ -1408,7 +1425,7 @@
       },
       "example_lines": [
         30,
-        257
+        269
       ]
     },
     {
@@ -1621,7 +1638,7 @@
       },
       "example_lines": [
         24,
-        252
+        264
       ]
     },
     {
@@ -1647,7 +1664,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        147
+        149
       ]
     },
     {
@@ -1660,7 +1677,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        149
+        151
       ]
     },
     {
@@ -1673,7 +1690,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        158
+        160
       ]
     },
     {
@@ -1690,7 +1707,7 @@
         "maxItems": 0
       },
       "example_lines": [
-        167
+        169
       ]
     },
     {
@@ -1736,7 +1753,7 @@
         }
       },
       "example_lines": [
-        163
+        165
       ]
     },
     {
@@ -1801,7 +1818,7 @@
         }
       },
       "example_lines": [
-        162
+        164
       ]
     },
     {
@@ -1817,7 +1834,7 @@
         "type": "object"
       },
       "example_lines": [
-        161
+        163
       ]
     },
     {
@@ -1872,7 +1889,7 @@
         }
       },
       "example_lines": [
-        159
+        161
       ]
     },
     {
@@ -1888,7 +1905,7 @@
         "type": "object"
       },
       "example_lines": [
-        160
+        162
       ]
     },
     {
@@ -1930,7 +1947,7 @@
         }
       },
       "example_lines": [
-        164
+        166
       ]
     },
     {
@@ -1995,7 +2012,7 @@
         }
       },
       "example_lines": [
-        165
+        167
       ]
     },
     {
@@ -2008,7 +2025,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        168
+        170
       ]
     },
     {
@@ -2030,16 +2047,20 @@
           ],
           "properties": {
             "content_type": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "data_base64": {
-              "type": "string"
+              "type": "string",
+              "contentEncoding": "base64",
+              "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])",
+              "minLength": 4
             }
           }
         }
       },
       "example_lines": [
-        169
+        171
       ]
     },
     {
@@ -2107,7 +2128,7 @@
         }
       },
       "example_lines": [
-        166
+        168
       ]
     },
     {
@@ -2120,7 +2141,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        135
+        137
       ]
     },
     {
@@ -2163,7 +2184,7 @@
         ]
       },
       "example_lines": [
-        143
+        145
       ]
     },
     {
@@ -2231,9 +2252,9 @@
         "check": "server_bytes"
       },
       "example_lines": [
-        141,
-        302,
-        307
+        143,
+        319,
+        324
       ]
     },
     {
@@ -2246,7 +2267,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        142
+        144
       ]
     },
     {
@@ -2292,7 +2313,7 @@
         }
       },
       "example_lines": [
-        124
+        126
       ]
     },
     {
@@ -2453,7 +2474,7 @@
         ]
       },
       "example_lines": [
-        140
+        142
       ]
     },
     {
@@ -2608,7 +2629,7 @@
       },
       "example_lines": [
         49,
-        272
+        284
       ]
     },
     {
@@ -2677,7 +2698,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        171
+        173
       ]
     },
     {
@@ -2690,10 +2711,57 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "response_schema": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "caption": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "bpm": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "keyscale": {
+            "type": "string"
+          },
+          "timesignature": {
+            "type": "string"
+          },
+          "vocal_language": {
+            "type": "string"
+          },
+          "task_type": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "audio_codes": {
+            "type": "string"
+          },
+          "abc": {
+            "type": "string"
+          },
+          "semantic_prefix": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "musicfamily": {
+            "type": "string"
+          },
+          "rewrite_caption": {
+            "type": "boolean"
+          }
+        }
       },
       "example_lines": [
-        170
+        172
       ]
     },
     {
@@ -2721,7 +2789,7 @@
         }
       },
       "example_lines": [
-        172
+        174
       ]
     },
     {
@@ -2737,7 +2805,7 @@
         "type": "object"
       },
       "example_lines": [
-        82
+        84
       ]
     },
     {
@@ -2767,7 +2835,7 @@
         }
       },
       "example_lines": [
-        137
+        139
       ]
     },
     {
@@ -2779,8 +2847,40 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/v1/models": {
+          "GET": "read_only"
+        },
+        "/api/tags": {
+          "GET": "read_only"
+        },
+        "/api/ps": {
+          "GET": "read_only"
+        },
+        "/api/version": {
+          "GET": "read_only"
+        },
+        "/props": {
+          "GET": "read_only"
+        },
+        "/ping": {
+          "GET": "read_only"
+        },
+        "/system_stats": {
+          "GET": "read_only"
+        },
+        "/object_info": {
+          "GET": "read_only"
+        },
+        "/models/checkpoints": {
+          "GET": "read_only"
+        },
+        "/models/loras": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        212
+        214
       ]
     },
     {
@@ -3004,7 +3104,7 @@
       },
       "example_lines": [
         41,
-        266
+        278
       ]
     },
     {
@@ -3031,7 +3131,7 @@
         }
       },
       "example_lines": [
-        96
+        98
       ]
     },
     {
@@ -3197,13 +3297,13 @@
         "shared-story-get": "server_bytes"
       },
       "example_lines": [
-        139,
-        308,
-        309,
-        310,
-        311,
-        312,
-        313
+        141,
+        325,
+        326,
+        327,
+        328,
+        329,
+        330
       ]
     },
     {
@@ -3216,7 +3316,7 @@
       "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "example_lines": [
-        98
+        100
       ]
     },
     {
@@ -3229,7 +3329,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        230
+        232
       ]
     },
     {
@@ -3375,21 +3475,21 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        179
+        181
       ]
     },
     {
       "backend": "koboldcpp",
       "operation": "tts",
       "actions": [],
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
+      "description": "backend の音声設定を body に指定。llama.cpp は native /tts の WAV・PCM または content_type と data_base64 による multipart を使用。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        174,
-        249
+        176,
+        251
       ]
     },
     {
@@ -3414,7 +3514,7 @@
         }
       },
       "example_lines": [
-        84
+        86
       ]
     },
     {
@@ -3462,7 +3562,7 @@
         "description": "Format depends on the selected speaker endpoint."
       },
       "example_lines": [
-        156
+        158
       ]
     },
     {
@@ -3475,10 +3575,33 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "response_schema": {
-        "type": "array"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "title",
+            "url",
+            "desc",
+            "content"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "desc": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            }
+          }
+        }
       },
       "example_lines": [
-        101
+        103
       ]
     },
     {
@@ -3491,7 +3614,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        221
+        223
       ]
     },
     {
@@ -3504,7 +3627,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        234
+        236
       ]
     },
     {
@@ -3817,11 +3940,11 @@
       },
       "example_lines": [
         31,
-        244,
-        245,
-        258,
-        283,
-        284
+        246,
+        247,
+        270,
+        300,
+        301
       ]
     },
     {
@@ -3845,7 +3968,7 @@
         }
       },
       "example_lines": [
-        117
+        119
       ]
     },
     {
@@ -4077,7 +4200,7 @@
       },
       "example_lines": [
         9,
-        242
+        244
       ]
     },
     {
@@ -4128,9 +4251,9 @@
       },
       "example_lines": [
         25,
-        243,
-        253,
-        282
+        245,
+        265,
+        299
       ]
     },
     {
@@ -4285,7 +4408,7 @@
       },
       "example_lines": [
         50,
-        273
+        285
       ]
     },
     {
@@ -4547,9 +4670,9 @@
       },
       "example_lines": [
         60,
-        292,
-        293,
-        294
+        309,
+        310,
+        311
       ]
     },
     {
@@ -4890,8 +5013,8 @@
       },
       "example_lines": [
         3,
-        240,
-        241
+        242,
+        243
       ]
     },
     {
@@ -4903,8 +5026,19 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/api/v1/models": {
+          "GET": "read_only"
+        },
+        "/api/v0/models": {
+          "GET": "read_only"
+        },
+        "/v1/models": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        210
+        212
       ]
     },
     {
@@ -5128,7 +5262,7 @@
       },
       "example_lines": [
         43,
-        268
+        280
       ]
     },
     {
@@ -5180,7 +5314,7 @@
         }
       },
       "example_lines": [
-        99
+        101
       ]
     },
     {
@@ -5193,7 +5327,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        228
+        230
       ]
     },
     {
@@ -5218,7 +5352,7 @@
         "description": "Answer keys correspond to the submitted question IDs."
       },
       "example_lines": [
-        119
+        121
       ]
     },
     {
@@ -5231,7 +5365,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        219
+        221
       ]
     },
     {
@@ -5244,7 +5378,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        235
+        237
       ]
     },
     {
@@ -5257,7 +5391,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        152
+        154
       ]
     },
     {
@@ -5307,7 +5441,7 @@
         "description": "One uniquely indexed choice per submitted conversation."
       },
       "example_lines": [
-        108
+        110
       ]
     },
     {
@@ -5997,7 +6131,7 @@
       },
       "example_lines": [
         32,
-        259
+        271
       ]
     },
     {
@@ -6058,7 +6192,7 @@
         }
       },
       "example_lines": [
-        105
+        107
       ]
     },
     {
@@ -6111,7 +6245,7 @@
         }
       },
       "example_lines": [
-        112
+        114
       ]
     },
     {
@@ -6124,7 +6258,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        113
+        115
       ]
     },
     {
@@ -6180,7 +6314,7 @@
         "description": "Requested embedding types and input counts must match the response."
       },
       "example_lines": [
-        114
+        116
       ]
     },
     {
@@ -6441,7 +6575,7 @@
         }
       },
       "example_lines": [
-        116
+        118
       ]
     },
     {
@@ -6479,7 +6613,7 @@
         "description": "Completion choices contain text; chat choices contain a message with a role."
       },
       "example_lines": [
-        110
+        112
       ]
     },
     {
@@ -6516,7 +6650,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        184
+        186
       ]
     },
     {
@@ -7117,7 +7251,7 @@
       },
       "example_lines": [
         26,
-        254
+        266
       ]
     },
     {
@@ -7162,7 +7296,7 @@
         }
       },
       "example_lines": [
-        107
+        109
       ]
     },
     {
@@ -7197,16 +7331,20 @@
           ],
           "properties": {
             "content_type": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "data_base64": {
-              "type": "string"
+              "type": "string",
+              "contentEncoding": "base64",
+              "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])",
+              "minLength": 4
             }
           }
         }
       },
       "example_lines": [
-        148
+        150
       ]
     },
     {
@@ -7228,16 +7366,20 @@
           ],
           "properties": {
             "content_type": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "data_base64": {
-              "type": "string"
+              "type": "string",
+              "contentEncoding": "base64",
+              "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])",
+              "minLength": 4
             }
           }
         }
       },
       "example_lines": [
-        150
+        152
       ]
     },
     {
@@ -7338,7 +7480,7 @@
         "description": "Mask format, box bounds and RLE dimensions must match the request and image."
       },
       "example_lines": [
-        151
+        153
       ]
     },
     {
@@ -7380,10 +7522,10 @@
         "sagemaker-unload": "server_bytes"
       },
       "example_lines": [
-        125,
-        299,
-        303,
-        304
+        127,
+        316,
+        320,
+        321
       ]
     },
     {
@@ -7422,7 +7564,7 @@
         }
       },
       "example_lines": [
-        121
+        123
       ]
     },
     {
@@ -7590,7 +7732,7 @@
       },
       "example_lines": [
         51,
-        274
+        286
       ]
     },
     {
@@ -7642,7 +7784,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        185
+        187
       ]
     },
     {
@@ -7679,7 +7821,7 @@
         }
       },
       "example_lines": [
-        104
+        106
       ]
     },
     {
@@ -7732,7 +7874,7 @@
         ]
       },
       "example_lines": [
-        109
+        111
       ]
     },
     {
@@ -7744,8 +7886,46 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/health": {
+          "GET": "read_only"
+        },
+        "/version": {
+          "GET": "read_only"
+        },
+        "/metrics": {
+          "GET": "read_only"
+        },
+        "/v1/models": {
+          "GET": "read_only"
+        },
+        "/load": {
+          "GET": "read_only"
+        },
+        "/is_paused": {
+          "GET": "read_only"
+        },
+        "/is_sleeping": {
+          "GET": "read_only"
+        },
+        "/weight_info": {
+          "GET": "read_only"
+        },
+        "/checkpoint/status": {
+          "GET": "read_only"
+        },
+        "/kv_event_sources": {
+          "GET": "read_only"
+        },
+        "/tokenizer_info": {
+          "GET": "read_only"
+        },
+        "/v1/audio/voices": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        209
+        211
       ]
     },
     {
@@ -7801,7 +7981,7 @@
         }
       },
       "example_lines": [
-        102
+        104
       ]
     },
     {
@@ -8577,7 +8757,7 @@
       },
       "example_lines": [
         44,
-        269
+        281
       ]
     },
     {
@@ -8965,7 +9145,7 @@
       },
       "example_lines": [
         42,
-        267
+        279
       ]
     },
     {
@@ -9010,7 +9190,7 @@
         }
       },
       "example_lines": [
-        106
+        108
       ]
     },
     {
@@ -9772,24 +9952,7 @@
         "update-weights": "server_bytes"
       },
       "example_lines": [
-        115,
-        315,
-        316,
-        317,
-        318,
-        319,
-        320,
-        321,
-        322,
-        323,
-        324,
-        325,
-        326,
-        327,
-        328,
-        329,
-        330,
-        331,
+        117,
         332,
         333,
         334,
@@ -9814,7 +9977,24 @@
         353,
         354,
         355,
-        356
+        356,
+        357,
+        358,
+        359,
+        360,
+        361,
+        362,
+        363,
+        364,
+        365,
+        366,
+        367,
+        368,
+        369,
+        370,
+        371,
+        372,
+        373
       ]
     },
     {
@@ -9825,9 +10005,11 @@
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
+      "callback": "operation_dependent",
       "example_lines": [
-        146
+        148,
+        292,
+        293
       ]
     },
     {
@@ -9961,7 +10143,7 @@
         "description": "Results are ordered by input index. Counts and token totals must agree."
       },
       "example_lines": [
-        153
+        155
       ]
     },
     {
@@ -9984,7 +10166,7 @@
         }
       },
       "example_lines": [
-        188
+        190
       ]
     },
     {
@@ -9997,7 +10179,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        227
+        229
       ]
     },
     {
@@ -10204,7 +10386,7 @@
         }
       },
       "example_lines": [
-        118
+        120
       ]
     },
     {
@@ -10457,8 +10639,8 @@
         }
       },
       "example_lines": [
-        111,
-        277
+        113,
+        289
       ]
     },
     {
@@ -10607,8 +10789,8 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        176,
-        279
+        178,
+        296
       ]
     },
     {
@@ -10621,7 +10803,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        183
+        185
       ]
     },
     {
@@ -10719,8 +10901,8 @@
         "description": "JSON translation response only. Other formats and streaming are selected by the request."
       },
       "example_lines": [
-        181,
-        281
+        183,
+        298
       ]
     },
     {
@@ -10753,7 +10935,7 @@
         }
       },
       "example_lines": [
-        189
+        191
       ]
     },
     {
@@ -10979,7 +11161,7 @@
         }
       },
       "example_lines": [
-        194
+        196
       ]
     },
     {
@@ -10996,7 +11178,7 @@
         "description": "The response body may be empty."
       },
       "example_lines": [
-        197
+        199
       ]
     },
     {
@@ -11148,7 +11330,7 @@
         }
       },
       "example_lines": [
-        193
+        195
       ]
     },
     {
@@ -11161,7 +11343,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        191
+        193
       ]
     },
     {
@@ -11194,7 +11376,7 @@
         }
       },
       "example_lines": [
-        196
+        198
       ]
     },
     {
@@ -11265,7 +11447,7 @@
         ]
       },
       "example_lines": [
-        195
+        197
       ]
     },
     {
@@ -11399,7 +11581,7 @@
         "description": "Frame indices, object IDs and masks must match the submitted video and requested format."
       },
       "example_lines": [
-        192
+        194
       ]
     },
     {
@@ -11412,7 +11594,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        186
+        188
       ]
     },
     {
@@ -11425,7 +11607,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        187
+        189
       ]
     },
     {
@@ -11438,7 +11620,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        190
+        192
       ]
     },
     {
@@ -11462,7 +11644,7 @@
         }
       },
       "example_lines": [
-        155
+        157
       ]
     },
     {
@@ -11498,7 +11680,7 @@
         }
       },
       "example_lines": [
-        154
+        156
       ]
     },
     {
@@ -11556,7 +11738,7 @@
         }
       },
       "example_lines": [
-        157
+        159
       ]
     },
     {
@@ -11569,7 +11751,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        218
+        220
       ]
     },
     {
@@ -11582,7 +11764,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        236
+        238
       ]
     },
     {
@@ -11675,7 +11857,7 @@
       },
       "example_lines": [
         33,
-        260
+        272
       ]
     },
     {
@@ -11731,7 +11913,7 @@
       },
       "example_lines": [
         35,
-        262
+        274
       ]
     },
     {
@@ -12060,7 +12242,7 @@
       },
       "example_lines": [
         27,
-        255
+        267
       ]
     },
     {
@@ -12140,7 +12322,7 @@
       },
       "example_lines": [
         36,
-        263
+        275
       ]
     },
     {
@@ -12185,7 +12367,7 @@
         }
       },
       "example_lines": [
-        127
+        129
       ]
     },
     {
@@ -12230,7 +12412,7 @@
         }
       },
       "example_lines": [
-        122
+        124
       ]
     },
     {
@@ -12385,7 +12567,7 @@
       },
       "example_lines": [
         52,
-        275
+        287
       ]
     },
     {
@@ -12486,9 +12668,9 @@
       },
       "example_lines": [
         59,
-        289,
-        290,
-        291
+        306,
+        307,
+        308
       ]
     },
     {
@@ -12564,7 +12746,7 @@
         }
       },
       "example_lines": [
-        81
+        83
       ]
     },
     {
@@ -12576,8 +12758,31 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/health": {
+          "GET": "read_only"
+        },
+        "/v1/health": {
+          "GET": "read_only"
+        },
+        "/props": {
+          "GET": "read_only"
+        },
+        "/slots": {
+          "GET": "read_only"
+        },
+        "/metrics": {
+          "GET": "read_only"
+        },
+        "/lora-adapters": {
+          "GET": "read_only"
+        },
+        "/v1/models": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        208
+        210
       ]
     },
     {
@@ -12679,7 +12884,7 @@
         "description": "TEI array or Jina results. Indices must be unique and refer to submitted documents."
       },
       "example_lines": [
-        103
+        105
       ]
     },
     {
@@ -12903,7 +13108,7 @@
       },
       "example_lines": [
         40,
-        265
+        277
       ]
     },
     {
@@ -13180,8 +13385,8 @@
       },
       "example_lines": [
         71,
-        297,
-        298
+        314,
+        315
       ]
     },
     {
@@ -13224,9 +13429,10 @@
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
+      "callback": "operation_dependent",
       "example_lines": [
-        145
+        147,
+        291
       ]
     },
     {
@@ -13363,8 +13569,8 @@
         }
       },
       "example_lines": [
-        76,
-        296
+        78,
+        313
       ]
     },
     {
@@ -13377,7 +13583,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        226
+        228
       ]
     },
     {
@@ -13390,7 +13596,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        74
+        76
       ]
     },
     {
@@ -13417,7 +13623,7 @@
         }
       },
       "example_lines": [
-        72
+        74
       ]
     },
     {
@@ -13460,7 +13666,7 @@
         }
       },
       "example_lines": [
-        73
+        75
       ]
     },
     {
@@ -13473,7 +13679,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        75
+        77
       ]
     },
     {
@@ -13482,7 +13688,7 @@
       "actions": [],
       "description": "llama-cpp の実行中 task を body の conv_id、from_exec_id で背景へ移動します。",
       "response": "operation_specific",
-      "effects": "operation_dependent",
+      "effects": "may_change_server_state",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "response_schema": {
@@ -13511,7 +13717,7 @@
         }
       },
       "example_lines": [
-        79
+        81
       ]
     },
     {
@@ -13520,11 +13726,11 @@
       "actions": [],
       "description": "llama-cpp の body.conversation_ids に属する task イベントを callback に SSE bytes で渡します。",
       "response": "callback_bytes",
-      "effects": "operation_dependent",
-      "retry_advice": "inspect_state_before_retry",
+      "effects": "read_only",
+      "retry_advice": "retry_if_still_needed",
       "callback": "required",
       "example_lines": [
-        80
+        82
       ]
     },
     {
@@ -13533,8 +13739,8 @@
       "actions": [],
       "description": "llama-cpp の background task 出力を body の conv_id、id、任意の from で取得します。",
       "response": "operation_specific",
-      "effects": "operation_dependent",
-      "retry_advice": "inspect_state_before_retry",
+      "effects": "read_only",
+      "retry_advice": "retry_if_still_needed",
       "callback": "unused",
       "response_schema": {
         "type": "object",
@@ -13571,7 +13777,7 @@
         }
       },
       "example_lines": [
-        77
+        79
       ]
     },
     {
@@ -13580,7 +13786,7 @@
       "actions": [],
       "description": "llama-cpp の background task を body の conv_id、id で停止します。",
       "response": "operation_specific",
-      "effects": "operation_dependent",
+      "effects": "may_change_server_state",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "response_schema": {
@@ -13607,7 +13813,7 @@
         }
       },
       "example_lines": [
-        78
+        80
       ]
     },
     {
@@ -13668,6 +13874,80 @@
       },
       "example_lines": [
         17
+      ]
+    },
+    {
+      "backend": "llama-cpp",
+      "operation": "tools-call",
+      "actions": [],
+      "description": "llama-cpp の tool と params を body で指定して実行します。会話 ID は parameters.conversation_id で指定できます。",
+      "response": "operation_specific",
+      "effects": "may_change_server_state",
+      "retry_advice": "inspect_state_before_retry",
+      "callback": "unused",
+      "response_schema": {
+        "type": "object"
+      },
+      "example_lines": [
+        73
+      ]
+    },
+    {
+      "backend": "llama-cpp",
+      "operation": "tools-list",
+      "actions": [],
+      "description": "llama-cpp の有効な tool 定義一覧を JSON で取得します。body は指定できません。",
+      "response": "operation_specific",
+      "effects": "read_only",
+      "retry_advice": "retry_if_still_needed",
+      "callback": "unused",
+      "response_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "tool",
+            "display_name",
+            "type",
+            "permissions",
+            "definition"
+          ],
+          "properties": {
+            "tool": {
+              "type": "string",
+              "minLength": 1
+            },
+            "display_name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "permissions": {
+              "type": "object",
+              "required": [
+                "write"
+              ],
+              "properties": {
+                "write": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "uses_cwd": {
+              "type": "boolean"
+            },
+            "mcp_server": {
+              "type": "string"
+            },
+            "definition": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "example_lines": [
+        72
       ]
     },
     {
@@ -13765,7 +14045,7 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        177
+        179
       ]
     },
     {
@@ -13778,20 +14058,21 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        182
+        184
       ]
     },
     {
       "backend": "llama-cpp",
       "operation": "tts",
       "actions": [],
-      "description": "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
+      "description": "backend の音声設定を body に指定。llama.cpp は native /tts の WAV・PCM または content_type と data_base64 による multipart を使用。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
+      "callback": "operation_dependent",
       "example_lines": [
-        173
+        175,
+        294
       ]
     },
     {
@@ -13829,7 +14110,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        217
+        219
       ]
     },
     {
@@ -13842,7 +14123,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        237
+        239
       ]
     },
     {
@@ -13910,7 +14191,7 @@
         ]
       },
       "example_lines": [
-        88
+        90
       ]
     },
     {
@@ -14029,8 +14310,8 @@
         }
       },
       "example_lines": [
-        86,
-        248
+        88,
+        250
       ]
     },
     {
@@ -14054,7 +14335,7 @@
         }
       },
       "example_lines": [
-        91
+        93
       ]
     },
     {
@@ -14129,7 +14410,7 @@
       },
       "example_lines": [
         34,
-        261
+        273
       ]
     },
     {
@@ -14170,7 +14451,7 @@
         }
       },
       "example_lines": [
-        87
+        89
       ]
     },
     {
@@ -14239,7 +14520,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        92
+        94
       ]
     },
     {
@@ -14252,7 +14533,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        90
+        92
       ]
     },
     {
@@ -14428,7 +14709,7 @@
       },
       "example_lines": [
         28,
-        250
+        262
       ]
     },
     {
@@ -14639,7 +14920,7 @@
       },
       "example_lines": [
         53,
-        276
+        288
       ]
     },
     {
@@ -14799,10 +15080,10 @@
       },
       "example_lines": [
         58,
-        285,
-        286,
-        287,
-        288
+        302,
+        303,
+        304,
+        305
       ]
     },
     {
@@ -15082,7 +15363,7 @@
       },
       "example_lines": [
         46,
-        270
+        282
       ]
     },
     {
@@ -15155,7 +15436,7 @@
         }
       },
       "example_lines": [
-        93
+        95
       ]
     },
     {
@@ -15167,8 +15448,23 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/api/version": {
+          "GET": "read_only",
+          "HEAD": "read_only"
+        },
+        "/api/tags": {
+          "GET": "read_only"
+        },
+        "/api/ps": {
+          "GET": "read_only"
+        },
+        "/api/status": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        207
+        209
       ]
     },
     {
@@ -15392,7 +15688,7 @@
       },
       "example_lines": [
         39,
-        264
+        276
       ]
     },
     {
@@ -15458,7 +15754,7 @@
         }
       },
       "example_lines": [
-        95
+        97
       ]
     },
     {
@@ -15696,7 +15992,7 @@
         }
       },
       "example_lines": [
-        97
+        99
       ]
     },
     {
@@ -15709,7 +16005,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        89
+        91
       ]
     },
     {
@@ -15720,9 +16016,10 @@
       "response": "raw_media_bytes",
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
-      "callback": "unused",
+      "callback": "operation_dependent",
       "example_lines": [
-        144
+        146,
+        290
       ]
     },
     {
@@ -15735,7 +16032,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        225
+        227
       ]
     },
     {
@@ -15786,7 +16083,7 @@
         "description": "The model must match the request and each question ID must have an answer object."
       },
       "example_lines": [
-        120
+        122
       ]
     },
     {
@@ -15884,8 +16181,8 @@
         "description": "JSON response format only. Segment and word end times must be at least their start times."
       },
       "example_lines": [
-        175,
-        278
+        177,
+        295
       ]
     },
     {
@@ -15983,8 +16280,8 @@
         "description": "JSON translation response only. Other formats and streaming are selected by the request."
       },
       "example_lines": [
-        180,
-        280
+        182,
+        297
       ]
     },
     {
@@ -16243,8 +16540,8 @@
         ]
       },
       "example_lines": [
-        85,
-        247
+        87,
+        249
       ]
     },
     {
@@ -16269,7 +16566,7 @@
         }
       },
       "example_lines": [
-        83
+        85
       ]
     },
     {
@@ -16311,7 +16608,7 @@
         }
       },
       "example_lines": [
-        94
+        96
       ]
     },
     {
@@ -16356,7 +16653,7 @@
         }
       },
       "example_lines": [
-        100
+        102
       ]
     },
     {
@@ -16369,7 +16666,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        216
+        218
       ]
     },
     {
@@ -16382,7 +16679,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        238
+        240
       ]
     },
     {
@@ -16395,7 +16692,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        199
+        201
       ]
     },
     {
@@ -16426,7 +16723,7 @@
         }
       },
       "example_lines": [
-        203
+        205
       ]
     },
     {
@@ -16438,6 +16735,36 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/api/version": {
+          "GET": "read_only"
+        },
+        "/api/models_info": {
+          "GET": "read_only"
+        },
+        "/api/user_dict": {
+          "GET": "read_only"
+        },
+        "/api/g2p": {
+          "POST": "read_only"
+        },
+        "/api/normalize": {
+          "POST": "read_only"
+        },
+        "/api/user_dict_word": {
+          "POST": "may_change_server_state"
+        },
+        "/api/user_dict_word/{uuid}": {
+          "PUT": "may_change_server_state",
+          "DELETE": "may_change_server_state"
+        },
+        "/api/synthesis": {
+          "POST": "operation_dependent"
+        },
+        "/api/multi_synthesis": {
+          "POST": "operation_dependent"
+        }
+      },
       "path_response_schemas": {
         "/api/version": {
           "type": "string"
@@ -16589,8 +16916,253 @@
           }
         }
       },
+      "path_request_schemas": {
+        "/api/g2p": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "/api/normalize": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "/api/synthesis": {
+          "type": "object",
+          "required": [
+            "model",
+            "modelFile",
+            "text",
+            "moraToneList"
+          ],
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "modelFile": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "moraToneList": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "mora",
+                  "tone"
+                ],
+                "properties": {
+                  "mora": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                }
+              }
+            },
+            "style": {
+              "type": "string"
+            },
+            "assistText": {
+              "type": "string"
+            },
+            "speaker": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "styleWeight": {
+              "type": "number"
+            },
+            "assistTextWeight": {
+              "type": "number"
+            },
+            "noise": {
+              "type": "number"
+            },
+            "noisew": {
+              "type": "number"
+            },
+            "sdpRatio": {
+              "type": "number"
+            },
+            "silenceAfter": {
+              "type": "number"
+            },
+            "pitchScale": {
+              "type": "number"
+            },
+            "intonationScale": {
+              "type": "number"
+            },
+            "speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "language": {
+              "enum": [
+                "JP",
+                "EN",
+                "ZH"
+              ]
+            }
+          }
+        },
+        "/api/multi_synthesis": {
+          "type": "object",
+          "required": [
+            "lines"
+          ],
+          "properties": {
+            "lines": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "modelFile",
+                  "text",
+                  "moraToneList"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string"
+                  },
+                  "modelFile": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "moraToneList": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "mora",
+                        "tone"
+                      ],
+                      "properties": {
+                        "mora": {
+                          "type": "string"
+                        },
+                        "tone": {
+                          "enum": [
+                            0,
+                            1
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "style": {
+                    "type": "string"
+                  },
+                  "assistText": {
+                    "type": "string"
+                  },
+                  "speaker": {
+                    "type": "null"
+                  },
+                  "styleWeight": {
+                    "type": "number"
+                  },
+                  "assistTextWeight": {
+                    "type": "number"
+                  },
+                  "noise": {
+                    "type": "number"
+                  },
+                  "noisew": {
+                    "type": "number"
+                  },
+                  "sdpRatio": {
+                    "type": "number"
+                  },
+                  "silenceAfter": {
+                    "type": "number"
+                  },
+                  "pitchScale": {
+                    "type": "number"
+                  },
+                  "intonationScale": {
+                    "type": "number"
+                  },
+                  "speed": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "language": {
+                    "enum": [
+                      "JP",
+                      "EN",
+                      "ZH"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "/api/user_dict_word": {
+          "type": "object",
+          "required": [
+            "surface",
+            "pronunciation",
+            "accent_type"
+          ],
+          "properties": {
+            "surface": {
+              "type": "string"
+            },
+            "pronunciation": {
+              "type": "string"
+            },
+            "accent_type": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "priority": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            }
+          }
+        }
+      },
       "example_lines": [
-        213
+        215,
+        252,
+        253,
+        254,
+        255,
+        256,
+        257,
+        258,
+        259,
+        260,
+        261
       ]
     },
     {
@@ -16668,7 +17240,7 @@
         }
       },
       "example_lines": [
-        200
+        202
       ]
     },
     {
@@ -16746,7 +17318,7 @@
         }
       },
       "example_lines": [
-        201
+        203
       ]
     },
     {
@@ -16846,7 +17418,7 @@
         }
       },
       "example_lines": [
-        202
+        204
       ]
     },
     {
@@ -16859,7 +17431,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        231
+        233
       ]
     },
     {
@@ -16872,7 +17444,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        198
+        200
       ]
     },
     {
@@ -16885,7 +17457,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        222
+        224
       ]
     },
     {
@@ -16898,7 +17470,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        239
+        241
       ]
     },
     {
@@ -16926,8 +17498,8 @@
         "gradio-call": "callback_bytes"
       },
       "example_lines": [
-        205,
-        314
+        207,
+        331
       ]
     },
     {
@@ -16939,8 +17511,25 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/sdapi/v1/cmd-flags": {
+          "GET": "read_only"
+        },
+        "/sdapi/v1/memory": {
+          "GET": "read_only"
+        },
+        "/sdapi/v1/scripts": {
+          "GET": "read_only"
+        },
+        "/sdapi/v1/extensions": {
+          "GET": "read_only"
+        },
+        "/internal/pending-tasks": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        214
+        216
       ]
     },
     {
@@ -16953,7 +17542,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
       "example_lines": [
-        204
+        206
       ]
     },
     {
@@ -18042,23 +18631,6 @@
         "server-stop": "server_bytes"
       },
       "example_lines": [
-        429,
-        430,
-        431,
-        432,
-        433,
-        434,
-        435,
-        436,
-        437,
-        438,
-        439,
-        440,
-        441,
-        442,
-        443,
-        444,
-        445,
         446,
         447,
         448,
@@ -18090,7 +18662,24 @@
         474,
         475,
         476,
-        477
+        477,
+        478,
+        479,
+        480,
+        481,
+        482,
+        483,
+        484,
+        485,
+        486,
+        487,
+        488,
+        489,
+        490,
+        491,
+        492,
+        493,
+        494
       ]
     },
     {
@@ -18103,7 +18692,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        232
+        234
       ]
     },
     {
@@ -18116,7 +18705,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        223
+        225
       ]
     },
     {
@@ -19897,23 +20486,6 @@
         }
       },
       "example_lines": [
-        357,
-        358,
-        359,
-        360,
-        361,
-        362,
-        363,
-        364,
-        365,
-        366,
-        367,
-        368,
-        369,
-        370,
-        371,
-        372,
-        373,
         374,
         375,
         376,
@@ -19968,7 +20540,24 @@
         425,
         426,
         427,
-        428
+        428,
+        429,
+        430,
+        431,
+        432,
+        433,
+        434,
+        435,
+        436,
+        437,
+        438,
+        439,
+        440,
+        441,
+        442,
+        443,
+        444,
+        445
       ]
     },
     {
@@ -19990,16 +20579,19 @@
           ],
           "properties": {
             "name": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "data_base64": {
-              "type": "string"
+              "type": "string",
+              "contentEncoding": "base64",
+              "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])"
             }
           }
         }
       },
       "example_lines": [
-        206
+        208
       ]
     },
     {
@@ -20011,8 +20603,49 @@
       "effects": "operation_dependent",
       "retry_advice": "inspect_state_before_retry",
       "callback": "unused",
+      "path_method_effects": {
+        "/prompt": {
+          "GET": "read_only"
+        },
+        "/history": {
+          "GET": "read_only"
+        },
+        "/queue": {
+          "GET": "read_only"
+        },
+        "/object_info": {
+          "GET": "read_only"
+        },
+        "/models": {
+          "GET": "read_only"
+        },
+        "/system_stats": {
+          "GET": "read_only"
+        },
+        "/api/jobs": {
+          "GET": "read_only"
+        },
+        "/users": {
+          "GET": "read_only"
+        },
+        "/settings": {
+          "GET": "read_only"
+        },
+        "/api/deploy/summary": {
+          "GET": "read_only"
+        },
+        "/api/agent/identity": {
+          "GET": "read_only"
+        },
+        "/api/workflows": {
+          "GET": "read_only"
+        },
+        "/api/assets": {
+          "GET": "read_only"
+        }
+      },
       "example_lines": [
-        215
+        217
       ]
     },
     {
@@ -20025,7 +20658,7 @@
       "retry_advice": "inspect_state_before_retry",
       "callback": "required",
       "example_lines": [
-        224
+        226
       ]
     }
   ]

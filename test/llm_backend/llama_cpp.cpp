@@ -218,7 +218,7 @@ TEST(llm_backend_parameters, creates_llama_cpp_speech_and_preserves_binary_audio
     cfg.http_headers = R"({"X-Proxy-Token":"tts"})";
     cfg.timeout_connect = 2;
     cfg.timeout_request = 9;
-    const std::string audio_data{ "RIFF\0WAVE\x01\x02", 11 };
+    const std::string audio_data{ "RIFF\0\0\0\0WAVE\x01\x02", 14 };
     const hermit::public_api::HttpStreamExecutor stream_executor{ [&audio_data](const hermit::public_api::HttpRequestData& request,
         const hermit::public_api::HttpStreamHandler& handler)
     {
@@ -279,7 +279,27 @@ TEST(llm_backend_parameters, creates_llama_cpp_speech_and_preserves_binary_audio
     {
         return hermit::public_api::HttpResponseData{ 200, "not audio", "application/json", false };
     } };
-    EXPECT_THROW(hermit::llm::CreateLlamaCppSpeech(cfg, invalid_response, {}), hermit::CommandLineException);
+    try { hermit::llm::CreateLlamaCppSpeech(cfg, invalid_response, {}); FAIL(); }
+    catch (const hermit::CommandLineException& e)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(e) };
+        ASSERT_NE(origin, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+    }
+    for (const auto& bytes : { std::string{ "not audio" }, std::string{ "RIFFxxxxWAV" } })
+    {
+        const hermit::public_api::HttpExecutor malformed{ [&bytes](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, bytes, "audio/wav", true };
+        } };
+        EXPECT_THROW(hermit::llm::CreateLlamaCppSpeech(cfg, malformed, {}), hermit::CommandLineException);
+    }
+    cfg.llm.api_options = R"({"input":"Hello","response_format":"pcm"})";
+    const hermit::public_api::HttpExecutor odd_pcm{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "abc", "audio/pcm", true };
+    } };
+    EXPECT_THROW(hermit::llm::CreateLlamaCppSpeech(cfg, odd_pcm, {}), hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart)
@@ -337,10 +357,30 @@ TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart
         EXPECT_EQ(request.target, "/tts");
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-tts");
         EXPECT_TRUE(nlohmann::json::parse(request.body).at("stream").get<bool>());
-        EXPECT_TRUE(handler("WAVE"));
+        EXPECT_TRUE(handler("RIFFxxxxWAVEdata"));
         return hermit::public_api::HttpStreamResponseData{ 200, "audio/wav" };
     } };
-    EXPECT_EQ(hermit::llm::CreateLlamaCppTts(cfg, unused_executor, stream_executor, unused_reader).body, "WAVE");
+    EXPECT_EQ(hermit::llm::CreateLlamaCppTts(cfg, unused_executor, stream_executor, unused_reader).body, "RIFFxxxxWAVEdata");
+
+    cfg.llm.api_options = R"({"input":"Hello"})";
+    for (const auto& [content_type, bytes, binary] : {
+        std::tuple{ "audio/wavjunk", "RIFFxxxxWAVEdata", true },
+        std::tuple{ "audio/wav", "not a wave", true },
+        std::tuple{ "audio/wav", "RIFFxxxxWAVEdata", false },
+        std::tuple{ "audio/pcm", "abcd", true } })
+    {
+        const hermit::public_api::HttpExecutor invalid{ [=](const hermit::public_api::HttpRequestData&)
+        {
+            return hermit::public_api::HttpResponseData{ 200, bytes, content_type, binary };
+        } };
+        EXPECT_ANY_THROW(hermit::llm::CreateLlamaCppTts(cfg, invalid, {}, unused_reader));
+    }
+    cfg.llm.api_options = R"({"input":"Hello","response_format":"pcm"})";
+    const hermit::public_api::HttpExecutor odd_pcm{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, "abc", "audio/pcm", true };
+    } };
+    EXPECT_ANY_THROW(hermit::llm::CreateLlamaCppTts(cfg, odd_pcm, {}, unused_reader));
 
     cfg.llm.api_options.clear();
     cfg.llm.api_body_file = "speaker-form.bin";
@@ -358,11 +398,11 @@ TEST(llm_backend_parameters, creates_native_llama_cpp_tts_from_json_or_multipart
         EXPECT_EQ(request.headers.at("X-Proxy-Token"), "llama-tts");
         EXPECT_EQ(request.content_type, "multipart/form-data; boundary=HermitBoundary");
         EXPECT_TRUE(request.body.find("name=\"speaker_ref\"") != std::string::npos);
-        return hermit::public_api::HttpResponseData{ 200, "WAVE", "audio/wav", true };
+        return hermit::public_api::HttpResponseData{ 200, "RIFFxxxxWAVEdata", "Audio/Wav; charset=binary", true };
     } };
     EXPECT_THROW(hermit::llm::CreateLlamaCppTts(cfg, multipart_executor, {}, reader), hermit::CommandLineException);
     cfg.llm.model.clear();
-    EXPECT_EQ(hermit::llm::CreateLlamaCppTts(cfg, multipart_executor, {}, reader).content_type, "audio/wav");
+    EXPECT_EQ(hermit::llm::CreateLlamaCppTts(cfg, multipart_executor, {}, reader).content_type, "Audio/Wav; charset=binary");
 }
 
 TEST(llm_backend_parameters, transcribes_audio_with_llama_cpp_multipart_contract)
@@ -1388,6 +1428,16 @@ TEST(llm_backend_parameters, manages_llama_cpp_resumable_stream_sessions)
             R"([{"conversation_id":"session 1","is_done":true,"total_bytes":20,"started_at":1,"completed_at":2}])" };
     } };
     EXPECT_FALSE(hermit::llm::LookupLlamaCppStreams(cfg, lookup_executor).empty());
+    const hermit::public_api::HttpExecutor variant{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200,
+            R"([{"conversation_id":"session 1::model","is_done":false,"total_bytes":0,"started_at":1,"completed_at":0}])" }; } };
+    EXPECT_FALSE(hermit::llm::LookupLlamaCppStreams(cfg, variant).empty());
+    const hermit::public_api::HttpExecutor foreign{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200,
+            R"([{"conversation_id":"session 10","is_done":true,"total_bytes":1,"started_at":1,"completed_at":2}])" }; } };
+    EXPECT_THROW(hermit::llm::LookupLlamaCppStreams(cfg, foreign), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"conversation_ids":["session 1"],"extra":true})";
+    EXPECT_THROW(hermit::llm::LookupLlamaCppStreams(cfg, lookup_executor), hermit::CommandLineException);
 
     cfg.llm.api_options.clear();
     cfg.llama_cpp.conversation_id = "session 1";
@@ -1457,6 +1507,60 @@ TEST(llm_backend_parameters, forwards_llama_cpp_mcp_cors_proxy_requests_generica
         return hermit::public_api::HttpResponseData{ 200, R"({"jsonrpc":"2.0","id":1,"result":{}})", "application/json" };
     } };
     EXPECT_EQ(hermit::llm::MakeApiRequest(cfg, post_executor).status_code, 200);
+}
+
+TEST(llm_backend_parameters, calls_llama_cpp_tool)
+{
+    hermit::Config cfg;
+    cfg.llm.api_options = R"({"tool":"get_info","params":{}})";
+    cfg.llama_cpp.conversation_id = "chat";
+    const hermit::public_api::HttpExecutor executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kPost);
+        EXPECT_EQ(request.target, "/tools");
+        EXPECT_EQ(request.headers.at("X-Conversation-Id"), "chat");
+        EXPECT_EQ(nlohmann::json::parse(request.body).at("tool"), "get_info");
+        return hermit::public_api::HttpResponseData{ 200, R"({"plain_text_response":"info"})" };
+    } };
+    EXPECT_FALSE(hermit::llm::CallLlamaCppTool(cfg, executor).empty());
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, "[]" }; } };
+    EXPECT_THROW(hermit::llm::CallLlamaCppTool(cfg, invalid), hermit::CommandLineException);
+    cfg.llama_cpp.conversation_id = "chat\nother";
+    EXPECT_THROW(hermit::llm::CallLlamaCppTool(cfg, executor), hermit::CommandLineException);
+    cfg.llama_cpp.conversation_id.clear();
+    cfg.llm.api_options = R"({"tool":"get_info","params":{"cwd":"ignored"}})";
+    EXPECT_THROW(hermit::llm::CallLlamaCppTool(cfg, executor), hermit::CommandLineException);
+    cfg.llm.api_options = R"({"tool":"get_info","params":[],"stream":true})";
+    EXPECT_THROW(hermit::llm::CallLlamaCppTool(cfg, executor), hermit::CommandLineException);
+}
+
+TEST(llm_backend_parameters, lists_llama_cpp_tools)
+{
+    hermit::Config cfg;
+    cfg.backend_connection.api_key = "tools-key";
+    const hermit::public_api::HttpExecutor executor{ [](const auto& request)
+    {
+        EXPECT_EQ(request.method, hermit::public_api::HttpMethod::kGet);
+        EXPECT_EQ(request.target, "/tools");
+        EXPECT_EQ(request.options.authorization, "Bearer tools-key");
+        return hermit::public_api::HttpResponseData{ 200,
+            R"([{"tool":"get_info","display_name":"Info","type":"builtin","permissions":{"write":false},"definition":{}}])" };
+    } };
+    EXPECT_FALSE(hermit::llm::ListLlamaCppTools(cfg, executor).empty());
+    const hermit::public_api::HttpExecutor invalid{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, R"([{"tool":"get_info"}])" }; } };
+    EXPECT_THROW(hermit::llm::ListLlamaCppTools(cfg, invalid), hermit::CommandLineException);
+    const hermit::public_api::HttpExecutor invalid_permission{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200,
+            R"([{"tool":"get_info","display_name":"Info","type":"builtin","permissions":{"write":1},"definition":{}}])" }; } };
+    EXPECT_THROW(hermit::llm::ListLlamaCppTools(cfg, invalid_permission), hermit::CommandLineException);
+    const hermit::public_api::HttpExecutor duplicate{ [](const auto&)
+        {
+            return hermit::public_api::HttpResponseData{ 200,
+                R"([{"tool":"a","display_name":"A","type":"server","permissions":{"write":false},"definition":{}},{"tool":"a","display_name":"A","type":"server","permissions":{"write":false},"definition":{}}])" };
+        } };
+    EXPECT_THROW(hermit::llm::ListLlamaCppTools(cfg, duplicate), hermit::CommandLineException);
 }
 
 TEST(llm_backend_parameters, streams_llama_cpp_task_events)

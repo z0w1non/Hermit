@@ -186,7 +186,7 @@ VLLM-061 は未学習の小型 Qwen2.5-Omni thinker で動画入力、テキス�
 
 未補正の vLLM-Omni 0.35.0rc1 と学習済み Haru-4B の DLL duplex は `test-live-wsl-omni.ps1 -Task haru-native -ProbeOperations -Dll` で確認します。VLLM-063 は音声 delta、応答完了、session close を照合します。自然な応答終了の検証は引き続き別条件です。
 
-自然終了専用の検証は同じコマンドに `-NaturalHaru` を指定します。音声を commit して cancel を送らず、`response.done` の `completed`、音声 delta、session close の順序を検査します。GPU の空き容量が不足する場合は実測を保留します。
+自然終了専用の検証は同じコマンドに `-NaturalHaru` を指定します。音声を commit して cancel を送らず、session ID と capabilities、event sequence、応答開始から音声 delta、`response.done` の `completed`、session close の順序を検査します。再試験では音声 delta を受信しましたが、240秒以内に完了通知は届きませんでした。timeout は環境保留として記録し、成功証拠に含めません。
 
 - Ollama の compaction は Qwen3 4B で成功しました。小型モデルでは HTTP 500 / 400 でした。クラウド認証を要する検索・アカウント操作は未実施です。pprof は Windows/Linux 0.40.24 と Windows 0.40.14 で HTTP 404 でした。Linux の検証は `setup-live-ollama-linux.ps1` と `test-live-wsl-ollama-profile.ps1` で再現できます。クラウド残高・使用量は認証条件に依存します。
 - ComfyUI は `setup-live-comfy-agent.ps1` で公式 Agent 0.2.3 を追加し、`-ComfyAgent` で identity と workflow 一覧を確認しました。events は公式形式の文書購読に対する unauthorized 応答を確認しました。所有権移譲は既存 credential が必要なため未実施です。offline 構成のクラウド操作は 403 でした。Stable Diffusion の拡張転送は隔離した拡張で確認しました。Gradio の経路は導入版と生成する component に依存します。
@@ -411,6 +411,7 @@ Ollama の SDK 生成・stream・compaction は `-Backend ollama -ProbeOperation
 | Backend | コマンドまたは追加切替 | 確認範囲 |
 | --- | --- | --- |
 | Style-Bert-VITS2 | `test-live-backends.ps1 -Backend style-bert-vits2 -ProbeOperations -StyleDllEditorSynthesis` | editor の単一・複数行 WAV |
+
 | Style-Bert-VITS2 | 同上の `-StyleDllRuntime`、`-StyleDllTransport` | モデル更新・WAV 取得、隔離拡張の HTTP・stream・WebSocket |
 | Stable Diffusion | `test-live-backends.ps1 -Backend stable-diffusion-webui -ProbeOperations` に `-DllStableDiffusionGradio`、`-DllStableDiffusionGradioFiles`、`-DllStableDiffusionAssets`、`-DllStableDiffusionExtension` のいずれか | 認証付き UI、ファイル転送、静的配信、拡張経路 |
 | KoboldCpp | `test-live-backends.ps1 -Backend koboldcpp -ProbeOperations` に `-DllKoboldView` または `-DllKoboldEdges` | 画像・音声互換経路、非対応 slots、handshake |
@@ -419,6 +420,10 @@ Ollama の SDK 生成・stream・compaction は `-Backend ollama -ProbeOperation
 | vLLM | `test-live-wsl-vllm.ps1 -Task weight-control -DevMode -ProbeOperations -DllWeightControl` | sparse disk の重み転送と版更新 |
 | Ollama | `test-live-backends.ps1 -Backend ollama -ProbeOperations -DllOllamaCodex` | HEAD と Codex 状態 |
 | Ollama | `test-live-wsl-ollama-pprof-source.ps1 -DllPprof` | Linux source build の pprof |
+
+Editor 合成の DLL プローブは WAV を読み取り、宣言された PCM フレームが揃い、非無音のサンプルがあることを確認します。複数行では2行を送信し、指定した行間の無音の前後に音声があることも確認します。音声の内容や品質は判定しません。
+
+プローブの判定を強化した場合は、該当する定義の `check_version` を更新して再測定します。この値は定義指紋に含まれ、旧判定の証拠を新判定の成功として扱いません。
  
 Ollama hosted の CLI は隔離 upstream fixture で確認済みです。DLL は実 hosted API の認証拒否を確認しました。認証済み成功には有効な API key と利用可能なアカウント、または既に信頼された HTTPS fixture が必要です。UDEC-033 により OS の trust store を変更する検証は実行しません。ComfyUI Agent の認証済み所有権移譲・購読には隔離アカウントと所有 workflow が必要です。
 
@@ -435,3 +440,7 @@ KoboldCpp の native API は `-DllKoboldNativeRoutes` で汎用転送を検証�
 取得済みの証拠を再確認する場合は project-local Python で `scripts/audit-live-evidence.py .tools/live-backends/evidence` を実行します。旧失敗結果の置換は対応する成功結果が確認できる場合に限ります。`scripts/summarize-live-evidence.py` は証拠 directory、API 台帳、出力 JSON の順に引数を取ります。ID 単位の証拠と派生経路の網羅は別に評価します。
 
 `--verify-tracked docs/LIVE_OPERATION_EVIDENCE.json` は専用 DLL 操作 ID と、操作ごとの証拠種別・状態・環境分類を再生成結果と照合します。fixture を使用した成功は実 server 単独の成功と区別します。
+
+派生経路の記録は project-local Python で `scripts/report-live-probe-cases.py .tools/live-backends/evidence --details` を実行して集計します。定義の指紋が一致する成功、失敗、未検証、環境保留をプローブごとに数えます。同じ ID の異なる入力は別件です。成功には期待した拒否や fixture の確認も含むため、実 backend の成功分類は `report-live-operation-gaps.py --dll-gaps` と併せて確認します。未定義の派生経路はこの集計に含みません。全契約の網羅を保証する数値ではありません。
+
+同じ指紋の失敗と成功が混在すると失敗として集計します。明示的に置換された旧プローブは厳格監査と同じ置換規則を適用し、置換先の成功はその定義で数えます。

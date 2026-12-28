@@ -26,7 +26,7 @@ function expandManifest(manifest) {
   for (const variant of manifest.variants) {
     for (const item of manifest.cases) {
       runs.push({ case_id: item.id, variant: variant.id, format: variant.format, metrics: variant.metrics,
-        args: [...variant.args, ...item.args] });
+        timeout_ms: variant.timeout_ms, args: [...variant.args, ...item.args] });
     }
   }
   return { executable: manifest.executable, runs };
@@ -41,6 +41,7 @@ function validate(manifest) {
   for (const run of manifest.runs) {
     if (!run || !id(run.case_id) || !id(run.variant) || !['json', 'text', 'sse', 'ndjson'].includes(run.format)
         || !Array.isArray(run.args) || !run.args.every(arg => typeof arg === 'string' && !arg.includes('\0'))
+        || (run.timeout_ms !== undefined && (!Number.isSafeInteger(run.timeout_ms) || run.timeout_ms < 1 || run.timeout_ms > 2147483647))
         || (run.metrics !== undefined && (!['openai-chat', 'openai-responses', 'ollama'].includes(run.metrics)
           || run.format === 'text' || (run.format === 'ndjson' && run.metrics !== 'ollama')
           || (run.format === 'sse' && run.metrics === 'ollama')))) {
@@ -131,23 +132,41 @@ function collect(executable, run) {
     let failureKind;
     const chunks = [];
     const child = spawn(executable, run.args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let forceKill;
+    const stop = kind => {
+      if (failed) return;
+      failed = true;
+      failureKind = kind;
+      child.kill();
+      // Descendants may inherit stdout and keep the close event pending.
+      child.stdout.destroy();
+      forceKill = setTimeout(() => child.kill('SIGKILL'), 1000);
+    };
+    const timer = run.timeout_ms === undefined ? undefined : setTimeout(() => stop('timeout'), run.timeout_ms);
     child.stdout.on('data', chunk => {
       if (first === undefined) first = performance.now() - start;
       size += chunk.length;
       if (size > 16 * 1024 * 1024) {
-        failed = true;
-        failureKind = 'output_limit';
-        child.kill();
+        stop('output_limit');
       } else if (!failed) chunks.push(chunk);
     });
     child.on('error', () => { failed = true; failureKind ??= 'launch'; });
     child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      clearTimeout(forceKill);
       const metrics = { client_duration_ms: performance.now() - start };
       if (first !== undefined) metrics.client_first_output_ms = first;
       const result = { case_id: run.case_id, variant: run.variant, status: 'error', metrics };
       if (!failed && code === 0) {
         try {
-          const output = Buffer.concat(chunks).toString('utf8');
+          const bytes = Buffer.concat(chunks);
+          const output = ['json', 'ndjson', 'sse'].includes(run.format)
+            ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) : bytes.toString('utf8');
+          if (run.format === 'ndjson') {
+            const lines = output.split(/\r?\n/).filter(line => line.trim());
+            if (!lines.length) throw new Error('Empty NDJSON');
+            for (const line of lines) JSON.parse(line);
+          }
           result.output = run.format === 'json' ? JSON.parse(output) : output;
           const extracted = run.format === 'sse' ? extractStreamMetrics(output, run.metrics)
             : run.format === 'ndjson' && run.metrics === 'ollama' ? extractNdjsonMetrics(output)

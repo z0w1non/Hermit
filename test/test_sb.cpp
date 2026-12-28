@@ -202,7 +202,7 @@ TEST(sb, rejects_malformed_g2p_response_entries)
         {
             return hermit::public_api::HttpResponseData{ 200, body };
         } };
-        EXPECT_THROW(hermit::sb::GetPhonemes(cfg, "text", executor), std::invalid_argument) << body;
+        EXPECT_THROW(hermit::sb::GetPhonemes(cfg, "text", executor), hermit::CommandLineException) << body;
     }
 }
 
@@ -299,10 +299,10 @@ TEST(sb, rejects_audio_responses_with_invalid_content_type_or_wav_signature)
         return response;
     } };
 
-    EXPECT_THROW(hermit::sb::SendRequest(cfg, "text", invalid_content_type_executor), std::invalid_argument);
-    EXPECT_THROW(hermit::sb::SendPostRequest(cfg, "text", invalid_wav_executor), std::invalid_argument);
-    EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", invalid_content_type_executor), std::invalid_argument);
-    EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", invalid_tcp_wav_executor), std::invalid_argument);
+    EXPECT_THROW(hermit::sb::SendRequest(cfg, "text", invalid_content_type_executor), hermit::CommandLineException);
+    EXPECT_THROW(hermit::sb::SendPostRequest(cfg, "text", invalid_wav_executor), hermit::CommandLineException);
+    EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", invalid_content_type_executor), hermit::CommandLineException);
+    EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", invalid_tcp_wav_executor), hermit::CommandLineException);
 }
 
 TEST(sb, metadata_and_status_operations_propagate_http_and_json_errors)
@@ -327,8 +327,30 @@ TEST(sb, metadata_and_status_operations_propagate_http_and_json_errors)
     EXPECT_THROW(hermit::sb::GetPhonemes(cfg, "text", failed_executor), hermit::HttpStatusException);
     EXPECT_THROW(hermit::sb::SendPostRequest(cfg, "text", failed_executor), hermit::HttpStatusException);
     EXPECT_THROW(hermit::sb::GetAudio(cfg, "audio.wav", failed_executor), hermit::HttpStatusException);
-    EXPECT_THROW(hermit::sb::GetStatus(cfg, invalid_json_executor), nlohmann::json::exception);
-    EXPECT_THROW(hermit::sb::GetModelsInfo(cfg, invalid_schema_executor), std::invalid_argument);
-    EXPECT_THROW(hermit::sb::RefreshModels(cfg, invalid_schema_executor), std::invalid_argument);
-    EXPECT_THROW(hermit::sb::GetStatus(cfg, invalid_schema_executor), std::invalid_argument);
+    try { hermit::sb::GetStatus(cfg, invalid_json_executor); FAIL(); }
+    catch (const hermit::CommandLineException& error)
+    {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        ASSERT_NE(origin, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+    }
+    EXPECT_THROW(hermit::sb::GetModelsInfo(cfg, invalid_schema_executor), hermit::CommandLineException);
+    EXPECT_THROW(hermit::sb::RefreshModels(cfg, invalid_schema_executor), hermit::CommandLineException);
+    EXPECT_THROW(hermit::sb::GetStatus(cfg, invalid_schema_executor), hermit::CommandLineException);
+}
+
+TEST(sb, backend_response_errors_do_not_echo_server_data)
+{
+    hermit::Config cfg;
+    const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData&)
+    {
+        return hermit::public_api::HttpResponseData{ 200, R"({"private-server-value":{}})" };
+    } };
+    try { hermit::sb::GetModelsInfo(cfg, executor); FAIL(); }
+    catch (const hermit::CommandLineException& error)
+    {
+        const auto* description{ boost::get_error_info<hermit::error_info::Description>(error) };
+        ASSERT_NE(description, nullptr);
+        EXPECT_EQ(description->find("private-server-value"), std::string::npos);
+    }
 }

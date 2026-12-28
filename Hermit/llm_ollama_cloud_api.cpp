@@ -76,6 +76,23 @@ namespace hermit::llm
                     std::chrono::day{static_cast<unsigned>(day)} }.ok();
         }
 
+        int CompareUtcTimestamps(std::string_view left, std::string_view right)
+        {
+            const int seconds{ left.substr(0, 19).compare(right.substr(0, 19)) };
+            if (seconds != 0) return seconds;
+            const auto fraction = [](std::string_view value)
+            {
+                return value.size() == 20 ? std::string_view{} : value.substr(20, value.size() - 21);
+            };
+            const auto a{ fraction(left) }, b{ fraction(right) };
+            for (std::size_t i{}; i < std::max(a.size(), b.size()); ++i)
+            {
+                const char x{ i < a.size() ? a[i] : '0' }, y{ i < b.size() ? b[i] : '0' };
+                if (x != y) return x < y ? -1 : 1;
+            }
+            return 0;
+        }
+
         bool ValidateUsageMetrics(const nlohmann::json& metrics)
         {
             if (!metrics.is_object() || !metrics.contains("request_count")
@@ -116,6 +133,19 @@ namespace hermit::llm
                 || !IsUtcTimestamp(response, "from") || !IsUtcTimestamp(response, "until")
                 || !response.contains("totals") || !ValidateUsageMetrics(response.at("totals"))
                 || !response.contains("buckets") || !response.at("buckets").is_array()) return false;
+            const auto& from{ response.at("from").get_ref<const std::string&>() };
+            const auto& until{ response.at("until").get_ref<const std::string&>() };
+            if (CompareUtcTimestamps(from, until) >= 0) return false;
+            std::string previous{ from };
+            for (const auto& bucket : response.at("buckets"))
+            {
+                if (!ValidateUsageBucket(bucket, grouped)) return false;
+                const auto& start{ bucket.at("from").get_ref<const std::string&>() };
+                const auto& end{ bucket.at("until").get_ref<const std::string&>() };
+                if (CompareUtcTimestamps(previous, start) > 0 || CompareUtcTimestamps(start, end) >= 0
+                    || CompareUtcTimestamps(end, until) > 0) return false;
+                previous = end;
+            }
             if (grouped && (!response.contains("group_by") || response.at("group_by") != "model"
                 || !response.at("totals").contains("groups")
                 || !ValidateUsageGroups(response.at("totals").at("groups")))) return false;
@@ -171,7 +201,9 @@ namespace hermit::llm
             if (included.contains("period"))
             {
                 const nlohmann::json& period{ included.at("period") };
-                if (!period.is_object() || !IsUtcTimestamp(period, "from") || !IsUtcTimestamp(period, "until")) return false;
+                if (!period.is_object() || !IsUtcTimestamp(period, "from") || !IsUtcTimestamp(period, "until")
+                    || CompareUtcTimestamps(period.at("from").get_ref<const std::string&>(),
+                        period.at("until").get_ref<const std::string&>()) >= 0) return false;
             }
             if (!ValidateLegacyBalanceLimit(included, "session") || !ValidateLegacyBalanceLimit(included, "weekly")) return false;
             const bool current_plan{ included.contains("balance_usd") && included.contains("allowance_usd")

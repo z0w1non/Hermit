@@ -1,9 +1,9 @@
 const { load, valid } = require("../library/validate.cjs");
-const files = ["common", "ollama", "llama-cpp", "vllm", "lm-studio", "text-generation-webui",
-    "koboldcpp", "style-bert-vits2", "stable-diffusion-webui", "comfyui"];
+const index = load("index.json");
+const files = ["common", ...new Set(index.routes.map(route => route.backend))];
 // Only visit schema positions. Property names may themselves be schema keywords.
 const scalar = new Set(["$schema", "$ref", "description", "title", "type", "const", "enum", "required",
-    "minimum", "maximum", "minLength", "maxLength", "pattern", "contentEncoding", "minItems",
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern", "contentEncoding", "minItems",
     "maxItems", "minProperties", "maxProperties"]);
 const maps = new Set(["$defs", "properties"]);
 const lists = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
@@ -38,10 +38,33 @@ for (const file of files) {
     const document = load(file + ".json");
     inspect(document, document, file);
 }
-const index = load("index.json");
+// The distribution check must also reject unsupported nested constraints.
+for (const schema of [{ uniqueItems: true }, { properties: { value: { multipleOf: 2 } } },
+    { anyOf: [{ contains: { type: "string" } }] }, { contentEncoding: "base32" }]) {
+    let rejected = false;
+    try { inspect(schema, schema, "test"); } catch { rejected = true; }
+    if (!rejected) throw new Error("Unsupported schema keyword accepted");
+}
+// The public port is a decimal string. Check the whole numeric domain and
+// trailing line terminators, which JavaScript's $ can otherwise accept.
+const portRule = load("common.json").$defs.request.properties.port;
+for (let port = 0; port <= 65536; ++port) {
+    for (const value of [String(port), String(port).padStart(5, "0")])
+        if (valid(value, portRule, {}) !== (port >= 1 && port <= 65535))
+            throw new Error("Port range schema mismatch at " + port);
+}
+for (const value of ["", "000001", "80\n", "80\r", "80\u2028", "+80", " 80", "80 "])
+    if (valid(value, portRule, {})) throw new Error("Invalid port schema accepted");
+const requestFields = load("common.json").$defs.request.properties;
+for (const name of ["connect_timeout", "request_timeout"]) {
+    for (const value of [1, 2147483])
+        if (!valid(value, requestFields[name], {})) throw new Error(name + " rejected boundary");
+    for (const value of [-1, 0, 2147484, 0.5, "1", null])
+        if (valid(value, requestFields[name], {})) throw new Error(name + " accepted invalid boundary");
+}
 for (const route of index.routes) {
     const schemas = [route.response_schema, ...Object.values(route.action_response_schemas || {}),
-        ...Object.values(route.path_response_schemas || {})].filter(Boolean);
+        ...Object.values(route.path_response_schemas || {}), ...Object.values(route.path_request_schemas || {})].filter(Boolean);
     for (const [i, schema] of schemas.entries())
         inspect(schema, schema, route.backend + "/" + route.operation + "/response/" + i);
     if (route.response === "operation_specific") {
@@ -51,7 +74,9 @@ for (const route of index.routes) {
         }
     }
 }
-if (valid(0, { minimum: 1 }, {}) || valid("x", { minLength: 2 }, {}) ||
+if (valid(0, { minimum: 1 }, {}) || valid(0, { exclusiveMinimum: 0 }, {})
+    || valid(1, { exclusiveMaximum: 1 }, {}) || !valid(0.5, { exclusiveMinimum: 0, exclusiveMaximum: 1 }, {})
+    || valid("x", { minLength: 2 }, {}) ||
     valid([1], { items: false }, {}) || valid({ x: 1 }, { additionalProperties: false }, {}))
     throw new Error("Schema keyword behavior failed");
 const refDocument = { $defs: { positive: { type: "integer", minimum: 1 } } };

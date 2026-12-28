@@ -12,6 +12,8 @@ const details = {
     health: "backend の health endpoint の応答を返します。",
     metrics: "llama-cpp の metrics を取得します。server 側の metrics 有効化が必要です。",
     slots: "llama-cpp の slot 一覧を取得します。parameters.fail_on_no_slot を指定できます。",
+    "tools-list": "llama-cpp の有効な tool 定義一覧を JSON で取得します。body は指定できません。",
+    "tools-call": "llama-cpp の tool と params を body で指定して実行します。会話 ID は parameters.conversation_id で指定できます。",
     "storage-settings": "llama-cpp の設定を get で取得し、set で body の設定オブジェクトに置換します。",
     "task-output": "llama-cpp の background task 出力を body の conv_id、id、任意の from で取得します。",
     "task-stop": "llama-cpp の background task を body の conv_id、id で停止します。",
@@ -61,7 +63,7 @@ const details = {
     synthesize: "prompt と parameters の音声設定。音声 bytes を返す。",
     "audio-get": "parameters.audio_path に server 側 path。音声 bytes を返す。",
     speech: "body に音声生成設定。音声 bytes を返す。",
-    tts: "backend の音声設定を body に指定。音声 bytes を返す。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
+    tts: "backend の音声設定を body に指定。llama.cpp は native /tts の WAV・PCM または content_type と data_base64 による multipart を使用。KoboldCpp の /voice/vits は body に text のみを指定し WAV を返す。",
     comfy: "action と parameters を指定。出力は action に依存。",
     "stable-diffusion-api": "action と必要な body を指定。応答形式は action に依存。",
     gradio: "action=gradio/gradio-call、body に入力配列、parameters に Gradio 設定。callback 必須。"

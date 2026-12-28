@@ -89,6 +89,7 @@ namespace hermit
                 if (backend == "llama-cpp")
                 {
                     if ((command == "completion" && action == "create")
+                        || (command == "server" && action == "tools-call")
                         || (command == "stream-session" && (action == "resume" || action == "cancel")))
                         target.add(stream_options);
                     if (command == "slot-cache") target.add(slot_id_options);

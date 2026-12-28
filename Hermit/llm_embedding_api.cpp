@@ -306,8 +306,7 @@ namespace hermit::llm
                 || !response_json.at("usage").contains("prompt_tokens") || !internal::IsNonnegativeInt64(response_json.at("usage").at("prompt_tokens"))
                 || !response_json.at("usage").contains("total_tokens") || !internal::IsNonnegativeInt64(response_json.at("usage").at("total_tokens")))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio REST v0 embeddings response must contain embedding records, model, and usage" });
+                hermit::ThrowBackendResponse("LM Studio REST v0 embeddings response must contain embedding records, model, and usage");
             }
         }
         else if (openai_compatible_embeddings || (cfg.llm.backend_name == "text-generation-webui"
@@ -387,8 +386,7 @@ namespace hermit::llm
             }
             if (!valid_indices)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "OpenAI-compatible embeddings response must contain one valid embedding record per input, model, and usage" });
+                hermit::ThrowBackendResponse("OpenAI-compatible embeddings response must contain one valid embedding record per input, model, and usage");
             }
         }
         else if (ollama_legacy_embeddings)
@@ -400,8 +398,7 @@ namespace hermit::llm
                     [](const nlohmann::json& value) { return value.is_number(); }) };
             if (!valid_embedding)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama /api/embeddings response must contain a non-empty numeric embedding vector" });
+                hermit::ThrowBackendResponse("Ollama /api/embeddings response must contain a non-empty numeric embedding vector");
             }
         }
         else if (ollama_compatible_embeddings)
@@ -409,8 +406,7 @@ namespace hermit::llm
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("embeddings"))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics" });
+                hermit::ThrowBackendResponse("Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics");
             }
             const nlohmann::json& embeddings = response_json.at("embeddings");
             const nlohmann::json& request_input{ body.at("input") };
@@ -440,8 +436,7 @@ namespace hermit::llm
             if (!response_json.is_object() || !response_json.contains("model") || !response_json.at("model").is_string()
                 || response_json.at("model").get_ref<const std::string&>().empty() || !valid_vectors || !consistent_dimensions || !valid_metrics)
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics" });
+                hermit::ThrowBackendResponse("Ollama-compatible /api/embed response must contain a model, one consistent numeric vector per input, and valid metrics");
             }
         }
         return response.body;

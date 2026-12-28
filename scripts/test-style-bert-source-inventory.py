@@ -9,6 +9,72 @@ spec.loader.exec_module(inventory)
 
 
 class StyleInventoryTests(unittest.TestCase):
+    def test_editor_speaker_inference_mapping(self):
+        source = """
+def synthesis():
+    model.infer(speaker_id=sid)
+def multi_synthesis():
+    model.infer()
+"""
+        self.assertEqual(inventory.editor_speaker_differences(source), [])
+        changed = source.replace("model.infer()", "model.infer(speaker_id=sid)")
+        self.assertIn(("/api/multi_synthesis", "speaker", "inference mapping"),
+                      inventory.editor_speaker_differences(changed))
+
+    def test_editor_response_models_detect_missing_and_changed_fields(self):
+        source = "class MoraTone:\n    mora: str\n    tone: int\n"
+        models = "class TTSModelInfo:\n    name: str\n    files: list[str]\n"
+        words = "class UserDictWord:\n    surface: str\n"
+        responses = {
+            "/api/g2p": {"items": {"required": ["mora", "tone"], "properties": {
+                "mora": {"type": "string"}, "tone": {"type": "integer"}}}},
+            "/api/models_info": {"items": {"required": ["name", "files"], "properties": {
+                "name": {"type": "string"}, "files": {"type": "array"}}}},
+            "/api/user_dict": {"additionalProperties": {"required": ["surface"], "properties": {
+                "surface": {"type": "string"}}}},
+        }
+        compare = lambda: inventory.editor_response_differences(source, models, words, responses)
+        self.assertEqual(compare(), [])
+        responses["/api/g2p"]["items"]["properties"]["tone"]["type"] = "string"
+        responses["/api/models_info"]["items"]["required"].remove("files")
+        del responses["/api/user_dict"]["additionalProperties"]["properties"]["surface"]
+        self.assertIn(("/api/g2p", "tone", "type"), compare())
+        self.assertIn(("/api/models_info", "files", "required"), compare())
+        self.assertIn(("/api/user_dict", "surface", "field"), compare())
+
+    def test_editor_schema_fields_and_nested_types(self):
+        source = """
+class TextRequest:
+    text: str
+class MoraTone:
+    mora: str
+    tone: int
+class SynthesisRequest:
+    text: str
+    moraToneList: list[MoraTone]
+class MultiSynthesisRequest:
+    lines: list[SynthesisRequest]
+class UserDictWordRequest:
+    surface: str
+"""
+        synthesis = {"required": ["text", "moraToneList"], "properties": {
+            "text": {"type": "string"}, "moraToneList": {"type": "array", "items": {
+                "required": ["mora", "tone"], "properties": {"mora": {"type": "string"}, "tone": {"enum": [0, 1]}}}}}}
+        schemas = {"/api/g2p": {"required": ["text"], "properties": {"text": {"type": "string"}}},
+                   "/api/synthesis": synthesis,
+                   "/api/multi_synthesis": {"required": ["lines"], "properties": {
+                       "lines": {"type": "array", "items": synthesis}}},
+                   "/api/user_dict_word": {"required": ["surface"], "properties": {"surface": {"type": "string"}}}}
+        schemas["/api/normalize"] = schemas["/api/g2p"].copy()
+        self.assertEqual(inventory.editor_schema_differences(source, schemas), [])
+        schemas["/api/g2p"]["required"] = []
+        schemas["/api/user_dict_word"]["properties"]["surface"]["type"] = "integer"
+        self.assertIn(("/api/g2p", "text", "required"), inventory.editor_schema_differences(source, schemas))
+        self.assertIn(("/api/user_dict_word", "surface", "type"), inventory.editor_schema_differences(source, schemas))
+        schemas["/api/multi_synthesis"]["properties"]["lines"]["items"] = {}
+        self.assertIn(("/api/multi_synthesis", "lines", "item schema"),
+                      inventory.editor_schema_differences(source, schemas))
+
     def test_methods_prefix_and_receiver(self):
         source = '''
 @app.api_route("/voice", methods=["GET", "POST"])

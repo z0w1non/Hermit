@@ -367,6 +367,18 @@ TEST(llm_backend_parameters, gets_ollama_cloud_usage_and_validates_grouped_bucke
         return hermit::llm::GetOllamaUsage(cfg, injected);
     };
     EXPECT_NO_THROW(verify(ranked));
+    auto times = nlohmann::json::parse(response_body);
+    times["until"] = times["from"];
+    EXPECT_THROW(verify(times), std::exception);
+    times = nlohmann::json::parse(response_body);
+    times["buckets"][0]["until"] = "2026-12-01T02:00:00Z";
+    EXPECT_THROW(verify(times), std::exception);
+    times = nlohmann::json::parse(response_body);
+    times["buckets"].push_back(times["buckets"][0]);
+    EXPECT_THROW(verify(times), std::exception);
+    times = nlohmann::json::parse(response_body);
+    times["buckets"][0]["until"] = "2026-12-01T02:30:00.000000001Z";
+    EXPECT_THROW(verify(times), std::exception);
     std::swap(ranked["buckets"][0]["groups"][0], ranked["buckets"][0]["groups"][1]);
     EXPECT_THROW(verify(ranked), std::exception);
     ranked["buckets"][0]["groups"][0]["model"] = "unknown";
@@ -507,6 +519,11 @@ TEST(llm_backend_parameters, gets_ollama_cloud_balance_for_current_and_legacy_pl
         return hermit::public_api::HttpResponseData{ 200, current_balance, "application/json" };
     } };
     EXPECT_EQ(hermit::llm::GetOllamaBalance(cfg, executor), current_balance);
+    auto reversed = nlohmann::json::parse(current_balance);
+    std::swap(reversed["included"]["period"]["from"], reversed["included"]["period"]["until"]);
+    const hermit::public_api::HttpExecutor reversed_executor{ [&reversed](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, reversed.dump(), "application/json" }; } };
+    EXPECT_THROW(hermit::llm::GetOllamaBalance(cfg, reversed_executor), std::exception);
 
     const std::string legacy_balance{ R"({"included":{"session":{"remaining_percent":75,"resets_at":"2026-12-01T07:00:00Z"},"weekly":{"remaining_percent":40,"resets_at":"2026-12-05T00:00:00Z"}},"purchased":{"balance_usd":25}})" };
     const hermit::public_api::HttpExecutor legacy_executor{ [&legacy_balance](const hermit::public_api::HttpRequestData&)
@@ -873,11 +890,11 @@ TEST(llm_backend_parameters, creates_ollama_openai_compatible_speech_audio)
 
     const hermit::public_api::HttpExecutor executor{ [](const hermit::public_api::HttpRequestData&)
     {
-        return hermit::public_api::HttpResponseData{ 200, "RIFFwave", "audio/wav", true };
+        return hermit::public_api::HttpResponseData{ 200, "RIFFxxxxWAVEdata", "audio/wav", true };
     } };
     cfg.llm.api_options = R"({"input":"Hello"})";
     cfg.llm.model = "configured-tts-model";
-    EXPECT_EQ(hermit::llm::CreateOllamaSpeech(cfg, executor, {}).body, "RIFFwave");
+    EXPECT_EQ(hermit::llm::CreateOllamaSpeech(cfg, executor, {}).body, "RIFFxxxxWAVEdata");
 
     cfg.llm.api_options = nlohmann::json{ { "model", "m" }, { "input", std::string(4097, 'x') } }.dump();
     EXPECT_THROW(hermit::llm::CreateOllamaSpeech(cfg, executor, {}), hermit::CommandLineException);
@@ -1339,6 +1356,20 @@ TEST(llm_backend_parameters, rejects_invalid_ollama_chat_stream_contracts)
         const hermit::public_api::HttpStreamHandler handler{ [](std::string_view) { return true; } };
         EXPECT_THROW(hermit::llm::CreateOllamaChat(cfg, unused_executor, stream_executor, handler),
             hermit::CommandLineException);
+        try
+        {
+            hermit::llm::CreateOllamaChat(cfg, unused_executor, stream_executor, handler);
+            FAIL() << "Invalid stream was accepted";
+        }
+        catch (const boost::exception& error)
+        {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            const auto* status{ boost::get_error_info<hermit::error_info::FailureExitStatus>(error) };
+            ASSERT_NE(origin, nullptr);
+            ASSERT_NE(status, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
+            EXPECT_EQ(*status, 1);
+        }
     }
 }
 

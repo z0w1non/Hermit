@@ -1052,6 +1052,42 @@
         },
         "operation": {
           "const": "speech"
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "input": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "voice": {
+              "type": "string",
+              "minLength": 1
+            },
+            "response_format": {
+              "enum": [
+                "wav",
+                "pcm"
+              ]
+            },
+            "speed": {
+              "const": 1
+            },
+            "instructions": {
+              "const": ""
+            },
+            "stream_format": {
+              "const": "audio"
+            }
+          }
         }
       },
       "required": [],
@@ -1070,7 +1106,48 @@
             ]
           }
         ]
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "body"
+          ]
+        },
+        {
+          "required": [
+            "body_json"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "model"
+              ],
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            {
+              "required": [
+                "body"
+              ],
+              "properties": {
+                "body": {
+                  "required": [
+                    "model"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "description": "path と callback が必要。callback が false を返すと取消。",

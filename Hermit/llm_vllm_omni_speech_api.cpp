@@ -29,6 +29,17 @@ namespace hermit::llm
 
     namespace
     {
+        bool MatchesAudioFormat(const std::string_view format, const std::string_view bytes)
+        {
+            if (format == "wav") return bytes.size() >= 12 && bytes.starts_with("RIFF") && bytes.substr(8, 4) == "WAVE";
+            if (format == "mp3") return bytes.size() >= 4 && (bytes.starts_with("ID3")
+                || (static_cast<unsigned char>(bytes[0]) == 0xff && (static_cast<unsigned char>(bytes[1]) & 0xe0) == 0xe0));
+            if (format == "flac") return bytes.size() > 42 && bytes.starts_with("fLaC");
+            if (format == "pcm") return !bytes.empty() && bytes.size() % 2 == 0;
+            if (format == "opus") return bytes.starts_with("OggS") && bytes.substr(0, 128).find("OpusHead") != std::string_view::npos;
+            return false;
+        }
+
         bool IsVllmOmniAudioBase64(const std::string_view input)
         {
             return !input.empty() && string_utils::IsBase64(input, 0);
@@ -38,6 +49,8 @@ namespace hermit::llm
         {
             std::size_t scanned{};
             bool saw_done{};
+            std::uint64_t sample_rate{};
+            std::uint64_t channels{};
         };
 
         std::string ValidateVllmOmniSpeechSseEvent(const std::string_view event, VllmOmniSpeechSseState& state,
@@ -88,6 +101,12 @@ namespace hermit::llm
                     || !payload.at("channels").is_number_integer() || payload.at("channels") <= 0)
                     ThrowBackendResponse("vLLM-Omni speech.audio.delta requires matching response_format, base64 audio, positive sample_rate and channels");
                 const std::string& encoded{ payload.at("audio").get_ref<const std::string&>() };
+                const auto sample_rate{ payload.at("sample_rate").get<std::uint64_t>() };
+                const auto channels{ payload.at("channels").get<std::uint64_t>() };
+                if ((state.sample_rate && state.sample_rate != sample_rate) || (state.channels && state.channels != channels))
+                    ThrowBackendResponse("vLLM-Omni speech SSE audio format must remain consistent");
+                state.sample_rate = sample_rate;
+                state.channels = channels;
                 if (!IsVllmOmniAudioBase64(encoded))
                     ThrowBackendResponse("vLLM-Omni speech.audio.delta audio must be valid base64");
                 try
@@ -148,7 +167,7 @@ namespace hermit::llm
     }
 
     public_api::HttpResponseData CreateVllmOmniSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
-        const public_api::HttpStreamExecutor& stream_executor)
+        const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& callback)
     {
         nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         if (!body.is_object() || !body.contains("input") || !body.at("input").is_string()
@@ -219,8 +238,14 @@ namespace hermit::llm
             std::string audio;
             std::string event_buffer;
             VllmOmniSpeechSseState sse_state;
-            const public_api::HttpStreamHandler handler{ [&audio, &event_buffer, &sse_state, sse_stream, &response_format](const std::string_view chunk)
+            bool cancelled{};
+            const public_api::HttpStreamHandler handler{ [&audio, &event_buffer, &sse_state, &cancelled, &callback, sse_stream, &response_format](const std::string_view chunk)
             {
+                if (callback && !callback(chunk))
+                {
+                    cancelled = true;
+                    return false;
+                }
                 if (sse_stream)
                 {
                     internal::FeedStreamChunks(event_buffer, chunk, [&](std::size_t)
@@ -233,6 +258,7 @@ namespace hermit::llm
                 return true;
             } };
             const auto streamed{ stream_executor(request, handler) };
+            if (cancelled) return { streamed.status_code, {}, streamed.content_type, true };
             if (sse_stream)
             {
                 response = { streamed.status_code, {}, streamed.content_type, false };
@@ -267,7 +293,8 @@ namespace hermit::llm
             : response_format == "flac" ? content_type == "audio/flac" || content_type == "audio/x-flac"
             : response_format == "pcm" ? content_type == "audio/pcm"
             : content_type == "audio/ogg" || content_type == "audio/opus" };
-        if (!content_type_matches || response.body.empty() || (!response.is_binary && stream_format != "audio"))
+        if (!content_type_matches || !MatchesAudioFormat(response_format, response.body)
+            || (!response.is_binary && stream_format != "audio"))
         {
             ThrowBackendResponse("vLLM-Omni speech response must contain non-empty binary audio matching response_format");
         }
@@ -340,16 +367,7 @@ namespace hermit::llm
             : response_format == "flac" ? content_type == "audio/flac" || content_type == "audio/x-flac"
             : response_format == "pcm" ? content_type == "audio/pcm"
             : content_type == "audio/ogg" || content_type == "audio/opus" };
-        const std::string_view bytes{ response.body };
-        const bool format_matches{ response_format == "wav" ? bytes.size() >= 12
-                && bytes.substr(0, 4) == "RIFF" && bytes.substr(8, 4) == "WAVE"
-            : response_format == "mp3" ? bytes.size() > 4 && (bytes.starts_with("ID3")
-                || (static_cast<unsigned char>(bytes[0]) == 0xff
-                    && (static_cast<unsigned char>(bytes[1]) & 0xe0) == 0xe0))
-            : response_format == "flac" ? bytes.size() > 42 && bytes.starts_with("fLaC")
-            : response_format == "pcm" ? !bytes.empty() && bytes.size() % 2 == 0
-            : bytes.starts_with("OggS") && bytes.substr(0, 128).find("OpusHead") != std::string_view::npos };
-        if (!content_type_matches || !format_matches || !response.is_binary)
+        if (!content_type_matches || !MatchesAudioFormat(response_format, response.body) || !response.is_binary)
         {
             hermit::ThrowBackendResponse("vLLM-Omni audio response must contain non-empty binary audio matching response_format");
         }

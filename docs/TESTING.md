@@ -99,6 +99,7 @@ For URL validation and fragmented stream framing, use
 reference and compatibility checks run through
 `node tools/check_dll_documentation.cjs`. Compare a saved release contract with
 `node tools/check_sdk_compatibility.cjs <contracts-directory>`.
+SDK 契約検査は validator が扱う JSON Schema keyword を確認し、未対応の keyword や encoding の追加を拒否する。
 
   `.\build.ps1 test-package` also exercises all SDK examples against
   rejecting loopback endpoints. It checks request dispatch, with two expected
@@ -319,13 +320,21 @@ vLLM Whisper の SDK stream 検査は文字起こし・翻訳の chunk 型、ID�
 
 独立比較では公開入力・応答 schema の入れ子の制約も走査し、文字数・数値・配列長の境界と基本型を各 subschema で比較します。base64 の構文は schema の pattern で表し、SDK は大容量データを線形に検査します。
 
-OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。 vLLM と Text Generation Web UI の選択した入力 schema は必須 field を照合し、Hermit の代替入力は対応表で確認します。実際の指定値と競合は SDK・DLL の境界テストで検証します。Style-Bert-VITS2 の voice query は SDK の型・enum・範囲と照合し、新規 field をレビュー対象として検出します。Stable Diffusion WebUI の一覧、vLLM と Text Generation Web UI の選択した応答では入れ子の field・型・必須指定と null 許容を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
+OpenAPI 台帳比較器の回帰は Python が検出された場合に CTest で実行します。保存した OpenAPI との比較は `scripts/check-openapi-inventory.py` を使用します。参照 parameter の解決と循環・欠落の拒否を検査します。 共通入力・body・ファイル入力への割当ては変換後の型も照合します。vLLM と Text Generation Web UI の選択した入力 schema は必須 field を照合し、Hermit の代替入力は対応表で確認します。実際の指定値と競合は SDK・DLL の境界テストで検証します。Style-Bert-VITS2 の voice query は SDK の型・enum・範囲と照合し、新規 field をレビュー対象として検出します。Stable Diffusion WebUI の一覧、vLLM と Text Generation Web UI の選択した応答では入れ子の field・型・必須指定と null 許容を照合します。取得済み schema の比較範囲は backend と対象 field により異なります。
+
+比較可能な数値 field では `minimum`・`maximum` と排他的境界を合わせて評価します。同じ値でも SDK 側だけが境界値を除外する場合は制約の縮小として報告します。型や参照を解決できない場合は別途確認が必要です。
 
 Stable Diffusion WebUI の SDK 契約を指定した場合、管理 action 10件の JSON 応答について上流の field と直接判定できる型を照合します。画像生成は画像 bytes を返すため、上流 JSON の全 field を SDK の返却契約には含めません。
 
 ComfyUI の Python route 宣言は `scripts/check-comfy-source-inventory.py <source> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。隔離した ComfyUI source を指定します。動的な拡張、static mount、実行時の prefix・認証・応答は別途検証します。抽出器の回帰は CTest に含まれます。
 
 Style-Bert-VITS2 の server と Editor の静的な route 宣言は `scripts/check-style-bert-source-inventory.py <source> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。Editor の `/api` prefix を含めて照合します。FastAPI が自動登録する文書 route と実行時の応答は別途確認します。抽出器の回帰は CTest に含まれます。
+
+`--sdk-index library/contracts/index.json` を指定すると Editor の入力モデルの field、型、必須指定とネストした合成入力も上流 source と照合します。上流の実行やモデルの読み込みは不要です。
+
+同じ検査で音素、モデル一覧、辞書の応答 field と必須指定も照合します。Python の型注釈を比較する静的検査であり、実際の JSON 応答は別途 DLL プローブで確認します。
+
+SDK package test は掲載例から操作固有の必須入力と JSON body の必須 field を一つずつ除き、SDK validator と公開 DLL の拒否を照合します。HTTP が送信されないことも確認します。ファイル入力の解決が必要な例はこの検査から除きます。
 
 TextGen の静的な route 宣言は `scripts/check-textgen-source-inventory.py <modules/api> docs/BACKEND_WEB_API_COVERAGE.md` で比較できます。動的な登録と実行時の応答は別途確認します。抽出器の回帰は CTest に含まれます。
 

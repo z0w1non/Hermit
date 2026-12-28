@@ -30,8 +30,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_object())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image options response must be a JSON object" });
+            hermit::ThrowBackendResponse("KoboldCpp image options response must be a JSON object");
         }
         return response_json.dump();
     }
@@ -51,8 +50,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image upscaler response must be an array" });
+            hermit::ThrowBackendResponse("KoboldCpp image upscaler response must be an array");
         }
         for (const nlohmann::json& upscaler : response_json)
         {
@@ -63,8 +61,7 @@ namespace hermit::llm
                 || (upscaler.contains("model_url") && !upscaler.at("model_url").is_null() && !upscaler.at("model_url").is_string())
                 || (upscaler.contains("scale") && !upscaler.at("scale").is_null() && !upscaler.at("scale").is_number()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp upscaler entries must contain a name and optional nullable model_name, model_path, model_url, and scale" });
+                hermit::ThrowBackendResponse("KoboldCpp upscaler entries must contain a name and optional nullable model_name, model_path, model_url, and scale");
             }
         }
         return response_json.dump();
@@ -85,8 +82,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array() || !response_json.empty())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp latent upscale modes response must be an empty JSON array" });
+            hermit::ThrowBackendResponse("KoboldCpp latent upscale modes response must be an empty JSON array");
         }
         return response_json.dump();
     }
@@ -106,8 +102,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image model response must be an array" });
+            hermit::ThrowBackendResponse("KoboldCpp image model response must be an array");
         }
         for (const nlohmann::json& model : response_json)
         {
@@ -118,8 +113,7 @@ namespace hermit::llm
                 || (model.contains("sha256") && !model.at("sha256").is_null() && !model.at("sha256").is_string())
                 || (model.contains("config") && !model.at("config").is_null() && !model.at("config").is_string()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image model entries require title/model_name/filename strings and optional nullable hash/sha256/config strings" });
+                hermit::ThrowBackendResponse("KoboldCpp image model entries require title/model_name/filename strings and optional nullable hash/sha256/config strings");
             }
         }
         return response_json.dump();
@@ -140,8 +134,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image LoRA response must be an array" });
+            hermit::ThrowBackendResponse("KoboldCpp image LoRA response must be an array");
         }
         for (const nlohmann::json& lora : response_json)
         {
@@ -151,8 +144,7 @@ namespace hermit::llm
                 || !lora.contains("path") || !lora.at("path").is_string()
                 || (lora.contains("metadata") && !lora.at("metadata").is_null() && !lora.at("metadata").is_object()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp image LoRA entries require a non-empty name, alias and path strings, and optional nullable metadata object" });
+                hermit::ThrowBackendResponse("KoboldCpp image LoRA entries require a non-empty name, alias and path strings, and optional nullable metadata object");
             }
         }
         return response_json.dump();
@@ -173,8 +165,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image sampler response must be an array" });
+            hermit::ThrowBackendResponse("KoboldCpp image sampler response must be an array");
         }
         for (const nlohmann::json& sampler : response_json)
         {
@@ -187,8 +178,7 @@ namespace hermit::llm
                 || !std::all_of(sampler.at("options").begin(), sampler.at("options").end(), [](const nlohmann::json& option)
                     { return option.is_string(); }))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp sampler entries require a non-empty name, string aliases array, and string-valued options object" });
+                hermit::ThrowBackendResponse("KoboldCpp sampler entries require a non-empty name, string aliases array, and string-valued options object");
             }
         }
         return response_json.dump();
@@ -209,8 +199,7 @@ namespace hermit::llm
         const nlohmann::json response_json = internal::ParseResponseJson(response.body);
         if (!response_json.is_array())
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp image scheduler response must be an array" });
+            hermit::ThrowBackendResponse("KoboldCpp image scheduler response must be an array");
         }
         for (const nlohmann::json& scheduler : response_json)
         {
@@ -226,8 +215,7 @@ namespace hermit::llm
                 || (scheduler.contains("need_inner_model") && !scheduler.at("need_inner_model").is_null()
                     && !scheduler.at("need_inner_model").is_boolean()))
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp scheduler entries require name/label strings and typed optional aliases/default_rho/need_inner_model" });
+                hermit::ThrowBackendResponse("KoboldCpp scheduler entries require name/label strings and typed optional aliases/default_rho/need_inner_model");
             }
         }
         return response_json.dump();

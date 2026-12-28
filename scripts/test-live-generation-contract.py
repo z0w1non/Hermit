@@ -16,6 +16,27 @@ spec.loader.exec_module(probe)
 
 
 class GenerationContractTests(unittest.TestCase):
+    def test_style_editor_audio_requires_complete_non_silent_pcm(self):
+        import wave
+
+        def wav(samples):
+            buffer = io.BytesIO()
+            with wave.open(buffer, "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(24000)
+                audio.writeframes(samples)
+            return buffer.getvalue()
+
+        valid = wav(b"\x01\x00\xff\x7f")
+        self.assertTrue(probe.valid_style_editor_audio(valid))
+        self.assertFalse(probe.valid_style_editor_audio(valid, require_gap=True))
+        gap = wav(b"\x01\x00" + bytes(24000) + b"\xff\x7f")
+        self.assertTrue(probe.valid_style_editor_audio(gap, require_gap=True))
+        self.assertFalse(probe.valid_style_editor_audio(wav(bytes(24000) + b"\x01\x00"), require_gap=True))
+        for invalid in [valid[:-1], wav(b""), wav(bytes(8)), b"RIFFxxxxWAVEdata", b""]:
+            self.assertFalse(probe.valid_style_editor_audio(invalid))
+
     def test_textgen_image_response_checks_png_dimensions_count_and_encoding(self):
         def chunk(kind, data):
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))

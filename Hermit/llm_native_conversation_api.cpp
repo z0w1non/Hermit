@@ -53,8 +53,7 @@ namespace hermit
                     || (provider_info.contains("plugin_id") && !provider_info.at("plugin_id").is_string())
                     || (provider_info.contains("server_label") && !provider_info.at("server_label").is_string()))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat provider_info has an invalid provider type or identifier" });
+                    hermit::ThrowBackendResponse("LM Studio native chat provider_info has an invalid provider type or identifier");
                 }
             }
 
@@ -66,8 +65,7 @@ namespace hermit
                     || !metadata.contains("tool_name") || !metadata.at("tool_name").is_string()
                     || (metadata.contains("arguments") && !metadata.at("arguments").is_object()))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat tool failure has invalid reason or metadata" });
+                    hermit::ThrowBackendResponse("LM Studio native chat tool failure has invalid reason or metadata");
                 }
                 if (metadata.contains("provider_info")) ValidateLmstudioProviderInfo(metadata.at("provider_info"));
             }
@@ -80,8 +78,7 @@ namespace hermit
                     || !result.contains("output") || !result.at("output").is_array()
                     || !result.contains("stats") || !result.at("stats").is_object())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat response requires model_instance_id, output, and stats" });
+                    hermit::ThrowBackendResponse("LM Studio native chat response requires model_instance_id, output, and stats");
                 }
                 for (const char* field : { "input_tokens", "total_output_tokens", "reasoning_output_tokens",
                     "tokens_per_second", "time_to_first_token_seconds" })
@@ -89,36 +86,31 @@ namespace hermit
                     if (!result.at("stats").contains(field) || !result.at("stats").at(field).is_number()
                         || result.at("stats").at(field).get<double>() < 0.0)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat stats require non-negative token and timing values" });
+                        hermit::ThrowBackendResponse("LM Studio native chat stats require non-negative token and timing values");
                     }
                 }
                 if (result.at("stats").contains("model_load_time_seconds")
                     && (!result.at("stats").at("model_load_time_seconds").is_number()
                         || result.at("stats").at("model_load_time_seconds").get<double>() < 0.0))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat model_load_time_seconds must be a non-negative number" });
+                    hermit::ThrowBackendResponse("LM Studio native chat model_load_time_seconds must be a non-negative number");
                 }
                 if (result.contains("response_id")
                     && (!result.at("response_id").is_string() || result.at("response_id").get_ref<const std::string&>().empty()))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat response_id must be a non-empty string when present" });
+                    hermit::ThrowBackendResponse("LM Studio native chat response_id must be a non-empty string when present");
                 }
                 for (const nlohmann::json& item : result.at("output"))
                 {
                     if (!item.is_object() || !item.contains("type") || !item.at("type").is_string())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat output items require a string type" });
+                        hermit::ThrowBackendResponse("LM Studio native chat output items require a string type");
                     }
                     const std::string& type{ item.at("type").get_ref<const std::string&>() };
                     if ((type == "message" || type == "reasoning")
                         && (!item.contains("content") || !item.at("content").is_string()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat message and reasoning items require string content" });
+                        hermit::ThrowBackendResponse("LM Studio native chat message and reasoning items require string content");
                     }
                     if (type == "tool_call")
                     {
@@ -126,8 +118,7 @@ namespace hermit
                             || !item.contains("arguments") || !item.at("arguments").is_object()
                             || !item.contains("output") || !item.at("output").is_string() || !item.contains("provider_info"))
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "LM Studio native chat tool_call items require a tool, object arguments, output, and provider_info" });
+                            hermit::ThrowBackendResponse("LM Studio native chat tool_call items require a tool, object arguments, output, and provider_info");
                         }
                         ValidateLmstudioProviderInfo(item.at("provider_info"));
                     }
@@ -135,15 +126,13 @@ namespace hermit
                     {
                         if (!item.contains("reason") || !item.contains("metadata"))
                         {
-                            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                                "LM Studio native chat invalid_tool_call item has invalid reason or metadata" });
+                            hermit::ThrowBackendResponse("LM Studio native chat invalid_tool_call item has invalid reason or metadata");
                         }
                         ValidateLmstudioToolFailure(item.at("reason"), item.at("metadata"));
                     }
                     if (type != "message" && type != "reasoning" && type != "tool_call" && type != "invalid_tool_call")
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat returned an unsupported output item type" });
+                        hermit::ThrowBackendResponse("LM Studio native chat returned an unsupported output item type");
                     }
                 }
             }
@@ -180,28 +169,24 @@ namespace hermit
                 try { payload = hermit::internal::ParseJsonWithUniqueKeys(data); }
                 catch (const std::invalid_argument&)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat stream requires unique JSON keys and at most 128 nesting levels" });
+                    hermit::ThrowBackendResponse("LM Studio native chat stream requires unique JSON keys and at most 128 nesting levels");
                 }
                 if (!payload.is_object() || !payload.contains("type") || !payload.at("type").is_string()
                     || payload.at("type").get<std::string>() != event_name)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat stream event name and data type must match" });
+                    hermit::ThrowBackendResponse("LM Studio native chat stream event name and data type must match");
                 }
                 if (saw_end || (!saw_start && event_name != "chat.start")
                     || (saw_start && event_name == "chat.start"))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat stream must begin with one chat.start and end with chat.end" });
+                    hermit::ThrowBackendResponse("LM Studio native chat stream must begin with one chat.start and end with chat.end");
                 }
                 if (event_name == "chat.start")
                 {
                     if (!payload.contains("model_instance_id") || !payload.at("model_instance_id").is_string()
                         || payload.at("model_instance_id").get_ref<const std::string&>().empty())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat stream chat.start requires model_instance_id" });
+                        hermit::ThrowBackendResponse("LM Studio native chat stream chat.start requires model_instance_id");
                     }
                     saw_start = true;
                 }
@@ -210,22 +195,19 @@ namespace hermit
                     if (!payload.contains("model_instance_id") || !payload.at("model_instance_id").is_string()
                         || payload.at("model_instance_id").get_ref<const std::string&>().empty())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio model_load events require a non-empty model_instance_id" });
+                        hermit::ThrowBackendResponse("LM Studio model_load events require a non-empty model_instance_id");
                     }
                     if (event_name == "model_load.progress"
                         && (!payload.contains("progress") || !payload.at("progress").is_number()
                             || payload.at("progress").get<double>() < 0.0 || payload.at("progress").get<double>() > 1.0))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio model_load.progress requires progress from 0 through 1" });
+                        hermit::ThrowBackendResponse("LM Studio model_load.progress requires progress from 0 through 1");
                     }
                     if (event_name == "model_load.end"
                         && (!payload.contains("load_time_seconds") || !payload.at("load_time_seconds").is_number()
                             || payload.at("load_time_seconds").get<double>() < 0.0))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio model_load.end requires a non-negative load_time_seconds" });
+                        hermit::ThrowBackendResponse("LM Studio model_load.end requires a non-negative load_time_seconds");
                     }
                 }
                 else if (event_name == "prompt_processing.progress")
@@ -233,16 +215,14 @@ namespace hermit
                     if (!payload.contains("progress") || !payload.at("progress").is_number()
                         || payload.at("progress").get<double>() < 0.0 || payload.at("progress").get<double>() > 1.0)
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio prompt_processing.progress requires progress from 0 through 1" });
+                        hermit::ThrowBackendResponse("LM Studio prompt_processing.progress requires progress from 0 through 1");
                     }
                 }
                 else if (event_name == "reasoning.delta" || event_name == "message.delta")
                 {
                     if (!payload.contains("content") || !payload.at("content").is_string())
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio reasoning.delta and message.delta events require string content" });
+                        hermit::ThrowBackendResponse("LM Studio reasoning.delta and message.delta events require string content");
                     }
                 }
                 else if (event_name == "tool_call.start" || event_name == "tool_call.arguments" || event_name == "tool_call.success")
@@ -250,28 +230,24 @@ namespace hermit
                     if (!payload.contains("tool") || !payload.at("tool").is_string() || payload.at("tool").get_ref<const std::string&>().empty()
                         || !payload.contains("provider_info"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio tool_call events require a tool name and provider_info" });
+                        hermit::ThrowBackendResponse("LM Studio tool_call events require a tool name and provider_info");
                     }
                     ValidateLmstudioProviderInfo(payload.at("provider_info"));
                     if (event_name != "tool_call.start"
                         && (!payload.contains("arguments") || !payload.at("arguments").is_object()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio tool_call.arguments and tool_call.success events require object arguments" });
+                        hermit::ThrowBackendResponse("LM Studio tool_call.arguments and tool_call.success events require object arguments");
                     }
                     if (event_name == "tool_call.success" && (!payload.contains("output") || !payload.at("output").is_string()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio tool_call.success requires string output" });
+                        hermit::ThrowBackendResponse("LM Studio tool_call.success requires string output");
                     }
                 }
                 else if (event_name == "tool_call.failure")
                 {
                     if (!payload.contains("reason") || !payload.contains("metadata"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio tool_call.failure requires reason and metadata" });
+                        hermit::ThrowBackendResponse("LM Studio tool_call.failure requires reason and metadata");
                     }
                     ValidateLmstudioToolFailure(payload.at("reason"), payload.at("metadata"));
                 }
@@ -290,8 +266,7 @@ namespace hermit
                         || (payload.at("error").contains("code") && !payload.at("error").at("code").is_string())
                         || (payload.at("error").contains("param") && !payload.at("error").at("param").is_string()))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat error event has an invalid error payload" });
+                        hermit::ThrowBackendResponse("LM Studio native chat error event has an invalid error payload");
                     }
                     saw_error = true;
                 }
@@ -299,8 +274,7 @@ namespace hermit
                 {
                     if (!payload.contains("result"))
                     {
-                        hermit::ThrowException(CommandLineException{} << error_info::Description{
-                            "LM Studio native chat stream chat.end requires a result object" });
+                        hermit::ThrowBackendResponse("LM Studio native chat stream chat.end requires a result object");
                     }
                     ValidateLmstudioChatResult(payload.at("result"));
                     saw_end = true;
@@ -309,8 +283,7 @@ namespace hermit
                     && event_name != "reasoning.start" && event_name != "reasoning.end"
                     && event_name != "message.start" && event_name != "message.end")
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat stream returned an unsupported event type" });
+                    hermit::ThrowBackendResponse("LM Studio native chat stream returned an unsupported event type");
                 }
             }
 
@@ -373,18 +346,15 @@ namespace hermit
                 if (response.stopped_by_handler) return {};
                 if (!internal::IsEventStreamContentType(response.content_type))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat streaming API did not return text/event-stream" });
+                    hermit::ThrowBackendResponse("LM Studio native chat streaming API did not return text/event-stream");
                 }
                 if (!event_buffer.empty() || !saw_start || !saw_end)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat stream requires complete chat.start and chat.end events" });
+                    hermit::ThrowBackendResponse("LM Studio native chat stream requires complete chat.start and chat.end events");
                 }
                 if (saw_error)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "LM Studio native chat stream reported an error event" });
+                    hermit::ThrowBackendResponse("LM Studio native chat stream reported an error event");
                 }
                 return {};
             }

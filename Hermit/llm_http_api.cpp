@@ -48,8 +48,7 @@ namespace hermit
                 const nlohmann::json response_json = internal::ParseResponseJson(response.body);
                 if (!response_json.is_object() || !response_json.contains("text") || !response_json.at("text").is_string())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Text Generation Web UI audio transcription response must contain string text" });
+                    hermit::ThrowBackendResponse("Text Generation Web UI audio transcription response must contain string text");
                 }
             }
             if (IsTgBillingUsageTarget(cfg))
@@ -58,8 +57,7 @@ namespace hermit
                 if (!response_json.is_object() || !response_json.contains("total_usage")
                     || !response_json.at("total_usage").is_number())
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "Text Generation Web UI billing usage response must contain numeric total_usage" });
+                    hermit::ThrowBackendResponse("Text Generation Web UI billing usage response must contain numeric total_usage");
                 }
             }
             return response;

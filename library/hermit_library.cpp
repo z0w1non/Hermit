@@ -44,6 +44,22 @@ namespace
     using Json = nlohmann::json;
     using namespace hermit;
 
+    std::vector<int> ReadTokenIds(const Json& input)
+    {
+        if (input.contains("tokens") && input.contains("tokens_json")) throw std::invalid_argument{ "tokens" };
+        const Json tokens = input.contains("tokens_json")
+            ? internal::ParseJsonWithUniqueKeys(input.at("tokens_json").get<std::string>()) : input.at("tokens");
+        if (!tokens.is_array() || tokens.empty()) throw std::invalid_argument{ "tokens" };
+        std::vector<int> result;
+        result.reserve(tokens.size());
+        for (const auto& token : tokens)
+        {
+            if (!token.is_number() || token.get<double>() < 0 || token.get<double>() > std::numeric_limits<int>::max()
+                || std::floor(token.get<double>()) != token.get<double>()) throw std::invalid_argument{ "tokens" };
+            result.push_back(static_cast<int>(token.get<double>()));
+        }
+        return result;
+    }
     struct CallbackCancelled {};
 
     hermit_result_v1 Result(std::string_view data, int status, int http_status = 0) noexcept
@@ -106,10 +122,12 @@ namespace
         {
             if (!input.contains(name)) return fallback;
             const auto& value{ input.at(name) };
-            if (!value.is_number_integer() || (!value.is_number_unsigned() && value.get<std::int64_t>() <= 0)
-                || value.get<std::uint64_t>() == 0 || value.get<std::uint64_t>() > max_seconds)
+            // JSON Schema integers include JSON numbers such as 1.0 and 1e0.
+            // Check the range before conversion, including for floating values.
+            if (!value.is_number() || value.get<double>() < 1 || value.get<double>() > max_seconds
+                || std::floor(value.get<double>()) != value.get<double>())
                 throw std::invalid_argument{ "timeout" };
-            return static_cast<unsigned int>(value.get<std::uint64_t>());
+            return static_cast<unsigned int>(value.get<double>());
         };
         cfg.timeout_connect = timeout("connect_timeout", 10);
         cfg.timeout_request = timeout("request_timeout", 300);
@@ -145,6 +163,9 @@ namespace
         cfg.ollama.model_info_target = "/api/show";
         if (backend == "lm-studio") cfg.llm.models_target = "/api/v1/models";
         if (input.contains("body") && input.contains("body_json")) throw std::invalid_argument{ "body" };
+        if (backend == "llama-cpp" && input.at("operation") == "tools-list"
+            && (input.contains("body") || input.contains("body_json") || input.contains("data_base64")))
+            throw std::invalid_argument{ "body" };
         if (backend == "text-generation-webui" && (input.at("operation") == "model" || input.at("operation") == "lora")
             && input.value("action", std::string{}) == "unload" && (input.contains("body") || input.contains("body_json")))
             throw std::invalid_argument{ "body" };
@@ -534,10 +555,11 @@ namespace
             {
                 if (!parameters.contains(name)) return 0;
                 const auto& value{ parameters.at(name) };
-                if (!value.is_number_integer() || (!value.is_number_unsigned() && value.get<std::int64_t>() < 0)
-                    || value.get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                if (!value.is_number() || value.get<double>() < 0
+                    || value.get<double>() > std::numeric_limits<int>::max()
+                    || std::floor(value.get<double>()) != value.get<double>())
                     throw std::invalid_argument{ "style id" };
-                return value.get<int>();
+                return static_cast<int>(value.get<double>());
             };
             cfg.sb.model_id = style_id("model_id");
             cfg.sb.model_name = cfg.llm.backend_name == "style-bert-vits2" ? parameters.value("model_name", std::string{}) : std::string{};
@@ -686,6 +708,25 @@ namespace
             }
             if (operation == "count-message-tokens" && chunk)
                 throw std::invalid_argument{ "count message tokens does not support a stream callback" };
+            if (operation == "speech" && (backend == "llama-cpp" || backend == "ollama" || backend == "vllm"))
+            {
+                const Json body = cfg.llm.api_options.empty() ? Json::object()
+                    : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object()) throw std::invalid_argument{ "speech body" };
+                const bool streaming{ backend == "vllm"
+                    ? (body.value("stream", false) || (body.contains("stream_format") && body.at("stream_format") == "sse")
+                        || (body.contains("stream_format") && body.at("stream_format") == "audio"))
+                    : body.contains("stream_format") && body.at("stream_format") == "audio" };
+                if (streaming != (chunk != nullptr)) throw std::invalid_argument{ "speech stream callback" };
+            }
+            if (operation == "tts" && backend == "llama-cpp" && !input.contains("data_base64"))
+            {
+                const Json body = cfg.llm.api_options.empty() ? Json::object()
+                    : internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
+                if (!body.is_object() || (body.contains("stream") && !body.at("stream").is_boolean())
+                    || body.value("stream", false) != (chunk != nullptr))
+                    throw std::invalid_argument{ "native TTS stream callback" };
+            }
             if (operation == "messages")
             {
                 const Json body = internal::ParseJsonWithUniqueKeys(cfg.llm.api_options);
@@ -936,8 +977,11 @@ namespace
                     || !cfg.llm.api_options.empty() || !cfg.llm.api_content_type.empty() || cfg.llm.api_path.empty())
                     throw std::invalid_argument{ "websocket" };
                 cfg.llm.api_method = input.value("method", std::string{ "GET" });
+                if (cfg.llm.api_method != "GET") throw std::invalid_argument{ "websocket method" };
                 if (operation == "websocket-handshake")
                 {
+                    if (input.contains("messages") || input.contains("receive_count"))
+                        throw std::invalid_argument{ "handshake frames" };
                     if (!FindTextBackend(backend) && backend != "style-bert-vits2")
                         throw std::invalid_argument{ "backend" };
                     llm::PerformApiWebsocketHandshake(cfg, public_api::MakeWebsocketHandshakeExecutor());
@@ -1115,16 +1159,7 @@ namespace
             {
                 if (input.contains("body") || input.contains("body_json") || input.contains("prompt")
                     || input.contains("inputs") || input.contains("inputs_json")) throw std::invalid_argument{ "detokenize input" };
-                if (input.contains("tokens") && input.contains("tokens_json")) throw std::invalid_argument{ "tokens" };
-                const Json tokens = input.contains("tokens_json")
-                    ? internal::ParseJsonWithUniqueKeys(input.at("tokens_json").get<std::string>()) : input.at("tokens");
-                if (!tokens.is_array() || tokens.empty() || !std::all_of(tokens.begin(), tokens.end(), [](const Json& token)
-                {
-                    return token.is_number_integer() && (token.is_number_unsigned()
-                        ? token.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<int>::max())
-                        : token.get<std::int64_t>() >= 0 && token.get<std::int64_t>() <= std::numeric_limits<int>::max());
-                })) throw std::invalid_argument{ "tokens" };
-                cfg.llm.token_ids = tokens.get<std::vector<int>>();
+                cfg.llm.token_ids = ReadTokenIds(input);
                 output = llm::DecodeTgTokens(cfg, executor);
             }
             else if (operation == "tokenize")
@@ -1136,10 +1171,9 @@ namespace
             else if (operation == "detokenize")
             {
                 if (cfg.llm.detokenize_target.empty()) throw std::invalid_argument{ "operation" };
-                if (input.contains("tokens") && input.contains("tokens_json")) throw std::invalid_argument{ "tokens" };
-                cfg.llm.token_ids = input.contains("tokens_json")
-                    ? internal::ParseJsonWithUniqueKeys(input.at("tokens_json").get<std::string>()).get<std::vector<int>>()
-                    : input.at("tokens").get<std::vector<int>>();
+                if (input.contains("body") || input.contains("body_json") || input.contains("prompt")
+                    || input.contains("inputs") || input.contains("inputs_json")) throw std::invalid_argument{ "detokenize input" };
+                cfg.llm.token_ids = ReadTokenIds(input);
                 output = llm::Detokenize(cfg, executor);
             }
             else if (operation == "generate" && backend == "ollama")
@@ -1172,10 +1206,11 @@ namespace
             }
             else if (operation == "speech" && (backend == "ollama" || backend == "llama-cpp" || backend == "vllm"))
             {
-                const auto response{ backend == "ollama" ? llm::CreateOllamaSpeech(cfg, executor, stream)
-                    : backend == "llama-cpp" ? llm::CreateLlamaCppSpeech(cfg, executor, stream)
-                    : llm::CreateVllmOmniSpeech(cfg, executor, stream) };
-                return Result(response.body, 0, response.status_code);
+                const auto callback{ chunk ? handler : public_api::HttpStreamHandler{} };
+                const auto response{ backend == "ollama" ? llm::CreateOllamaSpeech(cfg, executor, stream, callback)
+                    : backend == "llama-cpp" ? llm::CreateLlamaCppSpeech(cfg, executor, stream, callback)
+                    : llm::CreateVllmOmniSpeech(cfg, executor, stream, callback) };
+                return Result(response.body, cancelled ? HERMIT_CANCELLED : HERMIT_OK, last_status);
             }
             else if (operation == "transcribe")
             {

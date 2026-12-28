@@ -943,7 +943,7 @@ TEST(ExceptionSafeMain, saves_vllm_omni_speech_with_mime_extension)
 {
     const hermit::test::ScopedTempDirectory temporary_directory{};
     const auto output_root{ temporary_directory.path() / "runtime-vllm-speech-output-test" };
-    const std::string audio{ "MP3\0voice", 9 };
+    const std::string audio{ "ID3\0voice", 9 };
     std::size_t request_count{};
     LoopbackHttpServer server{ [&request_count, &audio](const LoopbackHttpServer::Request& request)
     {
@@ -981,7 +981,7 @@ TEST(ExceptionSafeMain, saves_ollama_speech_with_mime_extension)
 {
     const hermit::test::ScopedTempDirectory temporary_directory{};
     const auto output_root{ temporary_directory.path() / "runtime-ollama-speech-output-test" };
-    const std::string audio{ "WAV\0voice", 9 };
+    const std::string audio{ "RIFFxxxxWAVE\0voice", 18 };
     std::size_t request_count{};
     LoopbackHttpServer server{ [&request_count, &audio](const LoopbackHttpServer::Request& request)
     {

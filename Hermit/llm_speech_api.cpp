@@ -78,7 +78,8 @@ namespace hermit::llm
     }
 
     static public_api::HttpResponseData CreateOpenAiSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
-        const public_api::HttpStreamExecutor& stream_executor, const bool ollama_backend)
+        const public_api::HttpStreamExecutor& stream_executor, const bool ollama_backend,
+        const public_api::HttpStreamHandler& handler)
     {
         nlohmann::json body = llm::internal::ParseGenerationJson(cfg.llm.api_options);
         const bool valid_input_length{ !ollama_backend || !body.is_object() || !body.contains("input")
@@ -140,14 +141,17 @@ namespace hermit::llm
                     (ollama_backend ? "Ollama" : "llama.cpp") + std::string{" streamed speech requires a stream executor"} });
             }
             std::string audio_data;
-            const public_api::HttpStreamHandler audio_handler{ [&audio_data](std::string_view chunk)
+            bool cancelled{};
+            const public_api::HttpStreamHandler audio_handler{ [&audio_data, &handler, &cancelled](std::string_view chunk)
             {
                 audio_data.append(chunk);
-                return true;
+                cancelled = handler && !handler(chunk);
+                return !cancelled;
             } };
             public_api::HttpStreamResponseData stream_response{ stream_executor(request, audio_handler) };
             response = { stream_response.status_code, std::move(audio_data), std::move(stream_response.content_type), true,
                 std::move(stream_response.headers) };
+            if (cancelled) return response;
         }
         else
         {
@@ -160,26 +164,29 @@ namespace hermit::llm
         const std::size_t media_type_end{ normalized_content_type.find(';') };
         if (media_type_end != std::string::npos) normalized_content_type.resize(media_type_end);
         const std::string expected_content_type{ response_format == "pcm" ? "audio/pcm" : "audio/wav" };
-        if (normalized_content_type != expected_content_type || response.body.empty()
+        const std::string_view audio{ response.body };
+        const bool valid_audio{ response_format == "wav"
+            ? audio.size() >= 12 && audio.starts_with("RIFF") && audio.substr(8, 4) == "WAVE"
+            : !audio.empty() && audio.size() % 2 == 0 };
+        if (normalized_content_type != expected_content_type || !valid_audio
             || (!response.is_binary && body.value("stream_format", std::string{}) != "audio"))
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                (ollama_backend ? "Ollama" : "llama.cpp")
-                    + std::string{" speech response must contain non-empty binary audio with the requested response_format content type"} });
+            hermit::ThrowBackendResponse((ollama_backend ? "Ollama" : "llama.cpp")
+                + std::string{" speech response must contain non-empty binary audio with the requested response_format content type"});
         }
         return response;
     }
 
     public_api::HttpResponseData CreateLlamaCppSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
-        const public_api::HttpStreamExecutor& stream_executor)
+        const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
     {
-        return CreateOpenAiSpeech(cfg, executor, stream_executor, false);
+        return CreateOpenAiSpeech(cfg, executor, stream_executor, false, handler);
     }
 
     public_api::HttpResponseData CreateOllamaSpeech(const Config& cfg, const public_api::HttpExecutor& executor,
-        const public_api::HttpStreamExecutor& stream_executor)
+        const public_api::HttpStreamExecutor& stream_executor, const public_api::HttpStreamHandler& handler)
     {
-        return CreateOpenAiSpeech(cfg, executor, stream_executor, true);
+        return CreateOpenAiSpeech(cfg, executor, stream_executor, true, handler);
     }
 
     public_api::HttpResponseData CreateKcTts(const Config& cfg, const public_api::HttpExecutor& executor)
@@ -207,8 +214,7 @@ namespace hermit::llm
             std::transform(type.begin(), type.end(), type.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (const auto separator{ type.find(';') }; separator != std::string::npos) type.resize(separator);
             if (type != "audio/wav" || !response.is_binary || response.body.empty())
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "KoboldCpp legacy VITS response must contain binary WAV audio" });
+                hermit::ThrowBackendResponse("KoboldCpp legacy VITS response must contain binary WAV audio");
             return response;
         }
         const bool xtts_compatible{ cfg.llm.api_path == "/tts_to_audio" };
@@ -262,8 +268,7 @@ namespace hermit::llm
         const std::string_view expected_content_type{ response_format == "mp3" ? "audio/mpeg" : "audio/wav" };
         if (normalized_content_type != expected_content_type || response.body.empty() || !response.is_binary)
         {
-            hermit::ThrowException(CommandLineException{} << error_info::Description{
-                "KoboldCpp TTS response must contain non-empty binary audio in the requested format" });
+            hermit::ThrowBackendResponse("KoboldCpp TTS response must contain non-empty binary audio in the requested format");
         }
         return response;
     }

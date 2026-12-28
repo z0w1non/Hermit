@@ -8,9 +8,7 @@ const sources = [];
 for (const match of text.matchAll(/^```(c|cpp)\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)) {
     const [, language, code] = match;
     const name = `example_${language}_${counts[language]++}.${language}`;
-    const context = language === "cpp" && code.includes("library.Execute(") && !code.includes("hermit::Library library")
-        ? 'hermit::Library library{ "hermit_library.dll" };\n' : "";
-    const source = language === "cpp" ? `#include <hermit/library.hpp>\n#include <iostream>\nvoid example_${counts.cpp}() {\n${context}${code}\n}\n` : code;
+    const source = language === "cpp" ? `#include <hermit/library.hpp>\n#include <iostream>\n${code}\n` : code;
     fs.writeFileSync(path.join(directory, name), source);
     sources.push(name);
 }

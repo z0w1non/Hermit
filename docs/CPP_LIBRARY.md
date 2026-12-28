@@ -81,7 +81,7 @@ int main()
 | model | ollama、llama-cpp、lm-studio、text-generation-webui |
 | get-model | text-generation-webui、ollama |
 | health | text-generation-webui、koboldcpp、llama-cpp、vllm、ollama |
-| metrics, slots, slot, stream-control, stream-lookup, stream-cancel, stream-resume | llama-cpp |
+| metrics, slots, slot, tools-list, tools-call, stream-control, stream-lookup, stream-cancel, stream-resume | llama-cpp |
 | storage-settings | llama-cpp。action は get または set。set は body に設定オブジェクトを指定 |
 | task-output | llama-cpp。body に conv_id、id、任意の from を指定 |
 | task-stop | llama-cpp。body に conv_id、id を指定して背景 task を停止 |
@@ -170,6 +170,10 @@ openpi-session も `checkStream` に対応します。policy の宣言、要求�
 video-stream と video-stream-output の callback は各 JSON object を個別に受け取ります。各 callback を改行で区切った JSON Lines として `checkStream` に渡すと、終了 event と video chunk の順序・byte 数・件数を検査できます。
 
 speech-stream の結果は文ごとの Base64 音声文字列の配列です。`checkResult` は空の配列、空の segment、不正な Base64 を拒否します。
+
+KoboldCpp の `music` の生バイトは `checkBytes(request, bytes)` で検査できます。`bytes` は Buffer または Uint8Array です。要求に応じて WAV の RIFF/WAVE または MP3 の ID3・frame 同期を確認します。DLL 結果には HTTP header がないため media type は検査できません。対象外の操作では `null` を返します。CLI 検査では `--bytes` に `request` と `data_base64` を含む JSON を渡します。
+
+vLLM の `speech` と `audio-generate` も `checkBytes` に対応します。WAV、MP3、FLAC、Opus は形式識別情報、PCM は非空で偶数の byte 数を検査します。音声の内容や完全な復号可能性はこの検査では保証しません。
 
 
 ## 結果とストリーミング

@@ -9,6 +9,7 @@ from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CAS
 VERSIONS = {
     "llama-cpp-storage": "b13735 / isolated UI settings file",
     "llama-cpp-task-output": "b13735 / isolated background task",
+    "llama-cpp-stream-session": "b13735 / isolated resumable completion",
     "comfyui-dll-comfy-chat": "dd235f0d / built-in chat extension",
     "comfyui-agent-dll-auth": "dd235f0d / local agent, unauthorized through DLL",
     "koboldcpp-dll-batch-alternate": "1937682a / SD WebUI batch endpoint with KoboldCpp DLL client",
@@ -508,9 +509,12 @@ def main():
                     "kind": kind, "status": "passed" if result["valid"] else "failed"}
                 if group_name == "llama-cpp-storage":
                     evidence.update(path="/storage/settings", method="GET" if result["id"] == "LCP-056" else "POST")
+                if group_name == "llama-cpp-stream-session":
+                    evidence.update(path="/v1/streams/lookup" if result["id"] == "LCP-039" else "/v1/stream",
+                                    method="POST" if result["id"] == "LCP-039" else "DELETE" if result["id"] == "LCP-040" else "GET")
                 if group_name == "llama-cpp-task-output":
-                    evidence.update(path="/tools/tasks/events" if result["id"] == "LCP-053" else "/tools/tasks/output" if result["id"] == "LCP-054" else "/tools/tasks",
-                                    method="GET" if result["id"] in ("LCP-053", "LCP-054") else "POST" if result["id"] == "LCP-052" else "DELETE")
+                    evidence.update(path="/tools" if result["id"] in ("LCP-032", "LCP-043") else "/tools/tasks/events" if result["id"] == "LCP-053" else "/tools/tasks/output" if result["id"] == "LCP-054" else "/tools/tasks",
+                                    method="GET" if result["id"] in ("LCP-032", "LCP-053", "LCP-054") else "POST" if result["id"] in ("LCP-043", "LCP-052") else "DELETE")
                 if group_name == "vllm-dll-fault-router":
                     evidence["environment"] = "router_with_engine_fixture"
                 if group_name == "vllm-omni-audio-dll":
@@ -608,6 +612,8 @@ def main():
                 for identifier in related | {result["id"]}:
                     if identifier in rows:
                         rows[identifier].append(dict(evidence))
+                        if group_name == "llama-cpp-task-output" and identifier == "LCP-043":
+                            rows[identifier].append({**evidence, "kind": "hermit_operation"})
     for file in sorted(args.evidence.glob("*-readonly.json")):
         data = json.loads(file.read_text(encoding="utf-8-sig"))
         backend = data["backend"]

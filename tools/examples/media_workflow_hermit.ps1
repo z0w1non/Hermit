@@ -13,6 +13,7 @@ param(
     [int]$ImageSteps = 0,
     [int]$ImageWidth = 0,
     [int]$ImageHeight = 0,
+    [ValidateRange(0, 2147483647)][int]$MaxDescriptionLength = 0,
     [int]$VoicePort = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -40,10 +41,19 @@ if ($ImageWidth) { $imageSettings += @('--stable-diffusion-webui-width', "$Image
 if ($ImageHeight) { $imageSettings += @('--stable-diffusion-webui-height', "$ImageHeight") }
 if ($Command -eq 'generate') {
     $request = @{ model = $Model; messages = @(@{ role = 'user'; content = $Prompt }); stream = $false } | ConvertTo-Json -Depth 8 -Compress
-    $response = & $Hermit chat-completions create --config '' --backend llama-cpp --request-json $request @llamaConnection
+    $encoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $response = & $Hermit chat-completions create --config '' --backend llama-cpp --request-json $request @llamaConnection
+    } finally { [Console]::OutputEncoding = $encoding }
     if ($LASTEXITCODE -ne 0) { throw 'Text generation failed.' }
     $description = ($response | ConvertFrom-Json).choices[0].message.content
     if ($description -isnot [string] -or [string]::IsNullOrWhiteSpace($description)) { throw 'Empty text response.' }
+    if ($MaxDescriptionLength -gt 0 -and $description.Length -gt $MaxDescriptionLength) {
+        $length = $MaxDescriptionLength
+        if ([char]::IsHighSurrogate($description[$length - 1])) { --$length }
+        $description = $description.Substring(0, $length)
+    }
     $stream = [IO.File]::Open($TextFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try {
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes($description)

@@ -51,8 +51,7 @@ namespace hermit
             const nlohmann::json response_json = internal::ParseResponseJson(response.body);
             if (!response_json.is_object() || !response_json.contains("answers") || !response_json.at("answers").is_array())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "LM Studio Decisions API returned an invalid response object" });
+                hermit::ThrowBackendResponse("LM Studio Decisions API returned an invalid response object");
             }
             return response.body;
         }
@@ -206,8 +205,7 @@ namespace hermit
                 || !response_json.contains("model") || !response_json.at("model").is_string()
                 || !response_json.contains("usage") || !response_json.at("usage").is_object())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Decisions API response must contain model, usage, and one answer per question" });
+                hermit::ThrowBackendResponse("vLLM Decisions API response must contain model, usage, and one answer per question");
             }
             const auto& usage{ response_json.at("usage") };
             if (!usage.contains("input_tokens") || !usage.at("input_tokens").is_number_integer()
@@ -216,16 +214,14 @@ namespace hermit
                 || !usage.contains("input_tokens_details") || !usage.at("input_tokens_details").is_object()
                 || !usage.contains("output_tokens_details") || !usage.at("output_tokens_details").is_object())
             {
-                hermit::ThrowException(CommandLineException{} << error_info::Description{
-                    "vLLM Decisions API returned invalid token usage" });
+                hermit::ThrowBackendResponse("vLLM Decisions API returned invalid token usage");
             }
             for (const auto& [field, details] : usage.items())
             {
                 if ((field == "input_tokens_details" || field == "output_tokens_details")
                     && std::any_of(details.begin(), details.end(), [](const auto& item) { return !item.is_number_integer(); }))
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM Decisions API returned invalid token details" });
+                    hermit::ThrowBackendResponse("vLLM Decisions API returned invalid token details");
                 }
             }
             for (std::size_t index{}; index < body.at("questions").size(); ++index)
@@ -270,8 +266,7 @@ namespace hermit
                 }
                 if (!valid)
                 {
-                    hermit::ThrowException(CommandLineException{} << error_info::Description{
-                        "vLLM Decisions API returned an invalid answer" });
+                    hermit::ThrowBackendResponse("vLLM Decisions API returned an invalid answer");
                 }
             }
             return response.body;

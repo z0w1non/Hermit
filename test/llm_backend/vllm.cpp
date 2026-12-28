@@ -283,7 +283,7 @@ TEST(llm_backend_parameters, creates_vllm_omni_speech_and_streams_raw_audio)
     cfg.http_headers = R"({"X-Proxy-Token":"tts"})";
     cfg.llm.model = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice";
     cfg.llm.api_options = R"({"input":"Hello there.","voice":"vivian","response_format":"wav","language":"English"})";
-    const std::string wav{ "RIFF\0WAVE\x01\x02", 10 };
+    const std::string wav{ "RIFF\0\0\0\0WAVE\x01\x02", 14 };
     const hermit::public_api::HttpExecutor executor{ [&wav](const hermit::public_api::HttpRequestData& request)
     {
         EXPECT_EQ(request.host, "omni-host");
@@ -308,13 +308,17 @@ TEST(llm_backend_parameters, creates_vllm_omni_speech_and_streams_raw_audio)
         const auto body = nlohmann::json::parse(request.body);
         const std::string& format{ body.at("response_format").get_ref<const std::string&>() };
         const std::string content_type{ format == "mp3" ? "audio/mpeg" : format == "flac" ? "audio/flac" : "audio/ogg" };
-        return hermit::public_api::HttpResponseData{ 200, "audio", content_type, true };
+        const std::string bytes{ format == "mp3" ? "ID3audio" : format == "flac" ? "fLaC" + std::string(40, 'x') : "OggS....OpusHead" };
+        return hermit::public_api::HttpResponseData{ 200, bytes, content_type, true };
     } };
     for (const auto& format : { "mp3", "flac", "opus" })
     {
         cfg.llm.api_options = nlohmann::json{ {"input", "Hello"}, {"response_format", format} }.dump();
-        EXPECT_EQ(hermit::llm::CreateVllmOmniSpeech(cfg, format_executor, {}).body, "audio");
+        EXPECT_FALSE(hermit::llm::CreateVllmOmniSpeech(cfg, format_executor, {}).body.empty());
     }
+    const hermit::public_api::HttpExecutor invalid_audio{ [](const auto&)
+        { return hermit::public_api::HttpResponseData{ 200, "invalid audio", "audio/ogg", true }; } };
+    EXPECT_THROW(hermit::llm::CreateVllmOmniSpeech(cfg, invalid_audio, {}), hermit::CommandLineException);
 
     cfg.llm.api_options = R"({"input":"Hello","response_format":"pcm","stream_format":"audio"})";
     const std::string pcm{ "\x01\x02\x03\x04", 4 };
@@ -346,6 +350,23 @@ TEST(llm_backend_parameters, creates_vllm_omni_speech_and_streams_raw_audio)
     EXPECT_EQ(sse_response.body, pcm);
     EXPECT_EQ(sse_response.content_type, "audio/pcm");
     EXPECT_TRUE(sse_response.is_binary);
+
+    for (const auto& changed : { std::string{ "\"sample_rate\":48000,\"channels\":1" },
+        std::string{ "\"sample_rate\":24000,\"channels\":2" } })
+    {
+        std::string delta{ "event: speech.audio.delta\ndata: {\"type\":\"speech.audio.delta\",\"audio\":\"AQIDBA==\",\"response_format\":\"pcm\",\"sample_rate\":24000,\"channels\":1}\n\n" };
+        std::string altered{ delta };
+        const auto position{ altered.find("\"sample_rate\"") };
+        const auto end{ altered.find('}', position) };
+        altered.replace(position, end - position, changed);
+        const std::string events{ delta + altered + "event: speech.audio.done\ndata: {\"type\":\"speech.audio.done\",\"usage\":{\"input_tokens\":1,\"output_tokens\":2,\"total_tokens\":3}}\n\n" };
+        const hermit::public_api::HttpStreamExecutor inconsistent{ [&events](const auto&, const auto& handler)
+        {
+            handler(events);
+            return hermit::public_api::HttpStreamResponseData{ 200, "text/event-stream" };
+        } };
+        EXPECT_THROW(hermit::llm::CreateVllmOmniSpeech(cfg, {}, inconsistent), hermit::CommandLineException);
+    }
 
     for (const auto& invalid_sse : {
         "event: speech.audio.delta\ndata: {\"type\":\"speech.audio.delta\",\"audio\":\"%%%\",\"response_format\":\"pcm\",\"sample_rate\":24000,\"channels\":1}\n\n",
@@ -1340,6 +1361,9 @@ TEST(llm_backend_parameters, runs_vllm_omni_openpi_binary_policy_session)
         }
         catch (const hermit::CommandLineException& error)
         {
+            const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+            ASSERT_NE(origin, nullptr);
+            EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
             const std::string* description{ boost::get_error_info<hermit::error_info::Description>(error) };
             ASSERT_NE(description, nullptr);
             EXPECT_EQ(*description, "OpenPI server MessagePack frame must contain an object");
@@ -1363,6 +1387,9 @@ TEST(llm_backend_parameters, runs_vllm_omni_openpi_binary_policy_session)
     }
     catch (const hermit::CommandLineException& error)
     {
+        const auto* origin{ boost::get_error_info<hermit::error_info::Origin>(error) };
+        ASSERT_NE(origin, nullptr);
+        EXPECT_EQ(*origin, hermit::FailureOrigin::kBackendResponse);
         const std::string* description = boost::get_error_info<hermit::error_info::Description>(error);
         ASSERT_NE(description, nullptr);
         EXPECT_EQ(*description, "OpenPI server returned a text error frame");

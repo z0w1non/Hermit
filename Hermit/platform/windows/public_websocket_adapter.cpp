@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "public_websocket_adapter.hpp"
+#include "errors.hpp"
 #include "http_headers_internal.hpp"
 #include "transport_timeout_internal.hpp"
 #include "websocket_message_limit_internal.hpp"
@@ -36,22 +37,24 @@ namespace hermit::public_api
             if (value.empty()) return {};
             const int length{ MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
                 internal::WindowsConversionLength(value.size()), nullptr, 0) };
-            if (length == 0) throw std::runtime_error{ "Invalid UTF-8 in WebSocket request" };
+            if (length == 0) throw std::invalid_argument{ "Invalid UTF-8 in WebSocket request" };
             std::wstring result(static_cast<std::size_t>(length), L'\0');
             MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), internal::WindowsConversionLength(value.size()), result.data(), length);
             return result;
         }
 
-        void EnsureWinHttp(DWORD result, std::string_view operation)
+        void EnsureWinHttp(DWORD result, std::string_view)
         {
             if (result != NO_ERROR)
-                throw std::runtime_error{ std::string{ operation } + " failed with WinHTTP error " + std::to_string(result) };
+                throw HttpReceiveException{} << error_info::system::ErrorCode{ boost::system::error_code{ static_cast<int>(result),
+                    boost::system::system_category() } };
         }
 
-        void EnsureWinHttp(BOOL result, std::string_view operation)
+        void EnsureWinHttp(BOOL result, std::string_view)
         {
             if (!result)
-                throw std::runtime_error{ std::string{ operation } + " failed with WinHTTP error " + std::to_string(GetLastError()) };
+                throw HttpReceiveException{} << error_info::system::ErrorCode{ boost::system::error_code{ static_cast<int>(GetLastError()),
+                    boost::system::system_category() } };
         }
 
         class WinHttpWebsocketConnection
@@ -62,7 +65,7 @@ namespace hermit::public_api
                 internal::ValidateHttpHeaders(request);
                 session_.reset(WinHttpOpen(L"Hermit", WINHTTP_ACCESS_TYPE_NO_PROXY,
                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
-                if (!session_) throw std::runtime_error{ "WinHttpOpen failed with WinHTTP error " + std::to_string(GetLastError()) };
+                if (!session_) throw HttpReceiveException{};
                 EnsureWinHttp(WinHttpSetTimeouts(session_.get(), internal::WinHttpTimeoutMilliseconds(request.options.connect_timeout),
                     internal::WinHttpTimeoutMilliseconds(request.options.connect_timeout),
                     internal::WinHttpTimeoutMilliseconds(request.options.request_timeout),
@@ -71,13 +74,13 @@ namespace hermit::public_api
                 const std::wstring host{ ToWide(request.host) };
                 connection_.reset(WinHttpConnect(session_.get(), host.c_str(),
                     internal::WindowsNetworkPort(request.port), 0));
-                if (!connection_) throw std::runtime_error{ "WinHttpConnect failed with WinHTTP error " + std::to_string(GetLastError()) };
+                if (!connection_) throw HttpReceiveException{};
 
                 const std::wstring target{ ToWide(request.target) };
                 const DWORD flags{ request.secure_transport ? static_cast<DWORD>(WINHTTP_FLAG_SECURE) : 0UL };
                 request_.reset(WinHttpOpenRequest(connection_.get(), L"GET", target.c_str(), nullptr,
                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
-                if (!request_) throw std::runtime_error{ "WinHttpOpenRequest failed with WinHTTP error " + std::to_string(GetLastError()) };
+                if (!request_) throw HttpReceiveException{};
                 DWORD disabled_features{ WINHTTP_DISABLE_REDIRECTS };
                 EnsureWinHttp(WinHttpSetOption(request_.get(), WINHTTP_OPTION_DISABLE_FEATURE,
                     &disabled_features, sizeof(disabled_features)), "WinHttpSetOption(DISABLE_REDIRECTS)");
@@ -99,10 +102,9 @@ namespace hermit::public_api
                     WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size, WINHTTP_NO_HEADER_INDEX),
                     "WinHttpQueryHeaders(WebSocket status)");
                 if (status != 101)
-                    throw std::runtime_error{ "WebSocket upgrade expected HTTP 101, received " + std::to_string(status) };
+                    throw HttpStatusException{} << error_info::http::response::Status{ static_cast<int>(status) };
                 websocket_.reset(WinHttpWebSocketCompleteUpgrade(request_.get(), 0));
-                if (!websocket_)
-                    throw std::runtime_error{ "WinHttpWebSocketCompleteUpgrade failed with WinHTTP error " + std::to_string(GetLastError()) };
+                if (!websocket_) throw HttpReceiveException{};
             }
 
             void SendText(std::string_view message)
@@ -166,7 +168,7 @@ namespace hermit::public_api
                     const bool text_fragment{ buffer_type == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE
                         || buffer_type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE };
                     if (!binary_fragment && !text_fragment)
-                        throw std::runtime_error{ "WinHTTP returned an unsupported WebSocket frame type" };
+                        throw HttpReceiveException{};
                     if (first_fragment)
                     {
                         is_binary = binary_fragment;
@@ -174,7 +176,7 @@ namespace hermit::public_api
                     }
                     else if (is_binary != binary_fragment)
                     {
-                        throw std::runtime_error{ "WinHTTP changed WebSocket frame type within a message" };
+                        throw HttpReceiveException{};
                     }
                     internal::CheckWebsocketMessageSize(message.data.size(), received, Tcp::kMaxResponseBodySize);
                     message.data.append(buffer.data(), received);
@@ -219,13 +221,21 @@ namespace hermit::public_api
                 if (message.binary) connection.SendBinary(message.data);
                 else connection.SendText(message.data);
             }
+            bool handler_completed{};
+            std::size_t received_count{};
             for (std::size_t index{}; index < incoming_message_count; ++index)
             {
                 WebsocketMessage message;
                 if (!connection.Receive(message)) break;
-                if (handler && !handler(message)) break;
+                ++received_count;
+                if (handler && !handler(message)) { handler_completed = true; break; }
             }
-            connection.Close();
+            if (handler_completed || (incoming_message_count > 0 && received_count == incoming_message_count))
+            {
+                try { connection.Close(); }
+                catch (const HttpReceiveException&) {}
+            }
+            else connection.Close();
         }
     }
 
@@ -342,7 +352,7 @@ namespace hermit::public_api
             {
                 // The peer may already have closed after the terminal message.
                 try { connection.Close(); }
-                catch (const std::runtime_error&) {}
+                catch (const HttpReceiveException&) {}
             }
             else connection.Close();
         };

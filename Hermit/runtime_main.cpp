@@ -367,6 +367,8 @@ namespace hermit
                 || cfg.command_mode == CommandMode::kListLlamaCppLoras || cfg.command_mode == CommandMode::kSetLlamaCppLoras
                 || cfg.command_mode == CommandMode::kListKcImageLoras
                 || cfg.command_mode == CommandMode::kGetLlamaCppSlots
+                || cfg.command_mode == CommandMode::kListLlamaCppTools
+                || cfg.command_mode == CommandMode::kCallLlamaCppTool
                 || cfg.command_mode == CommandMode::kLlamaCppStorageSettings
                 || cfg.command_mode == CommandMode::kGetLlamaCppTaskOutput
                 || cfg.command_mode == CommandMode::kStopLlamaCppTask
@@ -981,6 +983,8 @@ namespace hermit
                     : cfg.command_mode == CommandMode::kManageLlamaCppModel ? llm::ManageLlamaCppModel(cfg, executor)
                     : cfg.command_mode == CommandMode::kDownloadLlamaCppModel ? llm::DownloadLlamaCppModel(cfg, executor)
                     : cfg.command_mode == CommandMode::kDeleteLlamaCppModel ? llm::DeleteLlamaCppModel(cfg, executor)
+                    : cfg.command_mode == CommandMode::kCallLlamaCppTool ? llm::CallLlamaCppTool(cfg, executor)
+                    : cfg.command_mode == CommandMode::kListLlamaCppTools ? llm::ListLlamaCppTools(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetLlamaCppSlots ? llm::GetLlamaCppSlots(cfg, executor)
                     : cfg.command_mode == CommandMode::kLlamaCppStorageSettings ? llm::LlamaCppStorageSettings(cfg, executor)
                     : cfg.command_mode == CommandMode::kGetLlamaCppTaskOutput ? llm::GetLlamaCppTaskOutput(cfg, executor)

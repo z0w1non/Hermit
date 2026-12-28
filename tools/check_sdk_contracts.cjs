@@ -1,7 +1,89 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
-const { valid, load, check, checkResult, checkStream, getResponseSchema } = require("../library/validate.cjs");
+const { valid, load, check, checkResult, checkBytes, checkStream, getResponseSchema } = require("../library/validate.cjs");
+{
+    const requests = [
+        { backend: "style-bert-vits2", operation: "synthesize" },
+        { backend: "style-bert-vits2", operation: "audio-get" },
+        ...["/api/synthesis", "/api/multi_synthesis"].map(path =>
+            ({ backend: "style-bert-vits2", operation: "request", path, method: "POST" }))
+    ];
+    for (const request of requests) {
+        for (const container of ["RIFF", "RIFX", "RF64", "BW64"]) {
+            if (!checkBytes(request, Buffer.from(container + "xxxxWAVEdata")))
+                throw new Error("Style-Bert-VITS2 WAV container rejected");
+        }
+        for (const invalid of [Buffer.from("RIFFxxxxWAV"), Buffer.from("RIFFxxxxWEBP"),
+            Buffer.from("OggSxxxxWAVE"), "RIFFxxxxWAVE"])
+            if (checkBytes(request, invalid)) throw new Error("Invalid Style-Bert-VITS2 WAV accepted");
+    }
+}
+for (const backend of ["ollama", "llama-cpp", "vllm"]) {
+    const request = { backend, operation: "speech", model: "m", body: { input: "Hello" } };
+    const { body, ...encoded } = request;
+    const { model, ...withoutModel } = request;
+    if (!check(request) || !check({ ...encoded, body_json: '{"input":"Hello"}' })
+        || check({ ...request, body: {} }) || check({ ...request, body: { input: "" } })
+        || check({ ...request, body: { input: "Hello", response_format: "unknown" } })
+        || check({ ...request, body: { input: "Hello", stream_format: "unknown" } }))
+        throw new Error("Speech input contract failed: " + backend);
+    if (backend === "ollama" && (check(withoutModel)
+        || check({ ...request, body: { input: "a".repeat(4097) } })
+        || check({ ...request, body: { input: "Hello", speed: 2 } })))
+        throw new Error("Ollama speech boundary failed");
+    if (backend === "vllm" && (check({ ...request, body: { input: "Hello", stream: true, response_format: "mp3" } })
+        || check({ ...request, body: { input: "Hello", stream_format: "sse", speed: 2 } })))
+        throw new Error("vLLM speech streaming boundary failed");
+    if (backend === "llama-cpp" && (!check({ ...request, body: { input: "Hello", voice: { id: "speaker" } } })
+        || check({ ...request, body: { input: "Hello", voice: {} } })))
+        throw new Error("llama.cpp speech voice boundary failed");
+}
+{
+    const request = { backend: "koboldcpp", operation: "music", body: { caption: "melody" } };
+    const wav = Buffer.from("RIFFxxxxWAVEdata");
+    const mp3 = { ...request, body_json: '{"response_format":"mp3"}', body: undefined };
+    if (!checkBytes(request, wav) || !checkBytes(request, new Uint8Array(Buffer.concat([Buffer.from("x"), wav]).subarray(1)))
+        || checkBytes(request, Buffer.from("RIFFxxxxWAV")) || checkBytes(request, Buffer.from("ID3data"))
+        || !checkBytes(mp3, Buffer.from("ID3data")) || !checkBytes(mp3, Buffer.from([255, 251, 0, 0]))
+        || checkBytes(mp3, wav) || checkBytes(mp3, "ID3data")
+        || checkBytes({ ...mp3, body_json: "{" }, wav) !== false
+        || !checkBytes({ backend: "ollama", operation: "speech" }, wav)
+        || checkBytes({ backend: "llama-cpp", operation: "speech" }, Buffer.from("not audio"))
+        || !checkBytes({ backend: "llama-cpp", operation: "speech", body: { response_format: "pcm" } }, Buffer.from([1, 2]))
+        || checkBytes({ backend: "ollama", operation: "speech", body: { response_format: "pcm" } }, Buffer.from([1])))
+        throw new Error("KoboldCpp music byte contract failed");
+}
+{
+    const request = { backend: "llama-cpp", operation: "tts" };
+    const wav = Buffer.from("RIFFxxxxWAVEdata");
+    const multipart = { ...request, data_base64: "YQ==", content_type: "multipart/form-data; boundary=test" };
+    if (!check({ ...request, body: { prompt: "Hello", response_format: "pcm16", flow_steps: 12 } })
+        || !check(multipart) || check({ ...multipart, content_type: "multipart/form-data" })
+        || check({ ...multipart, model: "model" }) || check({ ...request, body: { input: "" } })
+        || check({ ...request, body_json: '{"input":"Hello","flow_steps":1025}' })
+        || check({ ...request, body: { input: "Hello", response_format: "mp3" } }))
+        throw new Error("llama.cpp native TTS input contract failed");
+    if (!checkBytes(request, wav) || checkBytes(request, Buffer.from("WAVE"))
+        || checkBytes({ backend: "llama-cpp", operation: "transcribe" }, wav) !== null
+        || !checkBytes({ ...request, body_json: '{"response_format":"pcm16"}' }, Buffer.from([1, 2]))
+        || checkBytes({ ...request, body: { response_format: "pcm" } }, Buffer.from([1]))
+        || checkBytes({ ...request, body: { response_format: "mp3" } }, wav)
+        || checkBytes({ ...request, body: { response_format: "mp3" } }, Buffer.from("ID3data")))
+        throw new Error("llama.cpp native TTS byte contract failed");
+}
+for (const operation of ["audio-generate", "speech"]) {
+    const request = format => ({ backend: "vllm", operation, body: { response_format: format } });
+    for (const [format, bytes] of [["wav", Buffer.from("RIFFxxxxWAVEdata")], ["mp3", Buffer.from("ID3data")],
+        ["flac", Buffer.concat([Buffer.from("fLaC"), Buffer.alloc(40)])], ["pcm", Buffer.from([1, 2])],
+        ["opus", Buffer.from("OggSxxxxOpusHead")]]) {
+        if (!checkBytes(request(format), bytes) || checkBytes(request(format), Buffer.alloc(0))
+            || checkBytes(request(format), Buffer.from("invalid")) && format !== "pcm")
+            throw new Error("vLLM audio byte contract failed: " + format);
+    }
+    if (checkBytes(request("pcm"), Buffer.from([1])) || checkBytes(request("unknown"), Buffer.alloc(2)))
+        throw new Error("vLLM audio byte boundary failed");
+}
 {
     const request = { backend: "vllm", operation: "pooling", body: { input: ["a", "b"] } };
     const data = [{ index: 0, data: [1] }, { index: 1, data: [2] }];
@@ -320,6 +402,44 @@ for (const operation of ["response-get", "response-cancel"]) {
         throw new Error("vLLM response access contract failed");
 }
 const lookup = { backend: "llama-cpp", operation: "stream-lookup", body: { conversation_ids: ["a"] } };
+const usageTimes = { range: "24h", scope: "self", granularity: "hour", from: "2026-01-01T00:00:00Z",
+    until: "2026-01-01T02:00:00Z", totals: { request_count: 0 }, buckets: [
+        { from: "2026-01-01T00:00:00Z", until: "2026-01-01T01:00:00Z", request_count: 0 },
+        { from: "2026-01-01T01:00:00.000Z", until: "2026-01-01T02:00:00Z", request_count: 0 }] };
+const usageRoute = { backend: "ollama", operation: "usage", parameters: { usage_range: "24h" } };
+if (!checkResult(usageRoute, usageTimes)
+    || checkResult(usageRoute, { ...usageTimes, until: usageTimes.from })
+    || checkResult(usageRoute, { ...usageTimes, buckets: [...usageTimes.buckets].reverse() })
+    || checkResult(usageRoute, { ...usageTimes, buckets: [...usageTimes.buckets, usageTimes.buckets[0]] })
+    || checkResult(usageRoute, { ...usageTimes, buckets: [{ ...usageTimes.buckets[0],
+        until: "2026-01-01T02:00:00.000000001Z" }] }))
+    throw new Error("Ollama usage time ordering failed");
+const balanceRoute = { backend: "ollama", operation: "balance" };
+const balanceTimes = { included: { balance_usd: 0, allowance_usd: 1,
+    period: { from: "2026-01-01T00:00:00.001Z", until: "2026-01-01T00:00:00.002Z" } },
+    purchased: { balance_usd: 0 } };
+if (!checkResult(balanceRoute, balanceTimes) || checkResult(balanceRoute, { ...balanceTimes,
+    included: { ...balanceTimes.included, period: { from: balanceTimes.included.period.until,
+        until: balanceTimes.included.period.from } } })) throw new Error("Ollama balance time ordering failed");
+const toolsList = { backend: "llama-cpp", operation: "tools-list" };
+const toolsCall = { backend: "llama-cpp", operation: "tools-call", body: { tool: "get_info", params: {} } };
+if (!check(toolsCall) || check({ ...toolsCall, body: { tool: "", params: {} } })
+    || check({ ...toolsCall, body: { tool: "get_info", params: [] } })
+    || check({ ...toolsCall, body: { tool: "get_info", params: { cwd: "ignored" } } })
+    || !check({ ...toolsCall, parameters: { conversation_id: "chat" } })
+    || check({ ...toolsCall, parameters: { conversation_id: "chat\nother" } })
+    || ["", "chat\n", "chat\r", "chat\u007f"].some(conversation_id =>
+        check({ ...toolsCall, parameters: { conversation_id } }))
+    || !checkResult(toolsCall, { plain_text_response: "info" }) || checkResult(toolsCall, []))
+    throw new Error("llama.cpp tool call contract failed");
+const tool = { tool: "get_info", display_name: "Info", type: "builtin", permissions: { write: false }, definition: {} };
+if (!check(toolsList) || check({ ...toolsList, body: {} }) || !checkResult(toolsList, [tool])
+    || checkResult(toolsList, [{ ...tool, permissions: null }])
+    || checkResult(toolsList, [{ ...tool, permissions: { write: 1 } }])
+    || checkResult(toolsList, [{ ...tool, type: "mcp" }])
+    || checkResult(toolsList, [{ ...tool, type: "mcp", mcp_server: "" }])
+    || !checkResult(toolsList, [{ ...tool, type: "mcp", mcp_server: "server" }])
+    || checkResult(toolsList, [tool, tool])) throw new Error("llama.cpp tools catalog contract failed");
 const taskEvents = { backend: "llama-cpp", operation: "task-events", body: { conversation_ids: ["a"] } };
 if (!check(taskEvents) || check({ ...taskEvents, body: { conversation_ids: [] } })
     || check({ ...taskEvents, body: { conversation_ids: ["a,b"] } }))
@@ -377,6 +497,8 @@ if (!checkResult(slotRequest, slotResponse) || checkResult(slotRequest, { ...slo
 if (!check(lookup) || !check({ backend: lookup.backend, operation: lookup.operation, body_json: '{"conversation_ids":["a"]}' })
     || check({ ...lookup, body: {} }) || check({ ...lookup, body: { conversation_ids: [""] } })
     || !checkResult(lookup, [session]) || !checkResult(lookup, [])
+    || !checkResult(lookup, [{ ...session, conversation_id: "a::model" }])
+    || check({ ...lookup, body: { conversation_ids: ["a"], extra: true } })
     || checkResult(lookup, [{ ...session, conversation_id: "b" }]))
     throw new Error("llama.cpp stream lookup contract failed");
 const chatStream = { backend: "vllm", operation: "chat" };
@@ -673,6 +795,10 @@ for (const [operation, field, value] of [["web-search", "query", "hello"], ["web
         throw new Error("Ollama local web contract failed: " + operation);
 }
 const kcWeb = { backend: "koboldcpp", operation: "web-search", parameters: { query: "hello" } };
+const kcWebResult = { title: "Title", url: "https://example.com", desc: "Summary", content: "Text" };
+if (!checkResult(kcWeb, [kcWebResult]) || !checkResult(kcWeb, [])
+    || checkResult(kcWeb, [{ ...kcWebResult, desc: null }]) || checkResult(kcWeb, ["text"]))
+    throw new Error("KoboldCpp web search response");
 if (!check(kcWeb) || check({ ...kcWeb, parameters: { query: "hello", web_target: "local" } })
     || check({ ...kcWeb, parameters: {} })) throw new Error("KoboldCpp web search scope");
 for (const parameters of [{ query: "ignored" }, { url: "ignored" }, { web_target: "local" }, { max_results: 2 }])
@@ -919,6 +1045,14 @@ const responseForms = new Set(["operation_specific", "server_bytes", "callback_b
     "raw_text", "base64_file_array", "base64_audio_array", "json_base64_vertices", "json_base64_video_depth",
     "status_text", "text_or_empty", "null_or_empty", "base64_named_file_array", "binary_or_operation_specific"]);
 for (const route of load("index.json").routes) {
+    for (const [path, methods] of Object.entries(route.path_method_effects || {})) {
+        if (!path.startsWith("/") || !Object.keys(methods).length) throw new Error("Invalid path effect");
+        for (const [method, effect] of Object.entries(methods)) {
+            if (!["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(method)
+                || !["read_only", "may_change_server_state", "operation_dependent"].includes(effect))
+                throw new Error("Invalid path method effect");
+        }
+    }
     if (!responseForms.has(route.response) || (route.response === "operation_specific"
         && !route.response_schema && !route.action_response_schemas && !route.action_response_forms))
         throw new Error("Missing response contract " + route.backend + "/" + route.operation);
@@ -1036,7 +1170,12 @@ for (const operation of ["generate", "responses"]) {
 }
 for (const [operation, good, bad] of [
     ["image-result", { genkey: "key" }, { genkey: "key", extra: true }],
-    ["music-prepare", { prompt: "melody" }, {}],
+    ["music-prepare", { caption: "melody", bpm: 120, semantic_prefix: [1, 2], seed: 1.0 }, { bpm: "120" }],
+    ["music-prepare", { musicfamily: "yue2", cot: "full" }, { semantic_prefix: [1, "2"] }],
+    ["music-prepare", { response_format: "wav" }, { musicfamily: "other" }],
+    ["music-prepare", { inference_steps: 8 }, { inference_steps: 1.5 }],
+    ["music", { inference_steps: 1.5, caption: "melody" }, { inference_steps: "8" }],
+    ["music", { semantic_prefix: [1, 2] }, { semantic_prefix: [1, "2"] }],
     ["music", { prompt: "melody", response_format: "wav" }, { response_format: "ogg" }]
 ]) {
     const request = { backend: "koboldcpp", operation };
@@ -1192,6 +1331,9 @@ for (const [action, good, bad] of [
 ]) if (!serverActions[action] || !valid(good, serverActions[action], serverActions[action])
     || valid(bad, serverActions[action], serverActions[action])) throw new Error("Invalid server action response " + action);
 const responseCases = [
+    ["koboldcpp", "music-prepare", { caption: "Example", bpm: 120, semantic_prefix: [1, 2], extra: true },
+        { caption: "Example", semantic_prefix: ["1"] }],
+    ["koboldcpp", "music-prepare", { audio_codes: "", rewrite_caption: true }, { rewrite_caption: "true" }],
     ["koboldcpp", "mcp", { jsonrpc: "2.0", id: 1, result: { tools: [{ name: "x", inputSchema: {} }] } },
         { jsonrpc: "2.0", id: 1, result: { tools: [] }, error: { code: 1, message: "x" } }],
     ["koboldcpp", "mcp", { jsonrpc: "2.0", id: "x", error: { code: -1, message: "failed" } },
@@ -1359,6 +1501,14 @@ if (process.argv[2] !== "--schema-cases") {
     }
 }
 const classifyRequest = { backend: "vllm", operation: "classify", body: { input: ["a", "b"] } };
+const upscaleRequest = { backend: "koboldcpp", operation: "image-upscale-batch",
+    parameters: { images: ["a.png", "b.png"] } };
+const pngFile = { content_type: "image/png", data_base64: "iVBORw0KGgo=" };
+if (!checkResult(upscaleRequest, [pngFile, pngFile]) || checkResult(upscaleRequest, [pngFile])
+    || checkResult(upscaleRequest, [pngFile, { ...pngFile, data_base64: "AA==" }])
+    || checkResult(upscaleRequest, [pngFile, { ...pngFile, content_type: "image/jpeg" }])
+    || checkResult(upscaleRequest, [pngFile, { ...pngFile, data_base64: "invalid!" }]))
+    throw new Error("Invalid batch image response validation");
 const classifyResult = { data: [
     { index: 0, label: "A", probs: [0.2, 0.8], num_classes: 2 },
     { index: 1, label: null, probs: [0.6, 0.4], num_classes: 2 }
@@ -1425,9 +1575,18 @@ if (!checkStream(speechStream, Buffer.from(speechBytes)) || checkStream(speechSt
     || checkStream(speechStream, speechBytes.replace("AQIDBA==", "%%%"))
     || checkStream(speechStream, speechBytes.replace('"pcm"', '"wav"'))
     || checkStream(speechStream, speechBytes.replace('"channels":1', '"channels":0'))
+    || checkStream(speechStream, speechBytes.replace('AQIDBA==', 'AQID'))
+    || !checkStream(speechStream, speechDelta + speechDelta + speechDone)
+    || checkStream(speechStream, speechDelta + speechDelta.replace('24000', '48000') + speechDone)
+    || checkStream(speechStream, speechDelta + speechDelta.replace('"channels":1', '"channels":2') + speechDone)
     || checkStream(speechStream, speechBytes.replace('"total_tokens":3', '"total_tokens":4'))
     || checkStream(speechStream, speechBytes.replace('event: speech.audio.done', 'event: speech.audio.error')))
     throw new Error("Invalid vLLM speech SSE validation");
+const wavSpeechStream = { ...speechStream, body: { input: "test", stream: true, response_format: "wav" } };
+const wavDelta = speechDelta.replace('"pcm"', '"wav"').replace('AQIDBA==', Buffer.from("RIFFxxxxWAVEdata").toString("base64"));
+if (!checkStream(wavSpeechStream, wavDelta + speechDone)
+    || checkStream(wavSpeechStream, wavDelta.replace(Buffer.from("RIFFxxxxWAVEdata").toString("base64"), 'AQIDBA==') + speechDone))
+    throw new Error("Invalid vLLM speech SSE audio signature validation");
 if (checkStream({ ...speechStream, body: { input: "test", stream_format: "audio" } }, speechBytes) !== null)
     throw new Error("Binary audio is not an SSE stream");
 const cohereStream = { backend: "vllm", operation: "cohere-chat-stream" };

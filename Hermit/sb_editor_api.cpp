@@ -9,6 +9,7 @@
 #include "nlohmann/json.hpp"
 
 #include "config.hpp"
+#include "errors.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
 #include "uuid_internal.hpp"
@@ -225,6 +226,8 @@ namespace hermit::llm
             {
                 if (request.method != public_api::HttpMethod::kGet)
                     throw std::invalid_argument{ "Style-Bert-VITS2 Editor read route requires GET" };
+                if (!request.body.empty())
+                    throw std::invalid_argument{ "Style-Bert-VITS2 Editor read route must not include a request body" };
                 return;
             }
             if (path != "/api/g2p" && path != "/api/normalize" && path != "/api/synthesis"
@@ -263,7 +266,11 @@ namespace hermit::llm
                 if (lines.empty())
                     throw std::invalid_argument{ "Style-Bert-VITS2 Editor multi-synthesis requires at least one line" };
                 for (std::size_t index{ 0 }; index < lines.size(); ++index)
+                {
                     ValidateEditorSynthesisRequest(lines.at(index), index + 1 < lines.size());
+                    if (lines.at(index).contains("speaker") && !lines.at(index).at("speaker").is_null())
+                        throw std::invalid_argument{ "Style-Bert-VITS2 Editor multi-synthesis does not support speaker" };
+                }
             }
             else ValidateEditorUserDictionaryRequest(body);
         }
@@ -365,7 +372,9 @@ namespace hermit::llm
 
         void ValidateStyleBertVits2EditorResponse(const Config& cfg, const public_api::HttpResponseData& response)
         {
-            ValidateEditorResponse(cfg, response);
+            try { ValidateEditorResponse(cfg, response); }
+            catch (const Json::exception&) { ThrowBackendResponse("Style-Bert-VITS2 Editor returned invalid JSON"); }
+            catch (const std::invalid_argument&) { ThrowBackendResponse("Style-Bert-VITS2 Editor returned an invalid response"); }
         }
     }
 }

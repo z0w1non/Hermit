@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <ios>
@@ -11,6 +12,7 @@
 #include "config.hpp"
 #include "errors.hpp"
 #include "filesystem.hpp"
+#include "generation_json_internal.hpp"
 #include "llm_api.hpp"
 #include "llm_http_api_internal.hpp"
 #include "public_http_api.hpp"
@@ -173,8 +175,15 @@ namespace hermit::llm
         internal::AddApiHeaders(cfg, request);
         const public_api::HttpResponseData response{ executor(request) };
         public_api::EnsureSuccess(response);
-        const Json results = Json::parse(response.body);
-        if (!results.is_array()) throw std::invalid_argument{ "KoboldCpp web search response must be an array" };
+        const Json results = internal::ParseResponseJson(response.body);
+        if (!results.is_array() || !std::all_of(results.begin(), results.end(), [](const Json& result)
+            {
+                if (!result.is_object()) return false;
+                for (const char* field : { "title", "url", "desc", "content" })
+                    if (!result.contains(field) || !result.at(field).is_string()) return false;
+                return true;
+            }))
+            hermit::ThrowBackendResponse("Invalid KoboldCpp web search response");
         return response.body;
     }
 

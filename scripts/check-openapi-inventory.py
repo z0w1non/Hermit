@@ -132,16 +132,36 @@ def missing_sdk_fields(document, contract, common, backend="vllm"):
             continue
         route = routes[route_name]["properties"]
         fields = route.get("body", {}).get("properties", {})
+        common_fields = common.get("$defs", {}).get("request", {}).get("properties", {})
         if operation == "sd-generate-img2img":
             fields = fields | route.get("parameters", {}).get("properties", {})
         for field in sorted(upstream):
             if field in top_level:
                 target = top_level[field]
-                if target.startswith(("body.", "parameters.")) and target.split(".", 1)[1] in fields:
-                    continue
-                if target not in route \
-                        and target not in common.get("$defs", {}).get("request", {}).get("properties", {}):
+                if target.startswith(("body.", "parameters.")):
+                    section, name = target.split(".", 1)
+                    local = route.get(section, {}).get("properties", {}).get(name)
+                else:
+                    local = route.get(target, common_fields.get(target))
+                if local is None:
                     missing.append((operation, field))
+                else:
+                    # A CLI input may be transformed into a different wire shape.
+                    # Check the wire-shaped body field where available. For a
+                    # file binding, the adapter supplies the upstream array.
+                    wire = fields.get(field, local)
+                    media_binding = target.startswith("parameters.")
+                    if media_binding and backend == "stable-diffusion-webui" and field == "init_images":
+                        wire = ({"type": "array", "items": {"type": "string"}}
+                                if primitive_types(local) == {"string"} else {})
+                        if not wire:
+                            missing.append((operation, field + " <media binding>"))
+                    elif target == "inputs" and "prompt" in common_fields:
+                        wire = {"anyOf": [local, common_fields["prompt"]]}
+                    expected = primitive_types(upstream[field], document)
+                    actual = primitive_types(wire)
+                    if missing_non_null_types(expected, actual):
+                        missing.append((operation, field + " <type>"))
             elif field not in fields:
                 missing.append((operation, field))
             elif operation == "token-generation":
@@ -231,6 +251,9 @@ def missing_response_nulls(upstream, sdk, document, prefix="", seen=frozenset())
                     prefix + "." + name if prefix else name, seen))
     if "items" in upstream and "items" in sdk:
         problems.extend(missing_response_nulls(upstream["items"], sdk["items"], document, prefix + "[]", seen))
+    if isinstance(upstream.get("additionalProperties"), dict) and isinstance(sdk.get("additionalProperties"), dict):
+        problems.extend(missing_response_nulls(upstream["additionalProperties"], sdk["additionalProperties"],
+                                               document, prefix + "{}", seen))
     return list(dict.fromkeys(problems))
 
 
@@ -260,10 +283,26 @@ def narrower_bounds(upstream, sdk):
             candidates = [item for item in sdk["anyOf"] if kinds & (primitive_types(item) or set())]
             if len(candidates) == 1:
                 result.extend(narrower_bounds(branch, candidates[0]))
-    for key in ("minimum", "minLength", "minItems", "minProperties"):
+    # Numeric bounds may use either inclusive or exclusive keywords. Compare
+    # their effective endpoints, including equal values with different openness.
+    for inclusive, exclusive, lower in (("minimum", "exclusiveMinimum", True),
+                                         ("maximum", "exclusiveMaximum", False)):
+        def endpoint(rule):
+            values = [(rule[key], key == exclusive, key) for key in (inclusive, exclusive)
+                      if type(rule.get(key)) in (int, float)]
+            if not values:
+                return None
+            return (max(values, key=lambda item: (item[0], item[1])) if lower else
+                    min(values, key=lambda item: (item[0], not item[1])))
+
+        before, after = endpoint(upstream), endpoint(sdk)
+        if before and after and ((after[0] > before[0] if lower else after[0] < before[0])
+                                or after[0] == before[0] and after[1] and not before[1]):
+            result.append(after[2])
+    for key in ("minLength", "minItems", "minProperties"):
         if key in sdk and key in upstream and sdk[key] > upstream[key]:
             result.append(key)
-    for key in ("maximum", "maxLength", "maxItems", "maxProperties"):
+    for key in ("maxLength", "maxItems", "maxProperties"):
         if key in sdk and key in upstream and sdk[key] < upstream[key]:
             result.append(key)
     return result
@@ -364,6 +403,15 @@ def nested_field_mismatches(upstream, sdk, document, prefix="", seen=frozenset()
         if missing_non_null_types(primitive_types(upstream["items"], document), primitive_types(sdk["items"])):
             problems.append((prefix + "[]", "type"))
         problems.extend(nested_field_mismatches(upstream["items"], sdk["items"], document, prefix + "[]", seen))
+    upstream_values, sdk_values = upstream.get("additionalProperties"), sdk.get("additionalProperties")
+    if isinstance(upstream_values, dict):
+        if sdk_values is False:
+            problems.append((prefix + "{}", "additionalProperties"))
+        elif isinstance(sdk_values, dict):
+            path = prefix + "{}"
+            if missing_non_null_types(primitive_types(upstream_values, document), primitive_types(sdk_values)):
+                problems.append((path, "type"))
+            problems.extend(nested_field_mismatches(upstream_values, sdk_values, document, path, seen))
     return problems
 
 
@@ -400,7 +448,7 @@ def missing_sdk_required_fields(document, contract, backend, common):
     return missing
 
 
-def mismatched_sdk_types(document, contract, backend):
+def mismatched_sdk_types(document, contract, backend, require_all=False):
     """Compare directly typed body fields; nullable and referenced unions need separate review."""
     mappings = {"vllm": {"responses": "ResponsesRequest", "messages": "AnthropicMessagesRequest",
                           "count-message-tokens": "AnthropicCountTokensRequest", "tokenize": "TokenizeChatRequest",
@@ -413,8 +461,13 @@ def mismatched_sdk_types(document, contract, backend):
     routes = {r["properties"]["operation"]["const"]: r["properties"] for r in contract["oneOf"]}
     mismatches = []
     for operation, schema in mappings.items():
-        upstream = schemas.get(schema, {}).get("properties", {})
-        fields = routes.get(operation, {}).get("body", {}).get("properties", {})
+        upstream = schemas.get(schema, {}).get("properties")
+        route = routes.get(operation)
+        if not isinstance(upstream, dict) or route is None or not isinstance(route.get("body", {}).get("properties"), dict):
+            if require_all:
+                mismatches.append((operation, "<missing schema or route>", ["missing"]))
+            continue
+        fields = route["body"]["properties"]
         for field in sorted(upstream.keys() & fields.keys()):
             expected, actual = primitive_types(upstream[field], document), primitive_types(fields[field])
             # The SDK may reject explicit null for flags whose omission preserves
@@ -883,7 +936,7 @@ def main():
                          "stable-diffusion-webui": args.sd_sdk_contract}.get(path.stem)
         if contract_path:
             contract = json.loads(contract_path.read_text(encoding="utf-8-sig"))
-            mismatches = mismatched_sdk_types(document, contract, path.stem)
+            mismatches = mismatched_sdk_types(document, contract, path.stem, require_all=True)
             for operation, field, types in mismatches:
                 print("Missing SDK type:", operation, field, ", ".join(types))
             failed |= bool(mismatches)

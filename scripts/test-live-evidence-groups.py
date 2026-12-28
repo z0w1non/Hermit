@@ -8,7 +8,7 @@ import sys
 import gzip
 import importlib.util
 from unittest.mock import patch
-from live_evidence_groups import pending_optional_timeout, valid_duplex_natural
+from live_evidence_groups import pending_optional_timeout, valid_duplex_natural, validate_check_version
 from live_evidence_groups import attach_voice_fixture, valid_ollama_pprof, process_control_evidence_kind
 from live_evidence_groups import case_fingerprint, dll_group, expected_probe_check, has_backend_cases, inventory_get_path, matches_case_fingerprint, matches_inventory_path, resolve_case_indices, superseded_result, valid_vllm_abort_response
 from ollama_dll_fixture_cases import ACCOUNT_CASES, PROXY_CASES, LOCAL_CLOUD_CASES, LOCAL_WEB_CASES, fixture_definition
@@ -233,6 +233,13 @@ class EvidenceGroupTests(unittest.TestCase):
 
 
 class NaturalDuplexTests(unittest.TestCase):
+    def test_natural_probe_requires_current_check_version(self):
+        case = {"check": "dll_vllm_duplex_natural"}
+        for version in (None, 1, True):
+            with self.assertRaises(ValueError):
+                validate_check_version({**case, "check_version": version})
+        validate_check_version({**case, "check_version": 2})
+
     def test_only_explicit_optional_timeouts_are_pending(self):
         self.assertTrue(pending_optional_timeout({"optional_environment": True}, {"valid": False, "timed_out": True}))
         self.assertFalse(pending_optional_timeout({}, {"valid": False, "timed_out": True}))
@@ -240,19 +247,27 @@ class NaturalDuplexTests(unittest.TestCase):
         self.assertFalse(pending_optional_timeout({"optional_environment": True}, {"valid": True, "timed_out": True}))
 
     def test_requires_completed_audio_before_close(self):
-        events = [{"type": "session.created"}, {"type": "response.created"},
-                  {"type": "response.audio.delta", "delta": "YQ=="},
-                  {"type": "response.done", "response": {"status": "completed"}},
-                  {"type": "session.closed"}]
+        events = [{"type": "session.created", "session": {"id": "s", "capabilities": {}}},
+                  {"type": "response.created", "server_event_seq": 1},
+                  {"type": "response.audio.delta", "server_event_seq": 2, "delta": "YQ=="},
+                  {"type": "response.done", "server_event_seq": 3, "response": {"status": "completed"}},
+                  {"type": "session.closed", "server_event_seq": 4}]
         self.assertTrue(valid_duplex_natural(events))
-        for field in ("delta", "data", "audio"):
-            audio = {"type": "response.output_audio.delta", field: "YQ=="}
+        for field in ("delta", "data"):
+            audio = {"type": "response.output_audio.delta", "server_event_seq": 2, field: "YQ=="}
             self.assertTrue(valid_duplex_natural([*events[:2], audio, *events[3:]]))
+        self.assertFalse(valid_duplex_natural([*events[:2], {"type": "response.output_audio.delta", "server_event_seq": 2, "audio": "YQ=="}, *events[3:]]))
+        self.assertTrue(valid_duplex_natural([*events[:2], {"type": "response.output_audio.delta", "server_event_seq": 2, "delta": None, "data": "YQ=="}, *events[3:]]))
+        self.assertTrue(valid_duplex_natural([*events[:2], {"type": "response.audio.delta", "server_event_seq": 2, "audio": "YQ=="}, *events[3:]]))
         for audio in ("invalid", "", None, 123):
-            self.assertFalse(valid_duplex_natural([*events[:2], {"type": "response.audio.delta", "delta": audio}, *events[3:]]))
+            self.assertFalse(valid_duplex_natural([*events[:2], {"type": "response.audio.delta", "server_event_seq": 2, "delta": audio}, *events[3:]]))
+        self.assertFalse(valid_duplex_natural([{**events[0], "session": {}}, *events[1:]]))
+        self.assertFalse(valid_duplex_natural([*events[:2], {**events[2], "server_event_seq": 1}, *events[3:]]))
+        self.assertFalse(valid_duplex_natural([*events[:2], {**events[2], "server_event_seq": True}, *events[3:]]))
+        self.assertFalse(valid_duplex_natural([events[0], events[2], events[1], *events[3:]]))
         self.assertFalse(valid_duplex_natural([*events[:4], events[3], events[4]]))
         for status in ("cancelled", "failed", "in_progress", None):
-            changed = [*events[:3], {"type": "response.done", "response": {"status": status}}, events[-1]]
+            changed = [*events[:3], {**events[3], "response": {"status": status}}, events[-1]]
             self.assertFalse(valid_duplex_natural(changed))
         self.assertFalse(valid_duplex_natural(events[:2] + events[3:]))
         self.assertFalse(valid_duplex_natural(events[::-1]))
